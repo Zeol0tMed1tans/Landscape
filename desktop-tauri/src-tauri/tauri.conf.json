@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "S-Planner Neo",
+  "productName": "Landscape",
   "version": "10.1.10",
-  "identifier": "com.splanner.neo",
+  "identifier": "com.kairios.landscape",
   "build": {
     "beforeBuildCommand": "node ../scripts/build-v10.mjs",
     "frontendDist": "../../app"
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "S-Planner · Pixel Christmas",
+        "title": "Landscape",
         "width": 1160,
         "height": 760,
         "minWidth": 740,

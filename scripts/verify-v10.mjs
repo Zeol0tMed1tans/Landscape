@@ -13,7 +13,7 @@ import { parseHash, shouldRefreshView } from '../src/core/router.js';
 import { ICON_DEFS } from '../src/ui/icons.js';
 import { patchKeyedList } from '../src/ui/dom.js';
 import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setPixel, setSeasonal, setSnow } from '../src/core/theme.js';
-import { createPixelBookQuill, createPixelHolly, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
+import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
 import { destroyPixelSnow, getPixelSnowState, initPixelSnow } from '../src/ui/pixel-snow.js';
 import { createPixelIcon, PIXEL_ICON_NAMES } from '../src/ui/pixel-icons.js';
 import { VALLEY_SEASONS, destroyStudyValley, getActiveValleySeason, getStudyValleyState, handleValleyClick, renderStudyValleyStrip, setValleySeasonOverride } from '../src/ui/study-valley.js';
@@ -686,7 +686,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.254-xmas';
+  const BUILD = '2026-12-12.255-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
 
@@ -1185,7 +1185,7 @@ test('Seasonal Touch defaults ON, builds crispEdges pixel sprites, reacts & clea
     assert.ok(svg.querySelectorAll('rect').length >= minRects, `${label} must render crisp <rect> pixels`);
   };
 
-  assertCrispSprite(createPixelBookQuill(), 'createPixelBookQuill', 15);
+  assertCrispSprite(createPixelLandscapeMark(), 'createPixelLandscapeMark', 20);
   assertCrispSprite(createPixelSantaHat(), 'createPixelSantaHat');
   assertCrispSprite(createPixelTree(), 'createPixelTree');
   assertCrispSprite(createPixelHolly(), 'createPixelHolly');
@@ -1751,7 +1751,10 @@ test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus l
   const audioSrc = fs.readFileSync(path.join(ROOT, 'src/core/audio.js'), 'utf8');
   assert.ok(audioSrc.includes('ctx.resume()') && audioSrc.includes('createBuffer(1, 1,'), 'audio.js must unlock Web Audio safely');
 
-  // Brand subtitle removed beside S-Planner
+  // Brand renamed to Landscape & subtitle removed
+  assert.equal(t('app_name'), 'Landscape');
+  const mf = fs.readFileSync(path.join(ROOT, 'app/manifest.webmanifest'), 'utf8');
+  assert.ok(mf.includes('"Landscape"'), 'manifest must carry Landscape name');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
   assert.equal(mainSrc.includes('brand__sub'), false, 'main.js must not render Pixel Xmas Flow subtitle');
 

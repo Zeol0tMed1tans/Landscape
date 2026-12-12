@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.254-xmas';
+const APP_BUILD = '2026-12-12.255-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -4040,7 +4040,7 @@ __def("core/i18n.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const DICT = {
 en: {
-app_name: 'S-Planner',
+app_name: 'Landscape',
 app_tag: 'Pixel Xmas Flow',
 nav_today: 'Today',
 nav_tasks: 'Tasks',
@@ -4267,7 +4267,7 @@ set_import_mode: 'Choose how to import this JSON backup:',
 set_import_merge: 'Merge with existing',
 set_import_replace: 'Replace all local data',
 set_reset_data: 'Reset local data',
-set_reset_confirm: 'Snapshot and clear all local S-Planner records on this device? Paired sync rooms stay untouched.',
+set_reset_confirm: 'Snapshot and clear all local Landscape records on this device? Paired sync rooms stay untouched.',
 set_connect: 'Connect',
 set_sync_now: 'Sync now',
 set_unpair: 'Disconnect',
@@ -4333,7 +4333,7 @@ valley_prosperity: 'Prosperity',
 valley_open_village: 'Enter Fairhaven Village →'
 },
 zh: {
-app_name: 'S-Planner',
+app_name: 'Landscape',
 app_tag: '像素圣诞专注',
 nav_today: '今天',
 nav_tasks: '任务',
@@ -4560,7 +4560,7 @@ set_import_mode: '请选择如何导入此 JSON 备份：',
 set_import_merge: '与现有数据合并',
 set_import_replace: '清空并完全替换',
 set_reset_data: '重置本地数据',
-set_reset_confirm: '确定创建恢复点并清空本机所有 S-Planner 记录吗？已同步的云端房间不会受影响。',
+set_reset_confirm: '确定创建恢复点并清空本机所有 Landscape 记录吗？已同步的云端房间不会受影响。',
 set_connect: '连接同步',
 set_sync_now: '立即同步',
 set_unpair: '断开配对',
@@ -9465,7 +9465,7 @@ function sendOsNotification(alarm, onFocusClick) {
 try {
 const N = globalThis.Notification;
 if (typeof N !== 'function' || N.permission !== 'granted') return false;
-const n = new N(alarm.shortTitle || alarm.title || 'S-Planner Alarm', {
+const n = new N(alarm.shortTitle || alarm.title || 'Landscape Alarm', {
 body: alarm.title || alarm.meta || '',
 tag: alarm.occurrenceKey || alarm.id || 'sp-alarm',
 requireInteraction: true,
@@ -10068,42 +10068,56 @@ M: '#0d4a26',
 N: '#784421',
 O: '#542c12'
 };
-const BOOK_QUILL_PALETTE = {
-o: '#21140e',
-s: '#4a2314',
-d: '#6c361d',
-m: '#8f4b28',
-h: '#b36738',
-l: '#cf864f',
-g: '#f5b82e',
-b: '#b87614',
-p: '#f7eed6',
-c: '#dfd0ad',
-e: '#a8936d',
-f: '#2a3342',
-w: '#ffffff',
-v: '#dfe7f2',
-a: '#a7b8cf',
-i: '#181828',
-q: '#ece6d6'
+const LANDSCAPE_MARK_PALETTE = {
+a: '#21140e',
+b: '#e9d8a6',
+c: '#15100e',
+d: '#241b17',
+e: '#f5b841',
+f: '#d68c2f',
+g: '#38261e',
+h: '#543628',
+i: '#fff4d4',
+j: '#824226',
+k: '#b36229',
+l: '#7d9458',
+m: '#516942',
+n: '#334730',
+o: '#1f2b1f'
 };
-const BOOK_QUILL_16X16 = [
-'.............ffw',
-'...........ffwwv',
-'......oo..fwwavf',
-'....ooopofwwavf.',
-'..oollhoffwavf..',
-'ooslhhmfwwavf...',
-'osdhmmmfwavf....',
-'.osdmmmfaffo....',
-'.osdmmmqfoco....',
-'..osdmimdopo....',
-'..osdmmmddoco...',
-'...osdddoocpo...',
-'...osdoopcoo....',
-'....oopcoo......',
-'...opcogo.......',
-'....oo.b........'
+const LANDSCAPE_MARK_32X32 = [
+'................................',
+'................................',
+'................................',
+'........aaaaaaaaaaaaaaaa........',
+'......aabbbbbbbbbbbbbbbbaa......',
+'.....abbccccccccccccccccbba.....',
+'....abccddddddddddddddddccba....',
+'....abcdddbddddddddddddddcba....',
+'...aecddddddddddddddfefdddcea...',
+'...aeddddgdddddddddfeeefdddea...',
+'...aedddddhdddddddfebbiefddea...',
+'...aegggggggggggggeebiibeggea...',
+'...aeggggggjggggggfebbbbfggea...',
+'...aegggggjjkkkkfhhfeeefhhhea...',
+'...aehhhhjjjkkkkffhhfefhhhhea...',
+'...aehhhjjjkkkkkkffllllllhhea...',
+'...aehhhhagggggggahllmmmmmlea...',
+'...aellllageiieegalmmmmmmmmea...',
+'...aemmmmageeeiegammmmmmnmmea...',
+'...afmmmmaggfffggammmmmnnnmfa...',
+'...afmmmmmlllllllmmmmmmnnnmfa...',
+'...afmmllmmmmmmmmlllllnnnnnfa...',
+'...afnnnnmmmmmmmmmmmmmmmommfa...',
+'...afnnnnnnnnnnnnnnnnnnnnnnfa...',
+'....afnnnnoooooooooooonnnnfa....',
+'....affooooooooooooooooooffa....',
+'.....affooooooooooooooooffa.....',
+'......aaffffffffffffffffaa......',
+'........aaaaaaaaaaaaaaaa........',
+'................................',
+'................................',
+'................................'
 ];
 const HAT_14X10 = [
 '..........KK..',
@@ -10315,11 +10329,12 @@ globalThis.document.removeEventListener('visibilitychange', visHandler);
 }
 visHandler = null;
 }
-function createPixelBookQuill(sizePx = 32) {
-return el('span', { className: 'brand__icon', 'data-testid': 'brand-book-quill', 'aria-hidden': 'true' },
-createPixelSprite(BOOK_QUILL_16X16, sizePx, sizePx, 'brand__icon-svg', BOOK_QUILL_PALETTE)
+function createPixelLandscapeMark(sizePx = 32) {
+return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
+createPixelSprite(LANDSCAPE_MARK_32X32, sizePx, sizePx, 'brand__icon-svg', LANDSCAPE_MARK_PALETTE)
 );
 }
+const createPixelBookQuill = createPixelLandscapeMark;
 function createPixelSantaHat() {
 return el('span', { className: 'seasonal-hat', 'aria-hidden': 'true' },
 createPixelSprite(HAT_14X10, 26, 18, 'seasonal-hat__svg')
@@ -10452,11 +10467,12 @@ captionEl
 );
 }
 Object.defineProperty(__exp, "destroySeasonalLoop", { enumerable: true, get: () => destroySeasonalLoop });
-Object.defineProperty(__exp, "createPixelBookQuill", { enumerable: true, get: () => createPixelBookQuill });
+Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
 Object.defineProperty(__exp, "createPixelSantaHat", { enumerable: true, get: () => createPixelSantaHat });
 Object.defineProperty(__exp, "createPixelTree", { enumerable: true, get: () => createPixelTree });
 Object.defineProperty(__exp, "createPixelHolly", { enumerable: true, get: () => createPixelHolly });
 Object.defineProperty(__exp, "createPixelSantaWidget", { enumerable: true, get: () => createPixelSantaWidget });
+Object.defineProperty(__exp, "createPixelBookQuill", { enumerable: true, get: () => createPixelBookQuill });
 });
 __def("core/omnibar.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
@@ -12598,7 +12614,7 @@ const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsCl
 const { openCommandPalette } = __req("ui/command-palette.js");
 const { restoreFocusSession, getFocusState, startFocusTask } = __req("ui/focus-dock.js");
 const { createTopbarAlarmButton, initAlarmEngine } = __req("ui/alarm-ui.js");
-const { createPixelBookQuill, createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
+const { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
 const { computeValleyState } = __req("core/valley-state.js");
 const { destroyNpcPerches } = __req("ui/npc-perch.js");
 const { renderHomeView } = __req("features/home/home-view.js");
@@ -12697,7 +12713,7 @@ if (document.documentElement.getAttribute('data-tauri') === '1') {
 sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
 }
 const brandMark = el('span', { className: 'brand__mark' },
-createPixelBookQuill(32),
+createPixelLandscapeMark(32),
 seasonalOn ? createPixelSantaHat() : null
 );
 sb.appendChild(el('div', 'row row--between',

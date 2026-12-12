@@ -260,7 +260,7 @@ try {
       const r = el?.getBoundingClientRect();
       return Boolean(r && r.width > 0 && r.height > 0);
     };
-    const brandSvg = document.querySelector('[data-testid="brand-book-quill"] svg');
+    const brandSvg = document.querySelector('[data-testid="brand-landscape-mark"] svg');
     const brandBox = brandSvg?.getBoundingClientRect();
     const hat = document.querySelector('.seasonal-hat svg') || document.querySelector('.seasonal-hat');
     const holly = document.querySelector('.seasonal-holly svg') || document.querySelector('.seasonal-holly');

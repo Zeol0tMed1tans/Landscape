@@ -60,7 +60,7 @@ function sendOsNotification(alarm, onFocusClick) {
   try {
     const N = globalThis.Notification;
     if (typeof N !== 'function' || N.permission !== 'granted') return false;
-    const n = new N(alarm.shortTitle || alarm.title || 'S-Planner Alarm', {
+    const n = new N(alarm.shortTitle || alarm.title || 'Landscape Alarm', {
       body: alarm.title || alarm.meta || '',
       tag: alarm.occurrenceKey || alarm.id || 'sp-alarm',
       requireInteraction: true,

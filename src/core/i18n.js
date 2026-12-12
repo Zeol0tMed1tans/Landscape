@@ -5,7 +5,7 @@ import { getStore } from './env.js';
 
 export const DICT = {
   en: {
-    app_name: 'S-Planner',
+    app_name: 'Landscape',
     app_tag: 'Pixel Xmas Flow',
     nav_today: 'Today',
     nav_tasks: 'Tasks',
@@ -246,7 +246,7 @@ export const DICT = {
     set_import_merge: 'Merge with existing',
     set_import_replace: 'Replace all local data',
     set_reset_data: 'Reset local data',
-    set_reset_confirm: 'Snapshot and clear all local S-Planner records on this device? Paired sync rooms stay untouched.',
+    set_reset_confirm: 'Snapshot and clear all local Landscape records on this device? Paired sync rooms stay untouched.',
     set_connect: 'Connect',
     set_sync_now: 'Sync now',
     set_unpair: 'Disconnect',
@@ -313,7 +313,7 @@ export const DICT = {
   },
 
   zh: {
-    app_name: 'S-Planner',
+    app_name: 'Landscape',
     app_tag: '像素圣诞专注',
     nav_today: '今天',
     nav_tasks: '任务',
@@ -554,7 +554,7 @@ export const DICT = {
     set_import_merge: '与现有数据合并',
     set_import_replace: '清空并完全替换',
     set_reset_data: '重置本地数据',
-    set_reset_confirm: '确定创建恢复点并清空本机所有 S-Planner 记录吗？已同步的云端房间不会受影响。',
+    set_reset_confirm: '确定创建恢复点并清空本机所有 Landscape 记录吗？已同步的云端房间不会受影响。',
     set_connect: '连接同步',
     set_sync_now: '立即同步',
     set_unpair: '断开配对',

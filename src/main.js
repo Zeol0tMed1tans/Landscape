@@ -20,7 +20,7 @@ import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsC
 import { openCommandPalette } from './ui/command-palette.js';
 import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
 import { createTopbarAlarmButton, initAlarmEngine } from './ui/alarm-ui.js';
-import { createPixelBookQuill, createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
+import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
 import { computeValleyState } from './core/valley-state.js';
 import { destroyNpcPerches } from './ui/npc-perch.js';
 import { renderHomeView } from './features/home/home-view.js';
@@ -135,7 +135,7 @@ function renderSidebar() {
   }
 
   const brandMark = el('span', { className: 'brand__mark' },
-    createPixelBookQuill(32),
+    createPixelLandscapeMark(32),
     seasonalOn ? createPixelSantaHat() : null
   );
 

@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.254-xmas';
-export const SW_VERSION = 'sp-v10110-xmas-20261212254';
+export const BUILD = '2026-12-12.255-landscape';
+export const SW_VERSION = 'sp-v10110-xmas-20261212255';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -496,7 +496,7 @@ function updateAppShell() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>S-Planner · Pixel Christmas</title>
+<title>Landscape</title>
 <meta name="theme-color" content="#15100e">
 <link rel="manifest" href="manifest.webmanifest?v=${BUILD}">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${BUILD}">
@@ -526,8 +526,8 @@ try{
 </head>
 <body>
 <div id="boot">
-  <strong>S-Planner · Pixel Xmas</strong>
-  <span style="font-size:12px;opacity:.65">Noema Pixel Christmas · ${VERSION}</span>
+  <strong>Landscape</strong>
+  <span style="font-size:12px;opacity:.65">Noema Pixel Edition · ${VERSION}</span>
 </div>
 <div id="app" class="app">
   <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>

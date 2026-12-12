@@ -1,4 +1,4 @@
-name: Build S-Planner Neo macOS DMG (Apple Silicon)
+name: Build Landscape macOS DMG (Apple Silicon)
 
 on:
   workflow_dispatch:
@@ -51,15 +51,15 @@ jobs:
         run: |
           rm -rf dmg-stage release-assets
           mkdir -p dmg-stage release-assets
-          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/S-Planner Neo.app" dmg-stage/
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Landscape.app" dmg-stage/
           ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "S-Planner Neo" -srcfolder dmg-stage -ov -format UDZO "release-assets/S-Planner-Neo_10.1.10_AppleSilicon.dmg"
+          hdiutil create -volname "Landscape" -srcfolder dmg-stage -ov -format UDZO "release-assets/Landscape_10.1.10_AppleSilicon.dmg"
           ls -lh release-assets
 
       - name: Upload macOS Apple Silicon DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: S-Planner-Neo-macOS-AppleSilicon-DMG
+          name: Landscape-macOS-AppleSilicon-DMG
           path: release-assets/*.dmg
 
       - name: Attach DMG file to GitHub Release on tag push

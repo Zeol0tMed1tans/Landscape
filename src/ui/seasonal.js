@@ -28,43 +28,57 @@ const PALETTE = {
   O: '#542c12'  // dark wood trunk
 };
 
-const BOOK_QUILL_PALETTE = {
-  o: '#21140e',
-  s: '#4a2314',
-  d: '#6c361d',
-  m: '#8f4b28',
-  h: '#b36738',
-  l: '#cf864f',
-  g: '#f5b82e',
-  b: '#b87614',
-  p: '#f7eed6',
-  c: '#dfd0ad',
-  e: '#a8936d',
-  f: '#2a3342',
-  w: '#ffffff',
-  v: '#dfe7f2',
-  a: '#a7b8cf',
-  i: '#181828',
-  q: '#ece6d6'
+const LANDSCAPE_MARK_PALETTE = {
+  a: '#21140e',
+  b: '#e9d8a6',
+  c: '#15100e',
+  d: '#241b17',
+  e: '#f5b841',
+  f: '#d68c2f',
+  g: '#38261e',
+  h: '#543628',
+  i: '#fff4d4',
+  j: '#824226',
+  k: '#b36229',
+  l: '#7d9458',
+  m: '#516942',
+  n: '#334730',
+  o: '#1f2b1f'
 };
 
-const BOOK_QUILL_16X16 = [
-  '.............ffw',
-  '...........ffwwv',
-  '......oo..fwwavf',
-  '....ooopofwwavf.',
-  '..oollhoffwavf..',
-  'ooslhhmfwwavf...',
-  'osdhmmmfwavf....',
-  '.osdmmmfaffo....',
-  '.osdmmmqfoco....',
-  '..osdmimdopo....',
-  '..osdmmmddoco...',
-  '...osdddoocpo...',
-  '...osdoopcoo....',
-  '....oopcoo......',
-  '...opcogo.......',
-  '....oo.b........'
+const LANDSCAPE_MARK_32X32 = [
+  '................................',
+  '................................',
+  '................................',
+  '........aaaaaaaaaaaaaaaa........',
+  '......aabbbbbbbbbbbbbbbbaa......',
+  '.....abbccccccccccccccccbba.....',
+  '....abccddddddddddddddddccba....',
+  '....abcdddbddddddddddddddcba....',
+  '...aecddddddddddddddfefdddcea...',
+  '...aeddddgdddddddddfeeefdddea...',
+  '...aedddddhdddddddfebbiefddea...',
+  '...aegggggggggggggeebiibeggea...',
+  '...aeggggggjggggggfebbbbfggea...',
+  '...aegggggjjkkkkfhhfeeefhhhea...',
+  '...aehhhhjjjkkkkffhhfefhhhhea...',
+  '...aehhhjjjkkkkkkffllllllhhea...',
+  '...aehhhhagggggggahllmmmmmlea...',
+  '...aellllageiieegalmmmmmmmmea...',
+  '...aemmmmageeeiegammmmmmnmmea...',
+  '...afmmmmaggfffggammmmmnnnmfa...',
+  '...afmmmmmlllllllmmmmmmnnnmfa...',
+  '...afmmllmmmmmmmmlllllnnnnnfa...',
+  '...afnnnnmmmmmmmmmmmmmmmommfa...',
+  '...afnnnnnnnnnnnnnnnnnnnnnnfa...',
+  '....afnnnnoooooooooooonnnnfa....',
+  '....affooooooooooooooooooffa....',
+  '.....affooooooooooooooooffa.....',
+  '......aaffffffffffffffffaa......',
+  '........aaaaaaaaaaaaaaaa........',
+  '................................',
+  '................................',
+  '................................'
 ];
 
 const HAT_14X10 = [
@@ -298,14 +312,15 @@ export function destroySeasonalLoop() {
 }
 
 /**
- * Crisp 16x16 Minecraft-style pixel Book & Quill icon for `.brand__mark`.
+ * Crisp 32x32 golden-framed pixel-art Landscape mark for `.brand__mark`.
  * @param {number} [sizePx]
  */
-export function createPixelBookQuill(sizePx = 32) {
-  return el('span', { className: 'brand__icon', 'data-testid': 'brand-book-quill', 'aria-hidden': 'true' },
-    createPixelSprite(BOOK_QUILL_16X16, sizePx, sizePx, 'brand__icon-svg', BOOK_QUILL_PALETTE)
+export function createPixelLandscapeMark(sizePx = 32) {
+  return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
+    createPixelSprite(LANDSCAPE_MARK_32X32, sizePx, sizePx, 'brand__icon-svg', LANDSCAPE_MARK_PALETTE)
   );
 }
+export const createPixelBookQuill = createPixelLandscapeMark;
 
 /**
  * Crisp 14x10 pixel-art Christmas hat perched on `.brand__mark`.
