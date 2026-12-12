@@ -113,7 +113,7 @@ fn main() {
                     let state = window.state::<DirtyWindows>();
                     if let Ok(mut set) = state.0.lock() {
                         set.remove(window.label());
-                    }
+                    };
                 }
                 _ => {}
             }
