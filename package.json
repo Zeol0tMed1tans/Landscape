@@ -1,0 +1,18 @@
+{
+  "name": "s-planner",
+  "private": true,
+  "version": "10.1.10-neo",
+  "author": "Sam Jiang",
+  "description": "Noema V10.1.10-NEO — Physical Liquid Glass optics (G2 squircle SDF, 3D Snell refraction, Cauchy dispersion, Schlick Fresnel) on the unified ES-module Noema architecture.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/build-v10.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "verify": "node scripts/verify-v10.mjs",
+    "test:e2e": "node scripts/e2e-chrome.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

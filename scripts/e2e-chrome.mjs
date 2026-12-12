@@ -1,0 +1,491 @@
+/**
+ * @fileoverview Zero-dependency Headless Chrome CDP E2E Verification Suite for Noema V10.1.10-XMAS.
+ * Exercises genuine student workflows (Quick-Capture + reload persistence, Focus Dock,
+ * keyed DOM reconciliation, Timetable, Notes Fast List, Study SHSID GPA + SciCalc + Formulas,
+ * Settings pixel style switching, WorkBuddy relay checks, and Pixel Christmas UI) across Desktop & Mobile.
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME_BIN = process.env.CHROME_BIN || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium'
+].find((p) => fs.existsSync(p));
+
+if (!CHROME_BIN) {
+  console.error('E2E FAIL: Google Chrome binary not found. Set CHROME_BIN to run E2E.');
+  process.exit(1);
+}
+
+const pkgBuild = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/version.json'), 'utf8')).build;
+const expectedBuild = process.env.EXPECT_BUILD || pkgBuild;
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+  }
+
+  async connect() {
+    await new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', (e) => reject(new Error(e?.message || 'CDP WebSocket error')), { once: true });
+    });
+    this.ws.addEventListener('message', (evt) => {
+      const msg = JSON.parse(String(evt.data));
+      if (msg.id) {
+        const entry = this.pending.get(msg.id);
+        if (!entry) return;
+        this.pending.delete(msg.id);
+        if (msg.error) entry.reject(new Error(`${msg.error.message} (${msg.error.code})`));
+        else entry.resolve(msg.result || {});
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params || {});
+      }
+    });
+  }
+
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
+    this.listeners.get(method).add(fn);
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evalJs(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (res.exceptionDetails) {
+      throw new Error(`Page eval exception: ${res.exceptionDetails.text || JSON.stringify(res.exceptionDetails)}`);
+    }
+    return res.result?.value;
+  }
+
+  close() {
+    try { this.ws.close(); } catch (_) {}
+  }
+}
+
+async function waitFor(fn, timeoutMs = 8000, stepMs = 50) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const val = await fn();
+    if (val) return val;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-e2e-data-'));
+const tmpChromeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-e2e-chrome-'));
+
+const srvProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+  env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpDataDir },
+  stdio: ['ignore', 'pipe', 'pipe']
+});
+
+let chromeProc = null;
+let cdp = null;
+
+try {
+  // 1. Start isolated S-Planner server
+  const baseUrl = await new Promise((resolve, reject) => {
+    const to = setTimeout(() => reject(new Error('server.js boot timeout')), 6000);
+    let out = '';
+    srvProc.stdout.on('data', (chunk) => {
+      out += chunk.toString();
+      const m = out.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+      if (m) { clearTimeout(to); resolve(m[1]); }
+    });
+    srvProc.on('exit', (code) => reject(new Error(`server.js exited prematurely (${code})`)));
+  });
+
+  // 2. Launch headless Google Chrome with CDP
+  chromeProc = spawn(CHROME_BIN, [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    `--user-data-dir=${tmpChromeDir}`,
+    'about:blank'
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const wsBrowserUrl = await new Promise((resolve, reject) => {
+    const to = setTimeout(() => reject(new Error('Chrome DevTools timeout')), 10000);
+    let buf = '';
+    const onData = (chunk) => {
+      buf += chunk.toString();
+      const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (m) { clearTimeout(to); resolve(m[1]); }
+    };
+    chromeProc.stderr.on('data', onData);
+    chromeProc.stdout.on('data', onData);
+    chromeProc.on('exit', (code) => reject(new Error(`Chrome exited prematurely (${code})`)));
+  });
+
+  const devOrigin = wsBrowserUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '');
+  const targets = await (await fetch(`${devOrigin}/json/list`)).json();
+  const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+  assert.ok(pageTarget?.webSocketDebuggerUrl, 'Missing CDP page target');
+
+  cdp = new CdpClient(pageTarget.webSocketDebuggerUrl);
+  await cdp.connect();
+  await cdp.send('Runtime.enable');
+  await cdp.send('Page.enable');
+  await cdp.send('Log.enable');
+  await cdp.send('Network.enable');
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  const httpErrors = [];
+
+  cdp.on('Runtime.exceptionThrown', (p) => {
+    pageErrors.push(p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'exception');
+  });
+  cdp.on('Log.entryAdded', (p) => {
+    if (p.entry?.level === 'error') consoleErrors.push(`${p.entry.source}: ${p.entry.text} (${p.entry.url || ''})`);
+  });
+  cdp.on('Network.responseReceived', (p) => {
+    if (p.response?.status >= 400 && !p.response.url.includes('favicon')) {
+      httpErrors.push(`${p.response.status} ${p.response.url}`);
+    }
+  });
+
+  // 3. Desktop 1280x800 Full Student Utility Suite
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 800, deviceScaleFactor: 1, mobile: false
+  });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/?u=${Date.now()}` });
+  await waitFor(() => cdp.evalJs('Boolean(window.__spBooted && document.getElementById("view-root")?.children.length > 0)'));
+
+  // Walk through Step -1 Identity Gateway -> Step 0 Language Gateway -> Skip Quest -> #home Launchpad
+  const hasIdGw = await cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))');
+  if (hasIdGw) {
+    await cdp.evalJs(`(() => {
+      const inp = document.querySelector('[data-testid="identity-name-input"]');
+      if (inp) inp.value = 'Sam';
+      document.querySelector('[data-testid="identity-submit-btn"]')?.click();
+    })()`);
+    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=lang-opt-en]"))'));
+    await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.click()');
+    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=onboarding-skip]"))'));
+    await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
+  }
+
+  // Navigate to #home Claude/Notion Launchpad & verify greeting + Tab ghost fill + submit
+  await cdp.evalJs('location.hash = "#home"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-greeting]")?.textContent?.includes("Sam"))'));
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="omnibar-input"]');
+    if (!inp) return;
+    inp.focus();
+    inp.value = 'note: Launchpad Optics Note';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-testid="omnibar-submit"]')?.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 100));
+
+  // Navigate to #today and verify Study Valley is NOT embedded inside #today
+  await cdp.evalJs('location.hash = "#today"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".hero-now"))'));
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]"))'), false, '#today must not embed Study Valley strip');
+
+  const bootSnap = await cdp.evalJs(`(async () => {
+    await document.fonts.ready;
+    const card = document.querySelector('.card');
+    const cardCs = card ? getComputedStyle(card) : null;
+    const snowCv = document.getElementById('pixel-snow-canvas');
+    const snowCs = snowCv ? getComputedStyle(snowCv) : null;
+    const snowBox = snowCv ? snowCv.getBoundingClientRect() : null;
+    return {
+      build: window.APP_BUILD,
+      ver: window.APP_VERSION || '',
+      hasObj: document.body.textContent.includes('[object Object]'),
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth,
+      surface: document.documentElement.getAttribute('data-surface') || '',
+      theme: document.documentElement.getAttribute('data-theme') || '',
+      pixel: document.documentElement.getAttribute('data-pixel') || '',
+      accent: document.documentElement.getAttribute('data-accent') || '',
+      density: document.documentElement.getAttribute('data-density') || '',
+      seasonal: document.documentElement.getAttribute('data-seasonal') || '',
+      snow: document.documentElement.getAttribute('data-snow') || '',
+      snowCanvasOk: Boolean(snowCv && snowCs?.pointerEvents === 'none' && snowBox && snowBox.width > 0 && snowBox.height > 0),
+      hasOptSvg: Boolean(document.getElementById('neo-optical-svg')),
+      cardRadius: cardCs ? cardCs.borderRadius : '',
+      cardBackdrop: cardCs ? cardCs.backdropFilter : '',
+      pixelFontLoaded: document.fonts.check('16px "Pixelify Sans"')
+    };
+  })()`);
+
+  assert.equal(bootSnap.build, expectedBuild, `APP_BUILD mismatch: ${bootSnap.build} vs ${expectedBuild}`);
+  assert.equal(bootSnap.hasObj, false, 'Found [object Object] on Today view');
+  assert.ok(bootSnap.sw <= bootSnap.iw, `Desktop horizontal overflow: ${bootSnap.sw} > ${bootSnap.iw}`);
+
+  // Pixel Christmas Edition invariants
+  assert.equal(bootSnap.surface, 'pixel', 'Pixel Christmas default surface must be pixel');
+  assert.equal(bootSnap.theme, 'dark', 'Pixel Christmas default theme must be dark');
+  assert.equal(bootSnap.pixel, 'hearth', 'Pixel Christmas default pixel style must be hearth');
+  assert.equal(bootSnap.accent, 'amber', 'Pixel Christmas default accent must be amber');
+  assert.equal(bootSnap.density, 'compact', 'Pixel Christmas default density must be compact');
+  assert.equal(bootSnap.seasonal, '1', 'Pixel Christmas Seasonal Touch must default ON (1)');
+  assert.equal(bootSnap.snow, '1', 'Pixel Snow must default ON (1)');
+  assert.equal(bootSnap.snowCanvasOk, true, '#pixel-snow-canvas must render with pointer-events: none');
+
+  assert.equal(bootSnap.hasOptSvg, false, 'Must NOT contain #neo-optical-svg');
+  assert.equal(bootSnap.cardRadius, '0px', 'Pixel Christmas .card borderRadius must be 0px');
+  assert.equal(bootSnap.cardBackdrop, 'none', 'Pixel Christmas .card backdropFilter must be none');
+  assert.equal(bootSnap.pixelFontLoaded, true, 'Pixelify Sans font must be loaded');
+
+  const seasonalSnap = await cdp.evalJs(`(() => {
+    const boxOk = (el) => {
+      const r = el?.getBoundingClientRect();
+      return Boolean(r && r.width > 0 && r.height > 0);
+    };
+    const brandSvg = document.querySelector('[data-testid="brand-book-quill"] svg');
+    const brandBox = brandSvg?.getBoundingClientRect();
+    const hat = document.querySelector('.seasonal-hat svg') || document.querySelector('.seasonal-hat');
+    const holly = document.querySelector('.seasonal-holly svg') || document.querySelector('.seasonal-holly');
+    const tree = document.querySelector('[data-testid="pixel-tree"]');
+    const treeSvg = tree?.querySelector('svg') || tree;
+    const santa = document.querySelector('[data-testid="pixel-santa"]');
+    const santaSvg = santa?.querySelector('svg') || santa;
+    return {
+      brandOk: Boolean(brandBox && brandBox.width >= 30 && brandBox.height >= 30),
+      hatOk: boxOk(hat),
+      hollyOk: boxOk(holly),
+      treeOk: boxOk(treeSvg),
+      santaOk: boxOk(santaSvg),
+      stateBefore: santa?.getAttribute('data-state') || ''
+    };
+  })()`);
+  assert.equal(seasonalSnap.brandOk, true, 'Brand Book & Quill SVG must render >= 30px');
+  assert.equal(seasonalSnap.hatOk, true, 'Pixel Santa hat SVG must be visible');
+  assert.equal(seasonalSnap.hollyOk, true, 'Pixel Holly SVG must be visible');
+  assert.equal(seasonalSnap.treeOk, true, 'Pixel Tree SVG must be visible');
+  assert.equal(seasonalSnap.santaOk, true, 'Pixel Santa companion SVG must be visible');
+  assert.equal(seasonalSnap.stateBefore, 'idle', 'Pixel Santa initial state must be idle');
+  await cdp.evalJs('document.querySelector("[data-testid=pixel-santa]")?.click()');
+  const stateReact = await cdp.evalJs('document.querySelector("[data-testid=pixel-santa]")?.getAttribute("data-state")');
+  assert.equal(stateReact, 'react', 'Clicking Pixel Santa must trigger stepped reaction');
+
+  // Topbar 1-click Pixel Snow toggle check
+  await cdp.evalJs('document.querySelector("[data-testid=snow-toggle-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-snow") === "0" && getComputedStyle(document.getElementById("pixel-snow-canvas")).display === "none"'));
+  await cdp.evalJs('document.querySelector("[data-testid=snow-toggle-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-snow") === "1" && getComputedStyle(document.getElementById("pixel-snow-canvas")).display !== "none"'));
+
+  // Topbar Pixel Alarm & Study Bell panel + Ringing Popup preview check
+  await cdp.evalJs('document.querySelector("[data-testid=alarm-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=alarm-panel]"))'));
+  const alarmPanelOk = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=alarm-panel]").closest(".dlg")).borderRadius === "0px"');
+  assert.equal(alarmPanelOk, true, 'Pixel Alarm panel dialog must maintain 0px crisp pixel corners');
+  await cdp.evalJs('document.querySelector("[data-testid=alarm-test-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=alarm-ring-popup]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=alarm-stop-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=alarm-ring-popup]")'));
+  await cdp.evalJs('document.querySelector(".dlg__foot button")?.click()');
+  await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=alarm-panel]")'));
+
+  // WorkBuddy Edition invariants
+  if (/-WB$/.test(bootSnap.ver)) {
+    const wbOk = await cdp.evalJs('Boolean(window.SYNC?.RELAY_QUERY?.["https://splanner-lumen.apps.workbuddy.host"] && Array.isArray(window.SYNC?.KNOWN_RELAYS) && window.SYNC.KNOWN_RELAYS.length > 0)');
+    assert.equal(wbOk, true, 'WorkBuddy build missing SYNC.RELAY_QUERY / KNOWN_RELAYS');
+  }
+
+  // 3a. Quick-Capture -> Persistence Across Reload -> Focus Dock -> Completion
+  await cdp.evalJs('location.hash = "#tasks"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('.quickcap input');
+    inp.value = 'Calc review tmw 30m !! #exam';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('.quickcap .btn--primary')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelectorAll(".taskrow").length >= 1 && document.body.textContent.includes("Calc review")'));
+
+  // Verify keyed identity preservation when adding a second task via Quick-Capture
+  await cdp.evalJs(`(() => {
+    window.__firstRow = document.querySelector('.taskrow');
+    const inp = document.querySelector('.quickcap input');
+    inp.value = 'Second Keyed Check';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('.quickcap .btn--primary')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelectorAll(".taskrow").length >= 2'));
+  const keptIdentity = await cdp.evalJs('Array.from(document.querySelectorAll(".taskrow")).includes(window.__firstRow)');
+  assert.equal(keptIdentity, true, 'patchKeyedList must preserve untouched taskrow DOM identity');
+
+  // Wait past Store's 220ms scheduleSave debounce before full reload
+  await new Promise((r) => setTimeout(r, 350));
+  // Verify persistence across full page reload
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await waitFor(() => cdp.evalJs('Boolean(window.__spBooted && document.body.textContent.includes("Calc review"))'));
+
+  // Launch Focus Dock on task & verify fixed centered positioning across 1280x800 + unmaximized 960x680
+  await cdp.evalJs(`(() => {
+    const btn = Array.from(document.querySelectorAll('.taskrow button')).find((b) => /Focus|专注/i.test(b.textContent || ''));
+    btn?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".focusdock"))'));
+
+  const checkMacLayout = async (label, vpWidth) => {
+    const m = await cdp.evalJs(`(() => {
+      const dock = document.querySelector('.focusdock');
+      const sb = document.getElementById('sidebar');
+      const dr = dock.getBoundingClientRect();
+      const sr = sb.getBoundingClientRect();
+      const study = document.querySelector('.navitem[data-view="study"]')?.getBoundingClientRect();
+      const settings = document.querySelector('.navitem[data-view="settings"]')?.getBoundingClientRect();
+      return {
+        dockPos: getComputedStyle(dock).position,
+        dockLeft: dr.left,
+        dockRight: dr.right,
+        dockBottom: dr.bottom,
+        sbRight: sr.right,
+        iw: window.innerWidth,
+        ih: window.innerHeight,
+        sw: document.documentElement.scrollWidth,
+        menuDisp: getComputedStyle(document.getElementById('sidebar-toggle')).display,
+        closeDisp: getComputedStyle(document.querySelector('.sidebar__close')).display,
+        gapStudySettings: study && settings ? Math.round(settings.top - study.bottom) : 999
+      };
+    })()`);
+    assert.equal(m.menuDisp, 'none', `${label}: desktop hamburger must stay hidden`);
+    assert.equal(m.closeDisp, 'none', `${label}: desktop sidebar close must stay hidden`);
+    assert.ok(m.gapStudySettings < 48, `${label}: Settings gap below Study too large (${m.gapStudySettings}px)`);
+    assert.equal(m.dockPos, 'fixed', `${label}: .focusdock must stay position:fixed`);
+    assert.ok(m.dockLeft >= m.sbRight - 1, `${label}: .focusdock overlaps sidebar (${m.dockLeft} < ${m.sbRight})`);
+    assert.ok(m.dockRight <= m.iw && m.dockBottom <= m.ih, `${label}: .focusdock clipped outside ${m.iw}x${m.ih}`);
+    const dockMid = (m.dockLeft + m.dockRight) / 2;
+    const mainMid = (m.sbRight + m.iw) / 2;
+    assert.ok(Math.abs(dockMid - mainMid) < 20, `${label}: .focusdock off-center (${dockMid} vs ${mainMid})`);
+    assert.ok(m.sw <= m.iw, `${label}: horizontal overflow at ${vpWidth}`);
+  };
+
+  await checkMacLayout('Desktop 1280x800', 1280);
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 960, height: 680, deviceScaleFactor: 2, mobile: false
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  await checkMacLayout('MacBook Unmaximized 960x680', 960);
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 800, deviceScaleFactor: 1, mobile: false
+  });
+
+  // Check completion toggle
+  await cdp.evalJs('document.querySelector(".taskrow__check")?.click()');
+  await new Promise((r) => setTimeout(r, 100));
+
+  // 3b. Timetable view
+  await cdp.evalJs('location.hash = "#timetable"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table"))'));
+  assert.equal(await cdp.evalJs('document.body.textContent.includes("tt_err_rolled_back")'), false);
+
+  // 3c. Notes Village Framing Check (must fit cleanly beside topbar/sidebar without occlusion!)
+  await cdp.evalJs('localStorage.setItem("sp_notes_mode", "galaxy"); location.hash = "#notes";');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("#folio-host")?.shadowRoot?.querySelector("iframe.galaxy-frame")?.contentWindow?.__galaxyBooted)'), 10000);
+  const frameBounds = await cdp.evalJs(`(() => {
+    const fr = document.querySelector('#folio-host').shadowRoot.querySelector('iframe.galaxy-frame').getBoundingClientRect();
+    const sb = document.getElementById('sidebar').getBoundingClientRect();
+    const tb = document.getElementById('topbar').getBoundingClientRect();
+    return { fLeft: Math.round(fr.left), fTop: Math.round(fr.top), fW: Math.round(fr.width), fH: Math.round(fr.height), sbRight: Math.round(sb.right), tbBottom: Math.round(tb.bottom) };
+  })()`);
+  assert.ok(frameBounds.fLeft >= frameBounds.sbRight - 1, `Embedded village iframe (${frameBounds.fLeft}) overlaps sidebar (${frameBounds.sbRight})`);
+  assert.ok(frameBounds.fTop >= frameBounds.tbBottom - 1, `Embedded village iframe (${frameBounds.fTop}) overlaps topbar (${frameBounds.tbBottom})`);
+
+  // 3d. Dedicated Top-Level #valley Route Check
+  await cdp.evalJs('location.hash = "#valley"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]") && document.querySelector("[data-testid=valley-open-village-btn]"))'));
+
+  // 3d. Study Lazy Chunk + SHSID GPA + SciCalc + Formula Reference
+  await cdp.evalJs('location.hash = "#study/math"');
+  await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.querySelector(".calc-keys"))'), 10000);
+  const sciOk = await cdp.evalJs('Boolean(window.SCICALC && Math.abs(window.SCICALC.tryEvaluate("2+3*4").value - 14) < 1e-9)');
+  assert.equal(sciOk, true, 'Scientific Calculator engine must evaluate 2+3*4 === 14');
+
+  await cdp.evalJs('location.hash = "#study/records"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".gpa-slot"))'), 8000);
+
+  await cdp.evalJs('location.hash = "#study/utilities"');
+  await waitFor(() => cdp.evalJs('Boolean(document.body.textContent.includes("Formula"))'), 8000);
+  await cdp.evalJs(`(() => {
+    const btns = Array.from(document.querySelectorAll('.studio-card, .modrow__head, button'));
+    btns.find((b) => /Formula/i.test(b.textContent || ''))?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelectorAll(".math-frac").length > 0'), 8000);
+
+  // 3e. Settings + Pixel Christmas Style Switching + Seasonal Toggle
+  await cdp.evalJs('location.hash = "#settings"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]"))'));
+  for (const [label, styleId] of [
+    ['Evergreen', 'pine'],
+    ['Gingerbread', 'ginger'],
+    ['Frostbite', 'frost'],
+    ['Hearth', 'hearth']
+  ]) {
+    await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="pixel-style-seg"] .seg__btn')).find((b) => b.textContent.trim().includes(${JSON.stringify(label)}))?.click()`);
+    await waitFor(() => cdp.evalJs(`document.documentElement.getAttribute("data-pixel") === ${JSON.stringify(styleId)}`));
+  }
+
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="seasonal-toggle"] .seg__btn')).find((b) => b.textContent.trim() === 'Off')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-seasonal") === "0" && (!document.querySelector("[data-testid=seasonal-stage]") || getComputedStyle(document.querySelector("[data-testid=seasonal-stage]")).display === "none")'));
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="seasonal-toggle"] .seg__btn')).find((b) => b.textContent.trim() === 'On')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-seasonal") === "1" && Boolean(document.querySelector("[data-testid=pixel-santa]"))'));
+
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="snow-toggle"] .seg__btn')).find((b) => b.textContent.trim() === 'Off')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-snow") === "0" && getComputedStyle(document.getElementById("pixel-snow-canvas")).display === "none"'));
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="snow-toggle"] .seg__btn')).find((b) => b.textContent.trim() === 'On')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-snow") === "1" && getComputedStyle(document.getElementById("pixel-snow-canvas")).display !== "none"'));
+
+  // 4. Mobile 390x844 Check
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 844, deviceScaleFactor: 2, mobile: true
+  });
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await waitFor(() => cdp.evalJs('Boolean(window.__spBooted)'));
+  for (const h of ['#home', '#today', '#tasks', '#timetable', '#notes', '#valley', '#settings']) {
+    await cdp.evalJs(`location.hash = ${JSON.stringify(h)}`);
+    await new Promise((r) => setTimeout(r, 120));
+    const mob = await cdp.evalJs('({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, tbH: document.getElementById("tabbar").getBoundingClientRect().height, tabVisible: getComputedStyle(document.getElementById("tabbar")).display !== "none" })');
+    assert.ok(mob.sw <= mob.iw, `Mobile overflow on ${h}: ${mob.sw} > ${mob.iw}`);
+    assert.equal(mob.tabVisible, true, `Mobile tabbar hidden on ${h}`);
+    assert.ok(mob.tbH <= 76, `Mobile tabbar wrapped to multi-row (${mob.tbH}px) on ${h}`);
+  }
+
+  assert.equal(pageErrors.length, 0, `Uncaught Chrome exceptions: ${pageErrors.join('; ')}`);
+  assert.equal(consoleErrors.length, 0, `Chrome console errors: ${consoleErrors.join('; ')}`);
+  assert.equal(httpErrors.length, 0, `HTTP >=400 errors: ${httpErrors.join('; ')}`);
+
+  console.log(`PASS: Chrome CDP E2E verified Desktop (1280x800, 960x680) & Mobile (390x844) Pixel Christmas UI on build ${expectedBuild} (Quick-Capture+Reload+Focus, Keyed DOM, Timetable, Notes, SciCalc+GPA+Formulas, Settings).`);
+} finally {
+  if (cdp) cdp.close();
+  if (chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null) {
+    chromeProc.kill('SIGTERM');
+    await new Promise((r) => chromeProc.once('exit', r));
+  }
+  if (srvProc.exitCode === null && srvProc.signalCode === null) {
+    srvProc.kill('SIGTERM');
+    await new Promise((r) => srvProc.once('exit', r));
+  }
+  fs.rmSync(tmpDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  fs.rmSync(tmpChromeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+}

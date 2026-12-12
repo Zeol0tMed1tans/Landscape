@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>S-Planner · Pixel Christmas</title>
+<meta name="theme-color" content="#15100e">
+<link rel="manifest" href="manifest.webmanifest?v=2026-12-12.254-xmas">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2026-12-12.254-xmas">
+<link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=2026-12-12.254-xmas">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2026-12-12.254-xmas">
+<link rel="preload" href="dist/core.js?v=2026-12-12.254-xmas" as="script">
+<link rel="stylesheet" href="dist/v10.css?v=2026-12-12.254-xmas">
+<style>
+  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#15100e;color:#eef0f4;z-index:9999;font-family:"Pixelify Sans","Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
+  html[data-theme="oled"] #boot{background:#000;color:#f3f3ef}
+  html[data-theme="light"] #boot{background:#f6efe4;color:#16181d}
+  #boot.is-gone{opacity:0;pointer-events:none}
+</style>
+<script>
+try{
+  var _t=localStorage.getItem('sp.theme')||'dark';
+  var _eff=(_t==='light'||_t==='dark'||_t==='oled')?_t:(matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  document.documentElement.setAttribute('data-theme',_eff);
+  var _a=localStorage.getItem('sp.v10.accent')||'amber'; document.documentElement.setAttribute('data-accent',_a);
+  var _d=localStorage.getItem('sp.v10.density')||'compact'; document.documentElement.setAttribute('data-density',_d);
+  document.documentElement.setAttribute('data-surface','pixel');
+  var _p=localStorage.getItem('sp.v10.pixel')||'hearth'; document.documentElement.setAttribute('data-pixel',_p);
+  var _s=localStorage.getItem('sp.v10.seasonal'); document.documentElement.setAttribute('data-seasonal',_s==='0'?'0':'1');
+  var _sn=localStorage.getItem('sp.v10.snow'); document.documentElement.setAttribute('data-snow',_sn==='0'?'0':'1');
+}catch(e){}
+</script>
+</head>
+<body>
+<div id="boot">
+  <strong>S-Planner · Pixel Xmas</strong>
+  <span style="font-size:12px;opacity:.65">Noema Pixel Christmas · V10.1.10-XMAS</span>
+</div>
+<div id="app" class="app">
+  <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>
+  <header id="topbar" class="topbar"></header>
+  <main id="view-root" class="main" role="main"></main>
+  <nav id="tabbar" class="tabbar" aria-label="Primary"></nav>
+</div>
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
+<script src="dist/core.js?v=2026-12-12.254-xmas" defer></script>
+<script>
+(function(){
+  var boot=document.getElementById('boot');
+  window.__hideBoot=function(){if(!boot)return;boot.classList.add('is-gone');setTimeout(function(){if(boot&&boot.parentNode)boot.parentNode.removeChild(boot);},160);};
+  setTimeout(function(){if(!window.__spBooted&&window.__hideBoot)window.__hideBoot();},8000);
+})();
+</script>
+</body>
+</html>

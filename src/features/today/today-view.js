@@ -1,0 +1,461 @@
+/**
+ * @fileoverview Today Command Center — Default V10 Home View.
+ * Grounded in Zeigarnik Effect, Implementation Intentions, and Self-Compassion:
+ * Now/Up Next Class Card + Effort Budget Bar + 1-Tap Overdue Forgiveness +
+ * Tonight's Top 3 + Interactive Week Strip & Month Drawer.
+ */
+import { clear, el, patchKeyedList } from '../../ui/dom.js';
+import { icon } from '../../ui/icons.js';
+import { isZh, t } from '../../core/i18n.js';
+import { getStore, getU } from '../../core/env.js';
+import { computeEffortBudget, rescheduleOverdue } from '../../core/tasks.js';
+import { renderQuickCapture, renderTaskRow } from '../tasks/task-ui.js';
+import { showToast } from '../../ui/toast.js';
+import { openDialog } from '../../ui/dialog.js';
+import { getNextUpcomingAlarm } from '../../core/alarms.js';
+import { openAlarmPanel } from '../../ui/alarm-ui.js';
+import { createPixelIcon } from '../../ui/pixel-icons.js';
+import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
+
+let selectedDay = '';
+let showMonth = false;
+let monthCursor = '';
+let lastTodayKey = '';
+
+export function resetTodayState() {
+  selectedDay = '';
+  showMonth = false;
+  monthCursor = '';
+  lastTodayKey = '';
+}
+
+function parseHmMin(hhmm) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return NaN;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function buildNowCard(today) {
+  const store = getStore();
+  const cur = store.currentPeriod?.();
+  const nxt = store.nextPeriod?.();
+  const lessons = store.lessonsFor?.(today) || [];
+  const nowM = Math.floor(new Date().getHours() * 60 + new Date().getMinutes());
+
+  const card = el('div', 'hero-now');
+  if (cur?.entry) {
+    const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
+    const endMin = parseHmMin(cur.end || cur.period?.end);
+    const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('now_eyebrow') }));
+    card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
+    card.appendChild(el('div', {
+      className: 'hero-now__meta',
+      text: t('ends_in', { m: rem, room: cur.room || cur.entry.room || '—' })
+    }));
+  } else if (nxt?.entry) {
+    const subj = store.subjectName(nxt.subjectId || nxt.entry.subjectId) || nxt.entry.subjectName || '';
+    const startMin = parseHmMin(nxt.start || nxt.period?.start);
+    const wait = Number.isFinite(startMin) ? Math.max(1, startMin - nowM) : 1;
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('up_next_eyebrow') }));
+    card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
+    card.appendChild(el('div', {
+      className: 'hero-now__meta',
+      text: t('starts_in', { m: wait, room: nxt.room || nxt.entry.room || '—' })
+    }));
+  } else {
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: lessons.length ? t('today') : t('no_classes_today') }));
+    card.appendChild(el('div', { className: 'hero-now__title', text: t('after_school_title') }));
+    card.appendChild(el('div', { className: 'hero-now__meta', text: t('after_school_sub') }));
+  }
+  const nextBell = getNextUpcomingAlarm();
+  if (nextBell) {
+    card.appendChild(el('button', {
+      type: 'button',
+      className: 'chip alarm-today-pill',
+      'data-testid': 'today-next-bell',
+      onClick: () => openAlarmPanel()
+    }, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
+  }
+  return card;
+}
+
+function buildBudgetCard(budget, onRefresh) {
+  const store = getStore();
+  const u = getU();
+  const pct = Math.min(100, Math.round(budget.ratio * 100));
+  const fillCls = budget.status === 'heavy' ? 'progress__fill is-over'
+    : budget.status === 'steady' ? 'progress__fill is-warn' : 'progress__fill';
+
+  const caps = [60, 90, 120, 180].map((m) => el('button', {
+    type: 'button',
+    className: `chip${budget.capMins === m ? ' is-active' : ''}`,
+    text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
+    onClick: () => {
+      store.setSettings({ dailyCapMins: m });
+      onRefresh();
+    }
+  }));
+
+  return el('div', 'card card--pad budget-card',
+    el('div', 'budget-card__row',
+      el('strong', { text: t('budget_title') }),
+      el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
+    ),
+    el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
+    el('div', 'budget-card__row',
+      el('span', { className: 'cmdk__meta', text: t(`budget_${budget.status}`) }),
+      el('div', 'chips', ...caps)
+    ),
+    el('div', 'row row--between',
+      el('span', { className: 'cmdk__meta', text: t('digest_title') }),
+      el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
+    )
+  );
+}
+
+function buildForgivenessBanner(overdueCount, onRefresh) {
+  const store = getStore();
+  const u = getU();
+  const today = u.today();
+  const tomorrow = u.addDays(today, 1);
+
+  const move = (targetDay) => {
+    const res = rescheduleOverdue(targetDay, { store, u });
+    onRefresh();
+    if (res.count > 0) {
+      notifyStudyValleyEvent('forgiven');
+      showToast(t('forgive_moved', { n: res.count }), 'ok', {
+        label: t('undo'),
+        onClick: () => {
+          res.undo();
+          onRefresh();
+        }
+      });
+    }
+  };
+
+  return el('div', 'card card--pad forgiveness-card stack',
+    el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
+    el('p', { className: 'cmdk__meta', text: t('forgive_sub') }),
+    el('div', 'row row--wrap',
+      el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('forgive_tonight'), onClick: () => move(today) }),
+      el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
+    )
+  );
+}
+
+function openEventDialog(dayKey, onSaved, existingEv = null) {
+  const store = getStore();
+  const isNew = !existingEv;
+  const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existingEv?.title || '' });
+  const dateInp = el('input', { type: 'date', className: 'input', value: existingEv?.date || dayKey });
+  const timeInp = el('input', { type: 'time', className: 'input', value: existingEv?.time || '16:00' });
+  const repSel = el('select', 'select',
+    el('option', { value: 'none', text: t('repeat_none') }),
+    el('option', { value: 'daily', text: t('repeat_daily') }),
+    el('option', { value: 'weekly', text: t('repeat_weekly') }),
+    el('option', { value: 'monthly', text: t('repeat_monthly') })
+  );
+  repSel.value = existingEv?.repeat || 'none';
+
+  const actions = [];
+  if (!isNew) {
+    actions.push({
+      label: t('delete'),
+      kind: 'danger',
+      apart: true,
+      onClick: () => {
+        store.remove('events', existingEv.id);
+        showToast(t('toast_deleted'), 'ok');
+        onSaved();
+      }
+    });
+  }
+  actions.push({ label: t('cancel') });
+  actions.push({
+    label: t('save'),
+    kind: 'primary',
+    submit: true,
+    onClick: () => {
+      if (!titleInp.value.trim()) {
+        showToast(t('task_title_req'), 'warn');
+        return false;
+      }
+      const patch = {
+        title: titleInp.value.trim(),
+        date: dateInp.value || dayKey,
+        time: timeInp.value || '',
+        repeat: repSel.value || 'none'
+      };
+      if (isNew) {
+        store.add('events', { ...patch, createdAt: new Date().toISOString() });
+      } else {
+        store.patch('events', existingEv.id, patch);
+      }
+      showToast(t('toast_saved'), 'ok');
+      onSaved();
+      return true;
+    }
+  });
+
+  openDialog({
+    title: isNew ? t('add_event') : t('event_edit'),
+    size: 'sm',
+    body: el('div', 'formgrid',
+      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
+      el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dateInp),
+      el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '时间' : 'Time' }), timeInp),
+      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('event_repeat') }), repSel)
+    ),
+    actions
+  });
+}
+
+/**
+ * Render the Today Command Center view.
+ * @param {{ scope: any, navigate: (view: string, sub?: string) => void }} ctx
+ */
+export function renderTodayView(ctx) {
+  const store = getStore();
+  const u = getU();
+  const today = u.today();
+  if (lastTodayKey && lastTodayKey !== today) {
+    selectedDay = today;
+    monthCursor = today;
+  }
+  lastTodayKey = today;
+  if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
+  if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
+
+  const root = el('div', 'stack');
+  const topBody = el('div', 'tasklist');
+  const seeAllBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--soft',
+    onClick: () => ctx.navigate('tasks', 'list')
+  });
+  const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
+    el('div', 'card__head',
+      el('div', 'card__title', icon('today', 17), el('span', { text: t('top3_title') })),
+      seeAllBtn
+    ),
+    topBody
+  );
+  const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+
+  const rerender = () => {
+    clear(root);
+    root.appendChild(buildContent());
+  };
+
+  function buildContent() {
+    const budget = computeEffortBudget(today, undefined, { store, u });
+    const frag = document.createDocumentFragment();
+
+    // Top 2-column command grid: Now Card + Effort Budget
+    frag.appendChild(el('div', 'today-grid',
+      buildNowCard(today),
+      buildBudgetCard(budget, rerender)
+    ));
+
+    // Inline Quick-Capture
+    frag.appendChild(renderQuickCapture({
+      onCreated: (added, flyMeta) => {
+        rerender();
+        if (flyMeta?.taskKey && flyMeta?.srcRect) {
+          const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
+          if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
+        }
+      }
+    }));
+
+    // 1-Tap Forgiveness Triage if overdue items exist
+    if (budget.overdueCount > 0) {
+      frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender));
+    }
+
+    // Tonight's Top 3 Queue (persistent container + keyed reconciliation keeps untouched task rows stable)
+    const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
+    seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
+    if (!budget.topQueue.length) {
+      patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
+      topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
+    } else {
+      patchKeyedList(
+        topBody,
+        budget.topQueue,
+        (tk) => `${tk.kind}:${tk.id}`,
+        (tk) => {
+          const r = renderTaskRow(tk, { onMutate: rerender });
+          r.setAttribute('data-sig', topSig(tk));
+          return r;
+        },
+        (existingRow, tk) => {
+          const ns = topSig(tk);
+          if (existingRow.getAttribute?.('data-sig') === ns) return existingRow;
+          const r = renderTaskRow(tk, { onMutate: rerender });
+          r.setAttribute('data-sig', ns);
+          return r;
+        }
+      );
+    }
+    frag.appendChild(topCard);
+
+    // 7-Day Week Strip + Expandable Month Calendar Drawer
+    const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
+    const weekDays = [];
+    const todosForDay = (dk) => (typeof store.todosFor === 'function'
+      ? store.todosFor(dk)
+      : store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
+
+    for (let i = 0; i < 7; i++) {
+      const k = u.addDays(weekStart, i);
+      const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
+      const hasEv = store.eventsFor(k).length > 0;
+      const dt = u.fromKey(k);
+      weekDays.push(el('button', {
+        type: 'button',
+        className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
+        onClick: () => {
+          selectedDay = k;
+          monthCursor = k;
+          rerender();
+        }
+      },
+      el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
+      el('span', { className: 'weekstrip__num', text: String(dt.getDate()) }),
+      el('span', 'weekstrip__dots',
+        hasTask ? el('span', 'weekstrip__dot') : null,
+        hasEv ? el('span', 'weekstrip__dot') : null
+      )));
+    }
+
+    const dayDetail = el('div', 'stack');
+    const dayLessons = store.lessonsFor(selectedDay);
+    const dayHw = store.homeworkFor(selectedDay);
+    const dayTodos = todosForDay(selectedDay);
+    const dayEvents = store.eventsFor(selectedDay);
+
+    if (dayLessons.length) {
+      dayDetail.appendChild(el('div', 'chips chips--scroll',
+        ...dayLessons.map((l) => {
+          const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
+          return el('span', {
+            className: 'chip',
+            text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim()
+          });
+        })
+      ));
+    }
+    for (const ev of dayEvents) {
+      dayDetail.appendChild(el('div', 'kv-row',
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
+          onClick: () => openEventDialog(selectedDay, rerender, ev)
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          text: t('delete'),
+          onClick: () => {
+            store.remove('events', ev.id);
+            rerender();
+          }
+        })
+      ));
+    }
+    for (const h of dayHw) {
+      dayDetail.appendChild(el('div', 'kv-row',
+        el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }),
+        el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })
+      ));
+    }
+    for (const td of dayTodos) {
+      dayDetail.appendChild(el('div', 'kv-row',
+        el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }),
+        el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })
+      ));
+    }
+    if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
+      dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+    }
+
+    const calBody = el('div', 'card__body',
+      el('div', 'weekstrip', ...weekDays),
+      dayDetail
+    );
+
+    if (showMonth) {
+      const mDate = u.fromKey(monthCursor);
+      const yr = mDate.getFullYear();
+      const mo = mDate.getMonth();
+      const monFirst = store.settings().weekStartMonday !== false;
+      const keys = u.monthMatrix(yr, mo, monFirst).flat();
+      const navRow = el('div', 'row row--between',
+        el('button', {
+          type: 'button',
+          className: 'iconbtn iconbtn--bordered',
+          'aria-label': t('prev_month'),
+          onClick: () => { monthCursor = u.toKey(new Date(yr, mo - 1, 1)); rerender(); }
+        }, icon('chevronLeft', 16)),
+        el('strong', { text: u.monthName(yr, mo, isZh() ? 'zh' : 'en') }),
+        el('button', {
+          type: 'button',
+          className: 'iconbtn iconbtn--bordered',
+          'aria-label': t('next_month'),
+          onClick: () => { monthCursor = u.toKey(new Date(yr, mo + 1, 1)); rerender(); }
+        }, icon('chevronRight', 16))
+      );
+      const grid = el('div', 'monthgrid',
+        ...keys.slice(0, 7).map((k) => el('div', {
+          className: 'monthgrid__hdr',
+          text: u.weekdayShort(k, isZh() ? 'zh' : 'en')
+        })),
+        ...keys.map((key) => {
+          const dt = u.fromKey(key);
+          const inMonth = dt.getMonth() === mo;
+          const hasTask = store.homeworkFor(key).length > 0 || todosForDay(key).length > 0;
+          const hasEv = store.eventsFor(key).length > 0;
+          return el('button', {
+            type: 'button',
+            className: `monthgrid__cell${inMonth ? '' : ' is-out'}${key === selectedDay ? ' is-selected' : ''}`,
+            onClick: () => { selectedDay = key; rerender(); }
+          },
+          el('strong', { text: String(dt.getDate()) }),
+          (hasTask || hasEv) ? el('span', 'weekstrip__dots', hasTask ? el('span', 'weekstrip__dot') : null, hasEv ? el('span', 'weekstrip__dot') : null) : null);
+        })
+      );
+      calBody.appendChild(navRow);
+      calBody.appendChild(grid);
+    }
+
+    frag.appendChild(el('div', 'card',
+      el('div', 'card__head',
+        el('div', 'card__title', icon('calendar', 17), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+        el('div', 'row',
+          el('button', {
+            type: 'button',
+            className: 'btn btn--xs',
+            text: t('add_event'),
+            onClick: () => openEventDialog(selectedDay, rerender)
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--xs btn--soft',
+            text: showMonth ? t('hide_month') : t('month_toggle'),
+            onClick: () => { showMonth = !showMonth; rerender(); }
+          })
+        )
+      ),
+      calBody
+    ));
+
+    return frag;
+  }
+
+  rerender();
+  return root;
+}

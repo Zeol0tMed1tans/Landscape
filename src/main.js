@@ -1,0 +1,541 @@
+/**
+ * @fileoverview S-Planner V10.0.0 ("Calm Academic Flow") Core Entry Point.
+ * Zero innerHTML, AbortController per-view lifecycle, collection-scoped sync refresh,
+ * 5-pillar Thumb-Zone IA, and backward compatibility with Store/SYNC/FolioHost/TimetableImport.
+ */
+import { APP_BUILD, APP_VERSION } from './engines/build.js';
+import { clear, el } from './ui/dom.js';
+import { icon } from './ui/icons.js';
+import { initLang, isZh, setLang, t, installLegacyI18nBridge } from './core/i18n.js';
+import { initAudioUnlock } from './core/audio.js';
+import { getFolioHost, getStore, getSync, getU, withRelayUrl } from './core/env.js';
+import { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initThemeWatcher, setSnow, setTheme } from './core/theme.js';
+import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
+import { createPixelIcon } from './ui/pixel-icons.js';
+import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
+import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
+import { scheduleIdlePreload } from './core/loader.js';
+import { showToast } from './ui/toast.js';
+import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
+import { openCommandPalette } from './ui/command-palette.js';
+import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
+import { createTopbarAlarmButton, initAlarmEngine } from './ui/alarm-ui.js';
+import { createPixelBookQuill, createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
+import { computeValleyState } from './core/valley-state.js';
+import { destroyNpcPerches } from './ui/npc-perch.js';
+import { renderHomeView } from './features/home/home-view.js';
+import { renderTodayView, resetTodayState } from './features/today/today-view.js';
+import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
+import { renderTimetableView } from './features/timetable/timetable-view.js';
+import { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } from './features/notes/notes-view.js';
+import { renderValleyShellView } from './features/valley/valley-shell.js';
+import { renderStudyShellView } from './features/study/study-view.js';
+import { renderSettingsView } from './features/settings/settings-view.js';
+
+const NAV_TABS = [
+  ['home', 'home', 'nav_home'],
+  ['today', 'today', 'nav_today'],
+  ['tasks', 'tasks', 'nav_tasks'],
+  ['timetable', 'timetable', 'nav_timetable'],
+  ['notes', 'notes', 'nav_notes'],
+  ['valley', 'valley', 'nav_valley'],
+  ['study', 'study', 'nav_study']
+];
+
+const route = { view: 'home', sub: '' };
+/** @type {ViewScope | null} */
+let activeScope = null;
+let drawerOpen = false;
+let folioStageEl = null;
+
+function installCompatibilityGlobals() {
+  installLegacyI18nBridge();
+
+  // Compatibility Tools stub until dist/study.js loads (needed by transfer.js if loaded later)
+  if (!globalThis.Tools) {
+    const reg = [];
+    globalThis.Tools = {
+      registry: reg,
+      RETIRED: ['ai', 'summarize', 'quizgen', 'notes', 'picker', 'dice', 'budget', 'sleep', 'scratch', 'update'],
+      register: (def) => { if (def && !reg.some((x) => x.id === def.id)) reg.push(def); },
+      byId: (id) => reg.find((x) => x.id === id) || null,
+      label: (o) => (typeof o === 'string' ? o : (isZh() ? o?.zh : o?.en) || '')
+    };
+  }
+
+  globalThis.UI = {
+    dialog: openDialog,
+    closeAll: closeAllDialogs,
+    toast: showToast,
+    icon,
+    isOpen: isDialogOpen,
+    set onDialogsClosed(fn) { setOnDialogsClosed(fn); },
+    el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' })
+  };
+
+  globalThis.Views = {
+    el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' }),
+    card: (title) => el('div', 'card', el('div', 'card__head', el('div', { className: 'card__title', text: title || '' })))
+  };
+
+  globalThis.App = {
+    go: (v, sub) => navigate(v, sub, 'push'),
+    refresh: () => renderCurrentView(),
+    startFocusTask
+  };
+  globalThis.__computeValleyState = () => computeValleyState(getStore(), getFocusState());
+}
+
+function setDrawer(open) {
+  drawerOpen = Boolean(open);
+  const sb = document.getElementById('sidebar');
+  const scrim = document.getElementById('sidebar-scrim');
+  sb?.classList.toggle('is-open', drawerOpen);
+  scrim?.classList.toggle('is-open', drawerOpen);
+}
+
+function navigate(view, sub = '', historyMode = 'push') {
+  const normalized = parseHash(formatHash(view, sub));
+  const changed = normalized.view !== route.view || normalized.sub !== route.sub;
+  route.view = normalized.view;
+  route.sub = normalized.sub;
+  setDrawer(false);
+
+  if (historyMode !== 'none' && changed) {
+    const nextHash = formatHash(route.view, route.sub);
+    try {
+      if (historyMode === 'replace') globalThis.history.replaceState(null, '', nextHash);
+      else globalThis.history.pushState(null, '', nextHash);
+    } catch (_) {}
+  }
+  renderShell();
+}
+
+function onNavTabClick(id) {
+  navigate(id);
+  if (id === 'home') {
+    requestAnimationFrame(() => document.querySelector('[data-testid="omnibar-input"]')?.focus());
+  }
+}
+
+function renderSidebar() {
+  const sb = document.getElementById('sidebar');
+  if (!sb) return;
+  destroySeasonalLoop();
+  clear(sb);
+  const store = getStore();
+  const st = store.stats();
+  const ts = store.todoStats?.() || { open: 0, overdue: 0 };
+  const openTasks = st.open + ts.open;
+  const overdueTasks = st.overdue + ts.overdue;
+  const seasonalOn = getSeasonalPref();
+
+  if (document.documentElement.getAttribute('data-tauri') === '1') {
+    sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
+  }
+
+  const brandMark = el('span', { className: 'brand__mark' },
+    createPixelBookQuill(32),
+    seasonalOn ? createPixelSantaHat() : null
+  );
+
+  sb.appendChild(el('div', 'row row--between',
+    el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
+      brandMark,
+      el('div', 'brand__text',
+        el('span', { className: 'brand__name', text: t('app_name') })
+      )
+    ),
+    el('button', {
+      type: 'button',
+      className: 'iconbtn sidebar__close',
+      'aria-label': t('close'),
+      onClick: () => setDrawer(false)
+    }, icon('close', 17))
+  ));
+
+  const list = el('div', 'navlist');
+  for (const [id, ic, key] of NAV_TABS) {
+    const badge = id === 'tasks' && openTasks > 0
+      ? el('span', { className: `navitem__badge${overdueTasks ? ' is-alert' : ''}`, text: String(openTasks) })
+      : null;
+    list.appendChild(el('button', {
+      type: 'button',
+      className: `navitem${route.view === id ? ' is-active' : ''}`,
+      dataset: { view: id },
+      onClick: () => onNavTabClick(id)
+    }, icon(ic, 17), el('span', { className: 'navitem__label', text: t(key) }), badge));
+  }
+  sb.appendChild(list);
+  sb.appendChild(el('div', 'sidebar__spacer'));
+
+  sb.appendChild(el('div', 'sidebar__footer',
+    el('button', {
+      type: 'button',
+      className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
+      dataset: { view: 'settings' },
+      onClick: () => navigate('settings')
+    }, icon('settings', 17), el('span', { className: 'navitem__label', text: t('nav_settings') }))
+  ));
+
+  if (seasonalOn) {
+    sb.appendChild(createPixelSantaWidget());
+  }
+}
+
+function renderTabbar() {
+  const tb = document.getElementById('tabbar');
+  if (!tb) return;
+  clear(tb);
+  for (const [id, ic, key] of NAV_TABS) {
+    tb.appendChild(el('button', {
+      type: 'button',
+      className: `tabbar__btn${route.view === id ? ' is-active' : ''}`,
+      dataset: { view: id },
+      'aria-label': t(key),
+      onClick: () => onNavTabClick(id)
+    }, icon(ic, 19), el('span', { className: 'tabbar__label', text: t(key) })));
+  }
+}
+
+function viewSubtitle() {
+  const u = getU();
+  if (route.view === 'home') return t('home_sub');
+  if (route.view === 'today') return u.formatDateLong(u.today(), isZh() ? 'zh' : 'en');
+  if (route.view === 'tasks') return t('quick_ph');
+  if (route.view === 'valley') return t('valley_title');
+  if (route.view === 'study') return t('study_hub_sub');
+  return '';
+}
+
+function renderTopbar() {
+  const bar = document.getElementById('topbar');
+  if (!bar) return;
+  clear(bar);
+  bar.setAttribute('data-tauri-drag-region', '');
+
+  const notesMode = route.view === 'notes' ? getNotesModePref() : '';
+  const syncSt = getSync()?.state?.() || {};
+
+  const modeBtn = route.view === 'notes'
+    ? el('button', {
+        type: 'button',
+        id: 'notes-mode-btn',
+        className: 'btn btn--xs btn--soft',
+        onClick: () => {
+          setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
+          renderShell();
+        }
+      }, notesMode === 'list' ? createPixelIcon('village', 12) : null, el('span', {
+        text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
+      }))
+    : null;
+
+  const syncBtn = el('button', {
+    type: 'button',
+    id: 'sync-btn',
+    className: 'iconbtn',
+    'aria-label': t('set_sync'),
+    title: syncSt.code ? `Synced (${syncSt.code})` : t('set_sync'),
+    onClick: () => navigate('settings')
+  }, icon('cloud', 17));
+
+  const themeBtn = el('button', {
+    type: 'button',
+    className: 'iconbtn',
+    'aria-label': t('set_theme'),
+    onClick: () => {
+      const order = ['auto', 'light', 'dark', 'oled'];
+      const cur = getThemePref();
+      const idx = order.indexOf(cur);
+      setTheme(order[(idx + 1) % order.length]);
+    }
+  }, icon(getThemePref() === 'light' ? 'sun' : 'moon', 17));
+
+  const cmdBtn = el('button', {
+    type: 'button',
+    className: 'iconbtn iconbtn--bordered',
+    'aria-label': t('search'),
+    title: '⌘K',
+    onClick: () => openCommandPalette((v, sub) => navigate(v, sub))
+  }, icon('search', 16));
+
+  const snowOn = getSnowPref();
+  const snowBtn = el('button', {
+    type: 'button',
+    id: 'snow-toggle-btn',
+    'data-testid': 'snow-toggle-btn',
+    'aria-pressed': String(snowOn),
+    'aria-label': snowOn ? t('snow_hide') : t('snow_show'),
+    title: snowOn ? t('snow_hide') : t('snow_show'),
+    className: `iconbtn iconbtn--bordered${snowOn ? ' is-snow-on' : ''}`,
+    onClick: () => {
+      setSnow(!getSnowPref());
+      renderTopbar();
+      if (route.view === 'settings') renderCurrentView();
+    }
+  }, icon('snow', 16));
+
+  bar.appendChild(el('button', {
+    type: 'button',
+    id: 'sidebar-toggle',
+    className: 'iconbtn topbar__menu',
+    'aria-label': t('menu'),
+    onClick: () => setDrawer(!drawerOpen)
+  }, icon('menu', 18)));
+
+  bar.appendChild(el('div', 'topbar__titles',
+    el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.view}`) }),
+    getSeasonalPref() ? createPixelHolly() : null,
+    el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
+  ));
+
+  const alarmBtn = createTopbarAlarmButton();
+
+  bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
+}
+
+function renderCurrentView() {
+  const root = document.getElementById('view-root');
+  if (!root) return;
+
+  if (activeScope) activeScope.dispose();
+  activeScope = new ViewScope();
+
+  const notesMode = route.view === 'notes' ? getNotesModePref() : '';
+  document.body.setAttribute('data-view', route.view);
+  if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
+  else document.body.removeAttribute('data-notes-mode');
+  syncPixelSnow();
+  destroyNpcPerches(true);
+  if (route.view !== 'valley') globalThis.__V10_DESTROY_VALLEY__?.();
+
+  // Remove old view containers while keeping #folio-stage cached if present
+  for (const ch of Array.from(root.children)) {
+    if (ch !== folioStageEl) root.removeChild(ch);
+  }
+
+  if (route.view === 'notes' && notesMode === 'galaxy') {
+    root.className = 'main main--folio';
+    if (!folioStageEl) {
+      folioStageEl = el('div', { id: 'folio-stage' });
+      root.appendChild(folioStageEl);
+    }
+    folioStageEl.inert = false;
+    activateGalaxyStage(folioStageEl);
+    return;
+  }
+
+  // Pause & hide Galaxy cleanly when in any other view or Fast List Mode
+  if (folioStageEl) {
+    folioStageEl.classList.add('folio-stage--hidden');
+    folioStageEl.setAttribute('aria-hidden', 'true');
+    folioStageEl.inert = true;
+  }
+  getFolioHost()?.pause?.();
+
+  root.className = 'main';
+  const inner = el('div', 'main__inner');
+  const ctx = {
+    sub: route.sub,
+    scope: activeScope,
+    navigate: (v, sub) => navigate(v, sub)
+  };
+
+  let viewEl;
+  if (route.view === 'home') {
+    viewEl = renderHomeView(ctx);
+  } else if (route.view === 'today') {
+    viewEl = renderTodayView(ctx);
+  } else if (route.view === 'tasks') {
+    viewEl = renderTasksView(ctx);
+  } else if (route.view === 'timetable') {
+    viewEl = renderTimetableView();
+  } else if (route.view === 'notes') {
+    viewEl = renderFastNotesList(() => {
+      setNotesModePref('galaxy');
+      renderShell();
+    });
+  } else if (route.view === 'valley') {
+    viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
+  } else if (route.view === 'study') {
+    viewEl = renderStudyShellView(ctx);
+  } else if (route.view === 'settings') {
+    viewEl = renderSettingsView(() => {
+      renderShell();
+    });
+  } else {
+    viewEl = renderHomeView(ctx);
+  }
+
+  inner.appendChild(viewEl);
+  root.appendChild(inner);
+}
+
+function renderShell() {
+  renderSidebar();
+  renderTopbar();
+  renderTabbar();
+  renderCurrentView();
+}
+
+function registerServiceWorker() {
+  if (globalThis.__TAURI_INTERNALS__) return;
+  if (!('serviceWorker' in navigator)) return;
+  const proto = globalThis.location?.protocol || '';
+  if (proto !== 'http:' && proto !== 'https:') return;
+  try {
+    const sw = navigator.serviceWorker;
+    const hadController = Boolean(sw.controller);
+    let reloaded = false;
+    sw.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        globalThis.location.reload();
+      }
+    });
+    sw.register(withRelayUrl('sw.js')).then((reg) => {
+      reg.update().catch(() => {});
+      if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function boot() {
+  const store = getStore();
+  const sync = getSync();
+
+  installCompatibilityGlobals();
+  if (globalThis.__TAURI_INTERNALS__) {
+    document.documentElement.setAttribute('data-tauri', '1');
+    const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+    if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
+  }
+  store.init();
+  initLang();
+  initThemeWatcher();
+  initPixelSnow();
+
+  // Ensure #sidebar-scrim exists and closes drawer on tap
+  let scrim = document.getElementById('sidebar-scrim');
+  if (!scrim) {
+    scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
+    document.body.appendChild(scrim);
+  }
+
+  // Strip ?u= update query safely
+  try {
+    const here = new URL(globalThis.location.href);
+    if (here.searchParams.has('u')) {
+      here.searchParams.delete('u');
+      globalThis.history.replaceState(null, '', here.pathname + here.search + here.hash);
+    }
+  } catch (_) {}
+
+  // Parse initial route hash
+  const initial = parseHash(globalThis.location.hash);
+  route.view = initial.view;
+  route.sub = initial.sub;
+
+  // Sync & Store listeners (with collection-scoped refresh gating)
+  let remotePendingCols = null;
+  let hasUnscopedRemote = false;
+
+  const applyPendingRemote = (cols) => {
+    remotePendingCols = null;
+    hasUnscopedRemote = false;
+    setLang(store.settings().lang || 'en');
+    applyThemeAttributes();
+    if (!shouldRefreshView(route.view, cols)) {
+      renderSidebar();
+      renderTopbar();
+      return;
+    }
+    renderShell();
+  };
+
+  setOnDialogsClosed(() => {
+    if (hasUnscopedRemote || remotePendingCols) {
+      setTimeout(() => {
+        if (!isDialogOpen()) applyPendingRemote(hasUnscopedRemote ? null : remotePendingCols);
+      }, 0);
+    }
+  });
+
+  store.on((evt) => {
+    if (evt?.type === 'remote') {
+      if (isDialogOpen()) {
+        if (Array.isArray(evt.collections) && evt.collections.length) {
+          remotePendingCols = (remotePendingCols || []).concat(evt.collections);
+        } else {
+          hasUnscopedRemote = true;
+        }
+      } else {
+        applyPendingRemote(evt.collections || null);
+      }
+    } else if (evt?.type === 'reload') {
+      resetTodayState();
+      resetTasksViewState();
+      resetNotesFilterState();
+      renderShell();
+    } else if (evt?.type === 'settings') {
+      setLang(store.settings().lang || 'en');
+      applyThemeAttributes();
+    }
+  });
+
+  sync.init();
+  sync.on(() => renderTopbar());
+  if (sync.isConfigured?.()) {
+    try { sync.now(); } catch (_) {}
+  }
+  sync.consumePairLink?.({
+    confirm: (info) => confirmDialog({
+      title: t('set_pair_confirm_title'),
+      message: t('set_pair_confirm_msg', { code: info.code, host: info.host }),
+      confirmLabel: t('set_connect'),
+      kind: 'primary'
+    })
+  })?.then((res) => {
+    if (res?.ok) {
+      showToast(t('toast_saved'), 'ok');
+      renderShell();
+    }
+  });
+  restoreFocusSession();
+  initAudioUnlock();
+  initAlarmEngine({ onRefresh: () => renderShell() });
+
+  globalThis.addEventListener('hashchange', () => {
+    const next = parseHash(globalThis.location.hash);
+    route.view = next.view;
+    route.sub = next.sub;
+    renderShell();
+  });
+
+  // Global keyboard shortcuts (⌘K / Ctrl+K for Command Palette)
+  globalThis.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openCommandPalette((v, sub) => navigate(v, sub));
+    }
+  });
+
+  renderShell();
+  const finishBoot = () => {
+    globalThis.__spBooted = true;
+    if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
+  };
+  const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell() });
+  if (obWait && typeof obWait.then === 'function') obWait.then(finishBoot, finishBoot);
+  else finishBoot();
+
+  registerServiceWorker();
+  scheduleIdlePreload();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}

@@ -1,0 +1,2469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2d5f2e">
+<title>Fairhaven Study Valley · Notes Village</title>
+<script>
+window.parent !== window && (document.documentElement.dataset.embedded = "true");
+window.__reportGalaxyError = window.__reportGalaxyError || function (msg) {
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "orbit-error", message: String(msg || "Pixel Village error") }, "*");
+    }
+  } catch (_) {}
+};
+</script>
+<style id="sp-pixel-village">
+@font-face{font-family:"Silkscreen";src:url("../fonts/silkscreen-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Silkscreen";src:url("../fonts/silkscreen-700.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Pixelify Sans";src:url("../fonts/pixelify-sans.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible";src:url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+
+:root{
+  --sv-bg:#3c8229;
+  --sv-wood-dark:#3a1d0b;
+  --sv-wood:#7b4019;
+  --sv-wood-hi:#a35b29;
+  --sv-wood-trim:#f0b86d;
+  --sv-ink:#3b1a09;
+  --sv-hud-ink:#fff5dc;
+  --sv-muted:#7a4923;
+  --sv-gold:#ffd166;
+  --sv-mint:#56c470;
+  --sv-berry:#d94848;
+  --sv-sky:#4da4d9;
+  --sv-paper:#fae0ae;
+  --sv-paper-hi:#fff1cf;
+  --sv-shadow:3px 3px 0 #1f0e04;
+  --font-hud:"Silkscreen","Pixelify Sans",monospace;
+  --font-display:"Pixelify Sans","Atkinson Hyperlegible",sans-serif;
+  --font-body:"Atkinson Hyperlegible",system-ui,sans-serif;
+}
+body.dark-ui{
+  --sv-hud-ink:#fdf0d5;
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--sv-bg);color:var(--sv-ink);font-family:var(--font-body);-webkit-font-smoothing:none;user-select:none}
+#stage{position:fixed;inset:0;overflow:hidden;background:var(--sv-bg)}
+#village-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;cursor:grab}
+#village-canvas.dragging{cursor:grabbing}
+#village-canvas.pointer{cursor:pointer}
+
+#labels{position:fixed;inset:0;pointer-events:none;z-index:8;overflow:hidden}
+.lbl,.plbl{
+  position:absolute;
+  transform:translate(-50%,0);
+  pointer-events:auto;
+  cursor:pointer;
+  background:#5c2d11;
+  border:2px solid #e6ab5c;
+  box-shadow:inset 1px 1px 0 #ffdf9e,inset -1px -1px 0 #2b1305,2px 2px 0 #1c0b02;
+  padding:2px 6px;
+  display:flex;
+  align-items:center;
+  gap:5px;
+  white-space:nowrap;
+  font-family:var(--font-hud);
+  font-size:9.5px;
+  color:#fff5dc;
+  transition:transform .08s steps(2),border-color .1s;
+}
+.lbl:hover,.plbl:hover,.lbl.is-sel,.plbl.is-sel{
+  border-color:#ffd166;
+  transform:translate(-50%,-2px);
+}
+.lbl__swatch,.plbl__dot{
+  width:7px;height:7px;flex:0 0 auto;border:1px solid #1c0b02;
+}
+.lbl__name,.plbl__name{max-width:136px;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.lbl__meta{color:#ffd166;font-size:9px}
+.plbl__pin{color:#ffd166;font-size:9.5px}
+.plbl__badge{padding:1px 3px;background:#2f1608;border:1px solid #a86432;font-size:8px;color:#8be4ff}
+.plbl.is-done .plbl__badge{color:#7af098;border-color:#56c470}
+
+/* Stardew Wooden Bevel Chrome */
+.wood-panel{
+  background:var(--sv-wood);
+  color:var(--sv-hud-ink);
+  border:2px solid #301506;
+  box-shadow:inset 2px 2px 0 #d9954c,inset -2px -2px 0 #4d240b,var(--sv-shadow);
+}
+
+.btn,.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font-family:var(--font-hud);font-size:10px;letter-spacing:.02em;
+  background:#8a481d;color:#fff6de;
+  border:2px solid #2b1204;
+  box-shadow:inset 2px 2px 0 #d89249,inset -2px -2px 0 #4f250a,2px 2px 0 #1f0d03;
+  padding:5px 9px;cursor:pointer;min-height:28px;
+  transition:transform .08s steps(2),background-color .1s;
+}
+.btn:hover,.icon-btn:hover{background:#a55925;box-shadow:inset 2px 2px 0 #ffd166,inset -2px -2px 0 #5b2b0d,2px 2px 0 #1f0d03}
+.btn:active,.icon-btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #1f0d03}
+.btn.primary{
+  background:linear-gradient(180deg,#dc8329 0%,#a85213 100%);
+  border-color:#3b1804;color:#fffbe8;
+  box-shadow:inset 2px 2px 0 #ffe099,inset -2px -2px 0 #692e07,2px 2px 0 #1f0d03;
+}
+.btn.primary:hover{background:linear-gradient(180deg,#ea9235 0%,#bd5f17 100%)}
+.btn.danger{background:#8c2828;border-color:#2b0909;color:#fff2f2}
+.btn.on,#gqBlur.on,.season-pill.is-on{
+  background:#286842;color:#e5ffef;
+  box-shadow:inset 2px 2px 0 #7ef0a6,inset -2px -2px 0 #143822,2px 2px 0 #122116;
+}
+.gq-blur-dot{width:7px;height:7px;background:#c49a6c;border:1px solid #1f0d03;display:inline-block}
+#gqBlur.on .gq-blur-dot{background:#7ef0a6}
+
+/* Compact Top Bar */
+.topbar{
+  position:fixed;top:8px;left:8px;right:8px;z-index:16;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  pointer-events:none;
+}
+.topbar__group{display:flex;align-items:center;gap:6px;pointer-events:auto;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:7px;padding:4px 8px;cursor:pointer}
+.brand__ico{width:20px;height:20px;image-rendering:pixelated;border:1px solid #240f04;background:#499832}
+.brand b{font-family:var(--font-display);font-size:14px;display:block;line-height:1.05;color:#fff8e4}
+.brand small{font-family:var(--font-hud);font-size:8.5px;color:#ffd166;display:block}
+.back{display:none}
+.back.show{display:inline-flex}
+
+.season-bar{display:flex;gap:3px;padding:3px}
+.season-pill{padding:3px 6px;min-height:24px;font-size:9px}
+
+.search-box{position:relative;display:flex;align-items:center;gap:5px;padding:3px 7px;pointer-events:auto;background:#fae0ae;color:#3d1c0a;border:2px solid #301506;box-shadow:inset 1px 1px 0 #fff5d9,2px 2px 0 #1f0e04}
+.search-box input{
+  width:148px;border:0;outline:none;background:transparent;color:#3d1c0a;
+  font-family:var(--font-body);font-size:12px;
+}
+.search-box input::placeholder{color:#8a5a32}
+.search-box kbd{font-family:var(--font-hud);font-size:8.5px;padding:1px 4px;background:#e4be7b;border:1px solid #8a5123;color:#4f290e}
+.results{
+  position:absolute;top:calc(100% + 6px);left:0;right:0;min-width:240px;
+  max-height:250px;overflow:auto;display:none;z-index:25;padding:4px;
+}
+.results.show{display:block}
+.res-item{
+  width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 8px;background:transparent;border:1px solid transparent;color:#fff6de;cursor:pointer;font-size:12px;
+}
+.res-item:hover{background:#9b5322;border-color:#ffd166}
+.res-item small{font-family:var(--font-hud);font-size:8.5px;color:#ffd166}
+
+/* Collapsible Side Noticeboard (collapsed by default so >=92% screen is village) */
+.gside{
+  position:fixed;top:52px;right:8px;width:228px;z-index:14;
+  display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 140px);pointer-events:none;
+}
+.gside.is-collapsed{display:none}
+.gcard{padding:8px 10px;pointer-events:auto;display:flex;flex-direction:column;gap:6px;max-height:220px}
+.gcard__head{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  font-family:var(--font-hud);font-size:9px;color:#ffd166;
+  border-bottom:2px solid #d9954c;padding-bottom:4px;
+}
+.gcard__head button{
+  font-family:var(--font-hud);font-size:8.5px;padding:2px 5px;
+  background:#4d240b;color:#fff6de;border:1px solid #d9954c;cursor:pointer;
+}
+.gcard__list{overflow:auto;display:flex;flex-direction:column;gap:4px}
+.g-row{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:5px 6px;background:#4d240b;border:1px solid #a86432;
+  font-size:11.5px;cursor:pointer;text-align:left;color:#fff6de;width:100%;
+}
+.g-row:hover{border-color:#ffd166;background:#703613}
+.g-row__left{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.g-row__left span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-row__dot{width:8px;height:8px;border:1px solid #1c0b02;flex:0 0 auto}
+.g-row small{font-family:var(--font-hud);font-size:8.5px;color:#ffd166;flex:0 0 auto}
+
+/* Bottom Micro Action Dock */
+.gal-quick{
+  position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:18;
+  display:flex;align-items:center;gap:5px;padding:4px 6px;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center;
+}
+.gal-quick .gq-short{display:none}
+.zoom-mini{display:flex;gap:3px;margin-left:2px}
+
+/* Authentic Fairhaven / Stardew Wooden-Bevel Honey-Parchment Portrait Dialogue Box */
+.sv-dialog{
+  position:fixed;
+  left:50%;
+  bottom:52px;
+  transform:translateX(-50%);
+  width:min(680px, calc(100vw - 20px));
+  z-index:22;
+  display:none;
+  grid-template-columns:1fr 132px;
+  gap:6px;
+  padding:7px;
+  background:#a65c29;
+  border:3px solid #2b1104;
+  box-shadow:inset 2px 2px 0 #f2be78,inset -2px -2px 0 #59260d,4px 4px 0 rgba(16,8,3,.65);
+}
+.sv-dialog.show{display:grid}
+.sv-dialog__main{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:8px;
+  padding:10px 14px 10px 12px;
+  background:linear-gradient(180deg,#fae0ae 0%,#efc47d 100%);
+  border:3px solid #59260d;
+  box-shadow:inset 2px 2px 0 #fff5d8,inset -2px -2px 0 #c99144;
+  color:#3d1c0a;
+  min-height:112px;
+}
+.sv-dialog__text{
+  font-family:var(--font-display);
+  font-size:16px;
+  line-height:1.38;
+  font-weight:700;
+  color:#3b1806;
+  padding-right:18px;
+}
+.sv-dialog__sub{
+  font-family:var(--font-body);
+  font-size:12px;
+  color:#6c3b19;
+  margin-top:3px;
+}
+.sv-dialog__actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.sv-dialog__close{
+  position:absolute;
+  top:5px;
+  right:5px;
+  width:22px;
+  height:22px;
+  min-height:22px;
+  padding:0;
+  font-size:12px;
+}
+.sv-dialog__gem{
+  position:absolute;
+  right:8px;
+  bottom:6px;
+  color:#a8491b;
+  font-family:var(--font-hud);
+  font-size:11px;
+  pointer-events:none;
+}
+.sv-dialog__right{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  padding:6px;
+  background:#7c401a;
+  border:3px solid #3b1806;
+  box-shadow:inset 2px 2px 0 #d9954c,inset -2px -2px 0 #472009;
+  align-items:center;
+}
+.sv-dialog__portbox{
+  width:84px;
+  height:76px;
+  background:linear-gradient(180deg,#fae6be 0%,#ecc07a 100%);
+  border:3px solid #3b1806;
+  box-shadow:inset 2px 2px 0 #fff7e2,inset -2px -2px 0 #b87b33;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+}
+.sv-dialog__portimg{
+  width:68px;
+  height:68px;
+  image-rendering:pixelated;
+  image-rendering:crisp-edges;
+  display:block;
+}
+.sv-dialog__portcv{
+  width:64px;
+  height:64px;
+  image-rendering:pixelated;
+  display:none;
+}
+.sv-dialog__name{
+  width:100%;
+  text-align:center;
+  padding:3px 4px;
+  background:#fae0ae;
+  border:2px solid #3b1806;
+  box-shadow:inset 1px 1px 0 #fff6dc;
+  font-family:var(--font-display);
+  font-size:14px;
+  font-weight:700;
+  color:#3b1806;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+/* Keep legacy #preview node synced cleanly without obstructing canvas */
+.preview{display:none}
+.preview__ico{width:40px;height:40px}
+
+.sys-empty{
+  position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:15;
+  padding:12px 16px;max-width:340px;width:calc(100vw - 32px);display:none;text-align:center;
+}
+.sys-empty.show{display:block}
+.sys-empty strong{font-family:var(--font-display);font-size:17px;color:#ffd166;display:block;margin-bottom:4px}
+.sys-empty p{margin:0 0 10px;font-size:12.5px;color:#fff1d0}
+
+/* Full Note Editor / Reader Overlay */
+.noteview{
+  position:fixed;inset:12px;z-index:30;display:none;flex-direction:column;overflow:hidden;
+  background:#f8ebd0;color:#2e1608;border:3px solid #301506;
+  box-shadow:inset 2px 2px 0 #fff8e6,6px 6px 0 #1f0e04;
+}
+.noteview.show{display:flex}
+.nv-top{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;
+  background:#7b4019;border-bottom:3px solid #301506;flex-wrap:wrap;
+}
+.nv-top__left{display:flex;align-items:center;gap:8px;flex:1;min-width:200px}
+.nv-title{
+  flex:1;min-width:120px;padding:6px 8px;background:#fff7e3;color:#2e1608;
+  border:2px solid #301506;font-family:var(--font-display);font-size:17px;font-weight:700;outline:none;
+}
+.nv-body{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;overflow:hidden}
+.nv-aside{
+  padding:12px;border-right:3px solid #301506;background:#e8c78d;
+  overflow:auto;display:flex;flex-direction:column;gap:10px;color:#2e1608;
+}
+.nv-field{display:flex;flex-direction:column;gap:4px;font-size:11.5px}
+.nv-field label{font-family:var(--font-hud);font-size:9px;color:#633111}
+.nv-field input,.nv-field select{
+  padding:6px 8px;background:#fff8e6;color:#2e1608;
+  border:2px solid #59260d;font-family:var(--font-body);font-size:12.5px;outline:none;
+}
+.nv-main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.nv-tabs{display:flex;gap:6px;padding:7px 12px;border-bottom:2px solid #59260d;background:#8f4e22}
+.nv-editor{
+  flex:1;width:100%;padding:14px 16px;border:0;outline:none;resize:none;
+  background:#fff8e8;color:#261206;font-family:var(--font-body);font-size:14.5px;line-height:1.65;
+}
+.nv-preview{
+  flex:1;overflow:auto;padding:14px 18px;background:#fff8e8;color:#261206;font-size:14.5px;line-height:1.65;
+}
+.nv-preview h1,.nv-preview h2,.nv-preview h3{font-family:var(--font-display);color:#8a4014;margin-top:.6em}
+.nv-preview code{background:#f0d9ab;padding:2px 5px;border:1px solid #b57b3b;font-family:monospace}
+.nv-preview pre{background:#f0d9ab;padding:10px;border:2px solid #8a4b1f;overflow:auto}
+.nv-cards{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff8e8}
+.fc-item{padding:8px 10px;background:#fae6be;border:2px solid #8a4b1f;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+
+.modal{
+  position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+  background:rgba(16,10,5,.68);padding:16px;
+}
+.modal.show{display:flex}
+.sheet{
+  width:460px;max-width:100%;max-height:86vh;overflow:auto;padding:14px 16px;
+  display:flex;flex-direction:column;gap:12px;
+}
+.sheet__head{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #d9954c;padding-bottom:8px}
+.sheet__head h3{margin:0;font-family:var(--font-display);font-size:18px;color:#ffd166}
+.catalog-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.cat-card{display:flex;gap:8px;align-items:center;padding:8px;background:#4d240b;border:2px solid #d9954c}
+.cat-card canvas{width:40px;height:40px;image-rendering:pixelated;flex:0 0 auto}
+
+.toast{
+  position:fixed;left:50%;top:54px;transform:translateX(-50%);z-index:50;
+  padding:6px 12px;font-family:var(--font-hud);font-size:10px;display:none;
+}
+.toast.show{display:block}
+#loader{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:#3c8229}
+#loader.done{display:none}
+
+@media (max-width:760px){
+  .gside{display:none}
+  .search-box{display:none}
+  .gal-quick .gq-full{display:none}
+  .gal-quick .gq-short{display:inline}
+  .sv-dialog{grid-template-columns:1fr 96px;bottom:48px}
+  .sv-dialog__portbox{width:68px;height:62px}
+  .sv-dialog__portimg{width:54px;height:54px}
+  .sv-dialog__text{font-size:14px}
+  .nv-body{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .nv-aside{border-right:0;border-bottom:2px solid #301506;max-height:170px}
+  .catalog-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div id="loader" aria-hidden="true"><div class="wood-panel" style="padding:10px 16px;font-family:var(--font-hud);font-size:11px">Entering Fairhaven Study Valley…</div></div>
+<div id="stage"><canvas id="village-canvas"></canvas></div>
+<div id="labels"></div>
+
+<header class="topbar">
+  <div class="topbar__group">
+    <div class="brand wood-panel" id="brand" title="Back to Village Center">
+      <canvas class="brand__ico" id="brandIco" width="20" height="20"></canvas>
+      <div><b>Fairhaven Village</b><small id="brandSub">God-View Overview</small></div>
+    </div>
+    <button class="btn back" id="btnBack" type="button">← Village</button>
+    <div class="season-bar wood-panel" id="seasonBar" role="group" aria-label="Village season">
+      <button class="btn season-pill is-on" data-sv-season="spring" type="button">Spr</button>
+      <button class="btn season-pill" data-sv-season="summer" type="button">Sum</button>
+      <button class="btn season-pill" data-sv-season="autumn" type="button">Aut</button>
+      <button class="btn season-pill" data-sv-season="winter" type="button">Win</button>
+    </div>
+  </div>
+  <div class="topbar__group">
+    <div class="search-box">
+      <span style="font-family:var(--font-hud);font-size:9.5px;color:#8a4014">Q</span>
+      <input id="search" type="search" placeholder="Search village…" autocomplete="off" aria-label="Search notes">
+      <kbd>/</kbd>
+      <div class="results wood-panel" id="results" role="listbox"></div>
+    </div>
+    <button class="btn" id="btnCatalog" type="button" title="Pixel House Architecture Guide">Houses</button>
+    <button class="btn" id="btnSideToggle" type="button" title="Toggle Noticeboard">Board</button>
+  </div>
+</header>
+
+<aside class="gside is-collapsed" id="gside">
+  <div class="gcard wood-panel">
+    <div class="gcard__head"><span id="dueHeadLabel">RECENT &amp; DUE</span><button id="dueToggle" type="button">Due</button></div>
+    <div class="gcard__list gside__body" id="dueList"></div>
+  </div>
+  <div class="gcard wood-panel">
+    <div class="gcard__head"><span>DISTRICTS</span><button id="btnNewSubject" type="button">+ District</button></div>
+    <div class="gcard__list gside__body" id="catList"></div>
+  </div>
+</aside>
+
+<!-- Stardew Honey-Parchment Portrait Dialogue Box (#svDialog) -->
+<section class="sv-dialog" id="svDialog" aria-live="polite" aria-label="Village Dialogue">
+  <div class="sv-dialog__main">
+    <button class="btn danger sv-dialog__close" id="svClose" type="button" aria-label="Close">×</button>
+    <div>
+      <div class="sv-dialog__text" id="svText">Welcome to Fairhaven Study Valley!</div>
+      <div class="sv-dialog__sub" id="svSub"></div>
+    </div>
+    <div class="sv-dialog__actions" id="svActions"></div>
+    <span class="sv-dialog__gem" aria-hidden="true">◆</span>
+  </div>
+  <div class="sv-dialog__right">
+    <div class="sv-dialog__portbox">
+      <img class="sv-dialog__portimg" id="svPortImg" alt="">
+      <canvas class="sv-dialog__portcv" id="svPortCv" width="44" height="44"></canvas>
+    </div>
+    <div class="sv-dialog__name" id="svName">Pip</div>
+  </div>
+</section>
+
+<!-- Legacy hidden preview elements kept in DOM for StudyGalaxy contract -->
+<aside class="preview" id="preview" aria-hidden="true">
+  <canvas class="preview__ico" id="pvCanvas" width="40" height="40"></canvas>
+  <h2 id="pvName">—</h2><div id="pvSub">—</div><p id="pvDesc"></p><div id="pvStats"></div>
+  <button id="pvClose" type="button"></button><button id="pvEnter" type="button"></button>
+  <button id="pvNewNote" type="button"></button><button id="pvEdit" type="button"></button>
+</aside>
+
+<div class="sys-empty wood-panel" id="sysEmpty" aria-live="polite">
+  <strong id="sysEmptyTitle">Street Plot Ready</strong>
+  <p id="sysEmptyDesc">Build your first cozy note house along this neighborhood lane.</p>
+  <button class="btn primary" id="sysEmptyAdd" type="button">+ Build First House</button>
+</div>
+
+<div class="gal-quick wood-panel" id="galQuick" role="toolbar" aria-label="Village quick actions">
+  <button class="btn primary" id="gqNewNote" type="button">+ <span class="gq-full">New house</span><span class="gq-short">New</span></button>
+  <button class="btn" id="gqList" type="button">List</button>
+  <button class="btn" id="gqSubjects" type="button">Districts</button>
+  <button class="btn on" id="gqBlur" type="button" aria-pressed="true"><span class="gq-blur-dot"></span><span id="gqBlurLabel">Petals: On</span></button>
+  <div class="zoom-mini">
+    <button class="btn" id="btnZoomIn" type="button" title="Zoom in">+</button>
+    <button class="btn" id="btnZoomOut" type="button" title="Zoom out">−</button>
+    <button class="btn" id="btnReset" type="button" title="Center camera">⌖</button>
+    <button class="btn" id="btnFull" type="button" title="Toggle Full-Screen Village">Full</button>
+  </div>
+</div>
+
+<section class="noteview" id="noteview" aria-label="Note Editor">
+  <div class="nv-top">
+    <div class="nv-top__left">
+      <button class="btn" id="nvClose" type="button">← Street</button>
+      <input class="nv-title" id="nvTitle" type="text" placeholder="Note house title…">
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn" id="nvPin" type="button">★ Star</button>
+      <button class="btn" id="nvExport" type="button">Export</button>
+      <button class="btn danger" id="nvDelete" type="button">Delete</button>
+      <button class="btn primary" id="nvSave" type="button">Save &amp; Done</button>
+    </div>
+  </div>
+  <div class="nv-body">
+    <div class="nv-aside">
+      <div class="nv-field"><label for="nvSubject">DISTRICT (SUBJECT)</label><select id="nvSubject"></select></div>
+      <div class="nv-field"><label for="nvType">HOUSE ARCHITECTURE</label>
+        <select id="nvType">
+          <option value="summary">Farmhouse (Summary)</option>
+          <option value="exam">Watchtower Manor (Exam)</option>
+          <option value="formula">Wizard Tower (Formula)</option>
+          <option value="flashcards">Windmill Cottage (Cards)</option>
+          <option value="reading">Town Library (Reading)</option>
+          <option value="lab">Glass Greenhouse (Lab)</option>
+        </select>
+      </div>
+      <div class="nv-field"><label for="nvProgress">STATUS</label>
+        <select id="nvProgress">
+          <option value="todo">Foundation (Todo)</option>
+          <option value="doing">Furnishing (Doing)</option>
+          <option value="done">Lit Hearth (Done)</option>
+        </select>
+      </div>
+      <div class="nv-field"><label for="nvMastery">MASTERY (0–100%)</label><input id="nvMastery" type="number" min="0" max="100" step="5"></div>
+      <div class="nv-field"><label for="nvDue">MAILBOX DUE DATE</label><input id="nvDue" type="date"></div>
+      <div class="nv-field"><label for="nvTags">TAGS (comma separated)</label><input id="nvTags" type="text" placeholder="exam, formulas, ch3"></div>
+    </div>
+    <div class="nv-main">
+      <div class="nv-tabs">
+        <button class="btn on" id="nvTabWrite" type="button">Write</button>
+        <button class="btn" id="nvTabPreview" type="button">Read Scroll</button>
+        <button class="btn" id="nvTabCards" type="button">Flashcards (<span id="nvCardCount">0</span>)</button>
+      </div>
+      <textarea class="nv-editor" id="nvEditor" placeholder="Write Markdown notes inside your cozy pixel house…"></textarea>
+      <div class="nv-preview" id="nvPreview" style="display:none"></div>
+      <div class="nv-cards" id="nvCards" style="display:none">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input class="nv-title" id="fcQ" type="text" placeholder="Front / Question…" style="font-size:13px;font-family:var(--font-body)">
+          <input class="nv-title" id="fcA" type="text" placeholder="Back / Answer…" style="font-size:13px;font-family:var(--font-body)">
+          <button class="btn primary" id="fcAdd" type="button">+ Card</button>
+        </div>
+        <div id="fcList" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="sheet wood-panel">
+    <div class="sheet__head"><h3 id="modalTitle">Dialog</h3><button class="icon-btn" id="modalClose" type="button">×</button></div>
+    <div id="modalBody" style="display:flex;flex-direction:column;gap:10px"></div>
+  </div>
+</div>
+
+<div class="toast wood-panel" id="toast"></div>
+
+<script type="module">
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'orbitnotes.v1';
+  const LS_SEASON = 'sp.v10.valley_season';
+  const EMBEDDED = window.parent !== window;
+  const HOUSE_TYPES = ['summary', 'exam', 'formula', 'flashcards', 'reading', 'lab'];
+  const DEFAULT_PALETTE = ['#c94c4c', '#4596d6', '#e09f3e', '#58a86b', '#9d6be8', '#e06d94'];
+  const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+
+  const SEASON_PALS = {
+    spring: {
+      grassA: '#58ae3d', grassB: '#499832', grassC: '#6ac049', grassEdge: '#397b27',
+      flowers: ['#ff9ebb', '#ffe066', '#fff8e7'],
+      dirtA: '#e0b25a', dirtB: '#cfa047', dirtHi: '#ecc26d', dirtRim: '#9d6a27',
+      soil: '#855327', soilRow: '#663c18',
+      waterA: '#3580b5', waterB: '#4794cb', waterBank: '#7e552e', waterRim: '#7cd2ff',
+      treeMain: '#e47ba4', treeHi: '#f9a8c8', treeTop: '#ffd1e3', treeShade: '#b84c7a',
+      pineA: '#174d2c', pineB: '#236e3b', pineC: '#338c49', pineCap: '#4bad59',
+      cropLeaf: '#2fa849', cropFruit: '#ff526f',
+      particleName: 'Petals', particleColors: ['#ffb6cf', '#ffe1ec', '#ffffff']
+    },
+    summer: {
+      grassA: '#4da336', grassB: '#3f8a2b', grassC: '#68b847', grassEdge: '#2e6e1e',
+      flowers: ['#ffd166', '#ff8c42', '#fff7d6'],
+      dirtA: '#e3b65e', dirtB: '#d1a249', dirtHi: '#f0cb78', dirtRim: '#9e6b29',
+      soil: '#825024', soilRow: '#633a16',
+      waterA: '#2a78b0', waterB: '#3b8ec7', waterBank: '#78502b', waterRim: '#8be2ff',
+      treeMain: '#2b8a3e', treeHi: '#42a853', treeTop: '#7cd16b', treeShade: '#1d662d',
+      pineA: '#144728', pineB: '#1f6636', pineC: '#2c8545', pineCap: '#46a353',
+      cropLeaf: '#26943f', cropFruit: '#4da6ff',
+      particleName: 'Fireflies', particleColors: ['#ffe66d', '#c7ff8c']
+    },
+    autumn: {
+      grassA: '#7d8c37', grassB: '#68752c', grassC: '#99a646', grassEdge: '#515b21',
+      flowers: ['#ff884d', '#ffd166', '#d64545'],
+      dirtA: '#cfa04f', dirtB: '#bd8c3e', dirtHi: '#deb362', dirtRim: '#875721',
+      soil: '#734721', soilRow: '#543214',
+      waterA: '#316e9c', waterB: '#4483b2', waterBank: '#6c492a', waterRim: '#9ad5f5',
+      treeMain: '#cf502b', treeHi: '#eb7f36', treeTop: '#f5b841', treeShade: '#94321a',
+      pineA: '#244b2b', pineB: '#336337', pineC: '#447a43', pineCap: '#629452',
+      cropLeaf: '#3b8c3a', cropFruit: '#ff8c1a',
+      particleName: 'Leaves', particleColors: ['#e85d35', '#f5b841', '#c73e28']
+    },
+    winter: {
+      grassA: '#cbe1ee', grassB: '#b7d2e4', grassC: '#e4f2fa', grassEdge: '#8eb1c9',
+      flowers: ['#94d2f5', '#ffffff', '#b8e6ff'],
+      dirtA: '#c9b18b', dirtB: '#b59b75', dirtHi: '#decaaa', dirtRim: '#7a6345',
+      soil: '#6e5c4e', soilRow: '#524236',
+      waterA: '#386f99', waterB: '#518cb8', waterBank: '#9bb4c7', waterRim: '#d9f2ff',
+      treeMain: '#b8d7eb', treeHi: '#d8edf9', treeTop: '#ffffff', treeShade: '#7ca3bd',
+      pineA: '#194a2c', pineB: '#22663c', pineC: '#2f824e', pineCap: '#e8f4fc',
+      cropLeaf: '#489172', cropFruit: '#70d6ff',
+      particleName: 'Snow', particleColors: ['#ffffff', '#d8f0ff']
+    }
+  };
+
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'pv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7));
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const qs = (sel, root = document) => root.querySelector(sel);
+
+  function postParent(msg) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, '*');
+      }
+    } catch (_) {}
+  }
+
+  function sanitizeColor(c, idx = 0) {
+    if (typeof c === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim())) return c.trim();
+    return DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+  }
+
+  function shadeHex(hex, delta) {
+    let h = sanitizeColor(hex).slice(1);
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const r = clamp(parseInt(h.slice(0, 2), 16) + delta, 10, 255);
+    const g = clamp(parseInt(h.slice(2, 4), 16) + delta, 10, 255);
+    const b = clamp(parseInt(h.slice(4, 6), 16) + delta, 10, 255);
+    return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  function getSavedSeason() {
+    try {
+      const s = localStorage.getItem(LS_SEASON);
+      if (SEASONS.includes(s)) return s;
+    } catch (_) {}
+    return 'spring';
+  }
+
+  function sanitizeDB(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const systems = (Array.isArray(src.systems) ? src.systems : []).slice(0, 64).map((s, i) => ({
+      id: String(s?.id || uid()).slice(0, 80),
+      name: String(s?.name || 'Untitled').slice(0, 80),
+      category: s?.category || 'stem',
+      star: s?.star || null,
+      position: s?.position && typeof s.position === 'object' ? s.position : {},
+      description: String(s?.description || '').slice(0, 400),
+      created: String(s?.created || new Date().toISOString()),
+      locked: Boolean(s?.locked),
+      color: sanitizeColor(s?.color, i)
+    }));
+    const validSys = new Set(systems.map((s) => s.id));
+    const notes = (Array.isArray(src.notes) ? src.notes : []).map((n, i) => {
+      const sid = String(n?.systemId || '');
+      return {
+        id: String(n?.id || uid()).slice(0, 80),
+        systemId: validSys.has(sid) ? sid : (systems[0]?.id || ''),
+        title: String(n?.title || 'Untitled').slice(0, 160),
+        type: HOUSE_TYPES.includes(n?.type) ? n.type : 'summary',
+        biome: n?.biome || null,
+        content: String(n?.content || '').slice(0, 200000),
+        tags: Array.isArray(n?.tags) ? n.tags.slice(0, 20).map((t) => String(t).slice(0, 40)) : [],
+        mastery: clamp(Number(n?.mastery) || 0, 0, 100),
+        due: /^\d{4}-\d{2}-\d{2}$/.test(String(n?.due || '')) ? String(n.due) : null,
+        pinned: Boolean(n?.pinned),
+        attachments: Array.isArray(n?.attachments) ? n.attachments : [],
+        cards: Array.isArray(n?.cards) ? n.cards : [],
+        generated: String(n?.generated || ''),
+        order: Number.isFinite(n?.order) ? n.order : i + 1,
+        progress: ['todo', 'doing', 'done'].includes(n?.progress) ? n.progress : (Number(n?.mastery) >= 100 ? 'done' : 'todo'),
+        created: String(n?.created || new Date().toISOString()),
+        updated: String(n?.updated || new Date().toISOString())
+      };
+    });
+    return {
+      version: 1,
+      galaxyName: String(src.galaxyName || 'S-Planner Notes'),
+      systems,
+      notes,
+      subjectVitality: src.subjectVitality && typeof src.subjectVitality === 'object' ? src.subjectVitality : {},
+      trash: Array.isArray(src.trash) ? src.trash : [],
+      settings: src.settings && typeof src.settings === 'object' ? src.settings : {}
+    };
+  }
+
+  let db;
+  try {
+    const cached = localStorage.getItem(STORAGE_KEY);
+    db = cached ? sanitizeDB(JSON.parse(cached)) : sanitizeDB({});
+  } catch (_) {
+    db = sanitizeDB({});
+  }
+
+  const state = {
+    mode: 'galaxy',
+    sysId: null,
+    sel: null,
+    focus: null,
+    inNote: false,
+    editingId: null,
+    busy: false,
+    light: false,
+    snowOn: true,
+    season: getSavedSeason(),
+    fullscreen: false,
+    dueMode: 'recent',
+    paused: false,
+    tick: 0,
+    camX: 0,
+    camY: 0,
+    zoom: 1.0,
+    targetCamX: 0,
+    targetCamY: 0,
+    targetZoom: 1.0,
+    hoverKind: null,
+    hoverId: null,
+    activeVillagerId: null,
+    villagerLineIdx: 0
+  };
+
+  let saveTimer = 0;
+  function saveDB(immediate = false) {
+    clearTimeout(saveTimer);
+    const flush = () => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (_) {}
+      postParent({ type: 'orbit-save', db });
+    };
+    if (immediate) flush();
+    else saveTimer = setTimeout(flush, 260);
+  }
+
+  const getSys = (id) => db.systems.find((s) => s.id === id);
+  const getNote = (id) => db.notes.find((n) => n.id === id);
+  const sysNotes = (sid) => db.notes.filter((n) => n.systemId === sid).sort((a, b) => a.order - b.order);
+
+  // =========================================================================
+  // Premade CC0-Adapted Character Sprites & Portraits (app/folio/sprites/)
+  // =========================================================================
+  const spriteCache = {};
+  function loadSprite(name) {
+    const img = new Image();
+    img.src = `sprites/${name}.png`;
+    spriteCache[name] = img;
+    return img;
+  }
+  ['pip-walk', 'milo-walk', 'nori-walk', 'mayor-walk'].forEach(loadSprite);
+
+  const VILLAGERS = [
+    {
+      id: 'pip',
+      name: 'Pip',
+      role: 'Valley Farmer · Quick-Capture Buddy',
+      sprite: 'pip-walk',
+      portrait: 'sprites/pip-portrait.png',
+      fallbackCoat: '#2d68b8',
+      fallbackHat: '#f0b849',
+      waypoints: [[-8, 34], [52, 34], [64, 10], [18, 12]],
+      lines: [
+        "Morning farmer! Every Subject you study grows its own homestead right here in Fairhaven Valley.",
+        "I've been tending these spring beds since dawn — add a note house anytime and I'll sweep the path!"
+      ]
+    },
+    {
+      id: 'milo',
+      name: 'Milo',
+      role: 'Focus Buddy · Creekside Patrol',
+      sprite: 'milo-walk',
+      portrait: 'sprites/milo-portrait.png',
+      fallbackCoat: '#2c8a56',
+      fallbackHat: '#e04856',
+      waypoints: [[-48, -32], [-18, -32], [-22, 8], [-58, 6]],
+      lines: [
+        "It ain't much, but quiet 25-minute focus blocks turn bare soil into a thriving village.",
+        "The creek bridge just got freshly hammered! Click any cottage roof to inspect its district."
+      ]
+    },
+    {
+      id: 'nori',
+      name: 'Nori',
+      role: 'Archivist · Field Notes Keeper',
+      sprite: 'nori-walk',
+      portrait: 'sprites/nori-portrait.png',
+      fallbackCoat: '#6d4ea3',
+      fallbackHat: '#f3d078',
+      waypoints: [[34, 48], [86, 48], [86, 72], [38, 70]],
+      lines: [
+        "I keep every flashcard and formula safely filed behind warm timber walls.",
+        "Pinned stars float over your favorite note houses so you can spot them in one glance!"
+      ]
+    },
+    {
+      id: 'mayor',
+      name: 'Mayor',
+      role: 'Fairhaven Elder · Town Keeper',
+      sprite: 'mayor-walk',
+      portrait: 'sprites/mayor-portrait.png',
+      fallbackCoat: '#b87333',
+      fallbackHat: '#7c8c82',
+      waypoints: [[-10, 6], [12, 6], [12, 22], [-12, 20]],
+      lines: [
+        "I've been workin' Fairhaven Village here for many years. Your notes keep this valley alive!",
+        "Try switching seasons at the top-left whenever you want fresh blossoms, autumn maples, or crisp snow."
+      ]
+    }
+  ];
+
+  // =========================================================================
+  // 16-Bit Pixel Canvas Engine (Compact Lush Diorama-Dense God-View)
+  // =========================================================================
+  const canvas = qs('#village-canvas');
+  const ctx = canvas.getContext('2d');
+  let viewW = 960;
+  let viewH = 640;
+  let pixelScale = 3;
+  let hitTargets = []; // { kind: 'sys'|'note'|'villager', id, x1, y1, x2, y2, anchorX, anchorY }
+
+  function computePixelScale() {
+    pixelScale = clamp(Math.round(Math.min(viewW, viewH) / 225), 2, 4);
+    return pixelScale;
+  }
+
+  function resizeCanvas() {
+    const r = canvas.getBoundingClientRect();
+    viewW = Math.max(320, Math.round(r.width || window.innerWidth || 960));
+    viewH = Math.max(240, Math.round(r.height || window.innerHeight || 640));
+    const sc = computePixelScale();
+    const iw = Math.max(160, Math.round(viewW / sc));
+    const ih = Math.max(120, Math.round(viewH / sc));
+    if (canvas.width !== iw || canvas.height !== ih) {
+      canvas.width = iw;
+      canvas.height = ih;
+    }
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  const R = (x, y, w, h, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  };
+
+  // Ambient drifting petals / fireflies / leaves / snow
+  const particles = Array.from({ length: 42 }, (_, i) => ({
+    x: ((i * 73) % 440) - 220,
+    y: ((i * 41) % 280) - 140,
+    speed: 0.25 + (i % 3) * 0.16,
+    size: i % 6 === 0 ? 2 : 1,
+    phase: i * 0.85
+  }));
+
+  // =========================================================================
+  // REUSED & UPGRADED EXISTING HOUSE CODE (`drawPixelHouse`)
+  // =========================================================================
+  function drawPixelHouse(targetCtx, cx, by, opts) {
+    const px = (dx, dy, w, h, c) => {
+      targetCtx.fillStyle = c;
+      targetCtx.fillRect(Math.round(cx + dx), Math.round(by + dy), Math.round(w), Math.round(h));
+    };
+    const season = opts.season || 'spring';
+    const isWinter = season === 'winter';
+    const kind = opts.type || 'summary';
+    const roof = opts.roof || '#c94c4c';
+    const roofDark = shadeHex(roof, -42);
+    const roofLite = shadeHex(roof, 34);
+    const wall = '#d9ba8c';
+    const wallDark = '#99754d';
+    const timber = '#4f2d19';
+    const winGlow = opts.lit ? '#ffd45c' : '#6c8fb5';
+    const glowRim = opts.hover || opts.selected ? '#ffd166' : '#1b0e06';
+    const tick = opts.tick || 0;
+
+    // Ground contact shadow
+    px(-18, 0, 36, 3, 'rgba(18,28,12,0.38)');
+    if (opts.hover || opts.selected) {
+      px(-19, -32, 38, 34, 'rgba(255,209,102,0.22)');
+    }
+
+    if (kind === 'exam') {
+      // Stone Watchtower Manor
+      px(-15, -24, 30, 24, '#241812');
+      px(-14, -23, 28, 22, '#7d8396');
+      px(-14, -23, 4, 22, '#5e6478');
+      px(-15, -27, 6, 4, '#5e6478');
+      px(-5, -27, 6, 4, '#7d8396');
+      px(5, -27, 6, 4, '#5e6478');
+      px(11, -27, 4, 4, '#7d8396');
+      px(-14, -24, 28, 2, roof);
+      px(-1, -35, 1, 9, '#090503');
+      const wave = (tick >> 2) % 2;
+      px(0, -35 + wave, 6, 3, roof);
+      px(-4, -9, 8, 9, timber);
+      px(-3, -8, 6, 8, '#734527');
+      px(-8, -10, 2, 3, '#ff9f1c');
+      px(6, -10, 2, 3, '#ff9f1c');
+      px(-10, -19, 5, 5, '#090503');
+      px(-9, -18, 3, 3, winGlow);
+      px(5, -19, 5, 5, '#090503');
+      px(6, -18, 3, 3, winGlow);
+    } else if (kind === 'formula') {
+      // Wizard Observatory Tower
+      px(-11, -22, 22, 22, '#1f1636');
+      px(-10, -21, 20, 20, '#493c78');
+      px(-10, -21, 4, 20, '#362b5c');
+      for (let i = 0; i < 12; i++) {
+        const hw = Math.max(1, 13 - i);
+        px(-hw, -22 - i, hw * 2, 1, i % 3 === 0 ? roofLite : roof);
+      }
+      px(-1, -37, 2, 3, '#ffd166');
+      px(-2, -36, 4, 1, '#ffd166');
+      px(-3, -17, 6, 6, '#090503');
+      px(-2, -16, 4, 4, '#70d6ff');
+      px(-4, -8, 8, 8, '#2b1911');
+      px(-3, -7, 6, 7, '#6b3e26');
+    } else if (kind === 'flashcards') {
+      // Windmill Cottage with animated rotating pixel blades
+      px(-13, -18, 26, 18, wallDark);
+      px(-12, -17, 24, 16, wall);
+      for (let i = 0; i < 8; i++) {
+        const hw = 15 - i;
+        px(-hw, -18 - i, hw * 2, 1, i === 0 ? roofLite : roof);
+      }
+      px(-3, -9, 6, 9, timber);
+      px(-2, -8, 4, 8, '#734527');
+      px(-9, -14, 4, 4, winGlow);
+      px(5, -14, 4, 4, winGlow);
+      const diag = ((tick >> 2) % 2) === 1;
+      px(-1, -21, 3, 3, '#ffd166');
+      if (!diag) {
+        px(-1, -30, 2, 9, '#f4e4c1');
+        px(-1, -18, 2, 9, '#f4e4c1');
+        px(-10, -20, 9, 2, '#f4e4c1');
+        px(2, -20, 9, 2, '#f4e4c1');
+      } else {
+        for (let k = 2; k <= 8; k++) {
+          px(-k, -20 - k, 2, 2, '#f4e4c1');
+          px(k - 1, -20 + k - 1, 2, 2, '#f4e4c1');
+          px(-k, -20 + k - 1, 2, 2, '#f4e4c1');
+          px(k - 1, -20 - k, 2, 2, '#f4e4c1');
+        }
+      }
+    } else if (kind === 'reading') {
+      // Town Bookshop & Library
+      px(-16, -18, 32, 18, timber);
+      px(-15, -17, 30, 16, wall);
+      for (let i = 0; i < 9; i++) {
+        const hw = 17 - i;
+        px(-hw, -18 - i, hw * 2, 1, i % 2 === 0 ? roof : roofDark);
+      }
+      if (isWinter) px(-16, -18, 32, 2, '#e6f2fa');
+      px(-12, -13, 7, 6, '#090503');
+      px(-11, -12, 5, 4, winGlow);
+      px(5, -13, 7, 6, '#090503');
+      px(6, -12, 5, 4, winGlow);
+      px(-3, -10, 6, 10, '#6e3d21');
+      px(-2, -15, 4, 3, '#ffd166');
+    } else if (kind === 'lab') {
+      // Glass Greenhouse Lab
+      px(-15, -16, 30, 16, '#28404a');
+      px(-14, -15, 28, 14, '#3f7688');
+      for (let i = 0; i < 8; i++) {
+        const hw = 15 - i;
+        px(-hw, -16 - i, hw * 2, 1, i % 2 === 0 ? '#70d6ff' : '#4fa3c7');
+      }
+      px(-11, -13, 6, 8, '#8be8ff');
+      px(5, -13, 6, 8, '#63e2a5');
+      px(-3, -10, 6, 10, timber);
+      px(-2, -9, 4, 9, '#a5f0ff');
+    } else {
+      // Fairhaven Stardew Farmhouse (with stone chimney, timber beams, and optional firewood lean-to)
+      if (opts.homestead) {
+        // Attached right-hand firewood shed like Fairhaven Farm
+        px(13, -14, 12, 14, '#3a2214');
+        px(14, -13, 10, 12, '#693d20');
+        px(13, -18, 13, 5, '#2b3252');
+        px(14, -17, 11, 3, roofDark);
+        // Stacked logs inside shed
+        for (let lx = 15; lx <= 21; lx += 3) {
+          px(lx, -10, 2, 2, '#c99352');
+          px(lx + 1, -7, 2, 2, '#b37a3b');
+          px(lx, -4, 2, 2, '#cfa062');
+        }
+      }
+      // Stone-brick chimney + gentle smoke puff
+      px(7, -30, 5, 11, '#6f7380');
+      px(8, -29, 3, 2, '#9ba2b2');
+      px(7, -26, 2, 2, '#545863');
+      if (isWinter) px(6, -31, 7, 2, '#d8ebf8');
+      else px(6, -31, 7, 2, '#4a4e59');
+      const sy = (tick >> 1) % 8;
+      if (opts.lit) {
+        px(8 + (sy % 2), -34 - sy, 3, 2, 'rgba(255,250,235,0.65)');
+      }
+      // Timber walls & clapboard siding
+      px(-15, -17, 30, 17, timber);
+      px(-14, -16, 28, 15, wall);
+      px(-14, -13, 28, 1, wallDark);
+      px(-14, -9, 28, 1, wallDark);
+      px(-14, -16, 2, 15, timber);
+      px(12, -16, 2, 15, timber);
+      // Pitched shingle roof
+      for (let i = 0; i < 9; i++) {
+        const hw = 17 - Math.floor(i * 1.1);
+        px(-hw, -17 - i, hw * 2, 1, i < 2 ? roofDark : i % 2 === 0 ? roof : roofLite);
+      }
+      if (isWinter) {
+        px(-17, -18, 34, 2, '#e8f4fc');
+      } else {
+        px(-17, -18, 34, 1, roofDark);
+      }
+      // Oak door, stone step & twin cottage flowerbox windows
+      px(-4, -10, 8, 10, timber);
+      px(-3, -9, 6, 9, '#335c9c');
+      px(1, -5, 1, 1, '#ffd166');
+      px(-5, 0, 10, 2, '#b8a894');
+      px(-12, -13, 6, 5, '#2b180c');
+      px(-11, -12, 4, 3, winGlow);
+      px(6, -13, 6, 5, '#2b180c');
+      px(7, -12, 4, 3, winGlow);
+      // Flowerboxes
+      px(-12, -8, 6, 2, '#3d8c4d');
+      px(-11, -8, 1, 1, '#ff6b8b');
+      px(-9, -8, 1, 1, '#ffd166');
+      px(6, -8, 6, 2, '#3d8c4d');
+      px(8, -8, 1, 1, '#ff6b8b');
+    }
+
+    if (opts.done) {
+      const lights = ['#ffd166', '#ffe7a3'];
+      for (let lx = -12; lx <= 12; lx += 6) {
+        px(lx, -16, 2, 2, lights[Math.abs(lx) % 2]);
+      }
+    }
+    if (opts.hasDue) {
+      px(17, -6, 1, 6, '#5c3822');
+      px(16, -9, 4, 3, '#7b8aa6');
+      px(19, -11, 2, 2, '#ff4d6d');
+    }
+    if (opts.pinned) {
+      const bob = Math.round(Math.sin(tick * 0.35) * 1.5);
+      px(-1, -36 + bob, 2, 4, '#ffd166');
+      px(-2, -35 + bob, 4, 2, '#ffd166');
+    }
+    if (opts.hover || opts.selected) {
+      px(-17, 1, 34, 1, glowRim);
+    }
+  }
+
+  function renderHouseThumb(targetCanvas, kind, color, lit = true) {
+    if (!targetCanvas) return;
+    const c2 = targetCanvas.getContext('2d');
+    c2.imageSmoothingEnabled = false;
+    c2.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+    drawPixelHouse(c2, Math.floor(targetCanvas.width / 2), targetCanvas.height - 4, {
+      type: kind,
+      roof: color,
+      lit,
+      season: state.season,
+      tick: state.tick
+    });
+  }
+
+  // =========================================================================
+  // Lush Stardew Flora & Farm Props
+  // =========================================================================
+  function hasLushTrees() {
+    try { return localStorage.getItem('sp.v10.quest_bonus') === '1'; } catch (_) { return false; }
+  }
+
+  function drawSakuraOrCanopyTree(cx, by, pal, scale = 1) {
+    const px = (dx, dy, w, h, c) => R(cx + dx * scale, by + dy * scale, w * scale, h * scale, c);
+    px(-9, -1, 18, 3, 'rgba(14,26,10,0.3)');
+    // Bark trunk + roots
+    px(-3, -11, 6, 11, '#6b3e22');
+    px(-2, -11, 2, 11, '#8c5530');
+    px(-5, -2, 10, 2, '#59321a');
+    // Multi-tier lush canopy
+    px(-13, -24, 26, 14, pal.treeShade);
+    px(-11, -29, 22, 14, pal.treeMain);
+    px(-9, -32, 18, 12, pal.treeHi);
+    px(-6, -34, 12, 6, pal.treeTop);
+    // Cluster leaves highlight specks
+    px(-8, -26, 4, 3, pal.treeTop);
+    px(4, -24, 4, 3, pal.treeHi);
+    px(-11, -20, 3, 3, pal.treeMain);
+    if (hasLushTrees()) {
+      px(-10, -28, 3, 2, pal.treeTop);
+      px(6, -29, 3, 2, pal.treeTop);
+      px(-5, -16, 2, 2, '#ffd166');
+      px(5, -18, 2, 2, '#ffeaa7');
+    }
+  }
+
+  function drawPineTree(cx, by, pal, s = 1) {
+    const px = (dx, dy, w, h, c) => R(cx + dx * s, by + dy * s, w * s, h * s, c);
+    px(-8, -1, 16, 3, 'rgba(14,26,10,0.28)');
+    px(-2, -6, 4, 6, '#5c331a');
+    px(-9, -11, 18, 5, pal.pineA);
+    px(-7, -16, 14, 5, pal.pineB);
+    px(-5, -21, 10, 5, pal.pineC);
+    px(-3, -25, 6, 4, pal.pineCap);
+    px(-1, -28, 2, 3, pal.pineCap);
+    if (hasLushTrees()) {
+      px(-1, -30, 2, 2, '#ffd166');
+      px(-4, -14, 2, 2, '#ffd166');
+      px(3, -19, 2, 2, '#ff6b8b');
+    }
+  }
+
+  function drawBeehive(cx, by) {
+    R(cx - 5, by - 9, 10, 9, '#5e3418');
+    R(cx - 4, by - 8, 8, 7, '#cfa062');
+    R(cx - 5, by - 11, 10, 3, '#a35d28');
+    R(cx - 3, by - 5, 6, 1, '#5e3418');
+    R(cx - 1, by - 3, 2, 2, '#241206');
+  }
+
+  function drawShippingCrate(cx, by) {
+    R(cx - 8, by - 11, 16, 11, '#3b1c0a');
+    R(cx - 7, by - 10, 14, 9, '#b5733a');
+    R(cx - 7, by - 6, 14, 1, '#6e3d19');
+    R(cx - 8, by - 12, 16, 3, '#d99855');
+    R(cx - 2, by - 10, 4, 2, '#5c3318');
+  }
+
+  function drawScarecrow(cx, by) {
+    R(cx - 1, by - 14, 2, 14, '#5e3418');
+    R(cx - 6, by - 11, 12, 2, '#5e3418');
+    R(cx - 3, by - 12, 6, 5, '#3b6ea5'); // overalls
+    R(cx - 3, by - 16, 6, 4, '#e0b25a'); // straw face
+    R(cx - 5, by - 18, 10, 2, '#b8762c'); // hat brim
+    R(cx - 3, by - 20, 6, 2, '#d18e3b'); // crown
+  }
+
+  function drawWishingWell(cx, by) {
+    R(cx - 9, by - 8, 18, 8, '#4e5563');
+    R(cx - 8, by - 7, 16, 6, '#7a8294');
+    R(cx - 6, by - 7, 12, 3, '#387fb0');
+    R(cx - 7, by - 17, 2, 10, '#693c1e');
+    R(cx + 5, by - 17, 2, 10, '#693c1e');
+    R(cx - 10, by - 20, 20, 4, '#a64d2b');
+    R(cx - 8, by - 22, 16, 2, '#cc673b');
+  }
+
+  function drawFenceSegment(x1, y, x2) {
+    R(x1, y - 5, x2 - x1, 2, '#7c4b23');
+    R(x1, y - 3, x2 - x1, 1, '#a66a35');
+    for (let x = x1; x <= x2; x += 10) {
+      R(x - 1, y - 8, 3, 8, '#543013');
+      R(x, y - 8, 1, 7, '#b5783f');
+    }
+  }
+
+  function drawVillagerSprite(v, idx, tick) {
+    const wps = v.waypoints;
+    const legs = wps.length;
+    const cycle = (tick * (0.045 + idx * 0.006)) % legs;
+    const seg = Math.floor(cycle);
+    const t = cycle - seg;
+    const a = wps[seg];
+    const b = wps[(seg + 1) % legs];
+    const vx = Math.round(a[0] + (b[0] - a[0]) * t);
+    const vy = Math.round(a[1] + (b[1] - a[1]) * t);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+
+    // SpriteSheet layout: col 0=Down, col 1=Up, col 2=Left, col 3=Right
+    let dirCol = 0;
+    const isSel = state.activeVillagerId === v.id || (state.hoverKind === 'villager' && state.hoverId === v.id);
+    if (!isSel) {
+      if (Math.abs(dx) >= Math.abs(dy)) dirCol = dx < 0 ? 2 : 3;
+      else dirCol = dy < 0 ? 1 : 0;
+    }
+    const walkRow = isSel ? 0 : (Math.floor(tick / 2) % 4);
+
+    // Soft ground shadow
+    R(vx - 5, vy - 1, 10, 3, 'rgba(18,28,12,0.36)');
+    if (isSel) R(vx - 8, vy - 16, 16, 17, 'rgba(255,209,102,0.28)');
+
+    const img = spriteCache[v.sprite];
+    if (img && img.complete && img.naturalWidth >= 64) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, dirCol * 16, walkRow * 16, 16, 16, vx - 8, vy - 15, 16, 16);
+    } else {
+      const bob = isSel ? 0 : (tick % 2);
+      R(vx - 3, vy - 8 + bob, 6, 6, v.fallbackCoat);
+      R(vx - 3, vy - 13 + bob, 6, 5, '#f6caa2');
+      R(vx - 4, vy - 15 + bob, 8, 3, v.fallbackHat);
+    }
+
+    hitTargets.push({
+      kind: 'villager',
+      id: v.id,
+      x1: vx - 10,
+      y1: vy - 18,
+      x2: vx + 10,
+      y2: vy + 4,
+      anchorX: vx,
+      anchorY: vy - 20
+    });
+  }
+
+  // Compact diorama-dense Subject Homestead layout around Fairhaven Yard
+  function layoutTownSystems() {
+    const defaultSpots = [
+      [-104, -18],
+      [6, -68],
+      [-108, 54],
+      [88, 76],
+      [-48, 80],
+      [126, 20],
+      [-148, 16],
+      [68, -74]
+    ];
+    const spots = [];
+    for (let i = 0; i < db.systems.length; i++) {
+      let x, y;
+      if (i < defaultSpots.length) {
+        [x, y] = defaultSpots[i];
+      } else {
+        const ang = ((i - defaultSpots.length) / Math.max(1, db.systems.length - defaultSpots.length)) * Math.PI * 2;
+        x = Math.round(Math.cos(ang) * 164);
+        y = Math.round(Math.sin(ang) * 94);
+      }
+      spots.push({ sys: db.systems[i], x, y });
+    }
+    return spots;
+  }
+
+  function layoutStreetNotes(notes) {
+    const cols = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(notes.length))));
+    const gapX = 68;
+    const gapY = 62;
+    const rows = Math.ceil(notes.length / cols);
+    return notes.map((note, idx) => {
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      const rowLen = Math.min(cols, notes.length - r * cols);
+      const startX = -((rowLen - 1) * gapX) / 2;
+      const startY = -((rows - 1) * gapY) / 2 + 10;
+      return { note, x: Math.round(startX + c * gapX), y: Math.round(startY + r * gapY) };
+    });
+  }
+
+  // =========================================================================
+  // Main Render Loop (Full-Screen Textured Meadow + River + Y-Sorted Village)
+  // =========================================================================
+  function renderFrame() {
+    resizeCanvas();
+    const w = canvas.width;
+    const h = canvas.height;
+    const pal = SEASON_PALS[state.season] || SEASON_PALS.spring;
+
+    state.camX += (state.targetCamX - state.camX) * 0.25;
+    state.camY += (state.targetCamY - state.camY) * 0.25;
+    state.zoom += (state.targetZoom - state.zoom) * 0.25;
+
+    // 1. Edge-to-edge Meadow Backdrop (Zero dark void anywhere!)
+    ctx.fillStyle = pal.grassA;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(Math.round(w / 2), Math.round(h / 2));
+    ctx.scale(state.zoom, state.zoom);
+    ctx.translate(Math.round(-state.camX), Math.round(-state.camY));
+
+    // Infinite Grass Tiles + Clover Tufts + Wildflowers across visible bounds
+    const startX = Math.floor((state.camX - w / (2 * state.zoom)) / 16) * 16 - 32;
+    const endX = Math.ceil((state.camX + w / (2 * state.zoom)) / 16) * 16 + 32;
+    const startY = Math.floor((state.camY - h / (2 * state.zoom)) / 16) * 16 - 32;
+    const endY = Math.ceil((state.camY + h / (2 * state.zoom)) / 16) * 16 + 32;
+
+    for (let gy = startY; gy <= endY; gy += 16) {
+      for (let gx = startX; gx <= endX; gx += 16) {
+        const hash = Math.abs(((gx * 73856093) ^ (gy * 19349663)) >> 3) % 19;
+        if (hash < 4) {
+          R(gx, gy, 16, 16, pal.grassB);
+          R(gx + 3, gy + 5, 4, 2, pal.grassEdge);
+        } else if (hash < 7) {
+          R(gx + 2, gy + 3, 5, 3, pal.grassC);
+          R(gx + 9, gy + 10, 4, 2, pal.grassB);
+        } else if (hash === 8) {
+          R(gx + 6, gy + 7, 2, 2, pal.flowers[0]);
+          R(gx + 7, gy + 8, 1, 1, '#fff');
+        } else if (hash === 10) {
+          R(gx + 4, gy + 11, 2, 2, pal.flowers[1]);
+          R(gx + 11, gy + 4, 2, 2, pal.flowers[2]);
+        }
+      }
+    }
+
+    hitTargets = [];
+    const drawList = []; // { y, draw: () => void }
+
+    if (state.mode === 'galaxy') {
+      // --- LUSH FAIRHAVEN GOD-VIEW VILLAGE ---
+      // 2. Top-West Sparkling River/Creek + Lily Pads + Footbridge
+      for (let x = -280; x <= 68; x += 4) {
+        const edgeY = -66 + Math.round(Math.sin(x * 0.022) * 8 - Math.max(0, x + 20) * 0.35);
+        R(x, -210, 5, 210 + edgeY + 6, pal.waterBank);
+        R(x, -210, 5, 210 + edgeY + 2, pal.waterA);
+        if ((x + (state.tick >> 1)) % 20 === 0) {
+          R(x, edgeY - 12, 3, 1, pal.waterRim);
+          R(x + 1, edgeY - 26, 2, 1, pal.waterB);
+        }
+      }
+      // Lily pads on blue creek
+      [[-42, -92], [-78, -82], [-18, -104]].forEach(([lx, ly]) => {
+        R(lx, ly, 7, 5, '#2b6e35');
+        R(lx + 1, ly + 1, 5, 3, '#4fc966');
+        R(lx + 3, ly + 2, 2, 1, '#ff9ebb');
+      });
+      // Wooden footbridge over creek
+      R(-54, -96, 28, 20, '#4f2810');
+      R(-52, -94, 24, 16, '#b5733a');
+      for (let px = -50; px < -28; px += 4) R(px, -94, 1, 16, '#6e3d19');
+
+      // 3. Warm Ochre-Gold Dirt Farmyard & Winding Paths
+      const paintDirt = (x, y, rw, rh) => {
+        R(x - 2, y - 2, rw + 4, rh + 4, pal.dirtRim);
+        R(x, y, rw, rh, pal.dirtA);
+        R(x + 2, y + 2, rw - 4, rh - 4, pal.dirtB);
+        for (let py = y + 4; py < y + rh - 4; py += 12) {
+          for (let px = x + 5; px < x + rw - 5; px += 14) {
+            if (((px + py) & 7) === 0) R(px, py, 3, 2, pal.dirtHi);
+          }
+        }
+      };
+      // Central farmyard + cross paths
+      paintDirt(-74, -22, 148, 86);
+      paintDirt(-16, -98, 28, 198);
+      paintDirt(-158, 12, 316, 24);
+      // Tilled soil garden bed on East Farmyard (Fairhaven crop plot!)
+      R(64, -18, 96, 86, pal.soil);
+      R(66, -16, 92, 82, pal.soilRow);
+      for (let cy = -10; cy <= 58; cy += 12) {
+        for (let cx = 72; cx <= 146; cx += 11) {
+          R(cx, cy, 7, 3, pal.grassA);
+          R(cx + 1, cy - 3, 5, 4, pal.cropLeaf);
+          R(cx + 2, cy - 4, 2, 2, pal.cropFruit);
+        }
+      }
+      // Cozy wooden post fences framing lower yard & crop edge
+      drawFenceSegment(-72, 66, -24);
+      drawFenceSegment(16, 66, 60);
+      drawFenceSegment(64, 68, 158);
+
+      // 4. Town Center Props & Farming Clutter (Y-sorted)
+      drawList.push({ y: 4, draw: () => drawWishingWell(-2, 4) });
+      drawList.push({ y: 12, draw: () => drawShippingCrate(-62, 12) });
+      drawList.push({ y: -12, draw: () => drawBeehive(42, -12) });
+      drawList.push({ y: -12, draw: () => drawBeehive(54, -12) });
+      drawList.push({ y: 24, draw: () => drawScarecrow(152, 24) });
+
+      // 5. Lush Perimeter Cherry Blossoms + Evergreens
+      [
+        [-168, -28, 'sakura'], [-178, 38, 'pine'], [-156, 84, 'pine'], [-136, 94, 'sakura'],
+        [174, -36, 'sakura'], [182, 48, 'pine'], [152, 92, 'sakura'], [104, -68, 'pine'],
+        [-84, 96, 'pine'], [36, -84, 'sakura']
+      ].forEach(([tx, ty, kind]) => {
+        drawList.push({
+          y: ty,
+          draw: () => kind === 'sakura'
+            ? drawSakuraOrCanopyTree(tx, ty, pal, 1.08)
+            : drawPineTree(tx, ty, pal, 1.1)
+        });
+      });
+
+      // 6. Subject District Homesteads (REUSING & enhancing existing `drawPixelHouse`)
+      const spots = layoutTownSystems();
+      if (!spots.length) {
+        // Always show cozy Fairhaven Starter Homestead + Town Hall when empty
+        drawList.push({
+          y: -12,
+          draw: () => drawPixelHouse(ctx, -102, -12, {
+            type: 'summary', roof: '#3468b5', lit: true, homestead: true, season: state.season, tick: state.tick
+          })
+        });
+        drawList.push({
+          y: -58,
+          draw: () => drawPixelHouse(ctx, 16, -58, {
+            type: 'reading', roof: '#c94c4c', lit: true, season: state.season, tick: state.tick
+          })
+        });
+      }
+
+      for (const sp of spots) {
+        const notes = sysNotes(sp.sys.id);
+        const vit = db.subjectVitality?.[sp.sys.id] || null;
+        drawList.push({
+          y: sp.y,
+          draw: () => {
+            // Connecting dirt apron under each homestead
+            R(sp.x - 22, sp.y - 4, 44, 10, pal.dirtRim);
+            R(sp.x - 20, sp.y - 3, 40, 8, pal.dirtA);
+            drawPixelHouse(ctx, sp.x, sp.y, {
+              type: notes[0]?.type || 'summary',
+              roof: sp.sys.color,
+              lit: vit ? vit.state !== 'resting' : true,
+              homestead: (notes[0]?.type || 'summary') === 'summary',
+              done: (vit?.state === 'thriving') || (notes.length > 0 && notes.every((n) => n.progress === 'done')),
+              pinned: notes.some((n) => n.pinned),
+              hasDue: (vit?.overdueTasks > 0) || notes.some((n) => Boolean(n.due)),
+              hover: state.hoverKind === 'sys' && state.hoverId === sp.sys.id,
+              selected: state.sel === sp.sys.id,
+              season: state.season,
+              tick: state.tick
+            });
+            if (vit?.state === 'upcoming') R(sp.x - 20, sp.y - 12, 3, 3, '#ffd166');
+            else if (vit?.state === 'thriving') R(sp.x - 12, sp.y - 3, 4, 2, '#ff85a8');
+            else if (vit?.state === 'busy') R(sp.x + 14, sp.y - 3, 5, 3, '#e89038');
+            // Mini neighbor cottages for note volume
+            const extra = Math.min(2, Math.max(0, notes.length - 1));
+            for (let k = 0; k < extra; k++) {
+              const mx = sp.x + (k === 0 ? -24 : 26);
+              const my = sp.y + 4;
+              R(mx - 5, my - 7, 10, 7, '#d9ba8c');
+              R(mx - 6, my - 10, 12, 3, shadeHex(sp.sys.color, -15));
+              R(mx - 1, my - 5, 3, 3, '#ffd45c');
+            }
+          }
+        });
+        hitTargets.push({
+          kind: 'sys',
+          id: sp.sys.id,
+          x1: sp.x - 22,
+          y1: sp.y - 36,
+          x2: sp.x + 24,
+          y2: sp.y + 8,
+          anchorX: sp.x,
+          anchorY: sp.y + 6
+        });
+      }
+
+      // 7. Modified Premade CC0 Villagers Y-sorted along farmyard & paths
+      VILLAGERS.forEach((v, idx) => {
+        const wps = v.waypoints;
+        const cycle = (state.tick * (0.045 + idx * 0.006)) % wps.length;
+        const seg = Math.floor(cycle);
+        const t = cycle - seg;
+        const vy = Math.round(wps[seg][1] + (wps[(seg + 1) % wps.length][1] - wps[seg][1]) * t);
+        drawList.push({ y: vy, draw: () => drawVillagerSprite(v, idx, state.tick) });
+      });
+
+      drawList.sort((a, b) => a.y - b.y);
+      drawList.forEach((d) => d.draw());
+    } else {
+      // --- SUBJECT NEIGHBORHOOD STREET (EVERY NOTE IS A PIXEL HOUSE) ---
+      const activeSys = getSys(state.sysId);
+      const notes = sysNotes(state.sysId);
+      const laneNodes = layoutStreetNotes(notes);
+      const rowYs = [...new Set(laneNodes.map((n) => n.y))];
+
+      for (let tx = -190; tx <= 190; tx += 54) {
+        drawList.push({ y: -102, draw: () => drawSakuraOrCanopyTree(tx, -102, pal, 1.0) });
+        drawList.push({ y: 112, draw: () => drawPineTree(tx + 18, 112, pal, 1.05) });
+      }
+      const roadYList = rowYs.length ? rowYs : [10];
+      for (const ry of roadYList) {
+        R(-220, ry + 1, 440, 22, pal.dirtRim);
+        R(-220, ry + 3, 440, 18, pal.dirtA);
+        drawFenceSegment(-190, ry + 26, 190);
+      }
+
+      for (const item of laneNodes) {
+        const n = item.note;
+        drawList.push({
+          y: item.y,
+          draw: () => drawPixelHouse(ctx, item.x, item.y, {
+            type: n.type,
+            roof: activeSys?.color || '#c94c4c',
+            lit: true,
+            homestead: n.type === 'summary',
+            done: n.progress === 'done' || n.mastery >= 100,
+            pinned: n.pinned,
+            hasDue: Boolean(n.due),
+            hover: state.hoverKind === 'note' && state.hoverId === n.id,
+            selected: state.focus === n.id,
+            season: state.season,
+            tick: state.tick
+          })
+        });
+        hitTargets.push({
+          kind: 'note',
+          id: n.id,
+          x1: item.x - 20,
+          y1: item.y - 36,
+          x2: item.x + 22,
+          y2: item.y + 6,
+          anchorX: item.x,
+          anchorY: item.y + 7
+        });
+      }
+      // Pip & Milo stroll cleanly down street lane too
+      drawList.push({ y: (roadYList[0] || 10) + 12, draw: () => drawVillagerSprite({ ...VILLAGERS[0], waypoints: [[-90, (roadYList[0] || 10) + 14], [90, (roadYList[0] || 10) + 14]] }, 0, state.tick) });
+      drawList.sort((a, b) => a.y - b.y);
+      drawList.forEach((d) => d.draw());
+    }
+
+    // 8. Seasonal Drifting Petals / Fireflies / Autumn Leaves / Snowflakes
+    if (state.snowOn) {
+      const pCols = pal.particleColors;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        ctx.fillStyle = pCols[i % pCols.length];
+        const sx = p.x + Math.sin(state.tick * 0.1 + p.phase) * 7;
+        const sy = ((p.y + state.tick * p.speed + 140) % 280) - 140;
+        ctx.fillRect(Math.round(sx), Math.round(sy), p.size, p.size);
+      }
+    }
+
+    ctx.restore();
+    updateProjectedLabels();
+  }
+
+  function worldToScreen(wx, wy) {
+    const iw = canvas.width;
+    const ih = canvas.height;
+    const cx = (wx - state.camX) * state.zoom + iw / 2;
+    const cy = (wy - state.camY) * state.zoom + ih / 2;
+    return {
+      x: Math.round((cx / iw) * viewW),
+      y: Math.round((cy / ih) * viewH)
+    };
+  }
+
+  function screenToWorld(sx, sy) {
+    const iw = canvas.width;
+    const ih = canvas.height;
+    const ix = (sx / viewW) * iw;
+    const iy = (sy / viewH) * ih;
+    return {
+      x: (ix - iw / 2) / state.zoom + state.camX,
+      y: (iy - ih / 2) / state.zoom + state.camY
+    };
+  }
+
+  // =========================================================================
+  // Stardew Wooden Portrait Dialogue Box (#svDialog)
+  // =========================================================================
+  function openDistrictDialog(sysId) {
+    const sys = getSys(sysId);
+    if (!sys) return;
+    state.sel = sysId;
+    state.activeVillagerId = null;
+    const notes = sysNotes(sysId);
+    const vit = db.subjectVitality?.[sys.id] || null;
+    const avgM = notes.length ? Math.round(notes.reduce((a, b) => a + b.mastery, 0) / notes.length) : 0;
+    const dueN = notes.filter((n) => n.due && n.progress !== 'done').length;
+
+    const statusLine = vit?.state === 'upcoming'
+      ? `Next class in ${vit.nextClassMins || 15} min — porch lantern is lit!`
+      : vit?.state === 'thriving'
+        ? `Thriving homestead! ${vit.doneWeek} tasks completed this week.`
+        : vit?.state === 'busy'
+          ? `${vit.overdueTasks} tasks waiting kindly on the porch — no rush.`
+          : `Cozy district ready for study notes (${notes.length} house${notes.length === 1 ? '' : 's'}).`;
+
+    qs('#svText').textContent = statusLine;
+    qs('#svSub').textContent = `${avgM}% Mastery · ${dueN} Due · Click "Enter Street" to open every note house.`;
+    qs('#svName').textContent = sys.name;
+    qs('#svPortImg').style.display = 'none';
+    const cv = qs('#svPortCv');
+    cv.style.display = 'block';
+    renderHouseThumb(cv, notes[0]?.type || 'summary', sys.color, true);
+
+    const act = qs('#svActions');
+    act.innerHTML = '';
+    const enterBtn = document.createElement('button');
+    enterBtn.type = 'button';
+    enterBtn.className = 'btn primary';
+    enterBtn.textContent = 'Enter Street →';
+    enterBtn.onclick = () => enterSystem(sys.id);
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn';
+    addBtn.textContent = '+ New House';
+    addBtn.onclick = () => createNewNote(sys.id);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn';
+    editBtn.textContent = 'Edit';
+    editBtn.onclick = () => postParent({ type: 'orbit-subject-edit', id: sys.id });
+
+    act.append(enterBtn, addBtn, editBtn);
+    qs('#svDialog').classList.add('show');
+    syncPreview();
+  }
+
+  function openVillagerDialog(vid) {
+    const v = VILLAGERS.find((x) => x.id === vid);
+    if (!v) return;
+    if (state.activeVillagerId === vid) {
+      state.villagerLineIdx = (state.villagerLineIdx + 1) % v.lines.length;
+    } else {
+      state.activeVillagerId = vid;
+      state.villagerLineIdx = 0;
+    }
+    state.sel = null;
+    qs('#svText').textContent = v.lines[state.villagerLineIdx];
+    qs('#svSub').textContent = v.role;
+    qs('#svName').textContent = v.name;
+    qs('#svPortCv').style.display = 'none';
+    const img = qs('#svPortImg');
+    img.src = v.portrait;
+    img.alt = v.name;
+    img.style.display = 'block';
+
+    const act = qs('#svActions');
+    act.innerHTML = '';
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'btn';
+    nextBtn.textContent = 'Chat More';
+    nextBtn.onclick = () => openVillagerDialog(v.id);
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn primary';
+    addBtn.textContent = '+ New House';
+    addBtn.onclick = () => createNewNote();
+
+    act.append(nextBtn, addBtn);
+    qs('#svDialog').classList.add('show');
+    renderFrame();
+  }
+
+  function closeSvDialog() {
+    state.sel = null;
+    state.activeVillagerId = null;
+    qs('#svDialog').classList.remove('show');
+    syncPreview();
+    renderFrame();
+  }
+
+  // =========================================================================
+  // DOM Labels & UI Sync
+  // =========================================================================
+  const labelsEl = qs('#labels');
+  const labelMap = new Map();
+
+  function updateProjectedLabels() {
+    const seen = new Set();
+    for (const ht of hitTargets) {
+      if (ht.kind === 'villager') continue; // crisp sprite + hover cursor, no label clutter over villagers
+      const key = ht.kind + ':' + ht.id;
+      seen.add(key);
+      let el = labelMap.get(key);
+      if (!el) {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = ht.kind === 'sys' ? 'lbl' : 'plbl';
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (ht.kind === 'sys') {
+            if (state.sel === ht.id) enterSystem(ht.id);
+            else selectSystem(ht.id);
+          } else {
+            enterNote(ht.id);
+          }
+        });
+        el.addEventListener('dblclick', (ev) => {
+          ev.stopPropagation();
+          if (ht.kind === 'sys') enterSystem(ht.id);
+        });
+        labelsEl.appendChild(el);
+        labelMap.set(key, el);
+      }
+      if (ht.kind === 'sys') {
+        const s = getSys(ht.id);
+        const cnt = sysNotes(ht.id).length;
+        el.classList.toggle('is-sel', state.sel === ht.id);
+        el.innerHTML = '';
+        const sw = document.createElement('span');
+        sw.className = 'lbl__swatch';
+        sw.style.background = s?.color || '#c94c4c';
+        const nm = document.createElement('span');
+        nm.className = 'lbl__name';
+        nm.textContent = s?.name || 'District';
+        const mt = document.createElement('span');
+        mt.className = 'lbl__meta';
+        mt.textContent = `${cnt}`;
+        el.append(sw, nm, mt);
+      } else {
+        const n = getNote(ht.id);
+        const sys = getSys(n?.systemId);
+        el.classList.toggle('is-sel', state.focus === ht.id);
+        el.classList.toggle('is-done', n?.progress === 'done');
+        el.innerHTML = '';
+        if (n?.pinned) {
+          const pin = document.createElement('span');
+          pin.className = 'plbl__pin';
+          pin.textContent = '★';
+          el.appendChild(pin);
+        }
+        const dot = document.createElement('span');
+        dot.className = 'plbl__dot';
+        dot.style.background = sys?.color || '#c94c4c';
+        const nm = document.createElement('span');
+        nm.className = 'plbl__name';
+        nm.textContent = n?.title || 'Untitled';
+        const b = document.createElement('span');
+        b.className = 'plbl__badge';
+        b.textContent = n?.progress === 'done' ? 'LIT' : (n?.type || 'house').slice(0, 4).toUpperCase();
+        el.append(dot, nm, b);
+      }
+      const pt = worldToScreen(ht.anchorX, ht.anchorY);
+      el.style.left = pt.x + 'px';
+      el.style.top = pt.y + 'px';
+      el.style.display = pt.x < -80 || pt.x > viewW + 80 || pt.y < -60 || pt.y > viewH + 60 ? 'none' : 'flex';
+    }
+    for (const [k, node] of labelMap.entries()) {
+      if (!seen.has(k)) {
+        node.remove();
+        labelMap.delete(k);
+      }
+    }
+  }
+
+  function showToast(msg) {
+    const t = qs('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function syncSidebar() {
+    const dueList = qs('#dueList');
+    const catList = qs('#catList');
+    qs('#dueHeadLabel').textContent = state.dueMode === 'due' ? 'MAILBOX DUE SOON' : 'RECENT HOUSES';
+    qs('#dueToggle').textContent = state.dueMode === 'due' ? 'Recent' : 'Due';
+
+    dueList.innerHTML = '';
+    const notes = db.notes.slice().sort((a, b) => {
+      if (state.dueMode === 'due') {
+        if (a.due && b.due) return a.due.localeCompare(b.due);
+        if (a.due) return -1;
+        if (b.due) return 1;
+      }
+      return String(b.updated || '').localeCompare(String(a.updated || ''));
+    }).slice(0, 12);
+
+    if (!notes.length) {
+      const p = document.createElement('div');
+      p.style.cssText = 'font-size:11px;color:#ffd166;padding:4px';
+      p.textContent = 'No note houses yet.';
+      dueList.appendChild(p);
+    } else {
+      notes.forEach((n) => {
+        const s = getSys(n.systemId);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'g-row';
+        const left = document.createElement('span');
+        left.className = 'g-row__left';
+        const dot = document.createElement('span');
+        dot.className = 'g-row__dot';
+        dot.style.background = s?.color || '#c94c4c';
+        const tx = document.createElement('span');
+        tx.textContent = n.title;
+        left.append(dot, tx);
+        const meta = document.createElement('small');
+        meta.textContent = n.due ? n.due.slice(5) : (n.pinned ? '★' : '');
+        btn.append(left, meta);
+        btn.onclick = () => enterNote(n.id);
+        dueList.appendChild(btn);
+      });
+    }
+
+    catList.innerHTML = '';
+    if (!db.systems.length) {
+      const p = document.createElement('div');
+      p.style.cssText = 'font-size:11px;color:#ffd166;padding:4px';
+      p.textContent = 'No districts yet.';
+      catList.appendChild(p);
+    } else {
+      db.systems.forEach((s) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'g-row';
+        const left = document.createElement('span');
+        left.className = 'g-row__left';
+        const dot = document.createElement('span');
+        dot.className = 'g-row__dot';
+        dot.style.background = s.color;
+        const tx = document.createElement('span');
+        tx.textContent = s.name;
+        left.append(dot, tx);
+        const cnt = document.createElement('small');
+        cnt.textContent = String(sysNotes(s.id).length);
+        btn.append(left, cnt);
+        btn.onclick = () => enterSystem(s.id);
+        catList.appendChild(btn);
+      });
+    }
+  }
+
+  function syncPreview() {
+    const pv = qs('#preview');
+    if (state.mode !== 'galaxy' || !state.sel) {
+      pv.classList.remove('show');
+      return;
+    }
+    const sys = getSys(state.sel);
+    if (!sys) { pv.classList.remove('show'); return; }
+    const notes = sysNotes(sys.id);
+    const avgM = notes.length ? Math.round(notes.reduce((a, b) => a + b.mastery, 0) / notes.length) : 0;
+    const dueN = notes.filter((n) => n.due && n.progress !== 'done').length;
+    renderHouseThumb(qs('#pvCanvas'), notes[0]?.type || 'summary', sys.color, true);
+    qs('#pvName').textContent = sys.name;
+    qs('#pvSub').textContent = `${notes.length} house${notes.length === 1 ? '' : 's'}`;
+    qs('#pvDesc').textContent = sys.description || '';
+    qs('#pvStats').innerHTML = `<div><b>${notes.length}</b><small>HOUSES</small></div><div><b>${avgM}%</b><small>MASTERY</small></div><div><b>${dueN}</b><small>DUE</small></div>`;
+  }
+
+  function syncHUD() {
+    const back = qs('#btnBack');
+    const sub = qs('#brandSub');
+    const empty = qs('#sysEmpty');
+    const pal = SEASON_PALS[state.season] || SEASON_PALS.spring;
+
+    document.documentElement.style.setProperty('--sv-bg', pal.grassA);
+
+    qs('#seasonBar').querySelectorAll('[data-sv-season]').forEach((b) => {
+      b.classList.toggle('is-on', b.getAttribute('data-sv-season') === state.season);
+    });
+
+    if (state.mode === 'system') {
+      const s = getSys(state.sysId);
+      const cnt = sysNotes(state.sysId).length;
+      back.classList.add('show');
+      sub.textContent = `${s?.name || 'District'} Street (${cnt})`;
+      if (cnt === 0) {
+        qs('#sysEmptyTitle').textContent = `${s?.name || 'District'} Street is Ready`;
+        qs('#sysEmptyDesc').textContent = 'Build your first cozy pixel note house along this lane.';
+        empty.classList.add('show');
+      } else {
+        empty.classList.remove('show');
+      }
+    } else {
+      back.classList.remove('show');
+      sub.textContent = `${state.season.toUpperCase()} · ${db.systems.length} Districts`;
+      empty.classList.remove('show');
+    }
+
+    const gqB = qs('#gqBlur');
+    gqB.classList.toggle('on', state.snowOn);
+    gqB.setAttribute('aria-pressed', String(state.snowOn));
+    qs('#gqBlurLabel').textContent = `${pal.particleName}: ${state.snowOn ? 'On' : 'Off'}`;
+
+    const fullBtn = qs('#btnFull');
+    if (fullBtn) {
+      fullBtn.classList.toggle('on', state.fullscreen);
+      fullBtn.textContent = state.fullscreen ? 'Exit' : 'Full';
+    }
+
+    syncPreview();
+    syncSidebar();
+  }
+
+  // =========================================================================
+  // Navigation & Actions
+  // =========================================================================
+  function setSeason(season) {
+    const next = SEASONS.includes(season) ? season : 'spring';
+    state.season = next;
+    try { localStorage.setItem(LS_SEASON, next); } catch (_) {}
+    syncHUD();
+    renderFrame();
+  }
+
+  function selectSystem(id) {
+    state.sel = id;
+    const spot = layoutTownSystems().find((s) => s.sys.id === id);
+    if (spot) {
+      state.targetCamX = clamp(spot.x, -110, 110);
+      state.targetCamY = clamp(spot.y, -75, 75);
+    }
+    openDistrictDialog(id);
+    syncHUD();
+    renderFrame();
+  }
+
+  function enterSystem(id) {
+    const s = getSys(id);
+    if (!s) return;
+    closeSvDialog();
+    state.mode = 'system';
+    state.sysId = id;
+    state.sel = null;
+    state.focus = null;
+    state.targetCamX = 0;
+    state.targetCamY = 0;
+    state.targetZoom = 1.05;
+    syncHUD();
+    renderFrame();
+  }
+
+  function goHome() {
+    closeSvDialog();
+    state.mode = 'galaxy';
+    state.sysId = null;
+    state.focus = null;
+    state.targetCamX = 0;
+    state.targetCamY = 0;
+    state.targetZoom = 1.0;
+    syncHUD();
+    renderFrame();
+  }
+
+  function focusNote(id) {
+    const n = getNote(id);
+    if (!n) return;
+    if (state.mode !== 'system' || state.sysId !== n.systemId) {
+      enterSystem(n.systemId);
+    }
+    state.focus = id;
+    renderFrame();
+  }
+
+  function openNoteEditor(id) {
+    const n = getNote(id);
+    if (!n) return;
+    closeSvDialog();
+    state.editingId = n.id;
+    state.inNote = true;
+    state.focus = n.id;
+    postParent({ type: 'orbit-note', open: true });
+
+    const selSub = qs('#nvSubject');
+    selSub.innerHTML = '';
+    db.systems.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.name;
+      selSub.appendChild(opt);
+    });
+    selSub.value = n.systemId;
+    qs('#nvTitle').value = n.title;
+    qs('#nvType').value = HOUSE_TYPES.includes(n.type) ? n.type : 'summary';
+    qs('#nvProgress').value = n.progress || 'todo';
+    qs('#nvMastery').value = String(n.mastery || 0);
+    qs('#nvDue').value = n.due || '';
+    qs('#nvTags').value = (n.tags || []).join(', ');
+    qs('#nvEditor').value = n.content || '';
+    qs('#nvPin').classList.toggle('on', Boolean(n.pinned));
+    renderFlashcardsList(n);
+    setNoteTab('write');
+    qs('#noteview').classList.add('show');
+  }
+
+  function closeNoteEditor(commit = true) {
+    if (commit && state.editingId) {
+      const n = getNote(state.editingId);
+      if (n) {
+        n.title = qs('#nvTitle').value.trim() || 'Untitled';
+        n.systemId = qs('#nvSubject').value || n.systemId;
+        n.type = qs('#nvType').value || 'summary';
+        n.progress = qs('#nvProgress').value || 'todo';
+        n.mastery = clamp(Number(qs('#nvMastery').value) || 0, 0, 100);
+        n.due = qs('#nvDue').value || null;
+        n.tags = qs('#nvTags').value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 20);
+        n.content = qs('#nvEditor').value;
+        n.updated = new Date().toISOString();
+        saveDB(true);
+      }
+    }
+    state.inNote = false;
+    state.editingId = null;
+    qs('#noteview').classList.remove('show');
+    postParent({ type: 'orbit-note', open: false });
+    syncHUD();
+    renderFrame();
+  }
+
+  function renderFlashcardsList(n) {
+    const list = qs('#fcList');
+    const cards = Array.isArray(n.cards) ? n.cards : [];
+    qs('#nvCardCount').textContent = String(cards.length);
+    list.innerHTML = '';
+    cards.forEach((c, idx) => {
+      const row = document.createElement('div');
+      row.className = 'fc-item';
+      const txt = document.createElement('div');
+      txt.innerHTML = `<strong style="color:#8a4014">Q:</strong> ${escapeHtml(c.q)}<br><small style="color:#6c3b19">A: ${escapeHtml(c.a)}</small>`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn danger';
+      del.textContent = '×';
+      del.onclick = () => {
+        n.cards.splice(idx, 1);
+        saveDB();
+        renderFlashcardsList(n);
+      };
+      row.append(txt, del);
+      list.appendChild(row);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  function renderMarkdownBasic(md) {
+    return escapeHtml(md)
+      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+      .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\n/g, '<br>');
+  }
+
+  function setNoteTab(tab) {
+    qs('#nvTabWrite').classList.toggle('on', tab === 'write');
+    qs('#nvTabPreview').classList.toggle('on', tab === 'preview');
+    qs('#nvTabCards').classList.toggle('on', tab === 'cards');
+    qs('#nvEditor').style.display = tab === 'write' ? 'block' : 'none';
+    qs('#nvPreview').style.display = tab === 'preview' ? 'block' : 'none';
+    qs('#nvCards').style.display = tab === 'cards' ? 'flex' : 'none';
+    if (tab === 'preview') {
+      qs('#nvPreview').innerHTML = renderMarkdownBasic(qs('#nvEditor').value);
+    }
+  }
+
+  function createNewNote(targetSysId) {
+    let sid = targetSysId || (state.mode === 'system' ? state.sysId : state.sel) || db.systems[0]?.id;
+    if (!sid) {
+      const freshSys = {
+        id: uid(),
+        name: 'General Homestead',
+        color: '#c94c4c',
+        description: 'Cozy village farmhouse for everyday notes.',
+        created: new Date().toISOString()
+      };
+      db.systems.push(freshSys);
+      sid = freshSys.id;
+    }
+    const note = {
+      id: uid(),
+      systemId: sid,
+      title: 'New Village Note',
+      type: 'summary',
+      content: '',
+      tags: [],
+      mastery: 0,
+      due: null,
+      pinned: false,
+      attachments: [],
+      cards: [],
+      order: sysNotes(sid).length + 1,
+      progress: 'todo',
+      created: new Date().toISOString(),
+      updated: new Date().toISOString()
+    };
+    db.notes.push(note);
+    saveDB(true);
+    enterSystem(sid);
+    openNoteEditor(note.id);
+    setTimeout(() => { qs('#nvTitle').select(); }, 20);
+  }
+
+  function openNewSubjectModal() {
+    postParent({ type: 'orbit-modal', open: true });
+    qs('#modalTitle').textContent = 'Build New Subject District';
+    const body = qs('#modalBody');
+    body.innerHTML = '';
+    const nameIn = document.createElement('input');
+    nameIn.className = 'nv-title';
+    nameIn.placeholder = 'e.g. AP Physics C';
+    const colIn = document.createElement('input');
+    colIn.type = 'color';
+    colIn.value = DEFAULT_PALETTE[db.systems.length % DEFAULT_PALETTE.length];
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'btn primary';
+    okBtn.textContent = '+ Create District';
+    okBtn.onclick = () => {
+      const nm = nameIn.value.trim();
+      if (!nm) return;
+      const sys = { id: uid(), name: nm, color: colIn.value || '#c94c4c', description: '', created: new Date().toISOString() };
+      db.systems.push(sys);
+      saveDB(true);
+      closeModal();
+      enterSystem(sys.id);
+      showToast('District built: ' + nm);
+    };
+    body.append(nameIn, colIn, okBtn);
+    qs('#modal').classList.add('show');
+    nameIn.focus();
+  }
+
+  function openCatalogModal() {
+    postParent({ type: 'orbit-modal', open: true });
+    qs('#modalTitle').textContent = 'Fairhaven Architecture Guide';
+    const body = qs('#modalBody');
+    body.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'catalog-grid';
+    const names = {
+      summary: ['Farmhouse', 'Summary / General notes'],
+      exam: ['Watchtower Manor', 'Exam prep & past papers'],
+      formula: ['Wizard Observatory', 'Formulas & derivations'],
+      flashcards: ['Windmill Cottage', 'Active recall flashcards'],
+      reading: ['Town Library', 'Reading & PDF summaries'],
+      lab: ['Glass Greenhouse', 'Lab reports & experiments']
+    };
+    HOUSE_TYPES.forEach((t, i) => {
+      const card = document.createElement('div');
+      card.className = 'cat-card';
+      const cv = document.createElement('canvas');
+      cv.width = 40; cv.height = 40;
+      renderHouseThumb(cv, t, DEFAULT_PALETTE[i % DEFAULT_PALETTE.length], true);
+      const copy = document.createElement('div');
+      copy.innerHTML = `<strong style="font-family:var(--font-display);font-size:14px">${names[t][0]}</strong><br><small style="color:#ffd166">${names[t][1]}</small>`;
+      card.append(cv, copy);
+      grid.appendChild(card);
+    });
+    body.appendChild(grid);
+    qs('#modal').classList.add('show');
+  }
+
+  function closeModal() {
+    qs('#modal').classList.remove('show');
+    postParent({ type: 'orbit-modal', open: false });
+  }
+
+  function enterNote(id) {
+    const n = getNote(id);
+    if (!n) return;
+    if (state.mode !== 'system' || state.sysId !== n.systemId) {
+      enterSystem(n.systemId);
+    }
+    openNoteEditor(id);
+  }
+
+  function toggleFullscreen(force) {
+    state.fullscreen = typeof force === 'boolean' ? force : !state.fullscreen;
+    postParent({ type: 'orbit-fullscreen', active: state.fullscreen });
+    syncHUD();
+    setTimeout(() => renderFrame(), 40);
+  }
+
+  // =========================================================================
+  // Pointer, Wheel & Keyboard Events
+  // =========================================================================
+  let drag = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX, y: e.clientY, cx: state.targetCamX, cy: state.targetCamY, moved: false };
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    if (drag) {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 4) {
+        drag.moved = true;
+        canvas.classList.add('dragging');
+      }
+      if (drag.moved) {
+        state.targetCamX = clamp(drag.cx - dx / (pixelScale * state.zoom), -110, 110);
+        state.targetCamY = clamp(drag.cy - dy / (pixelScale * state.zoom), -75, 75);
+        renderFrame();
+        return;
+      }
+    }
+    const wpt = screenToWorld(sx, sy);
+    let hit = null;
+    for (let i = hitTargets.length - 1; i >= 0; i--) {
+      const t = hitTargets[i];
+      if (wpt.x >= t.x1 && wpt.x <= t.x2 && wpt.y >= t.y1 && wpt.y <= t.y2) { hit = t; break; }
+    }
+    const nextK = hit ? hit.kind : null;
+    const nextId = hit ? hit.id : null;
+    if (nextK !== state.hoverKind || nextId !== state.hoverId) {
+      state.hoverKind = nextK;
+      state.hoverId = nextId;
+      canvas.classList.toggle('pointer', Boolean(hit));
+      renderFrame();
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    canvas.classList.remove('dragging');
+    if (drag && !drag.moved) {
+      const rect = canvas.getBoundingClientRect();
+      const wpt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      let hit = null;
+      for (let i = hitTargets.length - 1; i >= 0; i--) {
+        const t = hitTargets[i];
+        if (wpt.x >= t.x1 && wpt.x <= t.x2 && wpt.y >= t.y1 && wpt.y <= t.y2) { hit = t; break; }
+      }
+      if (hit) {
+        if (hit.kind === 'villager') {
+          openVillagerDialog(hit.id);
+        } else if (hit.kind === 'sys') {
+          if (state.sel === hit.id) enterSystem(hit.id);
+          else selectSystem(hit.id);
+        } else if (hit.kind === 'note') {
+          enterNote(hit.id);
+        }
+      } else {
+        closeSvDialog();
+      }
+    }
+    drag = null;
+  });
+  canvas.addEventListener('dblclick', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const wpt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const hit = hitTargets.find((t) => wpt.x >= t.x1 && wpt.x <= t.x2 && wpt.y >= t.y1 && wpt.y <= t.y2);
+    if (hit && hit.kind === 'sys') enterSystem(hit.id);
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    state.targetZoom = clamp(state.targetZoom * (e.deltaY > 0 ? 0.9 : 1.11), 0.85, 2.2);
+    renderFrame();
+  }, { passive: false });
+
+  window.addEventListener('resize', () => renderFrame());
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === LS_SEASON) setSeason(getSavedSeason());
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+      if (e.key === 'Escape') {
+        if (state.inNote) closeNoteEditor(true);
+        else closeModal();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (qs('#modal').classList.contains('show')) closeModal();
+      else if (state.inNote) closeNoteEditor(true);
+      else if (qs('#svDialog').classList.contains('show')) closeSvDialog();
+      else if (state.fullscreen) toggleFullscreen(false);
+      else if (state.mode === 'system') goHome();
+    } else if (e.key === '/') {
+      e.preventDefault();
+      qs('#search').focus();
+    } else if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
+      createNewNote();
+    } else if (e.key === 'b' || e.key === 'B') {
+      toggleSnow();
+    }
+  });
+
+  // Wire HUD & Dialogue buttons
+  qs('#brand').onclick = () => goHome();
+  qs('#btnBack').onclick = () => goHome();
+  qs('#btnCatalog').onclick = () => openCatalogModal();
+  qs('#btnSideToggle').onclick = () => qs('#gside').classList.toggle('is-collapsed');
+  qs('#seasonBar').querySelectorAll('[data-sv-season]').forEach((b) => {
+    b.onclick = () => setSeason(b.getAttribute('data-sv-season'));
+  });
+  qs('#svClose').onclick = () => closeSvDialog();
+  qs('#dueToggle').onclick = () => { state.dueMode = state.dueMode === 'due' ? 'recent' : 'due'; syncSidebar(); };
+  qs('#btnNewSubject').onclick = () => openNewSubjectModal();
+  qs('#pvClose').onclick = () => closeSvDialog();
+  qs('#pvEnter').onclick = () => state.sel && enterSystem(state.sel);
+  qs('#pvNewNote').onclick = () => state.sel && createNewNote(state.sel);
+  qs('#pvEdit').onclick = () => state.sel && postParent({ type: 'orbit-subject-edit', id: state.sel });
+  qs('#sysEmptyAdd').onclick = () => createNewNote();
+  qs('#gqNewNote').onclick = () => createNewNote();
+  qs('#gqList').onclick = () => postParent({ type: 'orbit-open-list' });
+  qs('#gqSubjects').onclick = () => postParent({ type: 'orbit-manage-subjects' });
+  const toggleSnow = () => {
+    state.snowOn = !state.snowOn;
+    syncHUD();
+    renderFrame();
+    postParent({ type: 'orbit-engine-state', blurOn: state.snowOn, flightActive: false });
+    return state.snowOn;
+  };
+  qs('#gqBlur').onclick = () => {
+    const on = toggleSnow();
+    const pName = SEASON_PALS[state.season]?.particleName || 'Particles';
+    showToast(`${pName}: ${on ? 'ON' : 'OFF'}`);
+  };
+  qs('#btnZoomIn').onclick = () => { state.targetZoom = clamp(state.targetZoom * 1.2, 0.85, 2.2); renderFrame(); };
+  qs('#btnZoomOut').onclick = () => { state.targetZoom = clamp(state.targetZoom * 0.84, 0.85, 2.2); renderFrame(); };
+  qs('#btnReset').onclick = () => { state.targetCamX = 0; state.targetCamY = 0; state.targetZoom = 1.0; renderFrame(); };
+  qs('#btnFull').onclick = () => toggleFullscreen();
+
+  // Note editor handlers
+  qs('#nvClose').onclick = () => closeNoteEditor(true);
+  qs('#nvSave').onclick = () => { closeNoteEditor(true); showToast('House saved!'); };
+  qs('#nvPin').onclick = () => {
+    const n = getNote(state.editingId);
+    if (!n) return;
+    n.pinned = !n.pinned;
+    qs('#nvPin').classList.toggle('on', n.pinned);
+    saveDB();
+  };
+  qs('#nvDelete').onclick = () => {
+    if (!state.editingId) return;
+    const idx = db.notes.findIndex((x) => x.id === state.editingId);
+    if (idx >= 0) db.notes.splice(idx, 1);
+    saveDB(true);
+    closeNoteEditor(false);
+    showToast('House removed');
+  };
+  qs('#nvExport').onclick = () => {
+    const n = getNote(state.editingId);
+    if (!n) return;
+    const blob = new Blob([`# ${n.title}\n\n${n.content}`], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (n.title || 'note').replace(/[^\w-]+/g, '_') + '.md';
+    a.click();
+  };
+  qs('#nvTabWrite').onclick = () => setNoteTab('write');
+  qs('#nvTabPreview').onclick = () => setNoteTab('preview');
+  qs('#nvTabCards').onclick = () => setNoteTab('cards');
+  qs('#fcAdd').onclick = () => {
+    const n = getNote(state.editingId);
+    if (!n) return;
+    const q = qs('#fcQ').value.trim();
+    const a = qs('#fcA').value.trim();
+    if (!q || !a) return;
+    n.cards.push({ id: uid(), q, a, box: 1, last: null });
+    qs('#fcQ').value = ''; qs('#fcA').value = '';
+    saveDB();
+    renderFlashcardsList(n);
+  };
+  qs('#modalClose').onclick = () => closeModal();
+
+  // Search box
+  const searchInp = qs('#search');
+  const resultsEl = qs('#results');
+  searchInp.addEventListener('input', () => {
+    const q = searchInp.value.trim().toLowerCase();
+    if (!q) { resultsEl.classList.remove('show'); return; }
+    resultsEl.innerHTML = '';
+    const hits = [];
+    db.systems.forEach((s) => { if (s.name.toLowerCase().includes(q)) hits.push({ kind: 'sys', id: s.id, title: s.name, tag: 'DISTRICT' }); });
+    db.notes.forEach((n) => {
+      if ((n.title + ' ' + n.content + ' ' + n.tags.join(' ')).toLowerCase().includes(q)) {
+        hits.push({ kind: 'note', id: n.id, title: n.title, tag: getSys(n.systemId)?.name || 'HOUSE' });
+      }
+    });
+    if (!hits.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:8px;font-size:11px;color:#ffd166';
+      empty.textContent = 'No matching houses or districts';
+      resultsEl.appendChild(empty);
+    } else {
+      hits.slice(0, 14).forEach((h) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'res-item';
+        b.innerHTML = `<span>${escapeHtml(h.title)}</span><small>${escapeHtml(h.tag)}</small>`;
+        b.onclick = () => {
+          resultsEl.classList.remove('show');
+          searchInp.value = '';
+          if (h.kind === 'sys') enterSystem(h.id);
+          else enterNote(h.id);
+        };
+        resultsEl.appendChild(b);
+      });
+    }
+    resultsEl.classList.add('show');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.search-box')) resultsEl.classList.remove('show');
+  });
+
+  function setTheme(themeObj) {
+    const t = typeof themeObj === 'string' ? { mode: themeObj } : (themeObj || {});
+    state.light = t.mode === 'light';
+    document.body.classList.toggle('dark-ui', !state.light);
+    renderFrame();
+  }
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'orbit-theme') setTheme(msg.theme);
+    else if (msg.type === 'orbit-toggle-blur') toggleSnow();
+    else if (msg.type === 'orbit-reset-view') goHome();
+  });
+
+  function updateData(newDb) {
+    if (state.inNote) return false;
+    db = sanitizeDB(newDb);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (_) {}
+    if (state.mode === 'system' && !getSys(state.sysId)) {
+      state.mode = 'galaxy';
+      state.sysId = null;
+    }
+    syncHUD();
+    renderFrame();
+    return true;
+  }
+
+  window.StudyGalaxy = {
+    get data() { return db; },
+    getState: () => ({ mode: state.mode, sysId: state.sysId, sel: state.sel, focus: state.focus, inNote: state.inNote, busy: state.busy, season: state.season }),
+    setData: (d) => { updateData(d); },
+    updateData,
+    sanitizeDB,
+    save: saveDB,
+    selectSystem,
+    enterSystem,
+    focusNote,
+    enterNote,
+    setSeason,
+    openVillagerDialog,
+    back: () => goHome(),
+    home: () => goHome(),
+    openCatalog: () => openCatalogModal(),
+    newNote: createNewNote,
+    newSubject: openNewSubjectModal,
+    startReview: (sid) => { const n = sysNotes(sid || state.sysId)[0]; if (n) { openNoteEditor(n.id); setNoteTab('cards'); } },
+    exportJSON: () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }));
+      a.download = 'fairhaven-study-village.json';
+      a.click();
+    },
+    openLibraryMenu: () => qs('#gside').classList.toggle('is-collapsed'),
+    pause: () => { state.paused = true; if (state.fullscreen) toggleFullscreen(false); },
+    resume: () => { state.paused = false; state.season = getSavedSeason(); syncHUD(); renderFrame(); },
+    renderNow: () => renderFrame(),
+    syncViewport: () => renderFrame(),
+    setTheme,
+    getTheme: () => ({ mode: state.light ? 'light' : 'dark', light: state.light }),
+    getInteractionState: () => ({ zoom: state.zoom, camX: state.camX, camY: state.camY, village: true, pixelScale }),
+    getAndromedaState: () => ({ ready: true, village: true, blurOn: state.snowOn, flightActive: false }),
+    toggleBlur: () => toggleSnow(),
+    startFlight: () => false,
+    stopFlight: () => {},
+    jumpNearHorizon: () => {},
+    applySmoothZoom: (z) => { state.targetZoom = clamp(state.targetZoom * (z > 0 ? 1.15 : 0.87), 0.85, 2.2); renderFrame(); },
+    setGalaxyView: () => goHome()
+  };
+
+  renderHouseThumb(qs('#brandIco'), 'summary', '#3468b5', true);
+
+  setInterval(() => {
+    if (state.paused || state.inNote || document.hidden) return;
+    state.tick++;
+    renderFrame();
+  }, 165);
+
+  syncHUD();
+  renderFrame();
+  qs('#loader').classList.add('done');
+  window.__galaxyBooted = true;
+  if (EMBEDDED) postParent({ type: 'orbit-ready' });
+})();
+</script>
+</body>
+</html>

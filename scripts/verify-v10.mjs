@@ -1,0 +1,1801 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
+
+import { DICT, t } from '../src/core/i18n.js';
+import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
+import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
+import { parseHash, shouldRefreshView } from '../src/core/router.js';
+import { ICON_DEFS } from '../src/ui/icons.js';
+import { patchKeyedList } from '../src/ui/dom.js';
+import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setPixel, setSeasonal, setSnow } from '../src/core/theme.js';
+import { createPixelBookQuill, createPixelHolly, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
+import { destroyPixelSnow, getPixelSnowState, initPixelSnow } from '../src/ui/pixel-snow.js';
+import { createPixelIcon, PIXEL_ICON_NAMES } from '../src/ui/pixel-icons.js';
+import { VALLEY_SEASONS, destroyStudyValley, getActiveValleySeason, getStudyValleyState, handleValleyClick, renderStudyValleyStrip, setValleySeasonOverride } from '../src/ui/study-valley.js';
+import { destroyOnboarding, getOnboardingState, openFinaleCelebration, shouldAutoLaunchOnboarding, startOnboarding } from '../src/ui/onboarding.js';
+import { getRewardPacingState, recordPoke, requestSensoryReward, resetRewardPacing } from '../src/ui/reward-pacing.js';
+import { renderQuickCapture, renderTaskRow } from '../src/features/tasks/task-ui.js';
+import { showToast } from '../src/ui/toast.js';
+import { computeValleyState, formatValleyStatus, claimQuestBonus } from '../src/core/valley-state.js';
+import { getSoundPref, setSoundPref, playAlarmChime, playSuccessChime, playKairiosBoom } from '../src/core/audio.js';
+import { renderKairiosAboutCard, resetKairiosEggState } from '../src/ui/kairios-egg.js';
+import { renderSettingsView } from '../src/features/settings/settings-view.js';
+import {
+  checkDueAlarms, completeAlarmTask, computeSyncedAlarms, deleteCustomAlarm, dismissAlarm,
+  formatDayKeyLocal, getAlarmPrefs, getCustomAlarms, resetAlarmRuntime, saveCustomAlarm,
+  setAlarmPrefs, snoozeAlarm, toggleCustomAlarm
+} from '../src/core/alarms.js';
+import { closeRingingAlarm, openAlarmPanel, showRingingAlarm } from '../src/ui/alarm-ui.js';
+import { destroyIdentityGateway, getIdentityGatewayState, hasIdentityCompleted, openIdentityGateway, stepIdentityMorph } from '../src/ui/identity-gateway.js';
+import { insertModularToken } from '../src/ui/tag-drag.js';
+import { CHRISTMAS_GREETINGS, WILDCARD_GREETINGS, classifyOmnibarInput, commitOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } from '../src/core/omnibar.js';
+import { renderHomeView } from '../src/features/home/home-view.js';
+import { renderValleyView } from '../src/features/valley/valley-view.js';
+import { destroyNpcPerches, getNpcPerchState, mountNpcPerch, mountSeasonalTrace } from '../src/ui/npc-perch.js';
+import { destroyLanguageGateway, getLanguageGatewayState, openLanguageGateway, triggerDragonFlight } from '../src/ui/lang-gateway.js';
+import { extractRoom, extractTeacher, parsePages, parseText } from '../src/features/timetable/layout-parser.js';
+import { commitTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
+import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
+import { stripAndTrackLines } from './build-v10.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log(`PASS: ${name}`);
+}
+
+async function asyncTest(name, fn) {
+  await fn();
+  passed++;
+  console.log(`PASS: ${name}`);
+}
+
+// Lightweight zero-dependency MockDOM for headless V10 View & Dialog tests
+class MockClassList {
+  constructor(el) { this.el = el; this._set = new Set(); }
+  _syncFromAttr(cls) {
+    this._set = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+  }
+  _syncToAttr() {
+    this.el._className = Array.from(this._set).join(' ');
+  }
+  add(...names) { names.forEach((n) => n && this._set.add(n)); this._syncToAttr(); }
+  remove(...names) { names.forEach((n) => this._set.delete(n)); this._syncToAttr(); }
+  contains(n) { return this._set.has(n); }
+  toggle(n, force) {
+    const on = force === undefined ? !this._set.has(n) : Boolean(force);
+    if (on) this._set.add(n); else this._set.delete(n);
+    this._syncToAttr();
+    return on;
+  }
+}
+
+class MockNode {
+  constructor(nodeType, tagName = '') {
+    this.nodeType = nodeType;
+    this.tagName = tagName.toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this._className = '';
+    this.classList = new MockClassList(this);
+    this._text = '';
+    this.value = '';
+    this.checked = false;
+    this.disabled = false;
+    this.tabIndex = undefined;
+    this.id = '';
+    this.style = new Proxy({}, {
+      set: (o, k, v) => { o[k] = v; return true; },
+      get: (o, k) => {
+        if (k === 'setProperty') return (prop, val) => { o[prop] = String(val); };
+        if (k === 'getPropertyValue') return (prop) => o[prop] || '';
+        return o[k] || '';
+      }
+    });
+  }
+  get parentElement() { return this.parentNode; }
+  get firstChild() { return this.children[0] || null; }
+  get className() { return this._className; }
+  set className(v) { this._className = String(v || ''); this.classList._syncFromAttr(this._className); }
+  get textContent() {
+    if (this.nodeType === 3) return this._text;
+    return this._text + this.children.map((c) => c.textContent).join('');
+  }
+  set textContent(v) {
+    this.children = [];
+    this._text = String(v ?? '');
+  }
+  get offsetParent() { return this.parentNode ? this.parentNode : this; }
+  setAttribute(k, v) {
+    if (k === 'id') this.id = String(v);
+    if (k === 'class') this.className = String(v);
+    this.attributes.set(k, String(v));
+  }
+  getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
+  removeAttribute(k) { this.attributes.delete(k); }
+  hasAttribute(k) { return this.attributes.has(k); }
+  appendChild(ch) {
+    if (!ch) return ch;
+    if (ch.nodeType === 11) {
+      for (const fragChild of ch.children.slice()) this.appendChild(fragChild);
+      return ch;
+    }
+    if (ch.parentNode) ch.parentNode.removeChild(ch);
+    ch.parentNode = this;
+    this.children.push(ch);
+    return ch;
+  }
+  prepend(...nodes) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const ch = nodes[i];
+      if (!ch) continue;
+      if (ch.parentNode) ch.parentNode.removeChild(ch);
+      ch.parentNode = this;
+      this.children.unshift(ch);
+    }
+  }
+  insertBefore(ch, ref) {
+    if (!ch) return ch;
+    if (ch.parentNode) ch.parentNode.removeChild(ch);
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    ch.parentNode = this;
+    if (idx < 0) this.children.push(ch);
+    else this.children.splice(idx, 0, ch);
+    return ch;
+  }
+  removeChild(ch) {
+    const idx = this.children.indexOf(ch);
+    if (idx >= 0) {
+      this.children.splice(idx, 1);
+      ch.parentNode = null;
+    }
+    return ch;
+  }
+  remove() {
+    this.parentNode?.removeChild(this);
+  }
+  get isConnected() {
+    let cur = this;
+    while (cur.parentNode) cur = cur.parentNode;
+    return cur === mockDoc.body || cur === mockDoc.documentElement;
+  }
+  contains(node) {
+    if (node === this) return true;
+    return this.children.some((c) => c.contains?.(node));
+  }
+  addEventListener(type, fn, opts) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+    if (opts && opts.signal && typeof opts.signal.addEventListener === 'function') {
+      opts.signal.addEventListener('abort', () => this.listeners.get(type)?.delete(fn));
+    }
+  }
+  removeEventListener(type, fn) {
+    this.listeners.get(type)?.delete(fn);
+  }
+  dispatchEvent(evt) {
+    const e = { currentTarget: this, target: evt.target || this, preventDefault() {}, stopPropagation() {}, ...evt };
+    for (const fn of Array.from(this.listeners.get(evt.type) || [])) fn(e);
+    return true;
+  }
+  click() { this.dispatchEvent({ type: 'click', target: this }); }
+  focus() { if (mockDoc) mockDoc.activeElement = this; }
+  select() {}
+  getContext() {
+    return {
+      fillRect() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      stroke() {}, fillText() {}, save() {}, restore() {}, translate() {},
+      rotate() {}, scale() {}, measureText: () => ({ width: 20 })
+    };
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const tokens = String(sel).split(',').map((s) => s.trim()).filter(Boolean);
+    const walk = (n) => {
+      for (const ch of n.children || []) {
+        const matches = tokens.some((tk) => {
+          if (tk.startsWith('[autofocus]')) return ch.hasAttribute('autofocus') || ch.autofocus;
+          if (tk.startsWith('[tabindex]')) return ch.hasAttribute('tabindex') && ch.getAttribute('tabindex') !== '-1';
+          const attrMatch = tk.match(/^\[([a-zA-Z0-9_-]+)=["']?([^"'\]]+)["']?\]$/);
+          if (attrMatch) return ch.getAttribute(attrMatch[1]) === attrMatch[2];
+          const tag = tk.replace(/[:\[].*$/, '').toLowerCase();
+          if (tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea') {
+            return ch.tagName.toLowerCase() === tag && !ch.disabled;
+          }
+          if (tag && /^[a-z0-9_-]+$/i.test(tag)) return ch.tagName.toLowerCase() === tag;
+          if (tk === '[href]') return ch.tagName === 'A' && ch.hasAttribute('href');
+          return false;
+        });
+        if (matches) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+const mockDocListeners = new Map();
+const mockDoc = {
+  documentElement: new MockNode(1, 'html'),
+  body: new MockNode(1, 'body'),
+  activeElement: null,
+  visibilityState: 'visible',
+  createElement(tag) { return new MockNode(1, tag); },
+  createDocumentFragment() { return new MockNode(11, '#document-fragment'); },
+  createElementNS(_ns, tag) { return new MockNode(1, tag); },
+  createTextNode(txt) {
+    const n = new MockNode(3, '#text');
+    n._text = String(txt ?? '');
+    return n;
+  },
+  getElementById(id) {
+    const walk = (n) => {
+      if (n.id === id) return n;
+      for (const ch of n.children || []) {
+        const hit = walk(ch);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return walk(this.body);
+  },
+  querySelector(sel) { return this.body.querySelector(sel); },
+  querySelectorAll(sel) { return this.body.querySelectorAll(sel); },
+  addEventListener(type, fn, opts) {
+    if (!mockDocListeners.has(type)) mockDocListeners.set(type, new Set());
+    mockDocListeners.get(type).add(fn);
+    if (opts?.signal?.addEventListener) opts.signal.addEventListener('abort', () => mockDocListeners.get(type)?.delete(fn));
+  },
+  removeEventListener(type, fn) { mockDocListeners.get(type)?.delete(fn); },
+  dispatchEvent(evt) {
+    for (const fn of Array.from(mockDocListeners.get(evt.type) || [])) fn(evt);
+  }
+};
+const modalRootEl = new MockNode(1, 'div'); modalRootEl.id = 'modalRoot';
+const toastRootEl = new MockNode(1, 'div'); toastRootEl.id = 'toastRoot';
+mockDoc.body.appendChild(modalRootEl);
+mockDoc.body.appendChild(toastRootEl);
+
+const storageMap = new Map();
+const sessionMap = new Map();
+const localStorageShim = {
+  getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+  setItem(k, v) { storageMap.set(k, String(v)); },
+  removeItem(k) { storageMap.delete(k); }
+};
+const sessionStorageShim = {
+  getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+  setItem(k, v) { sessionMap.set(k, String(v)); },
+  removeItem(k) { sessionMap.delete(k); }
+};
+
+// Install shared globals onto Node globalThis BEFORE importing unified ES core engines
+globalThis.Node = MockNode;
+globalThis.document = mockDoc;
+globalThis.localStorage = localStorageShim;
+globalThis.sessionStorage = sessionStorageShim;
+
+await import('../src/engines/build.js');
+const { U } = await import('../src/engines/util.js');
+const { CALC } = await import('../src/engines/calc.js');
+const { Store } = await import('../src/engines/store.js');
+const { SCICALC: SC } = await import('../src/engines/scicalc.js');
+const { SHSIDGPA: GPA } = await import('../src/engines/shsid-gpa.js');
+
+globalThis.Store = Store;
+globalThis.U = U;
+globalThis.CALC = CALC;
+globalThis.SCICALC = SC;
+globalThis.SHSIDGPA = GPA;
+globalThis.location = { origin: 'http://127.0.0.1:4199', pathname: '/', href: 'http://127.0.0.1:4199/' };
+globalThis.SYNC = {
+  state: () => ({ status: 'idle', code: '', deviceCount: 0 }),
+  newPairCode: () => 'ab12-cd34-ef56',
+  pair: async () => ({ ok: true }),
+  unpair: () => {},
+  now: () => {}
+};
+const globalListeners = new Map();
+globalThis.addEventListener = (type, fn, opts) => {
+  if (!globalListeners.has(type)) globalListeners.set(type, new Set());
+  globalListeners.get(type).add(fn);
+  if (opts?.signal?.addEventListener) opts.signal.addEventListener('abort', () => globalListeners.get(type)?.delete(fn));
+};
+globalThis.removeEventListener = (type, fn) => { globalListeners.get(type)?.delete(fn); };
+globalThis.dispatchEvent = (evt) => {
+  for (const fn of Array.from(globalListeners.get(evt.type) || [])) fn({ preventDefault() {}, stopPropagation() {}, ...evt });
+};
+
+// 1. V10 ES Module Unit Tests
+test('parser.js normalizePriority & parseQuickLine handle EN + space-less ZH', () => {
+  Store.wipe();
+  Store.add('subjects', { id: 'sub_phy', name: 'Physics', code: 'PHY', color: '#2563eb' });
+
+  assert.equal(normalizePriority('high', 'homework'), 'ui');
+  assert.equal(normalizePriority('ui', 'todo'), 'high');
+  assert.equal(normalizePriority('low', 'todo'), 'low');
+
+  const today = U.today();
+  const p1 = parseQuickLine('Phy ws3 tmw 40m !! #exam', { store: Store, u: U, zh: false });
+  assert.equal(p1.subjectId, 'sub_phy');
+  assert.equal(p1.dueDate, U.addDays(today, 1));
+  assert.equal(p1.estMinutes, 40);
+  assert.equal(p1.hwPriority, 'ui');
+  assert.equal(p1.category, 'exam');
+  assert.equal(p1.title, 'Phy ws3');
+
+  const p2 = parseQuickLine('明天物理作业40分钟', { store: Store, u: U, zh: true });
+  assert.equal(p2.dueDate, U.addDays(today, 1));
+  assert.equal(p2.estMinutes, 40);
+  assert.equal(p2.subjectId, 'sub_phy');
+});
+
+test('tasks.js Effort Budget & 1-tap Forgiveness Overdue Triage work with Undo', () => {
+  Store.wipe();
+  const today = U.today();
+  const yesterday = U.addDays(today, -1);
+  Store.add('homework', { id: 'hw_over', title: 'Overdue sheet', dueDate: yesterday, estMinutes: 40, priority: 'ui', status: 'todo' });
+  Store.add('todos', { id: 'td_today', title: 'Read ch4', dueDate: today, estMinutes: 20, priority: 'normal', done: false });
+
+  const b1 = computeEffortBudget(today, 90, { store: Store, u: U });
+  assert.equal(b1.overdueCount, 1);
+  assert.equal(b1.openMins, 60);
+  assert.equal(b1.status, 'calm');
+
+  const res = rescheduleOverdue(U.addDays(today, 1), { store: Store, u: U });
+  assert.equal(res.count, 1);
+  assert.equal(Store.get('homework', 'hw_over').dueDate, U.addDays(today, 1));
+
+  res.undo();
+  assert.equal(Store.get('homework', 'hw_over').dueDate, yesterday);
+});
+
+test('router.js normalizes legacy hashes and gates collection-scoped sync refreshes', () => {
+  assert.deepEqual(parseHash(''), { view: 'home', sub: '' });
+  assert.deepEqual(parseHash('#home'), { view: 'home', sub: '' });
+  assert.deepEqual(parseHash('#valley'), { view: 'valley', sub: '' });
+  assert.deepEqual(parseHash('#calendar'), { view: 'today', sub: '' });
+  assert.deepEqual(parseHash('#homework/finished'), { view: 'tasks', sub: 'done' });
+  assert.deepEqual(parseHash('#grades'), { view: 'study', sub: 'records' });
+  assert.deepEqual(parseHash('#tool/gpacalc'), { view: 'study', sub: 'records' });
+  assert.deepEqual(parseHash('#tool/calc'), { view: 'study', sub: 'math' });
+  assert.deepEqual(parseHash('#folio'), { view: 'notes', sub: '' });
+
+  assert.equal(shouldRefreshView('timetable', ['folio_note']), false);
+  assert.equal(shouldRefreshView('timetable', ['timetable']), true);
+  assert.equal(shouldRefreshView('notes', ['folio_note']), true);
+  assert.equal(shouldRefreshView('today', ['settings']), true);
+});
+
+// 2. Preserved Engine Regression Tests
+test('U date validation & SHSID GPA Art=1 + custom credits + SCICALC accuracy', () => {
+  assert.equal(U.isValidDateKey('2026-02-31'), false);
+  assert.equal(U.isValidDateKey('2026-12-11'), true);
+  assert.ok(Number.isNaN(U.diffDays('2026-12-11', '2026-02-31')));
+
+  for (const sid of ['g7-school', 'g8-school', 'g9-school', 'g10-school']) {
+    const art = GPA.scheduleById(sid).slots.find((sl) => sl.id === 'art');
+    assert.equal(art.credit, 1);
+  }
+  const sem = GPA.computeSemester(GPA.scheduleById('g10-school'), {
+    eng: { level: 'H', score: '95' },
+    art: { level: 'H', score: '95', credit: 2 }
+  }, 'credit');
+  assert.equal(sem.credits, 8);
+  assert.ok(Math.abs(sem.gpa - 4.3) < 1e-9);
+
+  assert.equal(SC.evaluate('im(5)'), 0);
+  assert.equal(SC.format(1e-8), '1×10^-8');
+  SC.angleMode = 'RAD';
+  const trig = SC.tryEvaluate('sin(x)', { x: Math.PI / 2 });
+  assert.equal(trig.ok, true);
+  assert.ok(Math.abs(trig.value - 1) < 1e-9);
+  assert.equal(Array.isArray(SC.quadraticRootsString(SC.solveQuadratic(1, -5, 6))), true);
+
+  assert.equal(typeof GPA.GRADES[0], 'number');
+  const g10 = GPA.scheduleById('g10-school');
+  assert.equal(typeof g10.slots[0].label.en, 'string');
+  assert.equal(typeof g10.slots[0].levels[0].label.en, 'string');
+
+  const mm = U.monthMatrix(2026, 11, true).flat();
+  assert.equal(mm.length, 42);
+  assert.ok(mm.every((k) => U.fromKey(k) instanceof Date));
+});
+
+test('layout-parser.js dynamic offline room/teacher/transposed/TSV extraction', () => {
+  assert.equal(extractRoom('Physics (B204)')?.room, 'B204');
+  assert.equal(extractRoom('先棉堂201')?.room, '先棉堂201');
+  assert.equal(extractRoom('AP Chem @Lab 302')?.room, 'Lab 302');
+  assert.equal(extractRoom('CS101'), null);
+  assert.equal(extractTeacher('Dr. Lin')?.teacher, 'Dr. Lin');
+  assert.equal(extractTeacher('王老师')?.teacher, '王老师');
+
+  // Dynamic Pass-2 positional room consensus: "West-2" is promoted to room by table-wide pattern!
+  const fakePage = {
+    hLines: [40, 80, 160],
+    vLines: [60, 180, 300, 420],
+    items: [
+      { s: 'Homeroom: B101', x: 60, y: 18, w: 90, h: 10 },
+      { s: 'Mon', x: 100, y: 60, w: 30, h: 12 },
+      { s: 'Tue', x: 220, y: 60, w: 30, h: 12 },
+      { s: 'Wed', x: 340, y: 60, w: 30, h: 12 },
+      { s: '08:15-09:00', x: 10, y: 110, w: 45, h: 10 },
+      { s: 'AP Physics', x: 80, y: 98, w: 60, h: 12 },
+      { s: 'Dr. Lin', x: 80, y: 116, w: 45, h: 10 },
+      { s: 'Lab 302', x: 80, y: 134, w: 45, h: 10 },
+      { s: 'Calculus', x: 200, y: 98, w: 50, h: 12 },
+      { s: 'Ms. Park', x: 200, y: 116, w: 45, h: 10 },
+      { s: 'B204', x: 200, y: 134, w: 35, h: 10 },
+      { s: 'Chemistry', x: 320, y: 98, w: 55, h: 12 },
+      { s: 'Mr. Wu', x: 320, y: 116, w: 45, h: 10 },
+      { s: 'West-2', x: 320, y: 134, w: 40, h: 10 }
+    ]
+  };
+  const parsed = parsePages([fakePage]);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed.meta.defaultRoom, 'B101');
+  assert.equal(parsed[0].room, 'Lab 302');
+  assert.equal(parsed[1].room, 'B204');
+  assert.equal(parsed[2].room, 'West-2');
+  assert.equal(parsed[2].teacher, 'Mr. Wu');
+  assert.equal(parsed[0].start, '08:15');
+
+  // Transposed grid (days down left column)
+  const transposedPage = {
+    items: [
+      { s: '08:15-09:00', x: 160, y: 40, w: 55, h: 10 },
+      { s: '09:10-09:55', x: 260, y: 40, w: 55, h: 10 },
+      { s: 'Mon', x: 20, y: 90, w: 30, h: 10 },
+      { s: 'Tue', x: 20, y: 140, w: 30, h: 10 },
+      { s: 'Wed', x: 20, y: 190, w: 30, h: 10 },
+      { s: 'History', x: 160, y: 85, w: 45, h: 10 },
+      { s: 'Rm 108', x: 160, y: 102, w: 45, h: 10 },
+      { s: 'Biology', x: 260, y: 135, w: 45, h: 10 },
+      { s: 'Lab 3', x: 260, y: 152, w: 40, h: 10 }
+    ]
+  };
+  const tr = parsePages([transposedPage]);
+  assert.equal(tr.meta.transposed, true);
+  assert.equal(tr.length, 2);
+  assert.equal(tr[0].room, 'Rm 108');
+  assert.equal(tr[1].room, 'Lab 3');
+
+  // Spreadsheet TSV paste
+  const tsv = parseText('Period\tMon\tTue\n1 (08:00-08:45)\tPhysics / Dr. Lin / Lab 302\t数学 / 王老师 / 302室');
+  assert.equal(tsv.length, 2);
+  assert.equal(tsv[0].room, 'Lab 302');
+  assert.equal(tsv[1].room, '302室');
+});
+
+test('layout-parser.js handles real SHSID multi-line rooms/teachers, untitled teacher, A/B splits & clipped Friday', () => {
+  const shsidPage = {
+    width: 612,
+    height: 792,
+    hLines: [54.4, 60.4, 102, 149.3, 196.5, 243.8, 337.7, 394.5, 469.5, 538.4, 544],
+    vLines: [9, 21.6, 27.5, 88.3, 173.2, 279.1, 442.4, 548.3],
+    items: [
+      { s: 'Monday', x: 112.2, y: 81.4, w: 37.2, h: 8.4 },
+      { s: 'Tuesday', x: 207, y: 81.4, w: 38.4, h: 8.4 },
+      { s: 'Wednesday', x: 333.5, y: 81.4, w: 54.5, h: 8.4 },
+      { s: 'Thursday', x: 473.5, y: 81.4, w: 43.7, h: 8.4 },
+      { s: 'Frid', x: 576.1, y: 81.4, w: 18.6, h: 8.4 },
+
+      { s: 'Period 1', x: 35, y: 115.5, w: 39.9, h: 8.4 },
+      { s: '08:30-', x: 41.3, y: 128.6, w: 27.6, h: 8.4 },
+      { s: '09:30', x: 42.8, y: 141.8, w: 24.5, h: 8.4 },
+      { s: 'Arts(', x: 111, y: 111.9, w: 20, h: 8.4 },
+      { s: '限', x: 130.7, y: 111.9, w: 8.4, h: 8.4 },
+      { s: '1)', x: 139.1, y: 111.9, w: 8.7, h: 8.4 },
+      { s: 'Ms. Zhang Jialin', x: 97.5, y: 124.4, w: 66.3, h: 8.4 },
+      { s: 'zxl 316 Zhong', x: 100.8, y: 136.4, w: 59.8, h: 8.4 },
+      { s: 'Xing Building', x: 102.6, y: 146, w: 56.2, h: 8.4 },
+
+      { s: 'Honors English', x: 462.1, y: 111.9, w: 63.3, h: 8.4 },
+      { s: 'Mr. Hoorn', x: 474.7, y: 124.4, w: 41.2, h: 8.4 },
+      { s: 'zxl 409 Zhong Xing', x: 454.7, y: 136.4, w: 81.3, h: 8.4 },
+      { s: 'Building', x: 478, y: 146, w: 34.6, h: 8.4 },
+
+      { s: 'Honors', x: 557.6, y: 111.9, w: 30.7, h: 8.4 },
+      { s: 'Mr. H', x: 570.1, y: 124.4, w: 21.3, h: 8.4 },
+      { s: 'zxl 409', x: 560.9, y: 136.4, w: 29.9, h: 8.4 },
+      { s: 'Xing B', x: 562.6, y: 146, w: 27.3, h: 8.4 },
+
+      { s: 'Period 2', x: 35, y: 162.7, w: 39.9, h: 8.4 },
+      { s: '09:40-', x: 41.3, y: 175.9, w: 27.6, h: 8.4 },
+      { s: '10:20', x: 42.8, y: 189, w: 24.5, h: 8.4 },
+      { s: 'Spanish Language', x: 185.5, y: 159.1, w: 78.1, h: 8.4 },
+      { s: 'Mu Keran', x: 206.4, y: 171.7, w: 39.4, h: 8.4 },
+      { s: 'zxl 319 Zhong Xing', x: 185.5, y: 183.7, w: 81.3, h: 8.4 },
+      { s: 'Building', x: 208.8, y: 193.2, w: 34.6, h: 8.4 },
+
+      { s: 'Period 4', x: 35, y: 280.6, w: 39.9, h: 8.4 },
+      { s: '11:20-', x: 41.3, y: 293.7, w: 27.6, h: 8.4 },
+      { s: '12:05', x: 42.8, y: 306.9, w: 24.5, h: 8.4 },
+      { s: 'Arts(', x: 465.7, y: 253.7, w: 20, h: 8.4 },
+      { s: '限', x: 485.5, y: 253.7, w: 8.4, h: 8.4 },
+      { s: '1)', x: 493.8, y: 253.7, w: 8.7, h: 8.4 },
+      { s: 'Odd', x: 507.6, y: 253.1, w: 14.7, h: 7.2 },
+      { s: 'Ms. Zhang Jialin', x: 462.1, y: 266.2, w: 66.3, h: 8.4 },
+      { s: 'zxl 316 Zhong Xing', x: 454.7, y: 278.2, w: 81.3, h: 8.4 },
+      { s: 'Building', x: 478, y: 287.8, w: 34.6, h: 8.4 },
+      { s: 'Geometry', x: 461.2, y: 300.3, w: 42.6, h: 8.4 },
+      { s: 'Even', x: 509.1, y: 299.7, w: 17.7, h: 7.2 },
+      { s: 'Ms. Mingxin Zhang', x: 455.9, y: 312.9, w: 78.9, h: 8.4 },
+      { s: 'zxl 318 Zhong Xing', x: 454.7, y: 324.8, w: 81.3, h: 8.4 },
+      { s: 'Building', x: 478, y: 334.4, w: 34.6, h: 8.4 },
+
+      { s: 'Period 5', x: 35, y: 356, w: 39.9, h: 8.4 },
+      { s: '13:15-', x: 41.3, y: 369.1, w: 27.6, h: 8.4 },
+      { s: '14:10', x: 42.8, y: 382.3, w: 24.5, h: 8.4 },
+      { s: 'Basketball', x: 107.1, y: 347.6, w: 44.2, h: 8.4 },
+      { s: 'Mr. Xiao', x: 113.7, y: 360.1, w: 33.8, h: 8.4 },
+      { s: 'Rongpei', x: 113.4, y: 369.7, w: 34.6, h: 8.4 },
+      { s: 'zxl 207 Zhong', x: 100.8, y: 381.7, w: 59.8, h: 8.4 },
+      { s: 'Xing Building', x: 102.6, y: 391.2, w: 56.2, h: 8.4 },
+
+      { s: 'Period 6', x: 35, y: 421.8, w: 39.9, h: 8.4 },
+      { s: '14:20-', x: 41.3, y: 434.9, w: 27.6, h: 8.4 },
+      { s: '15:00', x: 42.8, y: 448.1, w: 24.5, h: 8.4 },
+      { s: 'Geometry', x: 108, y: 413.4, w: 42.6, h: 8.4 },
+      { s: 'Ms. Mingxin', x: 106.2, y: 425.9, w: 49, h: 8.4 },
+      { s: 'Zhang', x: 117, y: 435.5, w: 27.5, h: 8.4 },
+      { s: 'zxl 318 Zhong', x: 100.8, y: 447.5, w: 59.8, h: 8.4 },
+      { s: 'Xing Building', x: 102.6, y: 457.1, w: 56.2, h: 8.4 },
+
+      { s: 'Period 7', x: 35, y: 496.5, w: 39.9, h: 8.4 },
+      { s: '15:10-', x: 41.3, y: 509.7, w: 27.6, h: 8.4 },
+      { s: '15:50', x: 42.8, y: 522.9, w: 24.5, h: 8.4 },
+      { s: 'CAS', x: 340.7, y: 479.2, w: 17.3, h: 8.4 },
+      { s: 'Odd', x: 363.4, y: 478.6, w: 14.7, h: 7.2 },
+      { s: 'Dr. Ye Yuan', x: 337.4, y: 491.8, w: 46.6, h: 8.4 },
+      { s: 'zxl 413 Zhong Xing Building', x: 301.5, y: 503.7, w: 118.4, h: 8.4 },
+      { s: 'Honors English', x: 316.2, y: 516.3, w: 63.3, h: 8.4 },
+      { s: 'Even', x: 385, y: 515.7, w: 17.7, h: 7.2 },
+      { s: 'Mr. Hoorn', x: 340.1, y: 528.8, w: 41.2, h: 8.4 },
+      { s: 'zxl 409 Zhong Xing Building', x: 301.5, y: 540.8, w: 118.4, h: 8.4 }
+    ]
+  };
+  const shsidOut = parsePages([shsidPage, { width: 612, height: 792, hLines: [], vLines: [], items: [] }]);
+  assert.equal(shsidOut.periods.length, 6);
+  assert.equal(shsidOut.periods[0].start, '08:30');
+  assert.equal(shsidOut.periods[0].end, '09:30');
+
+  const monP1 = shsidOut.find((r) => r.day === 0 && r.periodIndex === 1);
+  assert.equal(monP1.subject, 'Arts (限1)');
+  assert.equal(monP1.room, 'zxl 316 Zhong Xing Building');
+
+  const tueP2 = shsidOut.find((r) => r.day === 1 && r.periodIndex === 2);
+  assert.equal(tueP2.subject, 'Spanish Language');
+  assert.equal(tueP2.teacher, 'Mu Keran');
+  assert.equal(tueP2.room, 'zxl 319 Zhong Xing Building');
+
+  const monP5 = shsidOut.find((r) => r.day === 0 && r.periodIndex === 5);
+  assert.equal(monP5.teacher, 'Mr. Xiao Rongpei');
+  assert.equal(monP5.room, 'zxl 207 Zhong Xing Building');
+
+  const monP6 = shsidOut.find((r) => r.day === 0 && r.periodIndex === 6);
+  assert.equal(monP6.teacher, 'Ms. Mingxin Zhang');
+  assert.equal(monP6.room, 'zxl 318 Zhong Xing Building');
+
+  const thuP4 = shsidOut.filter((r) => r.day === 3 && r.periodIndex === 4);
+  assert.equal(thuP4.length, 2);
+  assert.equal(thuP4.find((x) => x.week === 'A').subject, 'Arts (限1)');
+  assert.equal(thuP4.find((x) => x.week === 'B').subject, 'Geometry');
+
+  const wedP7 = shsidOut.filter((r) => r.day === 2 && r.periodIndex === 7);
+  assert.equal(wedP7.length, 2);
+  assert.equal(wedP7.find((x) => x.week === 'A').subject, 'CAS');
+  assert.equal(wedP7.find((x) => x.week === 'B').subject, 'Honors English');
+
+  const friP1 = shsidOut.find((r) => r.day === 4 && r.periodIndex === 1);
+  assert.equal(friP1.subject, 'Honors English');
+  assert.equal(friP1.teacher, 'Mr. Hoorn');
+  assert.equal(friP1.room, 'zxl 409 Zhong Xing Building');
+});
+
+test('timetable-import-ui.js commits transactionally with rooms & rolls back cleanly on error', () => {
+  Store.wipe();
+  const sampleRows = [
+    { day: 0, periodIndex: 1, start: '08:15', end: '09:00', subject: 'AP Physics', teacher: 'Dr. Lin', room: 'Lab 302', week: 'A' },
+    { day: 1, periodIndex: 2, start: '09:10', end: '09:55', subject: 'Calculus', teacher: 'Ms. Park', room: 'B204', week: 'all' }
+  ];
+  const okRes = commitTimetableImport(sampleRows, { store: Store, syncPeriodTimes: true, detectedPeriods: [{ index: 1, start: '08:15', end: '09:00' }] });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.added, 2);
+  const lessons = Store.all('timetable').filter((x) => !x._del);
+  assert.equal(lessons.length, 2);
+  assert.equal(lessons.find((l) => l.day === 0).room, 'Lab 302');
+  assert.equal(Store.settings().rotation, true);
+
+  // Simulate mid-commit write failure and confirm atomic snapshot rollback leaves Store unchanged
+  const failRes = commitTimetableImport(
+    [{ day: 2, periodIndex: 3, subject: 'Chemistry', room: 'West-2', week: 'all' }],
+    { store: Store, onBeforeLessons: () => { throw new Error('Simulated write error'); } }
+  );
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.rolledBack, true);
+  assert.equal(Store.all('timetable').filter((x) => !x._del).length, 2);
+});
+
+// 3. V10 Production Quality & Security Gates
+test('Zero !important and zero backdrop-filter blur in CSS @layer styles, and zero innerHTML across src/', () => {
+  const distCss = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.equal(/!important\b/i.test(distCss), false, 'dist/v10.css contains !important');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(distCss), false, 'dist/v10.css contains backdrop-filter blur(');
+
+  function walk(dir) {
+    let files = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) files = files.concat(walk(full));
+      else if (ent.name.endsWith('.js')) files.push(full);
+    }
+    return files;
+  }
+
+  for (const f of walk(path.join(ROOT, 'src'))) {
+    const code = fs.readFileSync(f, 'utf8');
+    assert.equal(/\.innerHTML\b/.test(code), false, `Forbidden .innerHTML in ${path.relative(ROOT, f)}`);
+    assert.equal(/\bel\(\s*['"][^'"]+['"]\s*,\s*['"][^'"]*['"]\s*,\s*\{/.test(code), false, `Misordered el(tag, cls, obj) in ${path.relative(ROOT, f)}`);
+
+    for (const m of code.matchAll(/icon\(\s*['"]([a-zA-Z0-9_]+)['"]/g)) {
+      assert.ok(Object.prototype.hasOwnProperty.call(ICON_DEFS, m[1]), `Missing SVG icon '${m[1]}' in ${path.relative(ROOT, f)}`);
+    }
+
+    if (!f.endsWith('i18n.js')) {
+      for (const m of code.matchAll(/(?:^|[^\w.])t\(\s*['"]([a-zA-Z0-9_]+)['"]/g)) {
+        const key = m[1];
+        if (key.endsWith('_')) continue;
+        assert.ok(Object.prototype.hasOwnProperty.call(DICT.en, key), `Missing EN key '${key}' in ${path.relative(ROOT, f)}`);
+        assert.ok(Object.prototype.hasOwnProperty.call(DICT.zh, key), `Missing ZH key '${key}' in ${path.relative(ROOT, f)}`);
+      }
+    }
+  }
+  assert.ok(t('nav_today').length > 0);
+});
+
+test('Bundle budgets, zero retired clutter, and server.js security hardening', () => {
+  const cssRaw = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'));
+  const coreRaw = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'));
+  const cssGz = zlib.gzipSync(cssRaw).length;
+  const coreGz = zlib.gzipSync(coreRaw).length;
+
+  assert.ok(cssRaw.length < 50 * 1024, `v10.css too big: ${cssRaw.length}`);
+  assert.ok(cssGz < 15 * 1024, `v10.css gz too big: ${cssGz}`);
+  assert.ok(coreGz < 120 * 1024, `core.js gz too big: ${coreGz}`);
+
+  const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  assert.ok(srv.includes('Content-Security-Policy'));
+  assert.ok(srv.includes('Permissions-Policy'));
+  assert.ok(srv.includes("error: 'invalid sync row'"));
+
+  const studyHub = fs.readFileSync(path.join(ROOT, 'src/features/study/study-hub.js'), 'utf8');
+  for (const retired of ["'quizgen'", "'ai'", "'summarize'", "'dice'", "'picker'", "'budget'", "'sleep'", "'scratch'"]) {
+    assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
+  }
+
+  const BUILD = '2026-12-12.254-xmas';
+  const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
+  assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
+
+  // Pixel Christmas Isolation Gate: zero Nerd/Mio or Liquid Glass files
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/mio-audio.js')), false, 'Xmas must not contain mio-audio.js');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/ui/mio-nerd.js')), false, 'Xmas must not contain mio-nerd.js');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-mio-nerd.css')), false, 'Xmas must not contain 06-mio-nerd.css');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-liquid-glass.css')), false, 'Xmas must not contain 06-liquid-glass.css');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/liquid-optics.js')), false, 'Xmas must not contain liquid-optics.js');
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css')), 'Xmas must include 06-pixel-xmas.css');
+
+  // Source Map v3 validation
+  for (const mapRel of ['app/dist/core.js.map', 'app/dist/study.js.map']) {
+    const mapJson = JSON.parse(fs.readFileSync(path.join(ROOT, mapRel), 'utf8'));
+    assert.equal(mapJson.version, 3, `${mapRel} must be Source Map v3`);
+    assert.ok(Array.isArray(mapJson.sources) && mapJson.sources.length > 0, `${mapRel} missing sources`);
+    assert.ok(typeof mapJson.mappings === 'string' && mapJson.mappings.includes(';'), `${mapRel} missing VLQ mappings`);
+  }
+
+  const swStr = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
+  const buildScriptStr = fs.readFileSync(path.join(ROOT, 'scripts/build-v10.mjs'), 'utf8');
+  assert.ok(swStr.includes(`var BUILD = '${BUILD}';`), `app/sw.js missing var BUILD = '${BUILD}';`);
+  assert.equal(swStr.includes('sharecode'), false, 'app/sw.js still references sharecode');
+  assert.equal(buildScriptStr.includes('2026-12-11\\.'), false, 'build-v10.mjs still contains hardcoded date regex');
+  assert.equal(srv.includes('url.parse'), false, 'server.js still uses deprecated url.parse');
+  assert.equal(srv.includes('sharecode'), false, 'server.js still references sharecode');
+
+  for (const fontFile of [
+    'app/fonts/atkinson-hyperlegible-next.woff2',
+    'app/fonts/atkinson-hyperlegible-mono.woff2',
+    'app/fonts/pixelify-sans.woff2',
+    'app/fonts/silkscreen-400.woff2',
+    'app/fonts/silkscreen-700.woff2'
+  ]) {
+    const fBuf = fs.readFileSync(path.join(ROOT, fontFile));
+    assert.ok(fBuf.length > 1000, `${fontFile} too small`);
+    assert.equal(fBuf.subarray(0, 4).toString('ascii'), 'wOF2', `${fontFile} is not valid wOF2`);
+  }
+
+  const shellHtml = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
+  assert.ok(shellHtml.includes(`dist/v10.css?v=${BUILD}`), `app/index.html missing dist/v10.css?v=${BUILD}`);
+  assert.ok(shellHtml.includes(`dist/core.js?v=${BUILD}`), `app/index.html missing dist/core.js?v=${BUILD}`);
+  assert.equal(shellHtml.includes('halcyon-bundle.js'), false, 'app/index.html still references halcyon-bundle.js');
+
+  for (const pruned of [
+    'app/backup.html', 'app/css', 'app/wasm', 'app/js/halcyon-bundle.js', 'app/js/views.js',
+    'app/js/timetable-parse.js', 'app/js/timetable-ocr.js', 'app/js/timetable-import.js',
+    'app/js/util.js', 'app/js/calc.js', 'app/js/store.js', 'app/js/sync.js',
+    'app/js/shsid-gpa.js', 'app/js/scicalc.js'
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT, pruned)), false, `Pruned legacy path still exists: ${pruned}`);
+  }
+
+  const syncJs = fs.readFileSync(path.join(ROOT, 'src/engines/sync.js'), 'utf8');
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  for (const token of ['workbuddy.host', 'MX6H4S74HM', 'VMXY4DXW56']) {
+    for (const [label, txt] of [['src/engines/sync.js', syncJs], ['app/dist/core.js', coreStr], ['app/index.html', shellHtml], ['README.md', readme]]) {
+      assert.equal(txt.includes(token), false, `Found WorkBuddy mapping '${token}' in ${label}`);
+    }
+  }
+});
+
+// 4. Tech-Debt Regression & Smoke Integration Gates
+await asyncTest('SHSID GPA migrates into Store, syncs & exports/imports cleanly in JSON backup', async () => {
+  Store.wipe();
+  localStorageShim.setItem('shsid.gpa.v1', JSON.stringify({
+    grade: 10,
+    scheduleId: 'g10-school',
+    activeSemester: 's1',
+    semesters: { s1: { eng: { level: 'H', score: '96', credit: '' } }, s2: {} }
+  }));
+
+  const { renderRecordsStudio } = await import('../src/features/study/records-studio.js');
+  const elTree = renderRecordsStudio();
+  assert.ok(elTree.textContent.length > 0);
+  assert.equal(elTree.textContent.includes('[object Object]'), false);
+
+  // Legacy key should have migrated into Store.settings().gpaModel and been cleared
+  assert.equal(localStorageShim.getItem('shsid.gpa.v1'), null);
+  const storedGpa = Store.settings().gpaModel;
+  assert.ok(storedGpa && storedGpa.semesters?.s1?.eng?.score === '96');
+
+  const exported = JSON.parse(Store.exportText());
+  Store.wipe();
+  assert.equal(Store.settings().gpaModel, null);
+  Store.importEnvelope(exported, 'replace');
+  assert.equal(Store.settings().gpaModel.semesters.s1.eng.score, '96');
+});
+
+await asyncTest('Focus Dock uses wall-clock elapsed minutes (no 0||totalSec bug) & handles sleep jump', async () => {
+  Store.wipe();
+  const focusMod = await import('../src/ui/focus-dock.js');
+  const realNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+  try {
+    focusMod.startFocusTask({ id: 'hw_f', kind: 'homework', title: 'Calc PS', estMinutes: 60, withBreath: false });
+    assert.equal(focusMod.getFocusSnapshot().totalSec, 3600);
+    fakeNow += 10_000; // 10 seconds elapsed (< 30s)
+    focusMod.completeFocusSession();
+    const sessions = Store.all('studySessions').filter((x) => !x._del);
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].minutes, 1, 'Expected 1 minute elapsed, NOT full 60m estimate');
+
+    // Background sleep test: jump wall clock past duration
+    focusMod.startFocusTask({ id: 'hw_f2', kind: 'homework', title: 'Bio', estMinutes: 25, withBreath: false });
+    fakeNow += 1600 * 1000;
+    focusMod.syncFromClock();
+    const snap = focusMod.getFocusSnapshot();
+    assert.equal(snap.remainSec, 0);
+    assert.equal(snap.running, false);
+    focusMod.stopFocusSession();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+await asyncTest('Theme watcher attaches matchMedia listener only once across repeated calls', async () => {
+  let listenerAdds = 0;
+  globalThis.matchMedia = () => ({
+    matches: false,
+    addEventListener: () => { listenerAdds++; }
+  });
+  const themeMod = await import('../src/core/theme.js');
+  for (let i = 0; i < 5; i++) themeMod.initThemeWatcher();
+  assert.equal(listenerAdds, 1);
+});
+
+await asyncTest('MockDOM View Smoke Gate mounts all V10 views & modal focus trap without [object Object]', async () => {
+  Store.wipe();
+  Store.addSubject({ id: 's1', name: 'Physics', color: '#2563eb' });
+  Store.add('homework', { id: 'h1', title: 'Lab Report', subjectId: 's1', dueDate: U.today(), estMinutes: 30, priority: 'ui', status: 'todo' });
+  Store.add('folio_note', { id: 'n1', title: 'Wave Optics', body: 'Interference notes', subjectId: 's1' });
+
+  const [
+    { renderTodayView },
+    { renderTasksView },
+    { renderTimetableView },
+    { renderFastNotesList },
+    { renderMathLabStudio },
+    { renderSettingsView },
+    { openDialog, closeAllDialogs }
+  ] = await Promise.all([
+    import('../src/features/today/today-view.js'),
+    import('../src/features/tasks/tasks-view.js'),
+    import('../src/features/timetable/timetable-view.js'),
+    import('../src/features/notes/notes-view.js'),
+    import('../src/features/study/math-studio.js'),
+    import('../src/features/settings/settings-view.js'),
+    import('../src/ui/dialog.js')
+  ]);
+
+  const scope = { signal: new AbortController().signal };
+  const views = [
+    ['Today', renderTodayView({ scope })],
+    ['Tasks', renderTasksView({ scope })],
+    ['Timetable', renderTimetableView()],
+    ['FastNotes', renderFastNotesList(() => {})],
+    ['MathLab', renderMathLabStudio()],
+    ['Settings', renderSettingsView(() => {})]
+  ];
+  for (const [name, node] of views) {
+    assert.ok(node && node.children.length > 0, `${name} rendered empty`);
+    assert.equal(node.textContent.includes('[object Object]'), false, `${name} contains [object Object]`);
+  }
+  // Confirm Study Valley was elevated out of Today into dedicated Valley view
+  assert.equal(Boolean(views[0][1].querySelector('[data-testid="study-valley-strip"]')), false, '#today must not embed Study Valley strip');
+  const valleyNode = renderValleyView({ scope });
+  assert.ok(valleyNode && valleyNode.querySelector('[data-testid="study-valley-strip"]'), '#valley must render Study Valley strip');
+  destroyStudyValley();
+
+  // Test modal Tab focus trap
+  const inp = mockDoc.createElement('input');
+  openDialog({
+    title: 'Focus Trap Test',
+    body: inp,
+    actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary' }]
+  });
+  const btns = modalRootEl.querySelectorAll('button');
+  assert.ok(btns.length >= 2);
+  btns[btns.length - 1].focus();
+  let prevented = false;
+  globalThis.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: false, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(mockDoc.activeElement, btns[0]);
+  closeAllDialogs();
+});
+
+await asyncTest('Audit Bill H1/H2/L1/H4/U1/U2/U3/H3 behavior gates pass cleanly', async () => {
+  const [
+    { renderTodayView, resetTodayState },
+    { renderRecordsStudio },
+    { renderWritingStudio },
+    { renderRecallStudio },
+    { renderFocusStudio },
+    { renderUtilitiesStudio },
+    { openTaskEditor },
+    { renderTimetableView },
+    { openCommandPalette },
+    { closeAllDialogs }
+  ] = await Promise.all([
+    import('../src/features/today/today-view.js'),
+    import('../src/features/study/records-studio.js'),
+    import('../src/features/study/writing-studio.js'),
+    import('../src/features/study/recall-studio.js'),
+    import('../src/features/study/focus-studio.js'),
+    import('../src/features/study/utilities-studio.js'),
+    import('../src/features/tasks/task-ui.js'),
+    import('../src/features/timetable/timetable-view.js'),
+    import('../src/ui/command-palette.js'),
+    import('../src/ui/dialog.js')
+  ]);
+
+  // H1: Today Hero Card reads Store.currentPeriod().entry + HH:MM end + P{index}
+  Store.wipe();
+  resetTodayState();
+  const sPhy = Store.addSubject({ id: 'sub_phy_h1', name: 'Quantum Physics', color: '#2563eb' }).subject;
+  const dow = U.mondayIndex(U.today());
+  const perNow = Store.add('periods', { index: 1, label: '', start: '00:00', end: '23:59' });
+  Store.add('timetable', { day: dow, periodId: perNow.id, subjectId: sPhy.id, week: 'all', room: 'Lab 404' });
+  const todayEl = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  assert.ok(todayEl.textContent.includes('Quantum Physics'), 'H1: Hero card failed to detect active currentPeriod entry');
+  assert.ok(todayEl.textContent.includes('P1'), 'H1: Fallback period badge P1 missing');
+
+  // H2: Records Grades respects Settings cutoff and shows res.counted
+  Store.wipe();
+  Store.setSettings({ cutoff: '2026-12-01', method: 'mean' });
+  const sMath = Store.addSubject({ id: 'sub_m_h2', name: 'Calculus', color: '#0d9488' }).subject;
+  Store.add('homework', { id: 'hw_old', title: 'Old quiz', subjectId: sMath.id, completedAt: '2026-11-10', status: 'done', score: { kind: 'points', value: 70, max: 100 } });
+  Store.add('homework', { id: 'hw_new', title: 'New quiz', subjectId: sMath.id, completedAt: '2026-12-10', status: 'done', score: { kind: 'points', value: 98, max: 100 } });
+  const recEl = renderRecordsStudio();
+  const recTabs = recEl.querySelectorAll('button');
+  recTabs[1].click(); // switch to Grades tab
+  assert.ok(recEl.textContent.includes('98.0') || recEl.textContent.includes('4.300') || recEl.textContent.includes('Scored Items1'), 'H2: Cutoff/counted verification');
+
+  // L1: moveSubjectReferences remaps ps_ folio_note & Writing Outline lazy-creates only on edit
+  Store.wipe();
+  const sA = Store.addSubject({ id: 'sub_a', name: 'Course A' }).subject;
+  const sB = Store.addSubject({ id: 'sub_b', name: 'Course B' }).subject;
+  const nF = Store.add('folio_note', { id: 'fn_l1', title: 'Optics', body: 'test', subjectId: `ps_${sA.id}` });
+  Store.moveSubjectReferences(sA.id, sB.id);
+  assert.equal(Store.get('folio_note', nF.id).subjectId, `ps_${sB.id}`);
+
+  const wrEl = renderWritingStudio();
+  wrEl.querySelectorAll('button')[1].click(); // switch to Essay Outliner
+  assert.equal(Store.all('essays').length, 0, 'L1: renderOutlinePane must NOT dirty Store.add(essays) on render');
+
+  // H4: openTaskEditor toggles catField.hidden when switching to To-Do
+  openTaskEditor(null);
+  const dlgTabs = modalRootEl.querySelectorAll('button[role="tab"], button');
+  const todoTab = Array.from(dlgTabs).find((b) => b.textContent === 'To-Do');
+  assert.ok(todoTab, 'H4: To-Do tab missing in new task dialog');
+  todoTab.click();
+  const selects = modalRootEl.querySelectorAll('select');
+  const catLabelEl = selects.map((s) => s.parentNode).find((lbl) => lbl?.textContent?.includes('Category'));
+  assert.equal(catLabelEl?.hidden, true, 'H4: Category field should hide when switched to To-Do');
+  closeAllDialogs();
+
+  // U1: Timetable Week B preview does NOT mutate global rotationBase
+  Store.wipe();
+  const beforeRot = Store.settings().rotationBase;
+  const ttEl = renderTimetableView();
+  const wkBBtn = ttEl.querySelectorAll('button').find((b) => /Week B|B 周/i.test(b.textContent));
+  wkBBtn.click();
+  assert.equal(Store.settings().rotationBase, beforeRot, 'U1: Clicking Week B preview mutated rotationBase');
+
+  // U2: topQueue puts today open todo before future homework & Today dayDetail renders todo
+  Store.wipe();
+  const tdToday = Store.add('todos', { id: 'td_u2', title: 'Pack lab coat', dueDate: U.today(), done: false, priority: 'normal', estMinutes: 15 });
+  Store.add('homework', { id: 'hw_fut', title: 'Future Essay', dueDate: U.addDays(U.today(), 6), status: 'todo', priority: 'ui', estMinutes: 60 });
+  const bgt = computeEffortBudget(U.today(), 90, { store: Store, u: U });
+  assert.equal(bgt.topQueue[0].id, tdToday.id, 'U2: Due today todo should precede future task in topQueue');
+  resetTodayState();
+  const tU2 = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  assert.ok(tU2.textContent.includes('Pack lab coat'), 'U2: Open todo missing from Today dayDetail');
+
+  // U3 & H3: Mount Recall, Focus, Utilities(attendance/transfer), and Cmd+K without error
+  for (const [nm, node] of [
+    ['Recall', renderRecallStudio()],
+    ['Focus', renderFocusStudio({ scope: { signal: new AbortController().signal, onCleanup() {} } })],
+    ['UtilAtt', renderUtilitiesStudio('attendance')],
+    ['UtilTx', renderUtilitiesStudio('transfer')]
+  ]) {
+    assert.ok(node && node.children.length > 0, `${nm} empty`);
+    assert.equal(node.textContent.includes('[object Object]'), false, `${nm} has [object Object]`);
+  }
+  openCommandPalette(() => {});
+  assert.ok(modalRootEl.textContent.includes('Academic Utilities'), 'H3: Cmd+K missing studio_utils shortcut');
+  closeAllDialogs();
+});
+
+await asyncTest('Ephemeral-port server.js HTTP, sync bounds & parallel upload concurrency test', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-v10-srv-'));
+  const srvProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpDir },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  try {
+    const baseUrl = await new Promise((resolve, reject) => {
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => reject(new Error(`Server boot timeout: ${stdout}\n${stderr}`)), 8000);
+      srvProc.stdout.on('data', (chunk) => {
+        stdout += chunk.toString('utf8');
+        const m = stdout.match(/listening on (http:\/\/[^\s]+)/);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      srvProc.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+      srvProc.on('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Server exited early (${code}): ${stderr}`));
+      });
+    });
+
+    assert.equal(srvProc.killed, false);
+
+    // 1. Static / + CSP
+    const homeRes = await fetch(`${baseUrl}/`);
+    assert.equal(homeRes.status, 200);
+    assert.ok(homeRes.headers.get('content-security-policy')?.includes("default-src 'self'"));
+
+    // 2. Health & Handshake
+    const health = await (await fetch(`${baseUrl}/api/sync/health`)).json();
+    assert.equal(health.ok, true);
+
+    const code = 'test-room-1234';
+    const hsRes = await fetch(`${baseUrl}/api/sync/handshake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, device: 'Verify Runner', deviceId: 'dev_verify' })
+    });
+    assert.equal(hsRes.status, 200);
+
+    // 3. Push valid, invalid, and oversized batch
+    const pushOk = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        device: 'dev_verify',
+        rows: [{ collection: 'todos', record_id: 'td_1', rev: 1, payload: { id: 'td_1', title: 'Server test' } }]
+      })
+    });
+    assert.equal(pushOk.status, 200);
+
+    const pushBad = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, rows: [{ collection: '../bad', record_id: 'x' }] })
+    });
+    assert.equal(pushBad.status, 400);
+
+    const tooMany = Array.from({ length: 2001 }, (_, i) => ({ collection: 'todos', record_id: `t_${i}`, payload: { id: `t_${i}` } }));
+    const pushBig = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, rows: tooMany })
+    });
+    assert.equal(pushBig.status, 413);
+
+    // 4. Pull returns pushed record
+    const pull = await (await fetch(`${baseUrl}/api/sync/pull?code=${code}&since=0`)).json();
+    assert.equal(pull.rows.length, 1);
+    assert.equal(pull.rows[0].payload.title, 'Server test');
+
+    // 5. Parallel file uploads verify file lock prevents index.json race clobbering
+    const [upA, upB] = await Promise.all([
+      fetch(`${baseUrl}/api/files/upload?code=${code}&name=alpha.txt&type=text/plain`, { method: 'POST', body: 'alpha-bytes' }),
+      fetch(`${baseUrl}/api/files/upload?code=${code}&name=beta.txt&type=text/plain`, { method: 'POST', body: 'beta-bytes' })
+    ]);
+    assert.equal(upA.status, 200);
+    assert.equal(upB.status, 200);
+    const listRes = await (await fetch(`${baseUrl}/api/files/list?code=${code}`)).json();
+    assert.equal(listRes.files.length, 2, 'Parallel uploads must both persist in index.json');
+  } finally {
+    if (srvProc.exitCode === null && srvProc.signalCode === null) {
+      srvProc.kill('SIGTERM');
+      await new Promise((r) => srvProc.once('exit', r));
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+// 8. Static Contract Check & Keyed DOM Reconciliation Gates
+test('Zero-dependency Static Contract Analyzer passes across all ES modules', () => {
+  const res = runTypecheck();
+  assert.equal(res.errors.length, 0, `Static contract errors: ${res.errors.join('; ')}`);
+  // 2. Build module & 6-engine API contracts
+  assert.ok(res.engineSymbols.Store >= 30);
+  assert.ok(res.engineSymbols.SYNC >= 10);
+  assert.ok(res.engineSymbols.SHSIDGPA >= 5);
+  assert.ok(res.engineSymbols.SCICALC >= 10);
+});
+
+test('Token-safe JS lexers handle regexes after keywords, nested template literals & block comments', () => {
+  const sample = [
+    '/* leading block // comment */',
+    'export function f(x) {',
+    '  const a = `outer ${`inner ${1 + 2}`} // keep string`;',
+    '  const b = typeof /abc\\/def/gi;',
+    '  if (/xyz/.test(x)) return /^data:image\\//i.test(x);',
+    '  throw /boom/;',
+    '}'
+  ].join('\n');
+  const clean = stripStringsAndComments(sample);
+  assert.equal(clean.includes('keep string'), false);
+  assert.equal(clean.includes('leading block'), false);
+  assert.ok(clean.includes('return /_/'));
+  assert.ok(clean.includes('throw /_/'));
+  const { code, lineNums } = stripAndTrackLines(sample);
+  assert.ok(code.includes('return /^data:image\\//i.test(x);'));
+  assert.ok(code.includes('throw /boom/;'));
+  assert.ok(lineNums.length >= 4);
+});
+
+test('patchKeyedList preserves untouched DOM identity across inserts, updates & reorders', () => {
+  const host = mockDoc.createElement('div');
+  const make = (item) => {
+    const n = mockDoc.createElement('div');
+    n.textContent = item.label;
+    return n;
+  };
+  const upd = (node, item) => {
+    if (node.textContent === item.label) return node;
+    const next = make(item);
+    return next;
+  };
+
+  patchKeyedList(host, [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }], (x) => x.id, make, upd);
+  const aNode = host.children[0];
+  const bNode = host.children[1];
+
+  // Reorder + insert C without modifying Alpha or Beta
+  patchKeyedList(host, [{ id: 'b', label: 'Beta' }, { id: 'c', label: 'Gamma' }, { id: 'a', label: 'Alpha' }], (x) => x.id, make, upd);
+  assert.equal(host.children.length, 3);
+  assert.equal(host.children[0], bNode, 'Beta DOM node must keep identity');
+  assert.equal(host.children[2], aNode, 'Alpha DOM node must keep identity');
+  assert.equal(host.children[1].textContent, 'Gamma');
+
+  // Mutate Beta only -> Alpha stays identical
+  patchKeyedList(host, [{ id: 'b', label: 'Beta-Edited' }, { id: 'a', label: 'Alpha' }], (x) => x.id, make, upd);
+  assert.equal(host.children.length, 2);
+  assert.notEqual(host.children[0], bNode);
+  assert.equal(host.children[1], aNode, 'Unchanged Alpha must keep identity');
+});
+
+// 8. V10.1.10-XMAS Pixel Christmas Theme Gate
+test('Pixel Christmas Theme Gate: fresh defaults & 4 PIXEL_STYLES emit crisp pixel CSS variables', () => {
+  assert.equal(PIXEL_STYLES.length, 4);
+  Store.wipe();
+  for (const k of ['sp.theme', 'sp.v10.accent', 'sp.v10.density', 'sp.v10.pixel', 'sp.v10.glass']) {
+    localStorageShim.removeItem(k);
+  }
+  assert.equal(getThemePref(), 'dark');
+  assert.equal(getAccentPref(), 'amber');
+  assert.equal(getDensityPref(), 'compact');
+  assert.equal(getPixelPref(), 'hearth');
+
+  const root = mockDoc.documentElement;
+  for (const style of PIXEL_STYLES) {
+    const styleId = typeof style === 'string' ? style : style.id;
+    setPixel(styleId);
+    assert.equal(getPixelPref(), styleId);
+    assert.equal(root.getAttribute('data-surface'), 'pixel');
+    assert.equal(root.getAttribute('data-pixel'), styleId);
+    for (const prop of ['--px-panel', '--px-edge', '--px-drop', '--px-candy']) {
+      assert.ok(String(root.style.getPropertyValue(prop) || '').trim().length > 0, `${styleId} missing ${prop}`);
+    }
+  }
+  setPixel('hearth');
+  applyThemeAttributes();
+
+  const distCss = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.equal(/!important\b/i.test(distCss), false, 'app/dist/v10.css must contain 0 !important');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(distCss), false, 'app/dist/v10.css must contain 0 backdrop-filter blur(');
+  assert.ok(distCss.includes('--px-panel'), 'dist/v10.css missing Pixel Christmas --px-panel rules');
+});
+
+// 9. Christmas Pixel Seasonal Touch Gate
+test('Seasonal Touch defaults ON, builds crispEdges pixel sprites, reacts & cleans up timers', () => {
+  assert.equal(getSeasonalPref(), true, 'Seasonal Touch must default ON');
+  setSeasonal(false);
+  assert.equal(mockDoc.documentElement.getAttribute('data-seasonal'), '0');
+  setSeasonal(true);
+  assert.equal(mockDoc.documentElement.getAttribute('data-seasonal'), '1');
+
+  const assertCrispSprite = (node, label, minRects = 1) => {
+    assert.ok(node, `${label} returned null/undefined`);
+    const svg = node.tagName === 'SVG' ? node : node.querySelector('svg');
+    assert.ok(svg, `${label} missing <svg>`);
+    assert.equal(svg.getAttribute('shape-rendering'), 'crispEdges', `${label} missing shape-rendering="crispEdges"`);
+    assert.ok(svg.querySelectorAll('rect').length >= minRects, `${label} must render crisp <rect> pixels`);
+  };
+
+  assertCrispSprite(createPixelBookQuill(), 'createPixelBookQuill', 15);
+  assertCrispSprite(createPixelSantaHat(), 'createPixelSantaHat');
+  assertCrispSprite(createPixelTree(), 'createPixelTree');
+  assertCrispSprite(createPixelHolly(), 'createPixelHolly');
+
+  const stage = createPixelSantaWidget();
+  const btn = stage.getAttribute('data-testid') === 'pixel-santa' ? stage : stage.querySelector('[data-testid="pixel-santa"]');
+  assert.ok(btn, 'Pixel Santa button missing');
+  assert.equal(btn.getAttribute('data-state'), 'idle');
+  assertCrispSprite(btn, 'createPixelSantaWidget', 10);
+  btn.dispatchEvent({ type: 'click', target: btn });
+  assert.equal(btn.getAttribute('data-state'), 'react');
+  destroySeasonalLoop();
+});
+
+// 10. Pixel Snowfall Particle Gate
+test('Pixel Snow defaults ON, creates particle overlay, pauses when toggled OFF & cleans up', () => {
+  assert.equal(getSnowPref(), true, 'Pixel Snow must default ON');
+  initPixelSnow();
+  const s1 = getPixelSnowState();
+  assert.equal(s1.canvasPresent, true, 'Missing #pixel-snow-canvas');
+  assert.equal(s1.active, true);
+  assert.ok(s1.count >= 20, `Expected >=20 pixel snow particles, got ${s1.count}`);
+  assert.equal(mockDoc.getElementById('pixel-snow-canvas')?.getAttribute('aria-hidden'), 'true');
+
+  setSnow(false);
+  assert.equal(mockDoc.documentElement.getAttribute('data-snow'), '0');
+  const sOff = getPixelSnowState();
+  assert.equal(sOff.active, false);
+  assert.equal(sOff.running, false, 'Pixel snow timer must pause when toggled OFF');
+
+  setSnow(true);
+  assert.equal(mockDoc.documentElement.getAttribute('data-snow'), '1');
+  const sOn = getPixelSnowState();
+  assert.equal(sOn.active, true);
+  assert.equal(sOn.running, true, 'Pixel snow timer must resume when toggled ON');
+  destroyPixelSnow();
+});
+
+// 11. Gate A: Stardew Valley Pixel Village & Folio Fast-Boot Bridge
+test('Gate A: Stardew Pixel Village (galaxy.html) & folio-bundle.js bridge + zero glass blur', async () => {
+  const vmMod = await import('node:vm');
+  const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(gHtml.includes('sp-pixel-village'), 'galaxy.html missing Stardew Pixel Village CSS');
+  assert.ok(/image-rendering:\s*pixelated/i.test(gHtml), 'galaxy.html missing pixelated canvas scaling');
+  assert.ok(gHtml.includes('drawPixelHouse'), 'galaxy.html must reuse existing drawPixelHouse buildings');
+  assert.ok(gHtml.includes('svDialog') && gHtml.includes('sp.v10.valley_season'), 'galaxy.html missing Stardew dialogue box & season key');
+  assert.ok(gHtml.includes('sprites/pip-portrait.png') && gHtml.includes('pip-walk'), 'galaxy.html missing modified premade villager sprites');
+  assert.ok(gHtml.includes('window.StudyGalaxy'), 'galaxy.html missing StudyGalaxy API');
+  assert.ok(gHtml.includes('orbit-ready') && gHtml.includes('orbit-save'), 'galaxy.html missing orbit bridge messages');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(gHtml), false, 'galaxy.html must have zero backdrop-filter blur(');
+  for (const sp of ['pip-walk.png', 'pip-portrait.png', 'milo-walk.png', 'milo-portrait.png', 'nori-walk.png', 'nori-portrait.png', 'mayor-walk.png', 'mayor-portrait.png']) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/sprites', sp)), true, `Missing CC0 sprite ${sp}`);
+  }
+
+  const s1 = gHtml.indexOf('<script type="module">');
+  const s2 = gHtml.indexOf('</script>', s1);
+  assert.ok(s1 > 0 && s2 > s1);
+  new vmMod.Script(gHtml.slice(s1 + '<script type="module">'.length, s2), { filename: 'galaxy.html' });
+
+  const fb = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  assert.ok(fb.includes('sp-pixel-folio-space'), 'folio-bundle.js missing Stardew wood pixel overrides');
+  assert.ok(fb.includes('data-skin="pixel"'), 'folio-bundle.js must default data-skin to pixel');
+  assert.ok(fb.includes("html.getAttribute('data-surface')"), 'folio-bundle.js syncTheme must read data-surface');
+  assert.equal(fb.includes('se.fieldBuf.byteLength===C'), false, 'folio-bundle.js R.warm/U must not block on 12MB andromeda-m31.bin');
+});
+
+// 12. Gate B: Quick-Capture Interactive Shorthand Coach
+test('Gate B: Quick-Capture Coach renders tokens, visual formula, Try Example & live parsed preview', () => {
+  Store.wipe();
+  Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' });
+  localStorage.removeItem('sp.v10.quickcap_learned');
+  const qc = renderQuickCapture();
+  const tokens = qc.querySelector('[data-testid="quickcap-tokens"]');
+  const formula = qc.querySelector('[data-testid="quickcap-formula"]');
+  const tryBtn = qc.querySelector('[data-testid="quickcap-try-example"]');
+  const live = qc.querySelector('[data-testid="quickcap-live-preview"]');
+  const inp = qc.querySelector('input');
+
+  assert.ok(tokens && tokens.children.length >= 14, `Quick-Capture expected >= 14 modular chips, got ${tokens?.children?.length}`);
+  assert.ok(formula && formula.hidden === false, 'Visual formula should start expanded before first submit');
+  assert.ok(tryBtn && live && inp);
+
+  tryBtn.click();
+  assert.ok(inp.value.includes('Worksheet 3'), 'Try Example did not populate Quick-Capture input');
+  assert.ok(live.textContent.includes('Worksheet 3'), `Live preview missing parsed title: ${live.textContent}`);
+  assert.ok(live.textContent.includes('40m') || live.textContent.includes('40'), `Live preview missing effort badge: ${live.textContent}`);
+
+  // Toggle token chip cleanly
+  inp.value = 'Bio lab';
+  const tmwBtn = Array.from(tokens.children).find((b) => b.textContent.includes('tmw'));
+  assert.ok(tmwBtn, 'tmw chip missing');
+  tmwBtn.click();
+  assert.ok(inp.value.includes('tmw'), 'Clicking tmw token should insert tmw');
+
+  // Expanded shorthand tokens (EN + ZH)
+  const pExt = parseQuickLine('Read paper wknd 45m ! #essay', { store: Store, u: U, zh: false });
+  assert.ok(pExt.dueDate && pExt.estMinutes === 45 && pExt.hwPriority === 'i' && pExt.category === 'project');
+  const pZh = parseQuickLine('物理报告 下周一 2小时 ! #论文', { store: Store, u: U, zh: true });
+  assert.ok(pZh.dueDate && pZh.estMinutes === 120 && pZh.hwPriority === 'i' && pZh.category === 'project');
+  assert.ok(parseQuickLine('Lab prep today 15m #lab', { store: Store, u: U, zh: false }).estMinutes === 15);
+  assert.ok(parseQuickLine('Quiz review mon #reading', { store: Store, u: U, zh: false }).category === 'homework');
+  assert.ok(parseQuickLine('实验 周末 #实验', { store: Store, u: U, zh: true }).dueDate.length === 10);
+
+  // Pure insertion & Pointer-Event drag-and-drop into Quick-Capture input
+  assert.equal(insertModularToken('Bio lab tmw 30m', 'Phy', 'subj', 0.05), 'Phy Bio lab tmw 30m');
+  inp.value = 'Bio lab tmw 30m';
+  inp.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 40, width: 300, height: 40 });
+  const phyBtn = Array.from(tokens.children).find((b) => b.getAttribute?.('data-tok') === 'Phy');
+  assert.ok(phyBtn, 'Phy modular chip missing');
+  phyBtn.getBoundingClientRect = () => ({ left: 0, top: 60, right: 48, bottom: 84, width: 48, height: 24 });
+  phyBtn.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 20, clientY: 70 });
+  mockDoc.dispatchEvent({ type: 'pointermove', clientX: 20, clientY: 20 });
+  mockDoc.dispatchEvent({ type: 'pointerup', clientX: 10, clientY: 15 });
+  assert.equal(inp.value, 'Phy Bio lab tmw 30m', 'Pointer drag-drop must insert Phy at dropped position');
+  assert.equal(mockDoc.querySelectorAll('.tag-drag-ghost').length, 0, 'Drag ghost must clean up after drop');
+
+  // Task row stamps data-task-key & CSS eliminates rainbow color fatigue
+  const rowEl = renderTaskRow({ id: 'hw_demo', kind: 'homework', title: 'Demo', raw: {} });
+  assert.equal(rowEl.getAttribute('data-task-key'), 'homework:hw_demo');
+  const pxCss = fs.readFileSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css'), 'utf8');
+  assert.equal(pxCss.includes('.quickcap__tok--pri.is-active'), false, 'No danger-red chip override allowed');
+  assert.equal(/\.quickcap__tok[^{]*\sfilter:\s*none/i.test(pxCss), false, 'No filter:none icon flash on quickcap__tok');
+});
+
+// 13. Gate C: Starter Quest Strict New-User Gate & Stardew x Mario Finale
+test('Gate C: Starter Quest strictly gates new users, runs 4 steps, Mario finale & clean teardown', () => {
+  Store.wipe();
+  localStorage.removeItem('sp.v10.onboarded');
+  assert.equal(shouldAutoLaunchOnboarding(Store), true, 'Fresh empty workspace must auto-launch Starter Quest');
+
+  // Existing data present -> silently marks onboarded and skips auto-launch
+  Store.add('todos', { id: 'td_exist', title: 'Existing item', done: false });
+  assert.equal(shouldAutoLaunchOnboarding(Store), false, 'Workspace with existing data must NOT interrupt');
+  assert.equal(localStorage.getItem('sp.v10.onboarded'), '1', 'Existing user should be silently marked onboarded');
+
+  // Manual Replay + 4-step walkthrough + Mario finale
+  const routes = [];
+  startOnboarding({ force: true, skipIdentity: true, skipLang: true, navigate: (v) => routes.push(v), refresh: () => {} });
+  assert.equal(getOnboardingState().active, true);
+  const act0 = mockDoc.querySelector('[data-testid="onboarding-action"]');
+  const bonusBtn = mockDoc.querySelector('[data-testid="onboarding-claim-bonus"]');
+  assert.ok(act0 && bonusBtn, 'Onboarding step 0 missing action or claim-bonus button');
+  act0.click();
+  assert.equal(bonusBtn.hidden, false, 'Claim Bonus button must reveal after step action');
+  bonusBtn.click();
+  assert.equal(bonusBtn.disabled, true, 'Claim Bonus button must lock after claiming');
+  assert.equal(computeValleyState(Store).lushTrees, true, 'Quest bonus must enable lushTrees');
+  assert.ok(computeValleyState(Store).prosperityTier >= 1, 'Quest bonus must boost prosperityTier');
+
+  for (let i = 0; i < 3; i++) {
+    const nxt = mockDoc.querySelector('[data-testid="onboarding-next"]');
+    assert.ok(nxt, `Missing Next Step button on step ${i}`);
+    nxt.click();
+  }
+  const fin = mockDoc.querySelector('[data-testid="onboarding-finish"]');
+  assert.ok(fin, 'Step 4 missing Finish Quest button');
+  fin.click();
+
+  const st = getOnboardingState();
+  assert.equal(st.finaleOpen, true, 'Finale modal did not open');
+  assert.equal(st.finaleRunning, true, 'Finale 170ms loop not started');
+  destroyOnboarding();
+  assert.equal(getOnboardingState().finaleRunning, false, 'destroyOnboarding must clear finale timer');
+});
+
+// 14. Gate D: 4-Season Daily Study Valley & Zero Glossy Emojis
+test('Gate D: Study Valley rotates 4 seasons by calendar day, handles pokes, & uses ZERO Unicode emojis', () => {
+  setValleySeasonOverride('auto');
+  const d0 = new Date(Date.UTC(2026, 11, 10));
+  const seen = new Set([
+    getActiveValleySeason(new Date(d0.getTime())),
+    getActiveValleySeason(new Date(d0.getTime() + 86400000)),
+    getActiveValleySeason(new Date(d0.getTime() + 2 * 86400000)),
+    getActiveValleySeason(new Date(d0.getTime() + 3 * 86400000))
+  ]);
+  assert.equal(seen.size, 4, `Expected all 4 seasons across 4 consecutive days, got ${Array.from(seen).join(',')}`);
+  VALLEY_SEASONS.forEach((s) => {
+    setValleySeasonOverride(s);
+    assert.equal(getActiveValleySeason(), s);
+  });
+  setValleySeasonOverride('auto');
+
+  const strip = renderStudyValleyStrip();
+  mockDoc.body.appendChild(strip);
+  const vs = getStudyValleyState();
+  assert.equal(vs.active, true);
+  assert.equal(vs.running, true);
+  handleValleyClick(96, 36);
+  destroyStudyValley();
+  assert.equal(getStudyValleyState().running, false, 'destroyStudyValley must clear interval');
+  strip.remove();
+
+  // Strictly enforce Pixel-Art Sprites Only (zero glossy Unicode emojis)
+  assert.ok(PIXEL_ICON_NAMES.length >= 16);
+  const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}]/u;
+  for (const rel of ['src/ui/pixel-icons.js', 'src/ui/study-valley.js', 'src/ui/onboarding.js', 'src/ui/reward-pacing.js', 'src/features/tasks/task-ui.js', 'src/core/valley-state.js', 'src/ui/npc-perch.js', 'src/ui/lang-gateway.js', 'src/core/alarms.js', 'src/ui/alarm-ui.js', 'src/ui/identity-gateway.js', 'src/core/omnibar.js', 'src/features/home/home-view.js', 'src/features/valley/valley-view.js', 'src/core/audio.js', 'src/ui/kairios-egg.js']) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(emojiRe.test(code), false, `${rel} must contain ZERO glossy Unicode emojis`);
+  }
+});
+
+// 16. Gate F: Pure Behavioral-Psychology World State Engine (valley-state.js)
+test('Gate F: computeValleyState maps empty, class<=15m Milo scarf, 3-stage Focus Hearth, floor & subjectVitality', () => {
+  Store.wipe();
+  const baseNow = new Date('2026-12-12T08:48:00').getTime();
+  const emptyVs = computeValleyState(Store, null, baseNow);
+  assert.equal(emptyVs.prosperityTier, 0);
+  assert.equal(emptyVs.clocktower.status, 'waiting');
+  assert.equal(emptyVs.hearthStage, 0);
+
+  // Deterministic mock Store wrapper for nextPeriod <=15m (works regardless of weekend/nighttime wall-clock!)
+  const phyRes = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' });
+  const phy = phyRes.subject;
+  assert.ok(phy && phy.id, 'addSubject must return created subject');
+  const in12 = new Date(baseNow + 12 * 60000);
+  const startStr = `${String(in12.getHours()).padStart(2, '0')}:${String(in12.getMinutes()).padStart(2, '0')}`;
+  Store.add('timetable', { id: 'tt_f1', day: 0, periodIndex: 2, start: startStr, end: '09:45', subjectId: phy.id });
+  const mockSoonStore = {
+    all: (c) => Store.all(c),
+    activeSubjects: () => Store.activeSubjects(),
+    subjectById: (id) => Store.subjectById(id),
+    subjectName: (id) => Store.subjectName(id),
+    subjectColor: (id) => Store.subjectColor(id),
+    settings: () => Store.settings(),
+    currentPeriod: () => null,
+    nextPeriod: () => ({ entry: { subjectId: phy.id }, subjectId: phy.id, start: startStr })
+  };
+
+  const classSoonVs = computeValleyState(mockSoonStore, null, baseNow);
+  assert.equal(classSoonVs.clocktower.status, 'class_soon');
+  assert.equal(classSoonVs.companions.milo.scarfColor, '#38bdf8');
+  assert.equal(classSoonVs.subjectVitality[phy.id].state, 'upcoming');
+  assert.equal(classSoonVs.subjectVitality[`ps_${phy.id}`].state, 'upcoming');
+
+  // 3-Stage Focus Hearth & Body Doubling
+  const s1 = computeValleyState(Store, { active: true, running: true, elapsedMin: 4 }, baseNow);
+  const s2 = computeValleyState(Store, { active: true, running: true, elapsedMin: 14 }, baseNow);
+  const s3 = computeValleyState(Store, { active: true, running: true, elapsedMin: 28 }, baseNow);
+  assert.equal(s1.hearthStage, 1);
+  assert.equal(s2.hearthStage, 2);
+  assert.equal(s3.hearthStage, 3);
+  assert.equal(s3.companions.pip.posture, 'reading_together');
+  assert.ok(formatValleyStatus(s3, false).includes('Milo & Pip'));
+
+  // Non-perishable lifetime floor remains >= 1 when 4+ lifetime items done even if overdue rises
+  for (let i = 0; i < 4; i++) {
+    Store.add('homework', { id: `hw_done_${i}`, title: `Done ${i}`, subjectId: phy.id, status: 'done', completedAt: new Date(baseNow).toISOString() });
+  }
+  Store.add('homework', { id: 'hw_late_1', title: 'Overdue', subjectId: phy.id, status: 'todo', dueDate: '2020-01-01' });
+  const floorVs = computeValleyState(Store, null, baseNow);
+  assert.ok(floorVs.prosperityTier >= 1 && floorVs.lifetimeFloor >= 1, 'Prosperity floor must protect prior progress');
+});
+
+// 17. Gate G: Diegetic NPC Perches & Quiet Seasonal Traces
+test('Gate G: mountNpcPerch attaches crisp SVG perch, handles click whispers/poke decay & respects Valley toggle', () => {
+  localStorage.setItem('sp.v10.valley', '1');
+  const host = mockDoc.createElement('div');
+  mockDoc.body.appendChild(host);
+  const perch = mountNpcPerch(host, { character: 'pip', slot: 'tasks' });
+  assert.ok(perch, 'mountNpcPerch should mount when Study Valley ON');
+  assert.equal(perch.getAttribute('data-testid'), 'npc-perch-pip');
+  assert.equal(perch.querySelector('svg')?.getAttribute('shape-rendering'), 'crispEdges');
+
+  resetRewardPacing();
+  perch.click();
+  const st1 = getNpcPerchState();
+  assert.equal(st1.pokes, 1);
+  assert.equal(st1.whispers, 1);
+  const whisper = perch.querySelector('[data-testid="npc-perch-whisper"]');
+  assert.equal(whisper?.hidden, false);
+
+  perch.click();
+  perch.click();
+  assert.ok(whisper?.textContent?.includes('Resting'), '3rd rapid poke must settle softly into Resting pose');
+
+  const trace = mountSeasonalTrace(host, 'autumn');
+  assert.ok(trace && trace.getAttribute('shape-rendering') === 'crispEdges', 'mountSeasonalTrace must emit crispEdges SVG');
+
+  destroyNpcPerches();
+  assert.equal(getNpcPerchState().count, 0, 'destroyNpcPerches must clean up all active perches');
+
+  localStorage.setItem('sp.v10.valley', '0');
+  assert.equal(mountNpcPerch(host, { character: 'pip', slot: 'tasks' }), null, 'Must mount nothing when Study Valley OFF');
+  localStorage.setItem('sp.v10.valley', '1');
+  host.remove();
+});
+
+// 18. Gate H: Pre-Onboarding Language Gateway + Pixel CGI Dragon + London Stage
+test('Gate H: Language Gateway renders En/Zh options, subtle hint line, low-FPS Dragon, London Tower & clean teardown', () => {
+  let chosen = '';
+  const gw = openLanguageGateway({ instant: true, onSelected: (c) => { chosen = c; } });
+  const btnEn = gw.querySelector('[data-testid="lang-opt-en"]');
+  const btnZh = gw.querySelector('[data-testid="lang-opt-zh"]');
+  const enStage = gw.querySelector('[data-testid="lang-en-stage"]');
+  const hint = gw.querySelector('[data-testid="lang-gateway-hint"]');
+
+  assert.ok(btnEn && btnZh && enStage && hint, 'Language Gateway missing required elements');
+  assert.ok(hint.textContent.includes('Settings'), 'Gateway hint missing Settings note');
+
+  btnZh.dispatchEvent({ type: 'mouseenter', target: btnZh });
+  assert.ok(getLanguageGatewayState().dragonRunning, 'Hovering Chinese must start low-FPS Dragon flight');
+  assert.ok(mockDoc.querySelector('[data-testid="lang-dragon-canvas"]'), 'Dragon canvas missing');
+
+  btnEn.dispatchEvent({ type: 'mouseenter', target: btnEn });
+  assert.equal(enStage.hidden, false, 'Hovering English must reveal London Tower stage');
+  assert.equal(getLanguageGatewayState().enPreviewRunning, true, 'English stage animation must start');
+
+  btnEn.click();
+  assert.equal(chosen, 'en', 'Clicking English must select EN cleanly');
+  const st = getLanguageGatewayState();
+  assert.equal(st.open, false);
+  assert.equal(st.dragonRunning, false);
+  assert.equal(st.enPreviewRunning, false);
+  destroyLanguageGateway();
+});
+
+// 15. Gate E: Sensory Reward Pacing Governor & Toast Coalescing
+test('Gate E: Sensory Reward Pacing enforces cooldowns, Deep-Focus Shield, poke decay & toast coalescing', () => {
+  resetRewardPacing();
+  const t0 = 100000;
+  const r1 = requestSensoryReward({ source: 'valley', entityId: 'v0', tier: 1, focusActive: false, now: t0, roll: 0.1 });
+  assert.equal(r1.showEmote, true, 'First Tier 1 reward off cooldown should grant emote');
+  const r2 = requestSensoryReward({ source: 'valley', entityId: 'v0', tier: 1, focusActive: false, now: t0 + 2000, roll: 0.1 });
+  assert.equal(r2.showEmote, false, 'Immediate repeat Tier 1 must be throttled by global/entity cooldown');
+  assert.equal(r2.allowed, true, 'Quiet physical ack must remain allowed');
+
+  const rFocus = requestSensoryReward({ source: 'valley', entityId: 'v1', tier: 1, focusActive: true, now: t0 + 50000, roll: 0.1 });
+  assert.equal(rFocus.showEmote, false);
+  assert.equal(rFocus.reason, 'deep_focus_shield', 'Deep-Focus Shield must suppress Tier 1 emotes');
+
+  const rMile = requestSensoryReward({ source: 'focus', entityId: 'v0', tier: 2, focusActive: true, now: t0 + 51000 });
+  assert.equal(rMile.showEmote, true, 'Tier 2 Milestone must always grant celebration lift');
+
+  resetRewardPacing();
+  const p1 = recordPoke('v0', t0);
+  const p2 = recordPoke('v0', t0 + 500);
+  const p3 = recordPoke('v0', t0 + 900);
+  assert.equal(p1.stage, 'first');
+  assert.equal(p2.stage, 'trip');
+  assert.equal(p3.stage, 'calm_rest', '3rd rapid poke must de-escalate cleanly to calm_rest');
+
+  // Toast coalescing vs Undo preservation
+  toastRootEl.children = [];
+  showToast('Routine 1', 'ok');
+  showToast('Routine 2', 'ok');
+  assert.equal(toastRootEl.children.length, 1, 'Routine non-Undo toasts must coalesce to 1');
+  showToast('Important Undo toast', 'ok', { label: 'Undo', onClick: () => {} });
+  showToast('Routine 3', 'ok');
+  assert.equal(toastRootEl.children.length, 2, 'Routine toast must NOT overwrite Undo action toast');
+  toastRootEl.children = [];
+});
+
+// 19. Gate I: Pixel Alarm & Academic Sync Engine + Triple-Channel Delivery
+test('Gate I: Zero-setup Homework/ICTA/High-Priority alarms sync with Timetable, fire once, snooze & complete', () => {
+  Store.wipe();
+  resetAlarmRuntime();
+  const baseNow = new Date(2026, 11, 14, 9, 0, 0); // Mon Dec 14 2026 09:00 local
+  const todayKey = formatDayKeyLocal(baseNow);
+  const tmrwKey = formatDayKeyLocal(new Date(2026, 11, 15, 9, 0, 0));
+
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const chem = Store.addSubject({ name: 'Chemistry', code: 'Chem', color: '#10b981' }).subject;
+  const eng = Store.addSubject({ name: 'English', code: 'Eng', color: '#f59e0b' }).subject;
+
+  // 1) Open homework due today + matching timetable class 09:40 in Rm 316 -> auto-arms 09:20 alarm (20m before class)
+  const hwToday = Store.add('homework', {
+    id: 'hw_alg_1',
+    title: 'Lab Worksheet 3',
+    subjectId: phy.id,
+    dueDate: todayKey,
+    status: 'todo'
+  });
+  // 2) Exam / ICTA due tomorrow -> auto-arms 20:00 evening alert
+  Store.add('homework', {
+    id: 'hw_icta_1',
+    title: 'Organic ICTA Quiz',
+    subjectId: chem.id,
+    category: 'test',
+    tags: ['icta'],
+    dueDate: tmrwKey,
+    status: 'todo'
+  });
+  // 3) High-priority task with zero setup -> auto-arms
+  Store.add('todos', {
+    id: 'td_pri_1',
+    title: 'Print Essay Draft',
+    subjectId: eng.id,
+    priority: 'high',
+    done: false
+  });
+
+  const mockStore = {
+    unifiedTasks: (f) => Store.unifiedTasks(f),
+    lessonsFor: (d) => d === todayKey ? [{ subjectId: phy.id, start: '09:40', end: '10:20', room: '316' }] : [],
+    subjectName: (id) => Store.subjectName(id),
+    subjectById: (id) => Store.subjectById(id),
+    settings: () => Store.settings(),
+    setSettings: (s) => Store.setSettings(s)
+  };
+
+  setAlarmPrefs({ hwLeadMins: 20, ictaEveTime: '20:00' }, { store: mockStore });
+  const synced = computeSyncedAlarms(baseNow, { store: mockStore });
+  const handinAlarm = synced.find((a) => a.category === 'handin');
+  const ictaAlarm = synced.find((a) => a.category === 'icta_eve');
+  const highAlarm = synced.find((a) => a.category === 'high');
+
+  assert.ok(handinAlarm, 'Open homework due today must auto-arm hand-in alarm');
+  assert.equal(handinAlarm.time, '09:20', 'Hand-in alarm must sync 20m before 09:40 Physics class');
+  assert.ok(handinAlarm.title.includes('316'), 'Hand-in alarm title must include classroom 316');
+  assert.ok(ictaAlarm && ictaAlarm.time === '20:00' && ictaAlarm.title.includes('Tomorrow'), 'ICTA tomorrow must arm 20:00 eve alert');
+  assert.ok(highAlarm, 'High-priority task must auto-arm with zero manual setup');
+
+  // Fires cleanly once at 09:20 (no duplicate in same minute)
+  const fireAt0920 = new Date(2026, 11, 14, 9, 20, 15);
+  const due1 = checkDueAlarms(fireAt0920, { store: mockStore });
+  assert.equal(due1.length, 1);
+  assert.equal(due1[0].time, '09:20');
+  const dueDup = checkDueAlarms(new Date(2026, 11, 14, 9, 20, 45), { store: mockStore });
+  assert.equal(dueDup.length, 0, 'Duplicate check within same minute must not re-fire');
+
+  // Headless pop-up + sound/OS Notification degrade safely without throwing
+  const pop = showRingingAlarm(due1[0], { staticPreview: true });
+  assert.ok(pop && pop.getAttribute('data-testid') === 'alarm-ring-popup');
+  closeRingingAlarm();
+
+  // Snooze 5m -> fires cleanly at 09:25:15+
+  snoozeAlarm(due1[0], 5, fireAt0920);
+  const snDue = checkDueAlarms(new Date(2026, 11, 14, 9, 25, 20), { store: mockStore });
+  assert.equal(snDue.length, 1, 'Snoozed alarm must fire after 5m');
+
+  // Completing homework removes synced alarm immediately
+  completeAlarmTask(handinAlarm, { store: Store });
+  const afterDone = computeSyncedAlarms(baseNow, { store: mockStore });
+  assert.equal(afterDone.some((a) => a.id === handinAlarm.id), false, 'Completing homework must silence synced hand-in alarm');
+
+  // Custom alarm CRUD + persistence
+  const custom = saveCustomAlarm({ time: '07:15', label: 'Pack Bag', days: [0, 1, 2, 3, 4] }, { store: Store });
+  assert.ok(custom && getCustomAlarms({ store: Store }).length === 1);
+  toggleCustomAlarm(custom.id, false, { store: Store });
+  assert.equal(getCustomAlarms({ store: Store })[0].enabled, false);
+  deleteCustomAlarm(custom.id, { store: Store });
+  assert.equal(getCustomAlarms({ store: Store }).length, 0);
+  assert.equal(getAlarmPrefs({ store: Store }).hwLeadMins, 20);
+  dismissAlarm(snDue[0]?.occurrenceKey);
+  resetAlarmRuntime();
+});
+
+// 20. Gate J: Step -1 Identity Gateway + 7s Mystery Transition + Offline Omnibar & Launchpad
+test('Gate J: Identity Gateway morphs <7s -> black shadow "?" >=7s, Omnibar classifies/ghosts/commits & Launchpad greets', () => {
+  Store.wipe();
+  localStorage.removeItem('sp.v10.identity_done');
+  assert.equal(hasIdentityCompleted(Store), false);
+
+  openIdentityGateway({ instant: true });
+  const gw = mockDoc.querySelector('[data-testid="identity-gateway"]');
+  const perch = mockDoc.querySelector('[data-testid="identity-perch-canvas"]');
+  assert.ok(gw && perch, 'Identity gateway & perched canvas missing');
+  assert.equal(getIdentityGatewayState().mode, 'morphing');
+
+  // Morph across steps < 7000ms
+  stepIdentityMorph(2000);
+  assert.equal(getIdentityGatewayState().mode, 'morphing');
+  assert.equal(perch.getAttribute('data-state'), 'morphing');
+
+  // Cross 7000ms threshold -> switches cleanly to shadow mystery mode
+  stepIdentityMorph(5500);
+  assert.equal(getIdentityGatewayState().mode, 'mystery');
+  assert.equal(perch.getAttribute('data-state'), 'mystery');
+
+  const nameIn = mockDoc.querySelector('[data-testid="identity-name-input"]');
+  const subBtn = mockDoc.querySelector('[data-testid="identity-submit-btn"]');
+  nameIn.value = 'Aria';
+  subBtn.click();
+  assert.equal(Store.settings().displayName, 'Aria');
+  assert.equal(hasIdentityCompleted(Store), true);
+  destroyIdentityGateway();
+
+  // Offline Omnibar classification, ghost autocomplete & atomic commits
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  assert.ok(getPoeticGreeting('Aria').includes('Aria'));
+  const gMorn = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.5, seed: 0 });
+  assert.equal(gMorn, 'Seek for truth, Aria');
+  const gNight = getPoeticGreeting('Aria', new Date(2026, 11, 12, 23, 0), false, { roll: 0.5, seed: 0 });
+  assert.equal(gNight, 'Dance the night away, Aria!');
+  const gWild = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.05, seed: 0 });
+  assert.equal(gWild, 'Orchestrating life, Aria');
+  assert.ok(WILDCARD_GREETINGS.en.length >= 4 && WILDCARD_GREETINGS.zh.length >= 4);
+  assert.ok(CHRISTMAS_GREETINGS.eve && CHRISTMAS_GREETINGS.day && CHRISTMAS_GREETINGS.days);
+  const gEveEn = getPoeticGreeting('Aria', new Date(2026, 11, 24, 21, 0), false, { seed: 0 });
+  assert.ok(gEveEn.includes('Christmas Eve') && gEveEn.includes('Aria'), gEveEn);
+  const gEveZh = getPoeticGreeting('Aria', new Date(2026, 11, 24, 21, 0), true, { seed: 0 });
+  assert.ok(gEveZh.includes('平安夜') && gEveZh.includes('Aria'), gEveZh);
+  const gXmasEn = getPoeticGreeting('Aria', new Date(2026, 11, 25, 9, 0), false, { seed: 0 });
+  assert.ok(gXmasEn.includes('Christmas') && gXmasEn.includes('Aria'), gXmasEn);
+  const gXmasZh = getPoeticGreeting('Aria', new Date(2026, 11, 25, 9, 0), true, { seed: 0 });
+  assert.ok(gXmasZh.includes('圣诞') && gXmasZh.includes('Aria'), gXmasZh);
+  const gDaysEn = getPoeticGreeting('Aria', new Date(2026, 11, 26, 14, 0), false, { seed: 0 });
+  assert.ok(gDaysEn.includes('Yuletide') && gDaysEn.includes('Aria'), gDaysEn);
+  const gDaysZh = getPoeticGreeting('Aria', new Date(2026, 11, 26, 14, 0), true, { seed: 0 });
+  assert.ok(gDaysZh.includes('圣诞') && gDaysZh.includes('Aria'), gDaysZh);
+
+  const gEmpty = computeOmnibarGhost('', { store: Store, zh: false });
+  assert.ok(gEmpty.suffix.length > 5, 'Empty omnibar must surface ghost suggestion');
+  const gSubj = computeOmnibarGhost('Phy', { store: Store, zh: false });
+  assert.ok(gSubj.suffix.includes('sics') && gSubj.full.startsWith('Phy'), `Expected Physics suffix, got ${gSubj.suffix}`);
+
+  const cNote = classifyOmnibarInput('note: Wave Optics interference formulas', { store: Store, u: U, zh: false });
+  assert.equal(cNote.target, 'note');
+  const cAlarm = classifyOmnibarInput('alarm 07:15 Pack goggles', { store: Store, u: U, zh: false });
+  assert.equal(cAlarm.target, 'alarm');
+  assert.equal(cAlarm.timeStr, '07:15');
+  const cHw = classifyOmnibarInput('Phy ws3 tmw 30m !! #exam', { store: Store, u: U, zh: false });
+  assert.equal(cHw.target, 'homework');
+  assert.equal(cHw.category, 'exam');
+
+  const rNote = commitOmnibarEntry('note: Physics Double Slit summary', '', { store: Store, u: U, zh: false });
+  assert.equal(rNote.ok && rNote.target === 'note', true);
+  assert.ok(Store.all('folio_note').some((n) => n.title.includes('Double Slit') && n.subjectId === `ps_${phy.id}`));
+
+  const rAlarm = commitOmnibarEntry('alarm 07:15 Pack bag', '', { store: Store, u: U, zh: false });
+  assert.equal(rAlarm.ok && rAlarm.target === 'alarm', true);
+
+  const rTodo = commitOmnibarEntry('Email advisor', '', { store: Store, u: U, zh: false });
+  assert.equal(rTodo.ok && rTodo.target === 'todo', true);
+
+  const homeEl = renderHomeView({});
+  const greetEl = homeEl.querySelector('[data-testid="home-greeting"]');
+  assert.ok(greetEl && greetEl.textContent.includes('Aria'), 'Home Launchpad greeting must display stored name');
+  assert.ok(homeEl.querySelector('[data-testid="omnibar-input"]'), 'Home Launchpad missing Omnibar input');
+  assert.ok((homeEl.querySelector('[data-testid="home-omni-tokens"]')?.children?.length || 0) >= 14, 'Home Omnibar missing expanded modular tag shelf');
+  const sideSel = homeEl.querySelector('[data-testid="omni-side-selector"]');
+  const bottomSel = homeEl.querySelector('[data-testid="omni-bottom-selector"]');
+  assert.ok(sideSel && bottomSel, 'Omnibar must expose both side and bottom selectors');
+  sideSel.value = 'note';
+  sideSel.dispatchEvent({ type: 'change', target: sideSel });
+  const bottomNoteChip = homeEl.querySelector('[data-testid="omni-target-note"]');
+  assert.ok(bottomNoteChip?.classList.contains('is-active'), 'Bottom selector must sync from side selector');
+  const bottomAlarmChip = homeEl.querySelector('[data-testid="omni-target-alarm"]');
+  bottomAlarmChip.click();
+  assert.equal(sideSel.value, 'alarm', 'Side selector must sync from bottom selector');
+  bottomAlarmChip.click();
+  assert.equal(sideSel.value, '', 'Toggling bottom chip off restores Auto on side selector');
+
+  const valleyEl = renderValleyView({});
+  const clockChip = valleyEl.querySelector('[data-testid="valley-clock-chip"]');
+  assert.ok(clockChip && !clockChip.textContent.includes('undefined'), `Valley clock chip invalid: ${clockChip?.textContent}`);
+  assert.ok(valleyEl.querySelector('[data-testid="valley-open-village-btn"]'), 'Valley view missing valley-open-village-btn');
+});
+
+// 21. Gate K: Shared Web Audio Engine, Clean S-Planner Header, Quest Bonus & Settings Big K Easter Egg
+test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus lush trees & Kairios Big K 1->2->gossip->20 explode', () => {
+  Store.wipe();
+  localStorage.removeItem('sp.v10.quest_bonus');
+
+  // Sound engine preference + safe synthesis
+  assert.equal(getSoundPref(), true);
+  setSoundPref(false);
+  assert.equal(getSoundPref(), false);
+  setSoundPref(true);
+  playAlarmChime();
+  playSuccessChime();
+  playKairiosBoom();
+  const audioSrc = fs.readFileSync(path.join(ROOT, 'src/core/audio.js'), 'utf8');
+  assert.ok(audioSrc.includes('ctx.resume()') && audioSrc.includes('createBuffer(1, 1,'), 'audio.js must unlock Web Audio safely');
+
+  // Brand subtitle removed beside S-Planner
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  assert.equal(mainSrc.includes('brand__sub'), false, 'main.js must not render Pixel Xmas Flow subtitle');
+
+  // Claim Quest Bonus upgrades prosperity & lush trees
+  const qRes = claimQuestBonus(Store);
+  assert.ok(qRes.prosperityTier >= 1 && qRes.lushTrees === true);
+  const valEl = renderValleyView({});
+  assert.ok(valEl.querySelector('[data-testid="valley-lush-chip"]'), 'Valley must display Lush Trees chip after Quest Bonus');
+
+  // Settings About section & Big K click sequence (1 -> 2 -> gossip -> 20 explode -> reset)
+  resetKairiosEggState();
+  const setEl = renderSettingsView(() => {});
+  const aboutCard = setEl.querySelector('[data-testid="settings-about-card"]');
+  assert.ok(aboutCard && setEl.children[setEl.children.length - 1] === aboutCard, 'About card must sit at very bottom of Settings');
+  const kBtn = aboutCard.querySelector('[data-testid="kairios-big-k"]');
+  const bubble = aboutCard.querySelector('[data-testid="kairios-bubble"]');
+  const stage = aboutCard.querySelector('[data-testid="kairios-stage"]');
+  assert.ok(kBtn && bubble && stage);
+  assert.equal(bubble.hidden, true);
+
+  kBtn.click();
+  assert.equal(bubble.hidden, false);
+  assert.ok(bubble.textContent.includes('Kairios'), `Click 1 unexpected: ${bubble.textContent}`);
+
+  kBtn.click();
+  assert.ok(bubble.textContent.includes('Valley will never be built'), `Click 2 unexpected: ${bubble.textContent}`);
+
+  kBtn.click();
+  const gossip3 = bubble.textContent;
+  assert.ok(gossip3.length > 12 && !gossip3.includes('Without them'), `Click 3 expected Valley gossip, got: ${gossip3}`);
+
+  for (let i = 4; i <= 19; i++) {
+    kBtn.click();
+    assert.equal(kBtn.hidden, false, `Big K must remain visible on click ${i}`);
+  }
+  kBtn.click(); // 20th click -> Explodes!
+  assert.equal(kBtn.hidden, true, 'Big K must explode and hide on 20th click');
+  assert.equal(stage.getAttribute('data-exploded'), 'true');
+  assert.ok(bubble.textContent.includes('exploded'), `Click 20 expected explosion message, got: ${bubble.textContent}`);
+
+  // Reopening app / fresh session restores Big K
+  resetKairiosEggState();
+  const aboutFresh = renderKairiosAboutCard();
+  assert.equal(aboutFresh.querySelector('[data-testid="kairios-big-k"]').hidden, false);
+});
+
+console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

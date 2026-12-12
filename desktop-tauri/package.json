@@ -1,0 +1,14 @@
+{
+  "name": "s-planner-neo-desktop",
+  "private": true,
+  "version": "10.1.10",
+  "description": "Tauri v2 macOS Apple Silicon (WKWebView) desktop shell for S-Planner V10.1.10-NEO (Liquid Glass)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --bundles app --target aarch64-apple-darwin",
+    "build:mac": "tauri build --bundles app --target aarch64-apple-darwin"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

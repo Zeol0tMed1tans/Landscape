@@ -1,0 +1,8190 @@
+;(function(){
+'use strict';
+const __V10_FAC = globalThis.__V10_FAC || (globalThis.__V10_FAC = {});
+const __V10_MODS = globalThis.__V10_MODS || (globalThis.__V10_MODS = {});
+function __def(id, fn) { __V10_FAC[id] = fn; }
+function __req(id) {
+  if (__V10_MODS[id]) return __V10_MODS[id];
+  const fn = __V10_FAC[id];
+  if (!fn) throw new Error('Missing V10 module: ' + id);
+  const exp = {};
+  __V10_MODS[id] = exp;
+  fn(__req, exp);
+  return exp;
+}
+__def("engines/shsid-gpa.js", function(__req, __exp) {
+const { CALC } = __req("engines/calc.js");
+const { Store } = __req("engines/store.js");
+const global = globalThis;
+var G = {};
+var VERSION = 1;
+function text(v) {
+var lang = global.I18N && global.I18N.getLang ? global.I18N.getLang() : 'en';
+if (v && typeof v === 'object') return skinMeta(v[lang] || v.en || '', lang);
+return String(v || '');
+}
+function skinMeta(s, lang) {
+if (!(global.I18N && global.I18N.skin && global.I18N.skin())) return s;
+return String(s).replace(/ · /g, lang === 'zh' ? '，' : ', ');
+}
+function loc(en, zh) { return { en: en, zh: zh }; }
+var LEVEL_NAMES = {
+'S': loc('S', '标准'),
+'S+': loc('S+', '标准加'),
+'H': loc('H', '荣誉'),
+'H+': loc('H+', '荣誉加'),
+'AP': loc('AP', 'AP'),
+'AL': loc('A-Level', 'A-Level'),
+'IB': loc('IB', 'IB'),
+'I2': loc('I–II', 'I–II'),
+'I34': loc('III–IV', 'III–IV'),
+'C5': loc('V–VIII', 'V–VIII'),
+'IX': loc('IX', 'IX')
+};
+var PERCENT_BANDS = [
+{ id: 'f', min: 0, max: 59.999999, badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
+{ id: 'c', min: 60, max: 67.999999, badge: 'C', letter: 'C/C-', base: 2.6, unweighted: 2 },
+{ id: 'cplus', min: 68, max: 72.999999, badge: 'C+', letter: 'C+', base: 3.0, unweighted: 2 },
+{ id: 'bminus', min: 73, max: 77.999999, badge: 'B-', letter: 'B-', base: 3.3, unweighted: 3 },
+{ id: 'b', min: 78, max: 82.999999, badge: 'B', letter: 'B', base: 3.6, unweighted: 3 },
+{ id: 'bplus', min: 83, max: 87.999999, badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3 },
+{ id: 'aminus', min: 88, max: 92.999999, badge: 'A-', letter: 'A-', base: 4.2, unweighted: 4 },
+{ id: 'a', min: 93, max: 100.000001, badge: 'A+', letter: 'A/A+', base: 4.5, unweighted: 4 }
+];
+var IB_BANDS = {
+1: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
+2: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
+3: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
+4: { badge: 'C', letter: 'C/C-', base: 2.6, unweighted: 2 },
+5: { badge: 'B-', letter: 'B-', base: 3.3, unweighted: 3 },
+6: { badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3 },
+7: { badge: 'A+', letter: 'A/A+', base: 4.5, unweighted: 4 }
+};
+var IB_OTHER_BANDS = {
+F: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0, matrix: 0 },
+D: { badge: 'D', letter: 'D', base: 0.0, unweighted: 1, matrix: 1 },
+C: { badge: 'C', letter: 'C', base: 2.5, unweighted: 2, matrix: 2 },
+B: { badge: 'B', letter: 'B', base: 4.0, unweighted: 3, matrix: 3 },
+A: { badge: 'A', letter: 'A', base: 4.5, unweighted: 4, matrix: 4 }
+};
+var TOK_EE_MATRIX = [
+[0.0, 0.0, 0.0, 0.0, 0.0],
+[0.0, 0.0, 0.0, 2.5, 4.0],
+[0.0, 0.0, 2.5, 2.5, 4.0],
+[0.0, 2.5, 2.5, 4.0, 4.5],
+[0.0, 4.0, 4.0, 4.5, 4.5]
+];
+function lev(id, credit, offset) {
+return { id: id, label: LEVEL_NAMES[id], credit: credit, offset: offset };
+}
+function makeLevels(kind, credit, opts) {
+opts = opts || {};
+switch (kind) {
+case 'english':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.4), lev('H', credit, -0.2), lev('H+', credit, -0.1)]
+.concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
+case 'schoolPlus':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
+case 'schoolPlusNoH':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35)];
+case 'schoolHPlus':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('H+', credit, -0.1)];
+case 'math9':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('H+', credit, -0.1)];
+case 'math10':
+return [lev('S', credit, -0.5), lev('H', credit, -0.2)]
+.concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
+case 'chem9':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
+case 'phys9':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
+case 'schoolNoPlus':
+return [lev('S', credit, -0.5), lev('H', credit, -0.2)];
+case 'schoolAP':
+return [lev('S', credit, -0.5), lev('H', credit, -0.2)]
+.concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
+case 'chineseMiddle':
+return [lev('I2', credit, -0.4), lev('I34', credit, -0.3), lev('S', credit, -0.2), lev('IX', credit, -0.1)];
+case 'chineseHigh':
+return [lev('I2', credit, -0.5), lev('I34', credit, -0.4), lev('C5', credit, -0.3), lev('IX', credit, -0.2)]
+.concat(opts.ap ? [lev('AP', opts.apCredit || credit, -0.3)] : []);
+case 'mathAdvanced':
+return [lev('S', credit, -0.5), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
+case 'moduleScience':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
+case 'moduleHumanities':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AP', credit, 0)];
+case 'moduleCombined':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2),
+lev('AL', opts.alCredit || credit, 0), lev('AP', opts.apCredit || credit, 0)];
+case 'moduleM3':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
+case 'moduleM4':
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2),
+lev('AL', opts.alCredit || credit, 0), lev('AP', opts.apCredit || credit, 0)];
+case 'art':
+return [lev('S', credit, -0.5), lev('H', credit, -0.2)]
+.concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
+case 'ib':
+return [lev('IB', credit, 0)];
+case 'ibOther':
+return [lev('IB', credit, 0)];
+default:
+return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
+}
+}
+function slot(id, label, credit, scoreKind, choices, levelKind, opts, group) {
+opts = opts || {};
+return {
+id: id,
+label: label,
+credit: credit,
+kind: scoreKind || 'percent',
+choices: choices || null,
+levels: makeLevels(levelKind || 'schoolPlus', credit, opts),
+group: group || null,
+optional: !!opts.optional
+};
+}
+var SCIENCE_CHOICES = [loc('Biology', '生物'), loc('Chemistry', '化学'), loc('Physics', '物理')];
+var G9_ELECTIVES = [loc('Biology', '生物'), loc('Geography', '地理'), loc('Computer Science', '计算机科学')];
+var G10_SCIENCES = [loc('Biology', '生物'), loc('Chemistry', '化学'), loc('Physics', '物理')];
+var G10_ELECTIVES = [
+loc('Economics', '经济'), loc('Geography', '地理'), loc('Computer Science', '计算机科学'),
+loc('Music', '音乐'), loc('Visual Arts', '视觉艺术'), loc('Drama', '戏剧')
+];
+var HUMANITY_CHOICES = [
+loc('US Overview', '美国概况'), loc('Human Geography', '人文地理'), loc('Chinese History', '中国历史'),
+loc('Western Civilization', '西方文明'), loc('Psychology', '心理学'), loc('Computer Science', '计算机科学'),
+loc('Art', '艺术'), loc('US History', '美国历史'), loc('World History', '世界历史'),
+loc('Economics', '经济'), loc('Art History', '艺术史')
+];
+var M4_CHOICES = [
+loc('Environmental Engineering', '环境工程'), loc('Philosophy', '哲学'), loc('Creative Writing', '创意写作'),
+loc('Business Management', '商业管理'), loc('Computer Skills', '计算机技能'), loc('Introduction to Law', '法学入门'),
+loc('Psychology', '心理学'), loc('French', '法语'), loc('Spanish', '西班牙语'), loc('Japanese', '日语'),
+loc('Music Theory', '乐理')
+];
+var M5_CHOICES = [
+loc('Opera Singing', '歌剧演唱'), loc('Acappella', '阿卡贝拉'), loc('Applied Acting', '应用表演'),
+loc('Arts 1', '艺术 1'), loc('French', '法语'), loc('Spanish', '西班牙语'), loc('Japanese', '日语'),
+loc('Economics', '经济'), loc('Environmental Science', '环境科学')
+];
+var IB_ELECTIVES = [
+loc('Biology', '生物'), loc('Chemistry', '化学'), loc('Economics', '经济'),
+loc('Environmental Systems', '环境系统'), loc('History', '历史'), loc('Computer Science', '计算机科学'),
+loc('Music', '音乐'), loc('Physics', '物理'), loc('Psychology', '心理学'), loc('Visual Arts', '视觉艺术')
+];
+var M45_CHOICES = M4_CHOICES.concat(M5_CHOICES);
+function buildSchedules() {
+var list = [];
+list.push({
+id: 'g7-school', grade: 7, track: 'school',
+label: loc('Grade 7 · School', '7 年级 · 校内课程'),
+slots: [
+slot('eng', loc('English', '英语'), 6, 'percent', null, 'english'),
+slot('math', loc('Mathematics', '数学'), 6, 'percent', null, 'schoolPlus'),
+slot('hist', loc('History', '历史'), 5, 'percent', null, 'schoolPlus'),
+slot('chi', loc('Chinese', '中文'), 5, 'percent', null, 'chineseMiddle'),
+slot('sci', loc('Science', '科学'), 3, 'percent', null, 'schoolPlusNoH'),
+slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
+]
+});
+list.push({
+id: 'g8-school', grade: 8, track: 'school',
+label: loc('Grade 8 · School', '8 年级 · 校内课程'),
+slots: [
+slot('eng', loc('English', '英语'), 6, 'percent', null, 'english'),
+slot('math', loc('Mathematics', '数学'), 6, 'percent', null, 'schoolHPlus'),
+slot('geo', loc('Geography', '地理'), 5, 'percent', null, 'schoolHPlus'),
+slot('chi', loc('Chinese', '中文'), 5, 'percent', null, 'chineseMiddle'),
+slot('bio', loc('Biological Science', '生物科学'), 3, 'percent', null, 'schoolNoPlus'),
+slot('phy', loc('Physical Science', '物理科学'), 2.5, 'percent', null, 'schoolNoPlus'),
+slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
+]
+});
+list.push({
+id: 'g9-school', grade: 9, track: 'school',
+label: loc('Grade 9 · School', '9 年级 · 校内课程'),
+slots: [
+slot('eng', loc('English', '英语'), 6.5, 'percent', null, 'english'),
+slot('math', loc('Geometry', '几何'), 6, 'percent', null, 'math9'),
+slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolHPlus'),
+slot('chem', loc('Chemistry', '化学'), 3, 'percent', null, 'chem9'),
+slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh'),
+slot('elec', loc('Elective', '选修'), 3, 'percent', G9_ELECTIVES, 'schoolNoPlus'),
+slot('phy', loc('Physics', '物理'), 3, 'percent', null, 'phys9'),
+slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
+]
+});
+list.push({
+id: 'g10-school', grade: 10, track: 'school',
+label: loc('Grade 10 · School + AP options', '10 年级 · 校内课程 + AP'),
+slots: [
+slot('eng', loc('English', '英语'), 6, 'percent', null, 'english', { ap: true }),
+slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh', { ap: true }),
+slot('math', loc('Pre-Calculus', '微积分预备'), 5.5, 'percent', null, 'math10', { ap: true }),
+slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolAP', { ap: true, apCredit: 5 }),
+slot('sci1', loc('Science 1', '科学 1'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
+slot('sci2', loc('Science 2', '科学 2'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
+slot('elec', loc('Elective', '选修'), 4, 'percent', G10_ELECTIVES, 'schoolAP', { ap: true }),
+slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
+]
+});
+function apSlots(twoScience, combined, splitElectives, grade) {
+var math = slot('math', loc('Mathematics', '数学'), 6, 'percent', null, 'mathAdvanced');
+var eng = slot('eng', loc('English', '英语'), 6, 'percent', null, 'english', { ap: true });
+var chi = slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh', { ap: true });
+var hum = slot('hum', loc('Humanities module', '人文模块'), 4.5, 'percent', HUMANITY_CHOICES, 'moduleHumanities');
+var artOpt = slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art', { ap: true, optional: true });
+if (twoScience) {
+return [math, eng,
+slot('sci1', loc('Science module 1', '科学模块 1'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+slot('sci2', loc('Science module 2', '科学模块 2'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+hum, chi, artOpt];
+}
+if (combined) {
+return [math, eng,
+slot('sci', loc('Science module', '科学模块'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+hum,
+slot('m34', loc('Elective module', '选修模块'), 3, 'percent', M45_CHOICES, 'moduleCombined', { alCredit: 6, apCredit: 4.5 }),
+chi, artOpt];
+}
+return [math, eng,
+slot('sci', loc('Science module', '科学模块'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+hum,
+slot('m3', loc('Elective module 1', '选修模块 1'), 3, 'percent', M4_CHOICES, 'moduleM3', null, { kind: 'max', id: 'm34' }),
+slot('m4', loc('Elective module 2', '选修模块 2'), 3, 'percent', M5_CHOICES, 'moduleM4', { alCredit: 6, apCredit: 4.5 }, { kind: 'max', id: 'm34' }),
+chi, artOpt];
+}
+[11, 12].forEach(function (grade) {
+list.push({
+id: 'g' + grade + '-ap-2sci', grade: grade, track: 'ap-a-level',
+label: loc('Grade ' + grade + ' · AP/A-Level · 2 sciences', grade + ' 年级 · AP/A-Level · 2 门科学'),
+slots: apSlots(true, false, false, grade)
+});
+list.push({
+id: 'g' + grade + '-ap-combined', grade: grade, track: 'ap-a-level',
+label: loc('Grade ' + grade + ' · AP/A-Level · science + combined elective', grade + ' 年级 · AP/A-Level · 科学 + 合并选修'),
+slots: apSlots(false, true, false, grade)
+});
+list.push({
+id: 'g' + grade + '-ap-split', grade: grade, track: 'ap-a-level',
+label: loc('Grade ' + grade + ' · AP/A-Level · science + 2 electives', grade + ' 年级 · AP/A-Level · 科学 + 2 门选修'),
+slots: apSlots(false, false, true, grade)
+});
+});
+function ibSlots(withEE) {
+var out = [
+slot('math', loc('Mathematics', '数学'), 1, 'ib', null, 'ib'),
+slot('eng', loc('English', '英语'), 1, 'ib', null, 'ib'),
+slot('chi', loc('Chinese', '中文'), 1, 'ib', null, 'ib'),
+slot('e1', loc('IB elective 1', 'IB 选修 1'), 1, 'ib', IB_ELECTIVES, 'ib'),
+slot('e2', loc('IB elective 2', 'IB 选修 2'), 1, 'ib', IB_ELECTIVES, 'ib'),
+slot('e3', loc('IB elective 3', 'IB 选修 3'), 1, 'ib', IB_ELECTIVES, 'ib')
+];
+if (withEE) {
+out.push(slot('tok', loc('Theory of Knowledge', '知识论'), 0.5, 'ibOther', null, 'ibOther', null, { kind: 'matrix', id: 'tokee', index: 0 }));
+out.push(slot('ee', loc('Extended Essay', '拓展论文'), 0.5, 'ibOther', null, 'ibOther', null, { kind: 'matrix', id: 'tokee', index: 1 }));
+} else {
+out.push(slot('tok', loc('Theory of Knowledge', '知识论'), 0.5, 'ibOther', null, 'ibOther'));
+}
+return out;
+}
+list.push({
+id: 'g11-ib', grade: 11, track: 'ib',
+label: loc('Grade 11 · IB · without EE', '11 年级 · IB · 不含 EE'),
+slots: ibSlots(false)
+});
+list.push({
+id: 'g11-ib-ee', grade: 11, track: 'ib',
+label: loc('Grade 11 · IB · with EE', '11 年级 · IB · 含 EE'),
+slots: ibSlots(true)
+});
+list.push({
+id: 'g12-ib', grade: 12, track: 'ib',
+label: loc('Grade 12 · IB', '12 年级 · IB'),
+slots: ibSlots(true)
+});
+return list;
+}
+var SCHEDULES = buildSchedules();
+var GRADES = [7, 8, 9, 10, 11, 12];
+function schedulesForGrade(grade) {
+return SCHEDULES.filter(function (s) { return s.grade === Number(grade); });
+}
+function scheduleById(id) {
+for (var i = 0; i < SCHEDULES.length; i++) if (SCHEDULES[i].id === id) return SCHEDULES[i];
+return null;
+}
+function levelOf(slotDef, levelId) {
+for (var i = 0; i < slotDef.levels.length; i++) {
+if (slotDef.levels[i].id === levelId) return slotDef.levels[i];
+}
+return slotDef.levels[0];
+}
+function percentScore(value) {
+if (value === '' || value === null || value === undefined) return null;
+if (typeof value === 'string') {
+value = value.trim();
+if (!value) return null;
+}
+var lv = String(value).trim().toUpperCase();
+if (global.CALC && global.CALC.isLetter && global.CALC.isLetter(lv)) {
+var mid = global.CALC.MID[lv];
+if (mid !== undefined) return percentScore(String(mid));
+}
+var n = Number(value);
+if (isNaN(n) || n < 0 || n > 100) return null;
+for (var i = PERCENT_BANDS.length - 1; i >= 0; i--) {
+if (n >= PERCENT_BANDS[i].min) return PERCENT_BANDS[i];
+}
+return null;
+}
+function scoreInfo(slotDef, value) {
+if (value === '' || value === null || value === undefined) return null;
+if (slotDef.kind === 'ib') {
+var n = Number(value);
+if (!Number.isInteger(n) || n < 1 || n > 7) return null;
+return IB_BANDS[n];
+}
+if (slotDef.kind === 'ibOther') {
+var key = String(value).trim().toUpperCase();
+return IB_OTHER_BANDS[key] || null;
+}
+return percentScore(value);
+}
+function topScoreValue(slotDef) {
+if (slotDef.kind === 'ib') return 7;
+if (slotDef.kind === 'ibOther') return 'A';
+return 100;
+}
+function validInput(slotDef, raw) {
+raw = raw && typeof raw === 'object' ? raw : {};
+var input = { course: -1, level: slotDef.levels[0].id, score: '', credit: '' };
+if (slotDef.choices) {
+var c = Number(raw.course);
+input.course = (!isNaN(c) && c >= 0 && c < slotDef.choices.length) ? c : -1;
+}
+var found = false;
+for (var i = 0; i < slotDef.levels.length; i++) {
+if (slotDef.levels[i].id === raw.level) { input.level = raw.level; found = true; break; }
+}
+if (!found) input.level = slotDef.levels[0].id;
+if (raw.score !== undefined && raw.score !== null) input.score = String(raw.score);
+if (scoreInfo(slotDef, input.score) === null) input.score = '';
+if (raw.credit !== '' && raw.credit !== undefined && raw.credit !== null) {
+var cr = Number(raw.credit);
+if (isFinite(cr) && cr > 0 && cr <= 20) input.credit = Math.round(cr * 100) / 100;
+}
+return input;
+}
+function defaultState() {
+return {
+version: VERSION,
+grade: 10,
+scheduleId: 'g10-school',
+activeSemester: 's1',
+unweightedMode: 'simple',
+semesters: { s1: {}, s2: {} }
+};
+}
+function sanitizeState(candidate) {
+var state = defaultState();
+candidate = candidate && typeof candidate === 'object' ? candidate : {};
+if (GRADES.indexOf(Number(candidate.grade)) >= 0) state.grade = Number(candidate.grade);
+var byGrade = schedulesForGrade(state.grade);
+var wanted = scheduleById(candidate.scheduleId);
+state.scheduleId = (wanted && wanted.grade === state.grade) ? wanted.id : byGrade[0].id;
+state.activeSemester = candidate.activeSemester === 's2' ? 's2' : 's1';
+state.unweightedMode = candidate.unweightedMode === 'credit' ? 'credit' : 'simple';
+var schedule = scheduleById(state.scheduleId);
+['s1', 's2'].forEach(function (semKey) {
+state.semesters[semKey] = {};
+var rawSem = candidate.semesters && candidate.semesters[semKey];
+schedule.slots.forEach(function (slotDef) {
+state.semesters[semKey][slotDef.id] = validInput(slotDef, rawSem && rawSem[slotDef.id]);
+});
+});
+return state;
+}
+function effectiveCredit(slotDef, level, input) {
+var cr = input && input.credit !== '' && input.credit !== undefined && input.credit !== null ? Number(input.credit) : NaN;
+if (isFinite(cr) && cr > 0 && cr <= 20) return cr;
+return level.credit || slotDef.credit;
+}
+function evaluateSlot(slotDef, input) {
+input = input || { level: slotDef.levels[0].id, score: '', credit: '' };
+var level = levelOf(slotDef, input.level);
+var score = scoreInfo(slotDef, input.score);
+var credit = effectiveCredit(slotDef, level, input);
+if (slotDef.choices && Number(input.course) < 0) {
+return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
+}
+if (!score) {
+return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
+}
+var value = Math.max(0, score.base + (level.offset || 0));
+return {
+slot: slotDef,
+input: input,
+level: level,
+score: score,
+selected: true,
+value: value,
+credit: credit,
+weightedValue: value * credit,
+unweighted: score.unweighted
+};
+}
+function computeSemester(schedule, inputs, unweightedMode) {
+inputs = inputs || {};
+var normal = [], maxGroups = {}, matrixGroups = {};
+schedule.slots.forEach(function (slotDef) {
+var input = inputs[slotDef.id] || { level: slotDef.levels[0].id, score: '' };
+var result = evaluateSlot(slotDef, input);
+if (slotDef.group && slotDef.group.kind === 'max') {
+var key = slotDef.group.id;
+if (!maxGroups[key]) maxGroups[key] = [];
+maxGroups[key].push(result);
+} else if (slotDef.group && slotDef.group.kind === 'matrix') {
+var mkey = slotDef.group.id;
+if (!matrixGroups[mkey]) matrixGroups[mkey] = [];
+matrixGroups[mkey].push(result);
+} else {
+normal.push(result);
+}
+});
+Object.keys(maxGroups).forEach(function (key) {
+var candidates = maxGroups[key];
+var winner = null;
+candidates.forEach(function (r) {
+if (r.selected && (!winner || r.weightedValue > winner.weightedValue)) winner = r;
+});
+candidates.forEach(function (r) {
+r.groupWinner = r === winner;
+r.groupExcluded = r.selected && r !== winner;
+normal.push(r);
+});
+});
+Object.keys(matrixGroups).forEach(function (key) {
+var pair = matrixGroups[key].sort(function (a, b) {
+return (a.slot.group.index || 0) - (b.slot.group.index || 0);
+});
+var first = pair[0], second = pair[1];
+if (first && second && first.selected && second.selected) {
+var value = TOK_EE_MATRIX[first.score.matrix][second.score.matrix];
+first.matrixValue = value; second.matrixValue = value;
+first.value = value; second.value = value;
+first.weightedValue = value * first.credit;
+second.weightedValue = value * second.credit;
+} else {
+pair.forEach(function (r) { if (r.selected) r.matrixValue = r.value; });
+}
+pair.forEach(function (r) { normal.push(r); });
+});
+var weightedPoints = 0, credits = 0, selectedCourses = 0;
+var unweightedPoints = 0, unweightedCount = 0, unweightedCreditPoints = 0, unweightedCredits = 0;
+normal.forEach(function (r) {
+if (r.selected && !r.groupExcluded) {
+weightedPoints += r.weightedValue;
+credits += r.credit;
+selectedCourses++;
+}
+if (r.selected && !r.groupExcluded && r.unweighted !== null && r.unweighted !== undefined) {
+unweightedPoints += r.unweighted;
+unweightedCount++;
+unweightedCreditPoints += r.unweighted * r.credit;
+unweightedCredits += r.credit;
+}
+});
+return {
+rows: normal,
+weightedPoints: weightedPoints,
+credits: credits,
+selectedCourses: selectedCourses,
+gpa: credits > 0 ? weightedPoints / credits : null,
+unweightedPoints: unweightedPoints,
+unweightedCount: unweightedCount,
+unweightedCreditPoints: unweightedCreditPoints,
+unweightedCredits: unweightedCredits,
+unweightedSimple: unweightedCount > 0 ? unweightedPoints / unweightedCount : null,
+unweightedByCredit: unweightedCredits > 0 ? unweightedCreditPoints / unweightedCredits : null,
+unweighted: unweightedMode === 'credit'
+? (unweightedCredits > 0 ? unweightedCreditPoints / unweightedCredits : null)
+: (unweightedCount > 0 ? unweightedPoints / unweightedCount : null)
+};
+}
+function avgOf(values) {
+var v = values.filter(function (x) { return x !== null && x !== undefined; });
+return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null;
+}
+function unweightedLine(r) {
+var fmt = function (v) { return v === null || v === undefined ? '—' : v.toFixed(3); };
+var T = function (k) { return global.I18N.t(k); };
+var credit = r.unweightedMode === 'credit';
+var main = credit ? r.unweightedByCreditGPA : r.unweightedSimpleGPA;
+var other = credit ? r.unweightedSimpleGPA : r.unweightedByCreditGPA;
+var sep = global.I18N.colon ? global.I18N.colon(' · ') : ' · ';
+return T('gpa_unweighted') + sep + fmt(main) + ' (' + T(credit ? 'gpa_unweighted_simple' : 'gpa_unweighted_credit') + ' ' + fmt(other) + ')';
+}
+function computeState(state) {
+state = sanitizeState(state);
+var schedule = scheduleById(state.scheduleId);
+var s1 = computeSemester(schedule, state.semesters.s1, state.unweightedMode);
+var s2 = computeSemester(schedule, state.semesters.s2, state.unweightedMode);
+var totalCredits = s1.credits + s2.credits;
+var weightedGPA = totalCredits > 0 ? (s1.weightedPoints + s2.weightedPoints) / totalCredits : null;
+var totalUwCreds = (s1.unweightedCredits || 0) + (s2.unweightedCredits || 0);
+var unweightedByCreditGPA = totalUwCreds > 0 ? ((s1.unweightedCreditPoints || 0) + (s2.unweightedCreditPoints || 0)) / totalUwCreds : null;
+var totalUwCount = (s1.unweightedCount || 0) + (s2.unweightedCount || 0);
+var unweightedSimpleGPA = totalUwCount > 0 ? ((s1.unweightedPoints || 0) + (s2.unweightedPoints || 0)) / totalUwCount : null;
+var activeSemCount = (s1.gpa !== null ? 1 : 0) + (s2.gpa !== null ? 1 : 0);
+return {
+schedule: schedule,
+state: state,
+semesters: { s1: s1, s2: s2 },
+weightedGPA: weightedGPA,
+unweightedGPA: state.unweightedMode === 'credit' ? unweightedByCreditGPA : unweightedSimpleGPA,
+unweightedSimpleGPA: unweightedSimpleGPA,
+unweightedByCreditGPA: unweightedByCreditGPA,
+unweightedMode: state.unweightedMode,
+semesterCount: activeSemCount,
+maxGPA: maximumGpa(schedule)
+};
+}
+var maxCache = {};
+function slotMaximum(slotDef) {
+var top = scoreInfo(slotDef, topScoreValue(slotDef));
+var best = { weightedValue: -Infinity, credit: slotDef.credit, value: 0 };
+slotDef.levels.forEach(function (level) {
+var value = Math.max(0, top.base + (level.offset || 0));
+var credit = level.credit || slotDef.credit;
+var weightedValue = value * credit;
+if (weightedValue > best.weightedValue) best = { weightedValue: weightedValue, credit: credit, value: value };
+});
+return best;
+}
+function maximumGpa(schedule) {
+if (maxCache[schedule.id]) return maxCache[schedule.id];
+var normalPoints = 0, normalCredits = 0;
+var maxGroups = {}, matrixSeen = {};
+schedule.slots.forEach(function (slotDef) {
+if (slotDef.optional) return;
+var one = slotMaximum(slotDef);
+if (slotDef.group && slotDef.group.kind === 'max') {
+var key = slotDef.group.id;
+if (!maxGroups[key] || one.weightedValue > maxGroups[key].weightedValue) maxGroups[key] = one;
+} else if (slotDef.group && slotDef.group.kind === 'matrix') {
+var mkey = slotDef.group.id;
+if (!matrixSeen[mkey]) {
+matrixSeen[mkey] = { weightedValue: 4.5 * slotDef.credit, credit: slotDef.credit, value: 4.5 };
+} else {
+matrixSeen[mkey].credit += slotDef.credit;
+matrixSeen[mkey].weightedValue += 4.5 * slotDef.credit;
+}
+} else {
+normalPoints += one.weightedValue;
+normalCredits += one.credit;
+}
+});
+Object.keys(maxGroups).forEach(function (key) {
+normalPoints += maxGroups[key].weightedValue;
+normalCredits += maxGroups[key].credit;
+});
+Object.keys(matrixSeen).forEach(function (key) {
+normalPoints += matrixSeen[key].weightedValue;
+normalCredits += matrixSeen[key].credit;
+});
+var best = normalCredits > 0
+? { gpa: normalPoints / normalCredits, credits: normalCredits, points: normalPoints }
+: { gpa: null, credits: 0, points: 0 };
+maxCache[schedule.id] = best;
+return best;
+}
+function uniqueLevels(schedule) {
+var out = [], seen = {};
+schedule.slots.forEach(function (slotDef) {
+slotDef.levels.forEach(function (level) {
+var key = level.id + ':' + level.offset;
+if (!seen[key]) {
+seen[key] = true;
+out.push(level);
+}
+});
+});
+return out.sort(function (a, b) { return (a.offset - b.offset) || String(a.id).localeCompare(String(b.id)); });
+}
+function renderTool(ctx, h) {
+var T = h.T;
+var frag = document.createDocumentFragment();
+var state = sanitizeState(global.Store.settings().gpaModel);
+var result = computeState(state);
+var schedule = result.schedule;
+function save(nextState, refresh) {
+state = sanitizeState(nextState);
+global.Store.setSettings({ gpaModel: state });
+if (refresh) global.App.refresh();
+}
+function lostCount(nextState) {
+var after = sanitizeState(nextState), n = 0;
+['s1', 's2'].forEach(function (semKey) {
+var was = state.semesters[semKey] || {}, now = after.semesters[semKey] || {};
+Object.keys(was).forEach(function (id) {
+if (was[id] && was[id].score !== '' && (!now[id] || now[id].score !== was[id].score)) n++;
+});
+});
+return n;
+}
+function switchTo(nextState, label, sel, oldValue) {
+var n = lostCount(nextState);
+if (!n) { save(nextState, true); return; }
+global.UI.confirm({ message: T('gpa_grade_switch_confirm', { grade: label, n: n }), danger: true }).then(function (ok) {
+if (ok) save(nextState, true);
+else sel.value = oldValue;
+});
+}
+var c = h.card(T('gpacalc'), 'chart');
+var head = c.querySelector('.card__head');
+var controls = h.el('div', 'gpa-controls');
+var gradeLabel = h.el('label', 'gpa-control');
+gradeLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_grade')));
+var gradeSel = document.createElement('select');
+gradeSel.className = 'input';
+GRADES.forEach(function (grade) {
+var o = new Option(T('gpa_grade_n').replace('{n}', grade), String(grade));
+if (grade === state.grade) o.selected = true;
+gradeSel.appendChild(o);
+});
+gradeSel.addEventListener('change', function () {
+var next = Object.assign({}, state, { grade: Number(gradeSel.value) });
+var first = schedulesForGrade(next.grade)[0];
+next.scheduleId = first.id;
+switchTo(next, T('gpa_grade_n').replace('{n}', next.grade), gradeSel, String(state.grade));
+});
+gradeLabel.appendChild(gradeSel);
+controls.appendChild(gradeLabel);
+var scheduleLabel = h.el('label', 'gpa-control gpa-control--wide');
+scheduleLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_schedule')));
+var scheduleSel = document.createElement('select');
+scheduleSel.className = 'input';
+schedulesForGrade(state.grade).forEach(function (s) {
+var o = new Option(text(s.label), s.id);
+if (s.id === state.scheduleId) o.selected = true;
+scheduleSel.appendChild(o);
+});
+scheduleSel.addEventListener('change', function () {
+var picked = scheduleById(scheduleSel.value);
+switchTo(Object.assign({}, state, { scheduleId: scheduleSel.value }), picked ? text(picked.label) : scheduleSel.value, scheduleSel, state.scheduleId);
+});
+scheduleLabel.appendChild(scheduleSel);
+controls.appendChild(scheduleLabel);
+var sem = h.el('div', 'segmented gpa-semesters');
+[['s1', T('gpa_semester_1')], ['s2', T('gpa_semester_2')]].forEach(function (item) {
+var b = document.createElement('button');
+b.type = 'button';
+b.textContent = item[1];
+b.className = state.activeSemester === item[0] ? 'is-active' : '';
+b.addEventListener('click', function () {
+save(Object.assign({}, state, { activeSemester: item[0] }), true);
+});
+sem.appendChild(b);
+});
+controls.appendChild(sem);
+var uwLabel = h.el('label', 'gpa-control');
+uwLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_unweighted_mode')));
+var uwSel = document.createElement('select');
+uwSel.className = 'input';
+[['simple', T('gpa_unweighted_simple')], ['credit', T('gpa_unweighted_credit')]].forEach(function (item) {
+var o = new Option(item[1], item[0]);
+if (state.unweightedMode === item[0]) o.selected = true;
+uwSel.appendChild(o);
+});
+uwSel.addEventListener('change', function () {
+save(Object.assign({}, state, { unweightedMode: uwSel.value }), true);
+});
+uwLabel.appendChild(uwSel);
+controls.appendChild(uwLabel);
+c.appendChild(controls);
+var b = h.el('div', 'card__body shsid-gpa');
+if (global.Views && global.Views.gpaDisclaimer) b.appendChild(global.Views.gpaDisclaimer());
+var hero = h.el('div', 'gpahero gpahero--shsid');
+var heroMain = h.el('div', 'gpahero__main');
+var big = h.el('div', 'gpahero__big', result.weightedGPA === null ? '—' : result.weightedGPA.toFixed(3));
+heroMain.appendChild(big);
+heroMain.appendChild(h.el('div', 'gpahero__cap', T('gpa_shsid_weighted')));
+var heroMeta = h.el('div', 'gpahero__meta');
+heroMeta.appendChild(h.el('span', '', unweightedLine(result)));
+heroMeta.appendChild(h.el('span', '', T('gpa_semesters_count', { n: result.semesterCount })));
+heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', result.maxGPA.gpa === null ? '—' : result.maxGPA.gpa.toFixed(3))));
+heroMain.appendChild(heroMeta);
+hero.appendChild(heroMain);
+var meter = h.el('div', 'gpa-meter');
+var fill = h.el('span', '');
+meter.appendChild(fill);
+if (result.maxGPA.gpa !== null && result.weightedGPA !== null) {
+fill.style.width = Math.max(0, Math.min(100, (result.weightedGPA / result.maxGPA.gpa) * 100)) + '%';
+} else {
+meter.hidden = true;
+}
+hero.appendChild(meter);
+b.appendChild(hero);
+var table = h.el('div', 'shsid-table');
+var header = h.el('div', 'shsid-row shsid-row--head');
+[T('gpa_course_slot'), T('gpa_class_level'), T('gpa_score'), T('gpa_credits'), T('gpa_points')].forEach(function (label) {
+header.appendChild(h.el('div', 'shsid-cell', label));
+});
+table.appendChild(header);
+var semResult = result.semesters[state.activeSemester];
+var rowsById = {};
+semResult.rows.forEach(function (r) { rowsById[r.slot.id] = r; });
+schedule.slots.forEach(function (slotDef) {
+function currentInput() {
+if (!state.semesters[state.activeSemester] || typeof state.semesters[state.activeSemester] !== 'object') {
+state.semesters[state.activeSemester] = {};
+}
+if (!state.semesters[state.activeSemester][slotDef.id]) {
+state.semesters[state.activeSemester][slotDef.id] = { course: -1, level: slotDef.levels[0].id, score: '', credit: '' };
+}
+return state.semesters[state.activeSemester][slotDef.id];
+}
+var input = currentInput();
+var rowResult = rowsById[slotDef.id];
+var row = h.el('div', 'shsid-row');
+if (rowResult && rowResult.groupExcluded) row.classList.add('is-muted');
+var courseCell = h.el('div', 'shsid-cell shsid-cell--course');
+if (slotDef.choices) {
+var courseSel = document.createElement('select');
+courseSel.className = 'input';
+var blank = new Option(T('gpa_choose_course'), '-1');
+courseSel.appendChild(blank);
+slotDef.choices.forEach(function (choice, idx) {
+var o = new Option(text(choice), String(idx));
+if (input.course === idx) o.selected = true;
+courseSel.appendChild(o);
+});
+courseSel.addEventListener('change', function () {
+currentInput().course = Number(courseSel.value);
+save(state, false);
+repaint();
+});
+courseCell.appendChild(courseSel);
+} else {
+courseCell.appendChild(h.el('span', 'shsid-course-name', text(slotDef.label)));
+}
+if (slotDef.group && slotDef.group.kind === 'max') courseCell.appendChild(h.el('span', 'chip chip--outline', T('gpa_counts_best')));
+if (slotDef.group && slotDef.group.kind === 'matrix') courseCell.appendChild(h.el('span', 'chip chip--outline', T('gpa_combined_group')));
+row.appendChild(courseCell);
+var levelSel = document.createElement('select');
+levelSel.className = 'input';
+slotDef.levels.forEach(function (level) {
+var o = new Option(text(level.label), level.id);
+if (input.level === level.id) o.selected = true;
+levelSel.appendChild(o);
+});
+levelSel.addEventListener('change', function () {
+currentInput().level = levelSel.value;
+save(state, false);
+repaint();
+});
+var levelCell = h.el('div', 'shsid-cell');
+levelCell.appendChild(levelSel);
+row.appendChild(levelCell);
+var scoreCell = h.el('div', 'shsid-cell');
+var scoreInput;
+if (slotDef.kind === 'ibOther') {
+scoreInput = document.createElement('select');
+scoreInput.className = 'input';
+scoreInput.appendChild(new Option('—', ''));
+['A', 'B', 'C', 'D', 'F'].forEach(function (letter) {
+var o = new Option(letter, letter);
+if (String(input.score).toUpperCase() === letter) o.selected = true;
+scoreInput.appendChild(o);
+});
+} else {
+scoreInput = document.createElement('input');
+scoreInput.type = 'text';
+scoreInput.inputMode = 'decimal';
+scoreInput.className = 'input input--num';
+scoreInput.placeholder = slotDef.kind === 'ib' ? '1–7' : '0–100 / A+';
+scoreInput.value = input.score;
+}
+function updateScoreInput(commit) {
+var rawVal = String(scoreInput.value || '').trim();
+var bad = rawVal !== '' && scoreInfo(slotDef, rawVal) === null;
+scoreInput.classList.toggle('is-invalid', bad);
+scoreInput.setAttribute('aria-invalid', bad ? 'true' : 'false');
+currentInput().score = bad && !commit ? '' : rawVal;
+save(state, false);
+repaint();
+}
+scoreInput.addEventListener('input', function () { updateScoreInput(false); });
+scoreInput.addEventListener('change', function () { updateScoreInput(true); });
+scoreCell.appendChild(scoreInput);
+row.appendChild(scoreCell);
+var creditCell = h.el('div', 'shsid-cell shsid-cell--num');
+var creditIn = document.createElement('input');
+creditIn.type = 'number';
+creditIn.className = 'input input--num shsid-credit-in';
+creditIn.step = '0.5';
+creditIn.min = '0.5';
+creditIn.max = '20';
+creditIn.setAttribute('aria-label', text(slotDef.label) + ' ' + T('gpa_credits'));
+creditIn.placeholder = String(levelOf(slotDef, input.level).credit || slotDef.credit);
+creditIn.value = input.credit !== '' && input.credit !== undefined ? String(input.credit) : '';
+function updateCredit() {
+var rawC = creditIn.value.trim();
+var nC = Number(rawC);
+var badC = rawC !== '' && (!isFinite(nC) || nC <= 0 || nC > 20);
+creditIn.classList.toggle('is-invalid', badC);
+currentInput().credit = (!badC && rawC !== '') ? nC : '';
+save(state, false);
+repaint();
+}
+creditIn.addEventListener('input', updateCredit);
+creditIn.addEventListener('change', updateCredit);
+creditCell.appendChild(creditIn);
+row.appendChild(creditCell);
+var pts = h.el('div', 'shsid-cell shsid-cell--points');
+if (rowResult && rowResult.selected && !rowResult.groupExcluded) {
+pts.appendChild(h.el('span', 'shsid-letter', rowResult.score.badge));
+pts.appendChild(h.el('b', '', rowResult.value.toFixed(2)));
+} else if (rowResult && rowResult.selected && rowResult.groupExcluded) {
+pts.appendChild(h.el('span', 'shsid-letter shsid-letter--muted', rowResult.score.badge));
+pts.appendChild(h.el('b', 'shsid-muted-text', rowResult.value.toFixed(2)));
+} else {
+pts.appendChild(h.el('span', 'shsid-muted-text', '—'));
+}
+row.appendChild(pts);
+table.appendChild(row);
+});
+b.appendChild(table);
+var semSummary = h.el('div', 'gpa-sem-summary');
+semSummary.appendChild(h.el('span', '', T('gpa_current_semester').replace('{v}', semResult.gpa === null ? '—' : semResult.gpa.toFixed(3))));
+semSummary.appendChild(h.el('span', '', T('gpa_current_unweighted').replace('{v}', semResult.unweighted === null ? '—' : semResult.unweighted.toFixed(3))));
+semSummary.appendChild(h.el('span', '', T('gpa_credits_total') + ' ' + semResult.credits));
+b.appendChild(semSummary);
+var clear = h.el('button', 'btn btn--sm');
+clear.type = 'button';
+clear.textContent = T('gpa_clear_semester');
+clear.addEventListener('click', function () {
+state.semesters[state.activeSemester] = {};
+save(state, true);
+});
+b.appendChild(clear);
+c.appendChild(b);
+frag.appendChild(c);
+var scale = h.card(T('gpa_scale_title'), 'grid');
+var sb = h.el('div', 'card__body shsid-scale');
+var scoreGrid = h.el('div', 'shsid-scale__grid');
+PERCENT_BANDS.slice().reverse().forEach(function (band) {
+var item = h.el('div', 'shsid-scale__item');
+item.appendChild(h.el('b', '', band.badge));
+item.appendChild(h.el('span', '', band.min <= 0 ? '<60' : (band.min >= 93 ? '93+' : Math.round(band.min) + '–' + Math.floor(band.max))));
+item.appendChild(h.el('span', 'shsid-muted-text', band.base.toFixed(1)));
+scoreGrid.appendChild(item);
+});
+sb.appendChild(scoreGrid);
+sb.appendChild(h.el('div', 'section-title', T('gpa_level_offsets')));
+var levelWrap = h.el('div', 'gpa-levels');
+uniqueLevels(schedule).forEach(function (level) {
+var chip = h.el('span', 'chip');
+chip.appendChild(h.el('b', '', text(level.label)));
+chip.appendChild(h.el('span', '', ' ' + T('gpa_a_band_points').replace('{v}', Math.max(0, 4.5 + level.offset).toFixed(1))));
+levelWrap.appendChild(chip);
+});
+sb.appendChild(levelWrap);
+var note = h.el('p', 'note', T('gpa_catalog_note'));
+sb.appendChild(note);
+scale.appendChild(sb);
+frag.appendChild(scale);
+function repaint() {
+var live = computeState(state);
+big.textContent = live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3);
+if (live.maxGPA.gpa !== null && live.weightedGPA !== null) {
+meter.hidden = false;
+fill.style.width = Math.max(0, Math.min(100, (live.weightedGPA / live.maxGPA.gpa) * 100)) + '%';
+} else {
+meter.hidden = true;
+}
+heroMeta.textContent = '';
+heroMeta.appendChild(h.el('span', '', unweightedLine(live)));
+heroMeta.appendChild(h.el('span', '', T('gpa_semesters_count', { n: live.semesterCount })));
+heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', live.maxGPA.gpa === null ? '—' : live.maxGPA.gpa.toFixed(3))));
+var current = live.semesters[state.activeSemester];
+semSummary.textContent = '';
+semSummary.appendChild(h.el('span', '', T('gpa_current_semester').replace('{v}', current.gpa === null ? '—' : current.gpa.toFixed(3))));
+semSummary.appendChild(h.el('span', '', T('gpa_current_unweighted').replace('{v}', current.unweighted === null ? '—' : current.unweighted.toFixed(3))));
+semSummary.appendChild(h.el('span', '', T('gpa_credits_total') + ' ' + current.credits));
+schedule.slots.forEach(function (slotDef, idx) {
+var r = current.rows.filter(function (row) { return row.slot.id === slotDef.id; })[0];
+var pointsCell = table.children[idx + 1].lastChild;
+pointsCell.textContent = '';
+if (r && r.selected && !r.groupExcluded) {
+pointsCell.appendChild(h.el('span', 'shsid-letter', r.score.badge));
+pointsCell.appendChild(h.el('b', '', r.value.toFixed(2)));
+} else if (r && r.selected && r.groupExcluded) {
+pointsCell.appendChild(h.el('span', 'shsid-letter shsid-letter--muted', r.score.badge));
+pointsCell.appendChild(h.el('b', 'shsid-muted-text', r.value.toFixed(2)));
+} else {
+pointsCell.appendChild(h.el('span', 'shsid-muted-text', '—'));
+}
+var creditCell = table.children[idx + 1].children[3];
+var inp = state.semesters[state.activeSemester][slotDef.id];
+var selectedLevel = levelOf(slotDef, inp.level);
+var crIn = creditCell.querySelector('input');
+if (crIn) crIn.placeholder = String(selectedLevel.credit || slotDef.credit);
+else creditCell.textContent = String((r && r.selected && !r.groupExcluded) ? r.credit : (selectedLevel.credit || slotDef.credit));
+table.children[idx + 1].classList.toggle('is-muted', !!(r && r.groupExcluded));
+});
+}
+return frag;
+}
+G.VERSION = VERSION;
+G.GRADES = GRADES;
+G.SCHEDULES = SCHEDULES;
+G.PERCENT_BANDS = PERCENT_BANDS;
+G.IB_BANDS = IB_BANDS;
+G.IB_OTHER_BANDS = IB_OTHER_BANDS;
+G.TOK_EE_MATRIX = TOK_EE_MATRIX;
+G.schedulesForGrade = schedulesForGrade;
+G.scheduleById = scheduleById;
+G.levelOf = levelOf;
+G.scoreInfo = scoreInfo;
+G.sanitizeState = sanitizeState;
+G.computeSemester = computeSemester;
+G.computeState = computeState;
+G.maximumGpa = maximumGpa;
+G.renderTool = renderTool;
+global.SHSIDGPA = G;
+const SHSIDGPA = G;
+Object.defineProperty(__exp, "SHSIDGPA", { enumerable: true, get: () => SHSIDGPA });
+});
+__def("engines/scicalc.js", function(__req, __exp) {
+const global = globalThis;
+var SC = {};
+SC.angleMode = 'DEG';
+function toRad(x) {
+if (SC.angleMode === 'RAD') return x;
+if (SC.angleMode === 'GRA') return x * Math.PI / 200;
+return x * Math.PI / 180;
+}
+function fromRad(x) {
+if (SC.angleMode === 'RAD') return x;
+if (SC.angleMode === 'GRA') return x * 200 / Math.PI;
+return x * 180 / Math.PI;
+}
+SC.toRad = toRad;
+SC.fromRad = fromRad;
+var EPS = 1e-12;
+function isZero(x) { return Math.abs(x) < 1e-12; }
+var G = [676.5203681218851, -1259.1392167224028, 771.32342877765313,
+-176.61502916214059, 12.507343278686905, -0.13857109526572012,
+9.9843695780195716e-6, 1.5056327351493116e-7];
+function gamma(z) {
+if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+z -= 1;
+var x = 0.99999999999980993;
+for (var i = 0; i < G.length; i++) x += G[i] / (z + i + 1);
+var t = z + G.length - 0.5;
+return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * x;
+}
+function factorial(n) {
+if (n < 0 && Math.abs(n - Math.round(n)) < 1e-9) throw new Error('Math ERROR');
+if (Math.abs(n - Math.round(n)) < 1e-9) {
+n = Math.round(n);
+if (n > 170) return Infinity;
+var r = 1;
+for (var i = 2; i <= n; i++) r *= i;
+return r;
+}
+return gamma(n + 1);
+}
+function nCr(n, r) {
+if (r < 0 || n < 0) throw new Error('Math ERROR');
+if (Math.abs(n - Math.round(n)) < 1e-9 && Math.abs(r - Math.round(r)) < 1e-9) {
+n = Math.round(n); r = Math.round(r);
+if (r > n) return 0;
+r = Math.min(r, n - r);
+var res = 1;
+for (var i = 1; i <= r; i++) {
+res = res * (n - r + i) / i;
+if (!isFinite(res)) throw new Error('Math ERROR');
+}
+return Math.round(res);
+}
+return gamma(n + 1) / (gamma(r + 1) * gamma(n - r + 1));
+}
+function nPr(n, r) {
+if (r < 0 || r > n) throw new Error('Math ERROR');
+return nCr(n, r) * factorial(r);
+}
+function gcd(a, b) {
+a = Math.abs(Math.round(a)); b = Math.abs(Math.round(b));
+while (b) { var t = b; b = a % b; a = t; }
+return a;
+}
+function lcm(a, b) {
+if (!a || !b) return 0;
+return Math.abs(Math.round(a) * Math.round(b)) / gcd(a, b);
+}
+SC.gcd = gcd; SC.lcm = lcm; SC.factorial = factorial; SC.nCr = nCr; SC.nPr = nPr; SC.gamma = gamma;
+SC.toFraction = function (x, maxDen) {
+maxDen = maxDen || 100000;
+if (!isFinite(x)) return null;
+var sign = x < 0 ? -1 : 1;
+var ax = Math.abs(x);
+var h1 = 1, h0 = 0, k1 = 0, k0 = 1, b = ax;
+var bestN = null, bestD = 0;
+for (var guard = 0; guard < 64; guard++) {
+var a = Math.floor(b);
+var h2 = a * h1 + h0;
+var k2 = a * k1 + k0;
+if (k2 > maxDen) break;
+bestN = h2; bestD = k2;
+if (k2 > 0 && Math.abs(ax - h2 / k2) <= 1e-13) break;
+var rem = b - a;
+if (rem <= 0) break;
+h0 = h1; h1 = h2; k0 = k1; k1 = k2;
+b = 1 / rem;
+}
+if (bestN === null || bestD <= 0) return null;
+var err = Math.abs(ax - bestN / bestD);
+if (err > 1e-12 * Math.max(1, ax)) return null;
+return { n: sign * bestN, d: bestD };
+};
+SC.surdForm = function (x) {
+if (!isFinite(x) || x === 0) return null;
+var pi = SC.toFraction(x / Math.PI, 1000);
+if (pi && Math.abs(pi.n / pi.d * Math.PI - x) < 1e-9 && pi.d <= 12 && Math.abs(pi.n) <= 12) {
+return { kind: 'pi', n: pi.n, d: pi.d };
+}
+var f = SC.toFraction(x * x, 100000);
+if (f && f.n > 0 && f.d === 1) {
+var n = f.n;
+var outside = 1, inside = n;
+for (var i = 2; i * i <= inside; i++) {
+while (inside % (i * i) === 0) { inside /= i * i; outside *= i; }
+}
+if (inside > 1 && outside <= 1000 && inside <= 10000) {
+return { kind: 'sqrt', a: outside, b: inside, neg: x < 0 };
+}
+}
+return null;
+};
+SC.surdString = function (s) {
+if (!s) return null;
+if (s.kind === 'pi') {
+var coef = s.n === 1 ? '' : s.n === -1 ? '-' : s.n;
+if (s.d === 1) return coef + '\u03C0';
+return coef + '\u03C0/' + s.d;
+}
+if (s.kind === 'sqrt') {
+var a = s.a === 1 ? '' : s.a;
+return (s.neg ? '-' : '') + a + '\u221A' + s.b;
+}
+return null;
+};
+SC.fractionString = function (f) {
+if (!f) return null;
+if (f.d === 1) return String(f.n);
+return f.n + '/' + f.d;
+};
+var FUNCS = {
+sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1,
+sinh: 1, cosh: 1, tanh: 1, asinh: 1, acosh: 1, atanh: 1,
+log: 1, ln: 1, log2: 1, lg: 1,
+sqrt: 1, cbrt: 1, abs: 1, sign: 1, int: 1, intg: 1, rnd: 1, round: 1, floor: 1, ceil: 1,
+exp: 1, pow: 1, ncr: 1, npr: 1, gcd: 1, lcm: 1, mod: 1, max: 1, min: 1, ranint: 1,
+sum: 1, prod: 1, integ: 1, dms: 1, deg: 1, rad: 1, arg: 1, conj: 1, re: 1, im: 1,
+not: 1, neg: 1, rec: 1, fact: 1
+};
+var CONSTS = { pi: Math.PI, '\u03C0': Math.PI, e: Math.E, ans: 0 };
+var SYN = { '\u00D7': '*', '\u22C5': '*', '\u00F7': '/', '\u2212': '-', '\u2013': '-', '\u2014': '-' };
+function nameToken(lw, word) {
+if (FUNCS[lw]) return { t: 'func', v: lw };
+if (CONSTS[lw] !== undefined) return { t: 'const', v: lw };
+return { t: 'var', v: word };
+}
+function splitWord(word, out) {
+var lw = word.toLowerCase();
+var p = 0;
+while (p < word.length) {
+var take = 1;
+for (var len = word.length - p; len > 1; len--) {
+var part = lw.substr(p, len);
+if (FUNCS[part] || CONSTS[part] !== undefined) { take = len; break; }
+}
+out.push(nameToken(lw.substr(p, take), word.substr(p, take)));
+p += take;
+}
+}
+function tokenize(src) {
+var s = String(src);
+var out = [];
+var i = 0;
+while (i < s.length) {
+var c = s[i];
+if (c === ' ' || c === '\t' || c === ',' && false) { i++; continue; }
+if (c === ' ' || c === '\t') { i++; continue; }
+if (SYN[c]) { out.push({ t: 'op', v: SYN[c] }); i++; continue; }
+if (/[0-9.]/.test(c)) {
+var j = i, seenDot = false;
+while (j < s.length && /[0-9.]/.test(s[j])) {
+if (s[j] === '.') { if (seenDot) throw new Error('Syntax ERROR'); seenDot = true; }
+j++;
+}
+if (j - i === 1 && c === '.') throw new Error('Syntax ERROR');
+if (s[j] === 'E' && (/[0-9]/.test(s[j + 1] || '') ||
+((s[j + 1] === '+' || s[j + 1] === '-') && /[0-9]/.test(s[j + 2] || '')))) {
+j++;
+if (s[j] === '+' || s[j] === '-') j++;
+while (j < s.length && /[0-9]/.test(s[j])) j++;
+}
+out.push({ t: 'num', v: parseFloat(s.slice(i, j)) });
+i = j; continue;
+}
+if (/[A-Za-z_]/.test(c)) {
+var k = i;
+while (k < s.length && /[A-Za-z_]/.test(s[k])) k++;
+if (s.slice(i, k).toLowerCase() === 'log' && s[k] === '2' && s[k + 1] === '(') k++;
+splitWord(s.slice(i, k), out);
+i = k; continue;
+}
+if (c === '\u221A') { out.push({ t: 'func', v: 'sqrt' }); i++; continue; }
+if (c === '\u221B') { out.push({ t: 'func', v: 'cbrt' }); i++; continue; }
+if (c === '\u03C0') { out.push({ t: 'const', v: 'pi' }); i++; continue; }
+if (c === '\u03A3') { out.push({ t: 'func', v: 'sum' }); i++; continue; }
+if (c === '\u03A0') { out.push({ t: 'func', v: 'prod' }); i++; continue; }
+if (c === '\u222B') { out.push({ t: 'func', v: 'integ' }); i++; continue; }
+if (c === '(' || c === ')' || c === ',') { out.push({ t: c }); i++; continue; }
+if (c === '+' || c === '-' || c === '*' || c === '/' || c === '^') { out.push({ t: 'op', v: c }); i++; continue; }
+if (c === '!') { out.push({ t: 'post', v: '!' }); i++; continue; }
+if (c === '%') { out.push({ t: 'post', v: '%' }); i++; continue; }
+if (c === '\u00B2') { out.push({ t: 'post', v: 'sq' }); i++; continue; }
+if (c === '\u00B3') { out.push({ t: 'post', v: 'cube' }); i++; continue; }
+if (c === '\u207B' && s[i + 1] === '\u00B9') { out.push({ t: 'post', v: 'inv' }); i += 2; continue; }
+throw new Error('Syntax ERROR');
+}
+return out;
+}
+function Parser(tokens) { this.tk = tokens; this.p = 0; }
+Parser.prototype.peek = function () { return this.tk[this.p]; };
+Parser.prototype.next = function () { return this.tk[this.p++]; };
+Parser.prototype.expect = function (t) {
+var x = this.next();
+if (!x || x.t !== t) throw new Error('Syntax ERROR');
+return x;
+};
+function startsPrimary(tk) {
+if (!tk) return false;
+return tk.t === 'num' || tk.t === 'const' || tk.t === 'var' || tk.t === 'func' || tk.t === '(';
+}
+Parser.prototype.parse = function () {
+var e = this.expr();
+if (this.p < this.tk.length) throw new Error('Syntax ERROR');
+return e;
+};
+Parser.prototype.expr = function () {
+var left = this.term();
+for (;;) {
+var tk = this.peek();
+if (tk && tk.t === 'op' && (tk.v === '+' || tk.v === '-')) {
+this.next();
+left = { k: 'bin', op: tk.v, l: left, r: this.term() };
+} else break;
+}
+return left;
+};
+Parser.prototype.term = function () {
+var left = this.implicitTerm();
+for (;;) {
+var tk = this.peek();
+if (tk && tk.t === 'op' && (tk.v === '*' || tk.v === '/')) {
+this.next();
+left = { k: 'bin', op: tk.v, l: left, r: this.implicitTerm() };
+} else break;
+}
+return left;
+};
+Parser.prototype.implicitTerm = function () {
+var left = this.unary();
+while (startsPrimary(this.peek())) {
+left = { k: 'bin', op: '*', l: left, r: this.unary(), implicit: true };
+}
+return left;
+};
+Parser.prototype.unary = function () {
+var tk = this.peek();
+if (tk && tk.t === 'op' && (tk.v === '-' || tk.v === '+')) {
+this.next();
+var operand = this.unary();
+return tk.v === '-' ? { k: 'neg', a: operand } : operand;
+}
+return this.power();
+};
+Parser.prototype.power = function () {
+var base = this.postfix();
+var tk = this.peek();
+if (tk && tk.t === 'op' && tk.v === '^') {
+this.next();
+return { k: 'bin', op: '^', l: base, r: this.unary() };
+}
+return base;
+};
+Parser.prototype.postfix = function () {
+var node = this.primary();
+for (;;) {
+var tk = this.peek();
+if (tk && tk.t === 'post') {
+this.next();
+node = { k: 'post', op: tk.v, a: node };
+} else break;
+}
+return node;
+};
+Parser.prototype.args = function () {
+this.expect('(');
+var list = [];
+if (this.peek() && this.peek().t === ')') { this.next(); return list; }
+for (;;) {
+list.push(this.expr());
+var tk = this.peek();
+if (tk && tk.t === ',') { this.next(); continue; }
+break;
+}
+this.expect(')');
+return list;
+};
+Parser.prototype.primary = function () {
+var tk = this.next();
+if (!tk) throw new Error('Syntax ERROR');
+if (tk.t === 'num') return { k: 'num', v: tk.v };
+if (tk.t === 'const') return { k: 'const', v: tk.v };
+if (tk.t === 'var') return { k: 'var', v: tk.v };
+if (tk.t === '(') {
+var e = this.expr();
+this.expect(')');
+return e;
+}
+if (tk.t === 'func') {
+if (!(this.peek() && this.peek().t === '(')) {
+return { k: 'call', name: tk.v, args: [this.unary()] };
+}
+var a = this.args();
+return { k: 'call', name: tk.v, args: a };
+}
+throw new Error('Syntax ERROR');
+};
+function cancel(v, l, r) {
+return Math.abs(v) < 1e-14 * Math.max(Math.abs(l), Math.abs(r)) ? 0 : v;
+}
+function quarterTurn(x) {
+var q = SC.angleMode === 'RAD' ? x / (Math.PI / 2) : SC.angleMode === 'GRA' ? x / 100 : x / 90;
+var n = Math.round(q);
+if (n === 0 || Math.abs(q - n) > 1e-14 * Math.max(1, Math.abs(q))) return -1;
+return ((n % 4) + 4) % 4;
+}
+function evalNode(node, vars) {
+switch (node.k) {
+case 'num': return node.v;
+case 'const':
+if (node.v === 'ans') return vars.Ans || 0;
+return CONSTS[node.v];
+case 'var': {
+var name = node.v;
+if (vars && vars[name] !== undefined) return vars[name];
+var lower = name.toLowerCase();
+if (vars && vars[lower] !== undefined) return vars[lower];
+if (CONSTS[lower] !== undefined) return CONSTS[lower];
+if (name === 'M') return vars.M || 0;
+if (name === 'Ans') return vars.Ans || 0;
+throw new Error('Variable ' + name + ' is undefined');
+}
+case 'neg': return -evalNode(node.a, vars);
+case 'bin': {
+var l = evalNode(node.l, vars), r = evalNode(node.r, vars);
+switch (node.op) {
+case '+': return cancel(l + r, l, r);
+case '-': return cancel(l - r, l, r);
+case '*': return l * r;
+case '/':
+if (r === 0) throw new Error('Math ERROR');
+return l / r;
+case '^': return Math.pow(l, r);
+}
+throw new Error('Syntax ERROR');
+}
+case 'post': {
+var a = evalNode(node.a, vars);
+switch (node.op) {
+case '!': return factorial(a);
+case '%': return a / 100;
+case 'sq': return a * a;
+case 'cube': return a * a * a;
+case 'inv': if (a === 0) throw new Error('Math ERROR'); return 1 / a;
+}
+throw new Error('Syntax ERROR');
+}
+case 'call': return callFunc(node.name, node.args, vars);
+}
+throw new Error('Syntax ERROR');
+}
+function callFunc(name, argNodes, vars) {
+function need(n) {
+if (argNodes.length < n) throw new Error('Syntax ERROR');
+}
+if (name === 'sum' || name === 'prod') {
+if (argNodes.length < 3) throw new Error('Syntax ERROR');
+var body = argNodes[0];
+var start = evalNode(argNodes[1], vars);
+var end = evalNode(argNodes[2], vars);
+if (!isFinite(start) || !isFinite(end)) throw new Error('Math ERROR');
+if (end - start > 200000) throw new Error('Range ERROR');
+var acc = name === 'sum' ? 0 : 1;
+var scope = Object.assign({}, vars);
+for (var i = Math.round(start); i <= Math.round(end); i++) {
+scope.x = i; scope.X = i;
+var v = evalNode(body, scope);
+acc = name === 'sum' ? acc + v : acc * v;
+}
+return acc;
+}
+if (name === 'integ') {
+if (argNodes.length < 3) throw new Error('Syntax ERROR');
+var f = argNodes[0];
+var lo = evalNode(argNodes[1], vars);
+var hi = evalNode(argNodes[2], vars);
+var scope2 = Object.assign({}, vars);
+function fx(t) { scope2.x = t; scope2.X = t; return evalNode(f, scope2); }
+return integrate(fx, lo, hi);
+}
+var a = argNodes.map(function (n) { return evalNode(n, vars); });
+switch (name) {
+case 'sin': need(1); var qs = quarterTurn(a[0]); if (qs >= 0) return [0, 1, 0, -1][qs]; return Math.sin(toRad(a[0]));
+case 'cos': need(1); var qc = quarterTurn(a[0]); if (qc >= 0) return [1, 0, -1, 0][qc]; return Math.cos(toRad(a[0]));
+case 'tan': {
+need(1);
+var qt = quarterTurn(a[0]);
+if (qt === 1 || qt === 3) throw new Error('Math ERROR');
+if (qt >= 0) return 0;
+var t = Math.tan(toRad(a[0]));
+if (Math.abs(t) > 1e15) throw new Error('Math ERROR');
+return t;
+}
+case 'asin': need(1); if (a[0] < -1 || a[0] > 1) throw new Error('Math ERROR'); return fromRad(Math.asin(a[0]));
+case 'acos': need(1); if (a[0] < -1 || a[0] > 1) throw new Error('Math ERROR'); return fromRad(Math.acos(a[0]));
+case 'atan': need(1); return fromRad(Math.atan(a[0]));
+case 'sinh': need(1); return Math.sinh(a[0]);
+case 'cosh': need(1); return Math.cosh(a[0]);
+case 'tanh': need(1); return Math.tanh(a[0]);
+case 'asinh': need(1); return Math.asinh(a[0]);
+case 'acosh': need(1); return Math.acosh(a[0]);
+case 'atanh': need(1); return Math.atanh(a[0]);
+case 'log': case 'lg':
+need(1);
+if (a.length >= 2) {
+if (a[0] <= 0 || a[0] === 1 || a[1] <= 0) throw new Error('Math ERROR');
+return Math.log(a[1]) / Math.log(a[0]);
+}
+if (a[0] <= 0) throw new Error('Math ERROR');
+return Math.log10(a[0]);
+case 'ln': need(1); if (a[0] <= 0) throw new Error('Math ERROR'); return Math.log(a[0]);
+case 'log2': need(1); return Math.log2(a[0]);
+case 'sqrt': need(1); if (a[0] < 0) throw new Error('Math ERROR'); return Math.sqrt(a[0]);
+case 'cbrt': need(1); return Math.cbrt(a[0]);
+case 'abs': need(1); return Math.abs(a[0]);
+case 'sign': need(1); return Math.sign(a[0]);
+case 'int': case 'intg': need(1); return Math.trunc(a[0]);
+case 'rnd': need(1); return Math.round(a[0] * 1e9) / 1e9;
+case 'round': need(1); return a.length >= 2 ? Math.round(a[0] * Math.pow(10, a[1])) / Math.pow(10, a[1]) : Math.round(a[0]);
+case 'floor': need(1); return Math.floor(a[0]);
+case 'ceil': need(1); return Math.ceil(a[0]);
+case 'exp': need(1); return Math.exp(a[0]);
+case 'pow': need(2); return Math.pow(a[0], a[1]);
+case 'rec': need(1); return 1 / a[0];
+case 'fact': need(1); return factorial(a[0]);
+case 'ncr': need(2); return nCr(a[0], a[1]);
+case 'npr': need(2); return nPr(a[0], a[1]);
+case 'gcd': need(2); return gcd(a[0], a[1]);
+case 'lcm': need(2); return lcm(a[0], a[1]);
+case 'mod': need(2); return a[0] % a[1];
+case 'max': return Math.max.apply(null, a);
+case 'min': return Math.min.apply(null, a);
+case 'ranint': {
+need(2);
+var rLo = Math.min(a[0], a[1]), rHi = Math.max(a[0], a[1]);
+var ia = Math.ceil(rLo), ib = Math.floor(rHi);
+if (!isFinite(ia) || !isFinite(ib) || ib < ia) throw new Error('Math ERROR');
+return Math.floor(ia + Math.random() * (ib - ia + 1));
+}
+case 'dms': {
+need(1);
+var dd = a[0], mm = a[1] || 0, ss = a[2] || 0;
+var neg = dd < 0 || (dd === 0 && (mm < 0 || ss < 0));
+var dec = Math.abs(dd) + Math.abs(mm) / 60 + Math.abs(ss) / 3600;
+return neg ? -dec : dec;
+}
+case 'deg': need(1); return a[0] * 180 / Math.PI;
+case 'rad': need(1); return a[0] * Math.PI / 180;
+case 'neg': need(1); return -a[0];
+case 'not': need(1); return ~Math.trunc(a[0]);
+case 'arg': {
+need(1);
+return fromRad(Math.atan2(a.length > 1 ? a[1] : 0, a[0]));
+}
+case 'conj': case 're': return a[0];
+case 'im': return 0;
+}
+throw new Error('Syntax ERROR');
+}
+function simpson(f, a, b) {
+var n = 200;
+if (b === a) return 0;
+var h = (b - a) / n;
+var s = f(a) + f(b);
+for (var i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2);
+var r1 = s * h / 3;
+n = 400; h = (b - a) / n; s = f(a) + f(b);
+for (var j = 1; j < n; j++) s += f(a + j * h) * (j % 2 ? 4 : 2);
+var r2 = s * h / 3;
+return (Math.abs(r2 - r1) < 1e-8 * Math.max(1, Math.abs(r2))) ? r2 : (4 * r2 - r1) / 3;
+}
+SC.simpson = simpson;
+var GK_X = [0.991455371120812639, 0.949107912342758525, 0.864864423359769073, 0.741531185599394440,
+0.586087235467691130, 0.405845151377397167, 0.207784955007898468, 0];
+var GK_WK = [0.022935322010529225, 0.063092092629978553, 0.104790010322250184, 0.140653259715525919,
+0.169004726639267903, 0.190350578064785410, 0.204432940075298892, 0.209482141084727828];
+var GK_WG = [0.129484966168869693, 0.279705391489276668, 0.381830050505118945, 0.417959183673469388];
+function gk15(f, a, b) {
+var c = (a + b) / 2, r = (b - a) / 2;
+var fc = f(c), k = fc * GK_WK[7], g = fc * GK_WG[3], abs = Math.abs(fc) * GK_WK[7];
+for (var i = 0; i < 7; i++) {
+var dx = r * GK_X[i], f1 = f(c - dx), f2 = f(c + dx);
+k += (f1 + f2) * GK_WK[i];
+abs += (Math.abs(f1) + Math.abs(f2)) * GK_WK[i];
+if (i % 2 === 1) g += (f1 + f2) * GK_WG[(i - 1) / 2];
+}
+return { v: k * r, err: Math.abs((k - g) * r), abs: abs * Math.abs(r) };
+}
+function integrate(f, a, b) {
+if (a === b) return 0;
+if (b < a) return -integrate(f, b, a);
+var whole = gk15(f, a, b);
+var scale = Math.max(Math.abs(whole.v), whole.abs);
+var total = 0, panels = 0, unsettled = 0;
+function panel(lo, hi, q, depth) {
+panels++;
+if (q.err <= 1e-12 * scale || depth >= 100 || panels > 4000) {
+total += q.v;
+if (q.err > 1e-8 * scale) unsettled += q.err;
+return;
+}
+var mid = (lo + hi) / 2;
+if (!(mid > lo && mid < hi)) { total += q.v; unsettled += q.err > 1e-8 * scale ? q.err : 0; return; }
+panel(lo, mid, gk15(f, lo, mid), depth + 1);
+panel(mid, hi, gk15(f, mid, hi), depth + 1);
+}
+panel(a, b, whole, 0);
+if (!isFinite(total) || unsettled > 1e-8 * Math.max(scale, Math.abs(total))) throw new Error('Math ERROR');
+return Math.abs(total) < 1e-11 * scale ? 0 : total;
+}
+SC.integrate = integrate;
+SC.compile = function (src) {
+var tokens = tokenize(src);
+var ast = new Parser(tokens).parse();
+return ast;
+};
+SC.evaluate = function (src, vars) {
+var ast = typeof src === 'string' ? SC.compile(src) : src;
+var v = evalNode(ast, vars || {});
+if (typeof v === 'number' && !isFinite(v)) throw new Error('Math ERROR');
+return v;
+};
+SC.tryEvaluate = function (src, vars) {
+try { return { ok: true, value: SC.evaluate(src, vars) }; }
+catch (e) { return { ok: false, error: e.message || 'Error' }; }
+};
+SC.format = function (x, opts) {
+opts = opts || {};
+if (x === null || x === undefined || isNaN(x)) return 'Math ERROR';
+if (!isFinite(x)) return x > 0 ? '\u221E' : '-\u221E';
+if (x === 0) x = 0;
+var a = Math.abs(x);
+function sci(v) {
+var s = v.toExponential(9).replace(/\.?0+e/, 'e');
+return s.replace('e+', '\u00D710^').replace('e-', '\u00D710^-');
+}
+if (a !== 0 && (a >= 1e10 || a < 1e-9)) return sci(x);
+if (opts.dp !== undefined && opts.dp !== null && opts.dp !== '') {
+var dp = Math.max(0, Math.min(9, Number(opts.dp)));
+if (a !== 0 && a < Math.pow(10, -Math.min(6, dp)) * 0.5) return sci(x);
+var fx = x.toFixed(dp);
+return fx === ('-' + (0).toFixed(dp)) ? (0).toFixed(dp) : fx;
+}
+var r = Math.round(x * 1e9) / 1e9;
+if (r === 0) r = 0;
+var str = String(r);
+if (str.indexOf('e') >= 0) str = sci(x);
+return str;
+};
+function nz(v) { return v === 0 ? 0 : v; }
+SC.solveQuadratic = function (a, b, c) {
+if (isZero(a)) {
+if (isZero(b)) return { type: 'none', roots: [], disc: null };
+return { type: 'linear', roots: [nz(-c / b)], disc: null };
+}
+var d = b * b - 4 * a * c;
+var dTol = 2e-15 * Math.max(b * b, Math.abs(4 * a * c));
+if (d > dTol) {
+var s = Math.sqrt(d);
+var qq = -(b + (b < 0 ? -s : s)) / 2;
+var r1 = nz(qq / a), r2 = nz(c / qq);
+return { type: 'two', roots: [Math.max(r1, r2), Math.min(r1, r2)], disc: d, vertex: { x: nz(-b / (2 * a)), y: nz(c - b * b / (4 * a)) } };
+}
+if (Math.abs(d) <= dTol) return { type: 'double', roots: [nz(-b / (2 * a))], disc: 0, vertex: { x: nz(-b / (2 * a)), y: 0 } };
+var re = nz(-b / (2 * a)), im = Math.abs(Math.sqrt(-d) / (2 * a));
+return { type: 'complex', roots: [], complex: [{ re: re, im: im }, { re: re, im: -im }], disc: d };
+};
+SC.solveCubic = function (a, b, c, d) {
+if (isZero(a)) {
+var q = SC.solveQuadratic(b, c, d);
+return { roots: q.roots, complex: q.complex || [], type: q.type };
+}
+b /= a; c /= a; d /= a;
+var p = c - b * b / 3;
+var q2 = 2 * b * b * b / 27 - b * c / 3 + d;
+var disc = q2 * q2 / 4 + p * p * p / 27;
+var roots = [], complex = [];
+var S = Math.max(Math.abs(b), Math.sqrt(Math.abs(c)), Math.cbrt(Math.abs(d)));
+var discTol = 1e-12 * Math.max(q2 * q2 / 4, Math.abs(p * p * p) / 27);
+function polish(x) {
+for (var it = 0; it < 3; it++) {
+var fx = ((x + b) * x + c) * x + d, dfx = (3 * x + 2 * b) * x + c;
+if (!dfx) break;
+var nx = x - fx / dfx;
+if (!isFinite(nx) || Math.abs(nx - x) > 1e-6 * Math.max(1, S)) break;
+x = nx;
+}
+return x;
+}
+if (Math.abs(p) <= 1e-12 * S * S && Math.abs(q2) <= 1e-12 * S * S * S) {
+roots = [-b / 3];
+} else if (disc > discTol) {
+var s = Math.sqrt(disc);
+var u = Math.cbrt(-q2 / 2 + s), v = Math.cbrt(-q2 / 2 - s);
+roots = [polish(u + v - b / 3)];
+var re = -(u + v) / 2 - b / 3;
+var im = Math.abs(u - v) * Math.sqrt(3) / 2;
+if (im > 1e-12 * Math.max(1, S)) complex = [{ re: re, im: im }, { re: re, im: -im }];
+else roots.push(re);
+} else if (Math.abs(disc) <= discTol) {
+var u2 = Math.cbrt(-q2 / 2);
+roots = [2 * u2 - b / 3, -u2 - b / 3];
+} else {
+var r = Math.sqrt(-p * p * p / 27);
+var phi = Math.acos(Math.max(-1, Math.min(1, -q2 / (2 * r))));
+var m = 2 * Math.sqrt(-p / 3);
+roots = [polish(m * Math.cos(phi / 3) - b / 3),
+polish(m * Math.cos((phi + 2 * Math.PI) / 3) - b / 3),
+polish(m * Math.cos((phi + 4 * Math.PI) / 3) - b / 3)];
+}
+return {
+roots: roots.map(nz).sort(function (x, y) { return y - x; }),
+complex: complex.map(function (c2) { return { re: nz(c2.re), im: c2.im }; }),
+type: complex.length ? 'mixed' : 'real'
+};
+};
+SC.solveLinear = function (A, B) {
+var n = B.length;
+var M = A.map(function (row, i) { return row.slice().concat([B[i]]); });
+for (var col = 0; col < n; col++) {
+var piv = col;
+for (var r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+if (isZero(M[piv][col])) return { singular: true, solution: null };
+var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+for (var r2 = 0; r2 < n; r2++) {
+if (r2 === col) continue;
+var f = M[r2][col] / M[col][col];
+for (var k = col; k <= n; k++) M[r2][k] -= f * M[col][k];
+}
+}
+var sol = [];
+for (var i = 0; i < n; i++) sol.push(M[i][n] / M[i][i]);
+return { singular: false, solution: sol };
+};
+SC.quadraticRootsString = function (res) {
+if (res.type === 'complex' || (res.complex && res.complex.length && !res.roots.length)) {
+var c0 = res.complex[0];
+var imAbs = Math.abs(c0.im).toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+return [c0.re.toFixed(6).replace(/0+$/, '').replace(/\.$/, '') + ' + ' + imAbs + 'i',
+c0.re.toFixed(6).replace(/0+$/, '').replace(/\.$/, '') + ' \u2212 ' + imAbs + 'i'];
+}
+return res.roots.map(function (r) { return SC.format(r, { dp: 6 }); });
+};
+SC.BASES = { DEC: 10, HEX: 16, BIN: 2, OCT: 8 };
+SC.toBase = function (value, base) {
+var v = Math.trunc(Math.abs(value));
+var s = v.toString(base).toUpperCase();
+return (value < 0 ? '-' : '') + s;
+};
+SC.parseBase = function (str, base) {
+var neg = /^-/.test(str);
+var clean = String(str).replace(/^-/, '').replace(/\s/g, '').toUpperCase();
+var digits = '0123456789ABCDEF'.slice(0, base);
+if (!clean.length) throw new Error('Syntax ERROR');
+for (var i = 0; i < clean.length; i++) if (digits.indexOf(clean[i]) < 0) throw new Error('Syntax ERROR');
+var v = parseInt(clean, base);
+if (isNaN(v)) throw new Error('Syntax ERROR');
+return neg ? -v : v;
+};
+SC.cx = {
+add: function (a, b) { return { re: a.re + b.re, im: a.im + b.im }; },
+sub: function (a, b) { return { re: a.re - b.re, im: a.im - b.im }; },
+mul: function (a, b) { return { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; },
+div: function (a, b) {
+var d = b.re * b.re + b.im * b.im;
+if (isZero(d)) throw new Error('Math ERROR');
+return { re: (a.re * b.re + a.im * b.im) / d, im: (a.im * b.re - a.re * b.im) / d };
+},
+abs: function (a) { return Math.hypot(a.re, a.im); },
+arg: function (a) { return Math.atan2(a.im, a.re); },
+fmt: function (a) {
+function r6(v) { return Math.round(v * 1e6) / 1e6; }
+function s6(v) { return SC.format(r6(v)).replace('-', '\u2212'); }
+if (r6(a.im) === 0) return s6(a.re);
+var im = s6(Math.abs(a.im));
+if (r6(a.re) === 0) return (a.im < 0 ? '\u2212' : '') + im + 'i';
+return s6(a.re) + (a.im < 0 ? ' \u2212 ' : ' + ') + im + 'i';
+}
+};
+SC.stat = function (xs, ys) {
+var n = xs.length;
+if (!n) return null;
+var sx = 0, sy = 0;
+xs.forEach(function (v) { sx += v; });
+var mx = sx / n;
+if (ys && ys.length === n) {
+ys.forEach(function (v) { sy += v; });
+var my = sy / n;
+var sxy = 0, sxx = 0, syy = 0;
+for (var i = 0; i < n; i++) {
+sxy += (xs[i] - mx) * (ys[i] - my);
+sxx += (xs[i] - mx) * (xs[i] - mx);
+syy += (ys[i] - my) * (ys[i] - my);
+}
+var denom = Math.sqrt(sxx * syy);
+var r = denom > 0 ? sxy / denom : null;
+var b = sxx > 0 ? sxy / sxx : null;
+var a = b !== null ? my - b * mx : null;
+return { n: n, meanX: mx, meanY: my, sdX: Math.sqrt(sxx / n), sdY: Math.sqrt(syy / n), r: r, a: a, b: b };
+}
+var s2 = 0, s3 = 0, s4 = 0;
+for (var j = 0; j < n; j++) {
+var d = xs[j] - mx;
+s2 += d * d; s3 += d * d * d; s4 += d * d * d * d;
+}
+var sd = Math.sqrt(s2 / n);
+return {
+n: n, sum: sx, sumSq: xs.reduce(function (a, v) { return a + v * v; }, 0),
+mean: mx, sd: sd, sampleSd: n > 1 ? Math.sqrt(s2 / (n - 1)) : 0,
+min: Math.min.apply(null, xs), max: Math.max.apply(null, xs),
+median: median(xs), q1: quartile(xs, 0.25), q3: quartile(xs, 0.75),
+skew: sd ? (s3 / n) / Math.pow(sd, 3) : 0
+};
+};
+function median(a) {
+var s = a.slice().sort(function (x, y) { return x - y; });
+var m = Math.floor(s.length / 2);
+return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+function quartile(a, p) {
+var s = a.slice().sort(function (x, y) { return x - y; });
+if (s.length < 2) return s[0];
+var half = Math.floor(s.length / 2);
+return median(p < 0.5 ? s.slice(0, half) : s.slice(s.length - half));
+}
+global.SCICALC = SC;
+const SCICALC = SC;
+Object.defineProperty(__exp, "SCICALC", { enumerable: true, get: () => SCICALC });
+});
+__def("features/study/focus-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getUnifiedTasks } = __req("core/tasks.js");
+const { completeFocusSession, fmtTimer, getFocusSnapshot, setFocusChangeHandler, startFocusTask, toggleFocusRunning } = __req("ui/focus-dock.js");
+const { showToast } = __req("ui/toast.js");
+let subTab = 'timer';
+let presetMins = 25;
+let withBreath = true;
+let boundTaskIdx = 0;
+let swMs = 0;
+let swRun = false;
+let swStart = 0;
+let swTimer = null;
+let swLaps = [];
+function resetFocusStudioState() {
+subTab = 'timer';
+presetMins = 25;
+withBreath = true;
+boundTaskIdx = 0;
+swMs = 0;
+swRun = false;
+swStart = 0;
+swLaps = [];
+if (swTimer) {
+clearInterval(swTimer);
+swTimer = null;
+}
+}
+function stopSwTimer() {
+if (swTimer) {
+clearInterval(swTimer);
+swTimer = null;
+}
+}
+function habitStreak(hb, today, u) {
+const log = hb?.log || {};
+let cursor = log[today] ? today : u.addDays(today, -1);
+let count = 0;
+while (log[cursor]) {
+count++;
+cursor = u.addDays(cursor, -1);
+}
+return count;
+}
+function renderFocusStudio(ctx) {
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+const slot = el('div', 'stack');
+const draw = () => {
+clear(slot);
+if (subTab === 'timer') {
+const snap = getFocusSnapshot();
+const openTasks = getUnifiedTasks({ includeDone: false }, { store });
+if (snap.task) {
+slot.appendChild(el('div', 'card card--pad focus-hero',
+el('span', { className: 'chip chip--accent', text: snap.task.title }),
+el('div', { className: 'focus-clock', text: snap.breathingSec > 0 ? `${snap.breathingSec}s` : fmtTimer(snap.remainSec) }),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: snap.breathingSec > 0 ? t('breath_skip') : (snap.running ? t('focus_pause') : t('focus_resume')),
+onClick: () => { toggleFocusRunning(); draw(); }
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('focus_done'),
+onClick: () => { completeFocusSession(); draw(); }
+})
+)
+));
+} else {
+const taskSel = el('select', 'select',
+el('option', { value: '-1', text: isZh() ? '自由专注（不绑定具体任务）' : 'Free deep-work session' }),
+...openTasks.map((tk, i) => el('option', { value: String(i), text: tk.title }))
+);
+taskSel.value = openTasks.length && boundTaskIdx >= 0 && boundTaskIdx < openTasks.length ? String(boundTaskIdx) : '-1';
+taskSel.addEventListener('change', () => { boundTaskIdx = Number(taskSel.value); });
+const breathChk = el('input', { type: 'checkbox', checked: withBreath });
+breathChk.addEventListener('change', () => { withBreath = breathChk.checked; });
+slot.appendChild(el('div', 'card card--pad focus-hero',
+el('div', { className: 'focus-clock', text: fmtTimer(presetMins * 60) }),
+el('div', 'seg', ...[15, 25, 45, 60].map((m) => el('button', {
+type: 'button',
+className: `seg__btn${presetMins === m ? ' is-active' : ''}`,
+text: `${m}m`,
+onClick: () => { presetMins = m; draw(); }
+}))),
+taskSel,
+el('label', 'row', breathChk, el('span', { className: 'cmdk__meta', text: t('breath_title') })),
+el('button', {
+type: 'button',
+className: 'btn btn--primary',
+onClick: () => {
+const sel = boundTaskIdx >= 0 ? openTasks[boundTaskIdx] : null;
+startFocusTask({
+id: sel ? sel.id : `free_${Date.now()}`,
+kind: sel ? sel.kind : 'free',
+title: sel ? sel.title : (isZh() ? '深度专注' : 'Deep Focus'),
+subjectId: sel?.subjectId || '',
+estMinutes: presetMins,
+withBreath
+});
+draw();
+}
+}, icon('play', 15), el('span', { text: t('focus_btn') }))
+));
+}
+return;
+}
+if (subTab === 'stopwatch') {
+const disp = el('div', { className: 'focus-clock', text: fmtTimer(swMs / 1000) });
+const fmtMs = (ms) => {
+const s = Math.floor(ms / 1000);
+const cs = Math.floor((ms % 1000) / 10);
+return `${fmtTimer(s)}.${String(cs).padStart(2, '0')}`;
+};
+disp.textContent = fmtMs(swMs);
+const tickSw = () => {
+stopSwTimer();
+if (!swRun) return;
+swTimer = setInterval(() => {
+swMs = Date.now() - swStart;
+disp.textContent = fmtMs(swMs);
+}, 50);
+};
+tickSw();
+slot.appendChild(el('div', 'card card--pad focus-hero',
+disp,
+el('div', 'row row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: swRun ? t('focus_pause') : t('focus_btn'),
+onClick: () => {
+if (swRun) {
+swMs = Date.now() - swStart;
+swRun = false;
+if (swTimer) clearInterval(swTimer);
+} else {
+swStart = Date.now() - swMs;
+swRun = true;
+tickSw();
+}
+draw();
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: isZh() ? '计次' : 'Lap',
+disabled: !swRun,
+onClick: () => { swLaps.unshift(fmtMs(Date.now() - swStart)); draw(); }
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost',
+text: isZh() ? '重置' : 'Reset',
+onClick: () => { swRun = false; swMs = 0; swLaps = []; if (swTimer) clearInterval(swTimer); draw(); }
+})
+),
+...swLaps.slice(0, 8).map((l, idx) => el('div', 'kv-row', el('span', { text: `#${swLaps.length - idx}` }), el('span', { className: 'mono', text: l })))
+));
+return;
+}
+if (subTab === 'log') {
+const sessions = store.all('studySessions').filter((s) => !s._del).slice().reverse();
+const totalMins = sessions.reduce((acc, s) => acc + (Number(s.minutes) || 0), 0);
+slot.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--between',
+el('strong', { text: isZh() ? '学习记录' : 'Study Sessions' }),
+el('span', { className: 'chip chip--accent mono', text: `${sessions.length} · ${u.fmtMinutes(totalMins)}` })
+),
+...(sessions.length ? sessions.slice(0, 20).map((s) => el('div', 'kv-row',
+el('div', null,
+el('strong', { text: s.note || store.subjectName(s.subjectId) || 'Focus' }),
+el('div', { className: 'cmdk__meta', text: s.date || '' })
+),
+el('span', { className: 'mono chip', text: `${s.minutes || 0}m` })
+)) : [el('div', { className: 'empty', text: t('task_empty') })])
+));
+return;
+}
+const today = u.today();
+const days = [];
+for (let i = 6; i >= 0; i--) days.push(u.addDays(today, -i));
+const habits = store.all('habits').filter((h) => h && !h._del);
+const newInp = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '例如：背诵 20 个单词' : 'e.g. Read 20 pages daily' });
+slot.appendChild(el('div', 'card card--pad stack',
+el('div', 'row',
+newInp,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!newInp.value.trim()) return;
+store.add('habits', { title: newInp.value.trim(), log: {}, createdAt: new Date().toISOString() });
+showToast(t('toast_saved'), 'ok');
+draw();
+}
+})
+),
+...(habits.length ? habits.map((hb) => {
+const streak = habitStreak(hb, today, u);
+return el('div', 'kv-row',
+el('div', 'row',
+el('strong', { text: hb.title }),
+streak > 0 ? el('span', { className: 'chip chip--accent mono', text: `${streak}d` }) : null
+),
+el('div', 'row',
+...days.map((dk) => {
+const on = Boolean(hb.log?.[dk]);
+return el('button', {
+type: 'button',
+className: `btn btn--xs${on ? ' btn--primary' : ''}`,
+text: u.fromKey(dk).getDate().toString(),
+onClick: () => {
+const nextLog = { ...(hb.log || {}), [dk]: !on };
+store.patch('habits', hb.id, { log: nextLog });
+draw();
+}
+});
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': t('delete'),
+text: '✕',
+onClick: () => { store.remove('habits', hb.id); draw(); }
+})
+)
+);
+}) : [el('div', { className: 'empty', text: t('task_empty') })])
+));
+};
+setFocusChangeHandler(() => {
+if (subTab === 'timer') draw();
+});
+ctx.scope?.onCleanup(() => {
+setFocusChangeHandler(null);
+stopSwTimer();
+});
+const tabs = el('div', { className: 'seg', role: 'tablist' }, ...[
+['timer', isZh() ? '专注计时' : 'Timer'],
+['stopwatch', isZh() ? '秒表' : 'Stopwatch'],
+['log', isZh() ? '学习记录' : 'Study log'],
+['habits', isZh() ? '习惯打卡' : 'Habits']
+].map(([id, lbl]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(subTab === id),
+className: `seg__btn${subTab === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+if (id !== 'stopwatch') stopSwTimer();
+subTab = id;
+Array.from(tabs.children).forEach((b, i) => {
+const active = ['timer', 'stopwatch', 'log', 'habits'][i] === id;
+b.classList.toggle('is-active', active);
+b.setAttribute('aria-selected', String(active));
+});
+draw();
+}
+})));
+root.appendChild(tabs);
+root.appendChild(slot);
+draw();
+return root;
+}
+Object.defineProperty(__exp, "resetFocusStudioState", { enumerable: true, get: () => resetFocusStudioState });
+Object.defineProperty(__exp, "renderFocusStudio", { enumerable: true, get: () => renderFocusStudio });
+});
+__def("features/study/records-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getCalc, getShsidGpa, getStore, getU } = __req("core/env.js");
+let recTab = 'gpa';
+const locText = (v) => (v && typeof v === 'object' ? (isZh() ? (v.zh || v.en || '') : (v.en || v.zh || '')) : String(v || ''));
+function loadGpaState(G) {
+const store = getStore();
+let raw = store?.settings?.()?.gpaModel;
+let migrated = false;
+if (!raw || typeof raw !== 'object') {
+try {
+const legacy = localStorage.getItem('shsid.gpa.v1');
+if (legacy) {
+raw = JSON.parse(legacy);
+migrated = Boolean(raw && typeof raw === 'object');
+}
+} catch (_) {}
+}
+const clean = G.sanitizeState(raw);
+if (migrated && store?.setSettings) {
+try {
+store.setSettings({ gpaModel: JSON.parse(JSON.stringify(clean)) });
+localStorage.removeItem('shsid.gpa.v1');
+} catch (_) {}
+}
+return clean;
+}
+function saveGpaState(state) {
+const store = getStore();
+if (!store?.setSettings) return;
+try {
+store.setSettings({ gpaModel: JSON.parse(JSON.stringify(state)) });
+} catch (_) {}
+}
+function renderGpaPane() {
+const G = getShsidGpa();
+if (!G) return el('div', { className: 'empty', text: t('rec_gpa_unavailable') });
+const state = loadGpaState(G);
+const root = el('div', 'stack');
+const draw = () => {
+clear(root);
+const schedules = G.schedulesForGrade(state.grade);
+const schedule = G.scheduleById(state.scheduleId);
+const live = G.computeState(state);
+const semData = live.semesters[state.activeSemester];
+const semInputs = state.semesters[state.activeSemester] || {};
+const gradeSel = el('select', { className: 'select', 'aria-label': isZh() ? '年级' : 'Grade' },
+...G.GRADES.map((g) => el('option', { value: String(g), text: isZh() ? `${g} 年级` : `Grade ${g}` }))
+);
+gradeSel.value = String(state.grade);
+gradeSel.addEventListener('change', () => {
+state.grade = Number(gradeSel.value);
+const nextList = G.schedulesForGrade(state.grade);
+state.scheduleId = nextList[0].id;
+Object.assign(state, G.sanitizeState(state));
+saveGpaState(state);
+draw();
+});
+const schSel = el('select', { className: 'select', 'aria-label': isZh() ? '课程方案' : 'Schedule' },
+...schedules.map((sc) => el('option', { value: sc.id, text: locText(sc.label) }))
+);
+schSel.value = schedule.id;
+schSel.addEventListener('change', () => {
+state.scheduleId = schSel.value;
+Object.assign(state, G.sanitizeState(state));
+saveGpaState(state);
+draw();
+});
+const semSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['s1', isZh() ? '第一学期' : 'Sem 1'], ['s2', isZh() ? '第二学期' : 'Sem 2']].map(([k, lbl]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(state.activeSemester === k),
+className: `seg__btn${state.activeSemester === k ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => { state.activeSemester = k; saveGpaState(state); draw(); }
+})));
+const weightedValEl = el('div', { className: 'stat-tile__val', text: live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3) });
+const unweightedValEl = el('div', { className: 'stat-tile__val', text: live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3) });
+const semCredValEl = el('div', { className: 'stat-tile__val', text: String(semData.credits || 0) });
+const maxValEl = el('div', { className: 'stat-tile__val', text: live.maxGPA?.gpa ? live.maxGPA.gpa.toFixed(3) : '—' });
+const hero = el('div', 'stat-row',
+el('div', 'stat-tile',
+el('span', { className: 'stat-tile__label', text: isZh() ? '累计加权 GPA' : 'Weighted GPA' }),
+weightedValEl
+),
+el('div', 'stat-tile',
+el('span', { className: 'stat-tile__label', text: isZh() ? '未加权均分' : 'Unweighted' }),
+unweightedValEl
+),
+el('div', 'stat-tile',
+el('span', { className: 'stat-tile__label', text: isZh() ? '当前学期学分' : 'Sem Credits' }),
+semCredValEl
+),
+el('div', 'stat-tile',
+el('span', { className: 'stat-tile__label', text: isZh() ? '方案上限' : 'Max Possible' }),
+maxValEl
+)
+);
+const refreshLiveTotals = () => {
+const nextLive = G.computeState(state);
+const nextSem = nextLive.semesters[state.activeSemester];
+weightedValEl.textContent = nextLive.weightedGPA === null ? '—' : nextLive.weightedGPA.toFixed(3);
+unweightedValEl.textContent = nextLive.unweightedGPA === null ? '—' : nextLive.unweightedGPA.toFixed(3);
+semCredValEl.textContent = String(nextSem.credits || 0);
+maxValEl.textContent = nextLive.maxGPA?.gpa ? nextLive.maxGPA.gpa.toFixed(3) : '—';
+};
+const rowsEl = el('div', 'stack');
+for (const slotDef of schedule.slots) {
+const inp = semInputs[slotDef.id] || { level: slotDef.levels[0].id, score: '', credit: '' };
+semInputs[slotDef.id] = inp;
+const lvlObj = G.levelOf(slotDef, inp.level);
+const r = semData.rows.find((row) => row.slot.id === slotDef.id);
+const badgeEl = el('span', { className: 'cmdk__meta mono', style: { marginLeft: '6px' }, text: r?.selected ? `${r.score.badge} · ${r.value.toFixed(2)}` : '' });
+const slotTitle = locText(slotDef.label) || slotDef.id;
+const lvlSel = el('select', { className: 'select', 'aria-label': `${slotTitle} level` },
+...slotDef.levels.map((lv) => el('option', { value: lv.id, text: locText(lv.label) }))
+);
+lvlSel.value = inp.level;
+lvlSel.addEventListener('change', () => {
+inp.level = lvlSel.value;
+saveGpaState(state);
+draw();
+});
+const scoreInp = el('input', { type: 'text', className: 'input', value: inp.score || '', placeholder: '95 / A' });
+scoreInp.addEventListener('input', () => {
+inp.score = scoreInp.value;
+saveGpaState(state);
+refreshLiveTotals();
+});
+scoreInp.addEventListener('change', () => {
+inp.score = scoreInp.value;
+saveGpaState(state);
+draw();
+});
+const defCredit = lvlObj.credit || slotDef.credit;
+const credInp = el('input', {
+type: 'number',
+className: 'input',
+min: 0.5,
+max: 20,
+step: 0.5,
+value: inp.credit !== '' && inp.credit !== undefined ? String(inp.credit) : '',
+placeholder: String(defCredit),
+'aria-label': `${slotTitle} credits`
+});
+credInp.addEventListener('input', () => {
+const v = Number(credInp.value);
+inp.credit = (!credInp.value.trim() || !isFinite(v) || v <= 0 || v > 20) ? '' : v;
+saveGpaState(state);
+refreshLiveTotals();
+});
+credInp.addEventListener('change', () => {
+const v = Number(credInp.value);
+inp.credit = (!credInp.value.trim() || !isFinite(v) || v <= 0 || v > 20) ? '' : v;
+saveGpaState(state);
+draw();
+});
+rowsEl.appendChild(el('div', 'gpa-slot',
+el('div', null,
+el('strong', { text: slotTitle }),
+badgeEl
+),
+lvlSel,
+scoreInp,
+credInp
+));
+}
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--wrap row--between', gradeSel, schSel, semSeg),
+hero,
+rowsEl
+));
+};
+draw();
+return root;
+}
+function renderGradesPane() {
+const store = getStore();
+const calc = getCalc();
+const s = store.settings();
+const done = store.all('homework').filter((h) => h && !h._del && h.status === 'done' && calc.isScored(h));
+const res = calc.compute(done, {
+method: s.method || 'mean',
+examMethod: s.examMethod || 'points',
+cutoff: s.cutoff ?? '',
+weights: s.weights,
+dailyScore: s.dailyScore,
+letterValue: s.letterValue
+});
+const list = Object.entries(res.bySubject || {}).map(([sid, b]) => el('div', 'kv-row',
+el('div', 'row',
+el('span', { className: 'taskrow__dot', style: { background: store.subjectColor(sid) } }),
+el('strong', { text: store.subjectName(sid) || sid })
+),
+el('span', { className: 'mono chip', text: b.gpa !== null ? `${b.gpa.toFixed(2)} (${b.count})` : '—' })
+));
+return el('div', 'card card--pad stack',
+el('div', 'stat-row',
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
+),
+...(list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])
+);
+}
+function renderReportPane() {
+const store = getStore();
+const u = getU();
+const calc = getCalc();
+const s = store.settings();
+const todayStr = u.formatDateLong(u.today(), isZh() ? 'zh' : 'en');
+const cutoffStr = s.cutoff ? u.formatDateLong(s.cutoff, isZh() ? 'zh' : 'en') : todayStr;
+const stats = store.stats();
+const done = store.all('homework').filter((h) => h && !h._del && h.status === 'done' && calc.isScored(h));
+const res = calc.compute(done, {
+method: s.method || 'mean',
+examMethod: s.examMethod || 'points',
+cutoff: s.cutoff ?? '',
+weights: s.weights,
+dailyScore: s.dailyScore,
+letterValue: s.letterValue
+});
+return el('div', 'card card--pad stack',
+el('div', 'row row--between',
+el('strong', { text: isZh() ? `成绩简报 · ${todayStr}` : `Academic Report · ${todayStr}` }),
+el('button', { type: 'button', className: 'btn btn--sm no-print', text: isZh() ? '打印' : 'Print', onClick: () => globalThis.print() })
+),
+el('p', { className: 'cmdk__meta', text: isZh() ? `自 ${cutoffStr} 起的已评分记录纳入统计。` : `Only scored work from ${cutoffStr} onwards counts.` }),
+el('div', 'stat-row',
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '已完成任务' : 'Completed' }), el('div', { className: 'stat-tile__val', text: String(stats.done) })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '累计专注' : 'Total Focus' }), el('div', { className: 'stat-tile__val', text: u.fmtMinutes(stats.minutesTotal) }))
+)
+);
+}
+function renderRecordsStudio() {
+const root = el('div', 'stack');
+const slot = el('div', 'stack');
+const draw = () => {
+clear(slot);
+if (recTab === 'gpa') slot.appendChild(renderGpaPane());
+else if (recTab === 'grades') slot.appendChild(renderGradesPane());
+else slot.appendChild(renderReportPane());
+};
+const tabs = el('div', { className: 'seg', role: 'tablist' }, ...[
+['gpa', 'SHSID GPA'],
+['grades', isZh() ? '成绩概览' : 'Grades'],
+['report', isZh() ? '报告单' : 'Report card']
+].map(([id, lbl]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(recTab === id),
+className: `seg__btn${recTab === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+recTab = id;
+Array.from(tabs.children).forEach((b, i) => {
+const active = ['gpa', 'grades', 'report'][i] === id;
+b.classList.toggle('is-active', active);
+b.setAttribute('aria-selected', String(active));
+});
+draw();
+}
+})));
+root.appendChild(tabs);
+root.appendChild(slot);
+draw();
+return root;
+}
+Object.defineProperty(__exp, "renderRecordsStudio", { enumerable: true, get: () => renderRecordsStudio });
+});
+__def("features/study/math-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh } = __req("core/i18n.js");
+const { getSciCalc } = __req("core/env.js");
+let mathTab = 'calc';
+let expr = '';
+let resultStr = '0';
+let shift = false;
+let alpha = false;
+let ansVal = 0;
+function renderCalcPane() {
+const SC = getSciCalc();
+if (!SC) return el('div', { className: 'empty', text: 'SCICALC unavailable' });
+const root = el('div', 'card card--pad stack');
+const statusEl = el('div', 'calc-status');
+const exprInp = el('input', { type: 'text', className: 'input mono', value: expr, placeholder: '0' });
+const resEl = el('div', { className: 'calc-result', text: resultStr });
+const keysEl = el('div', 'calc-keys');
+const syncHeader = () => {
+clear(statusEl);
+statusEl.appendChild(el('span', { text: SC.angleMode || 'DEG' }));
+if (shift) statusEl.appendChild(el('span', { text: 'SHIFT' }));
+if (alpha) statusEl.appendChild(el('span', { text: 'ALPHA' }));
+};
+const evalExpr = () => {
+const src = exprInp.value.trim();
+if (!src) return;
+try {
+const val = SC.evaluate(src, { Ans: ansVal, ans: ansVal });
+ansVal = typeof val === 'number' ? val : ansVal;
+resultStr = SC.format(val);
+resEl.textContent = resultStr;
+} catch (err) {
+resEl.textContent = err?.message || 'Math ERROR';
+}
+};
+const KEYS = [
+['SHIFT', 'S', 'shift'], ['ALPHA', 'x', 'alpha'], ['DEG/RAD', '', 'mode'], ['(', '{', '(', ], [')', '}', ')'], ['DEL', 'AC', 'del'],
+['sin', 'asin', 'sin('], ['cos', 'acos', 'cos('], ['tan', 'atan', 'tan('], ['ln', 'eˣ', 'ln('], ['log', '10ˣ', 'log('], ['^', '√', '^'],
+['7', '', '7'], ['8', '', '8'], ['9', '', '9'], ['×', 'nCr', '*'], ['÷', 'nPr', '/'], ['π', 'e', 'pi'],
+['4', '', '4'], ['5', '', '5'], ['6', '', '6'], ['+', '', '+'], ['-', '', '-'], ['!', 'abs', '!'],
+['1', '', '1'], ['2', '', '2'], ['3', '', '3'], ['0', '', '0'], ['.', 'Ans', '.'], ['=', '', '=']
+];
+const drawKeys = () => {
+clear(keysEl);
+KEYS.forEach(([lbl, sec, tok]) => {
+const cls = ['ckey'];
+if (tok === '=') cls.push('ckey--accent');
+else if (['shift', 'alpha', 'mode', 'del', '+', '-', '*', '/'].includes(tok)) cls.push('ckey--op');
+keysEl.appendChild(el('button', {
+type: 'button',
+className: cls.join(' '),
+onClick: () => {
+if (tok === 'shift') { shift = !shift; syncHeader(); return; }
+if (tok === 'alpha') {
+exprInp.value += 'x';
+expr = exprInp.value;
+alpha = false;
+syncHeader();
+return;
+}
+if (tok === 'mode') {
+SC.angleMode = SC.angleMode === 'DEG' ? 'RAD' : (SC.angleMode === 'RAD' ? 'GRA' : 'DEG');
+syncHeader();
+return;
+}
+if (tok === 'del') {
+if (shift) { exprInp.value = ''; resultStr = '0'; resEl.textContent = '0'; shift = false; syncHeader(); }
+else exprInp.value = exprInp.value.slice(0, -1);
+expr = exprInp.value;
+return;
+}
+if (tok === '=') { evalExpr(); return; }
+let insert = tok;
+if (shift && sec) {
+const map = { asin: 'asin(', acos: 'acos(', atan: 'atan(', 'eˣ': 'exp(', '10ˣ': '10^(', '√': 'sqrt(', nCr: 'nCr(', nPr: 'nPr(', e: 'e', abs: 'abs(', Ans: 'Ans' };
+insert = map[sec] || sec;
+shift = false;
+syncHeader();
+}
+exprInp.value += insert;
+expr = exprInp.value;
+}
+}, sec ? el('small', { text: sec }) : null, el('span', { text: lbl })));
+});
+};
+exprInp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter') { e.preventDefault(); evalExpr(); }
+});
+syncHeader();
+drawKeys();
+root.appendChild(el('div', 'calc-screen', statusEl, exprInp, resEl));
+root.appendChild(keysEl);
+return root;
+}
+function renderSolverPane() {
+const SC = getSciCalc();
+const aIn = el('input', { type: 'number', className: 'input', value: '1', 'aria-label': 'Coefficient a' });
+const bIn = el('input', { type: 'number', className: 'input', value: '-5', 'aria-label': 'Coefficient b' });
+const cIn = el('input', { type: 'number', className: 'input', value: '6', 'aria-label': 'Coefficient c' });
+const out = el('div', { className: 'chip chip--accent mono', text: '' });
+const metaEl = el('div', { className: 'cmdk__meta mono', text: '' });
+const solve = () => {
+const a = Number(aIn.value) || 0;
+const b = Number(bIn.value) || 0;
+const c = Number(cIn.value) || 0;
+const res = SC.solveQuadratic(a, b, c);
+const roots = SC.quadraticRootsString(res);
+if (res.type === 'none') {
+out.textContent = isZh() ? '无实数或唯一解' : 'No solution';
+} else if (roots.length === 1) {
+out.textContent = `x = ${roots[0]}`;
+} else {
+out.textContent = roots.map((r, i) => `x${i + 1} = ${r}`).join('  ,  ');
+}
+metaEl.textContent = res.disc !== null && res.disc !== undefined
+? `Δ = b² − 4ac = ${SC.format(res.disc, { dp: 4 })}`
+: '';
+};
+[aIn, bIn, cIn].forEach((i) => i.addEventListener('input', solve));
+solve();
+return el('div', 'card card--pad stack',
+el('strong', { text: 'ax² + bx + c = 0' }),
+el('div', 'row', aIn, bIn, cIn),
+out,
+metaEl
+);
+}
+function renderGrapherPane() {
+const SC = getSciCalc();
+const fIn = el('input', { type: 'text', className: 'input mono', value: 'sin(x)', 'aria-label': 'y =' });
+const errEl = el('div', { className: 'cmdk__meta', style: { color: 'var(--danger)' }, text: '' });
+const canvas = el('canvas', 'graph-canvas');
+let xRange = 6;
+let yRange = 4;
+const rangeChip = el('span', { className: 'chip mono', text: `±${xRange} × ±${yRange}` });
+const drawGraph = () => {
+const w = canvas.clientWidth || 320;
+const h = canvas.clientHeight || 260;
+const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+canvas.width = Math.round(w * dpr);
+canvas.height = Math.round(h * dpr);
+const ctx = canvas.getContext('2d');
+if (!ctx) return;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+ctx.clearRect(0, 0, w, h);
+const xMin = -xRange;
+const xMax = xRange;
+const yMin = -yRange;
+const yMax = yRange;
+rangeChip.textContent = `±${Number(xRange.toFixed(1))} × ±${Number(yRange.toFixed(1))}`;
+ctx.strokeStyle = 'rgba(128, 140, 165, 0.14)';
+ctx.lineWidth = 1;
+ctx.beginPath();
+for (let gx = Math.ceil(xMin); gx <= Math.floor(xMax); gx++) {
+const px = ((gx - xMin) / (xMax - xMin)) * w;
+ctx.moveTo(px, 0); ctx.lineTo(px, h);
+}
+for (let gy = Math.ceil(yMin); gy <= Math.floor(yMax); gy++) {
+const py = h - ((gy - yMin) / (yMax - yMin)) * h;
+ctx.moveTo(0, py); ctx.lineTo(w, py);
+}
+ctx.stroke();
+ctx.strokeStyle = 'rgba(128, 140, 165, 0.48)';
+ctx.lineWidth = 1.25;
+ctx.beginPath();
+ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+ctx.stroke();
+ctx.fillStyle = 'rgba(128, 140, 165, 0.78)';
+ctx.font = '10px ui-monospace, monospace';
+ctx.fillText(String(Number(xMin.toFixed(1))), 6, h / 2 - 4);
+ctx.fillText(String(Number(xMax.toFixed(1))), w - 22, h / 2 - 4);
+ctx.fillText(String(Number(yMax.toFixed(1))), w / 2 + 5, 12);
+ctx.fillText(String(Number(yMin.toFixed(1))), w / 2 + 5, h - 6);
+const src = fIn.value.trim();
+if (!src) {
+errEl.textContent = '';
+return;
+}
+const prevMode = SC.angleMode;
+SC.angleMode = 'RAD';
+let ast;
+try {
+ast = SC.compile(src);
+errEl.textContent = '';
+} catch (e) {
+SC.angleMode = prevMode;
+errEl.textContent = e?.message || 'Syntax error';
+return;
+}
+const accent = typeof globalThis.getComputedStyle === 'function'
+? (globalThis.getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2563eb')
+: '#2563eb';
+ctx.strokeStyle = accent;
+ctx.lineWidth = 2.2;
+ctx.beginPath();
+let penDown = false;
+let prevPy = null;
+for (let px = 0; px <= w; px += 2) {
+const x = xMin + (px / w) * (xMax - xMin);
+const ev = SC.tryEvaluate(ast, { x });
+const y = ev && ev.ok ? ev.value : NaN;
+if (typeof y !== 'number' || !isFinite(y)) {
+penDown = false;
+prevPy = null;
+continue;
+}
+const py = h - ((y - yMin) / (yMax - yMin)) * h;
+if (penDown && prevPy !== null && Math.abs(py - prevPy) > h * 0.65) {
+penDown = false;
+}
+if (!penDown) {
+ctx.moveTo(px, py);
+penDown = true;
+} else {
+ctx.lineTo(px, py);
+}
+prevPy = py;
+}
+ctx.stroke();
+SC.angleMode = prevMode;
+};
+const zoomBar = el('div', 'row row--between row--wrap',
+rangeChip,
+el('div', 'row',
+el('button', { type: 'button', className: 'btn btn--xs', text: isZh() ? '放大 +' : 'Zoom +', onClick: () => { xRange = Math.max(1.5, xRange * 0.65); yRange = Math.max(1, yRange * 0.65); drawGraph(); } }),
+el('button', { type: 'button', className: 'btn btn--xs', text: isZh() ? '缩小 −' : 'Zoom −', onClick: () => { xRange = Math.min(60, xRange * 1.5); yRange = Math.min(40, yRange * 1.5); drawGraph(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: isZh() ? '重置' : 'Reset', onClick: () => { xRange = 6; yRange = 4; drawGraph(); } })
+)
+);
+const presets = el('div', 'chips chips--scroll',
+...['sin(x)', 'x^2 - 2', '1/x', 'tan(x)', 'cos(x) * x'].map((fn) => el('button', {
+type: 'button',
+className: 'chip mono',
+text: fn,
+onClick: () => { fIn.value = fn; drawGraph(); }
+}))
+);
+fIn.addEventListener('input', drawGraph);
+if (typeof globalThis.ResizeObserver === 'function') {
+const ro = new globalThis.ResizeObserver(() => drawGraph());
+try { ro.observe(canvas); } catch (_) {}
+}
+if (typeof globalThis.requestAnimationFrame === 'function') {
+globalThis.requestAnimationFrame(() => setTimeout(drawGraph, 20));
+} else {
+setTimeout(drawGraph, 30);
+}
+return el('div', 'card card--pad stack',
+el('div', 'row', el('strong', { text: 'y =' }), fIn),
+presets,
+zoomBar,
+errEl,
+canvas
+);
+}
+function renderConvertersPane() {
+const SC = getSciCalc();
+const baseIn = el('input', { type: 'text', className: 'input mono', value: '255' });
+const baseSel = el('select', 'select', ...['DEC', 'HEX', 'BIN', 'OCT'].map((b) => el('option', { value: b, text: b })));
+const out = el('div', 'stack');
+const update = () => {
+clear(out);
+const val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
+if (val === null) {
+out.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+return;
+}
+for (const [k, b] of Object.entries(SC.BASES)) {
+out.appendChild(el('div', 'kv-row', el('strong', { text: k }), el('span', { className: 'mono', text: SC.toBase(val, b) })));
+}
+};
+baseIn.addEventListener('input', update);
+baseSel.addEventListener('change', update);
+update();
+const UNITS = {
+length: { label: isZh() ? '长度' : 'Length', units: { m: 1, km: 1000, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048, mi: 1609.344 } },
+mass: { label: isZh() ? '质量' : 'Mass', units: { kg: 1, g: 0.001, mg: 1e-6, lb: 0.45359237, oz: 0.0283495231 } },
+speed: { label: isZh() ? '速度' : 'Speed', units: { 'm/s': 1, 'km/h': 1 / 3.6, mph: 0.44704 } },
+temp: { label: isZh() ? '温度' : 'Temperature', units: { '°C': 1, '°F': 1, K: 1 } }
+};
+let cat = 'length';
+const catSel = el('select', 'select', ...Object.entries(UNITS).map(([k, v]) => el('option', { value: k, text: v.label })));
+const uValIn = el('input', { type: 'number', className: 'input mono', value: '1' });
+const uFromSel = el('select', 'select');
+const uOutEl = el('div', 'stack');
+const populateUnitOpts = () => {
+clear(uFromSel);
+for (const uKey of Object.keys(UNITS[cat].units)) {
+uFromSel.appendChild(el('option', { value: uKey, text: uKey }));
+}
+};
+const updateUnits = () => {
+clear(uOutEl);
+const v = Number(uValIn.value);
+if (!Number.isFinite(v)) {
+uOutEl.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+return;
+}
+const from = uFromSel.value;
+if (cat === 'temp') {
+const c = from === '°F' ? (v - 32) * (5 / 9) : (from === 'K' ? v - 273.15 : v);
+for (const [lbl, val] of [['°C', c], ['°F', c * (9 / 5) + 32], ['K', c + 273.15]]) {
+uOutEl.appendChild(el('div', 'kv-row', el('strong', { text: lbl }), el('span', { className: 'mono', text: Number(val.toFixed(4)).toString() })));
+}
+return;
+}
+const factors = UNITS[cat].units;
+const baseVal = v * (factors[from] || 1);
+for (const [k, factor] of Object.entries(factors)) {
+const converted = baseVal / factor;
+uOutEl.appendChild(el('div', 'kv-row', el('strong', { text: k }), el('span', { className: 'mono', text: Number(converted.toPrecision(6)).toString() })));
+}
+};
+catSel.addEventListener('change', () => { cat = catSel.value; populateUnitOpts(); updateUnits(); });
+uValIn.addEventListener('input', updateUnits);
+uFromSel.addEventListener('change', updateUnits);
+populateUnitOpts();
+updateUnits();
+return el('div', 'stack',
+el('div', 'card card--pad stack',
+el('strong', { text: isZh() ? '进制转换器' : 'Base-N Converter' }),
+el('div', 'row', baseIn, baseSel),
+out
+),
+el('div', 'card card--pad stack',
+el('strong', { text: isZh() ? '物理单位换算' : 'Unit Converter' }),
+el('div', 'row row--wrap', catSel, uValIn, uFromSel),
+uOutEl
+)
+);
+}
+function renderMathLabStudio() {
+const root = el('div', 'stack');
+const slot = el('div', 'stack');
+const draw = () => {
+clear(slot);
+if (mathTab === 'calc') slot.appendChild(renderCalcPane());
+else if (mathTab === 'solver') slot.appendChild(renderSolverPane());
+else if (mathTab === 'graph') slot.appendChild(renderGrapherPane());
+else slot.appendChild(renderConvertersPane());
+};
+const tabs = el('div', 'seg', ...[
+['calc', isZh() ? '科学计算器' : 'Calculator'],
+['solver', isZh() ? '方程求解' : 'Solver'],
+['graph', isZh() ? '函数绘图' : 'Grapher'],
+['conv', isZh() ? '进制换算' : 'Base-N']
+].map(([id, lbl]) => el('button', {
+type: 'button',
+className: `seg__btn${mathTab === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+mathTab = id;
+Array.from(tabs.children).forEach((b, i) => b.classList.toggle('is-active', ['calc', 'solver', 'graph', 'conv'][i] === id));
+draw();
+}
+})));
+root.appendChild(tabs);
+root.appendChild(slot);
+draw();
+return root;
+}
+Object.defineProperty(__exp, "renderMathLabStudio", { enumerable: true, get: () => renderMathLabStudio });
+});
+__def("features/study/recall-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+let recallTab = 'cards';
+let cardIdx = 0;
+let cardFlipped = false;
+function renderCardsPane() {
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+const draw = () => {
+clear(root);
+const today = u.today();
+const rawCards = store.all('flashcards').filter((c) => c && !c._del);
+const dueCards = rawCards.filter((c) => !c.nextReview || c.nextReview <= today);
+const cards = dueCards.concat(rawCards.filter((c) => c.nextReview && c.nextReview > today));
+const frontIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '正面问题…' : 'Front / Prompt…' });
+const backIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '背面答案…' : 'Back / Answer…' });
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--between',
+el('strong', { text: isZh() ? '闪卡队列' : 'Flashcard Queue' }),
+el('span', { className: 'chip chip--accent mono', text: isZh() ? `到期 ${dueCards.length} / 总 ${rawCards.length}` : `${dueCards.length} due / ${rawCards.length}` })
+),
+el('div', 'row row--wrap', frontIn, backIn, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!frontIn.value.trim() || !backIn.value.trim()) return;
+store.add('flashcards', { front: frontIn.value.trim(), back: backIn.value.trim(), nextReview: today, box: 1 });
+showToast(t('toast_saved'), 'ok');
+cardIdx = 0;
+cardFlipped = false;
+draw();
+}
+}))
+));
+if (!cards.length) {
+root.appendChild(el('div', 'card empty', el('span', { text: t('task_empty') })));
+return;
+}
+cardIdx = ((cardIdx % cards.length) + cards.length) % cards.length;
+const cur = cards[cardIdx];
+const isDue = !cur.nextReview || cur.nextReview <= today;
+root.appendChild(el('div', {
+className: 'card card--pad focus-hero',
+role: 'button',
+tabIndex: 0,
+onClick: () => { cardFlipped = !cardFlipped; draw(); }
+},
+el('div', 'row row--wrap',
+el('span', { className: `chip${isDue ? ' chip--accent' : ''}`, text: `${cardIdx + 1} / ${cards.length} · ${isDue ? (isZh() ? '今日到期' : 'Due') : cur.nextReview} · ${cardFlipped ? (isZh() ? '答案' : 'Answer') : (isZh() ? '点击翻面' : 'Tap to flip')}` }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('edit'),
+onClick: (e) => {
+e.stopPropagation();
+const ef = el('input', { type: 'text', className: 'input', value: cur.front || '' });
+const eb = el('input', { type: 'text', className: 'input', value: cur.back || '' });
+openDialog({
+title: t('edit'),
+size: 'sm',
+body: el('div', 'stack', ef, eb),
+actions: [
+{ label: t('cancel') },
+{
+label: t('save'),
+kind: 'primary',
+submit: true,
+onClick: () => {
+if (!ef.value.trim() || !eb.value.trim()) return false;
+store.patch('flashcards', cur.id, { front: ef.value.trim(), back: eb.value.trim() });
+showToast(t('toast_saved'), 'ok');
+draw();
+return true;
+}
+}
+]
+});
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--danger',
+text: t('delete'),
+onClick: (e) => {
+e.stopPropagation();
+store.remove('flashcards', cur.id);
+cardFlipped = false;
+showToast(t('toast_deleted'), 'ok');
+draw();
+}
+})
+),
+el('div', { className: 'hero-now__title', text: cardFlipped ? cur.back : cur.front }),
+el('div', 'row',
+el('button', { type: 'button', className: 'btn btn--xs', text: isZh() ? '再练 (+0d)' : 'Again', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: today }); cardFlipped = false; cardIdx++; draw(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: isZh() ? '掌握 (+3d)' : 'Good (+3d)', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: u.addDays(today, 3) }); cardFlipped = false; cardIdx = 0; draw(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--primary', text: isZh() ? '熟练 (+7d)' : 'Easy (+7d)', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: u.addDays(today, 7) }); cardFlipped = false; cardIdx = 0; draw(); } })
+)));
+};
+draw();
+return root;
+}
+function renderVocabPane() {
+const store = getStore();
+const root = el('div', 'stack');
+const draw = () => {
+clear(root);
+const wordIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '单词 / 术语' : 'Word / Term' });
+const defIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '释义' : 'Definition' });
+const list = store.all('vocab').filter((v) => v && !v._del);
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--wrap', wordIn, defIn, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!wordIn.value.trim()) return;
+store.add('vocab', { word: wordIn.value.trim(), meaning: defIn.value.trim(), known: false });
+draw();
+}
+})),
+...(list.length ? list.map((v) => el('div', 'kv-row',
+el('div', null, el('strong', { text: v.word }), el('div', { className: 'cmdk__meta', text: v.meaning })),
+el('div', 'row',
+el('button', { type: 'button', className: `btn btn--xs${v.known ? ' btn--primary' : ''}`, text: v.known ? '✓' : '?', onClick: () => { store.patch('vocab', v.id, { known: !v.known }); draw(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('vocab', v.id); draw(); } })
+)
+)) : [el('div', { className: 'cmdk__meta', text: t('task_empty') })])
+));
+};
+draw();
+return root;
+}
+function renderMistakesPane() {
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+const draw = () => {
+clear(root);
+const topicIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '错题知识点' : 'Topic' });
+const fixIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '正确解法 / 反思' : 'Correct fix' });
+const list = store.all('mistakes').filter((m) => m && !m._del);
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--wrap', topicIn, fixIn, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!topicIn.value.trim()) return;
+store.add('mistakes', { topic: topicIn.value.trim(), fix: fixIn.value.trim(), date: u.today(), reviewed: false });
+draw();
+}
+})),
+...(list.length ? list.map((m) => el('div', 'kv-row',
+el('div', null, el('strong', { text: m.topic }), el('div', { className: 'cmdk__meta', text: m.fix || '' })),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: `btn btn--xs${m.reviewed ? ' btn--primary' : ''}`,
+text: m.reviewed ? (isZh() ? '已复盘' : 'Reviewed') : (isZh() ? '标为已复盘' : 'Mark reviewed'),
+onClick: () => { store.patch('mistakes', m.id, { reviewed: !m.reviewed }); draw(); }
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('delete'),
+onClick: () => { store.remove('mistakes', m.id); draw(); }
+})
+)
+)) : [el('div', { className: 'cmdk__meta', text: t('task_empty') })])
+));
+};
+draw();
+return root;
+}
+function renderRecallStudio() {
+const root = el('div', 'stack');
+const slot = el('div', 'stack');
+const draw = () => {
+clear(slot);
+if (recallTab === 'cards') slot.appendChild(renderCardsPane());
+else if (recallTab === 'vocab') slot.appendChild(renderVocabPane());
+else slot.appendChild(renderMistakesPane());
+};
+const tabs = el('div', 'seg', ...[
+['cards', isZh() ? '闪卡' : 'Flashcards'],
+['vocab', isZh() ? '词汇本' : 'Vocabulary'],
+['mistakes', isZh() ? '错题本' : 'Mistake log']
+].map(([id, lbl]) => el('button', {
+type: 'button',
+className: `seg__btn${recallTab === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+recallTab = id;
+Array.from(tabs.children).forEach((b, i) => b.classList.toggle('is-active', ['cards', 'vocab', 'mistakes'][i] === id));
+draw();
+}
+})));
+root.appendChild(tabs);
+root.appendChild(slot);
+draw();
+return root;
+}
+Object.defineProperty(__exp, "renderRecallStudio", { enumerable: true, get: () => renderRecallStudio });
+});
+__def("features/study/writing-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { showToast } = __req("ui/toast.js");
+let writingTab = 'counter';
+let activeEssayId = '';
+function countWordsAndCjk(txt) {
+const s = String(txt || '');
+const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+const nonCjk = (s.replace(/[\u4e00-\u9fff]/g, ' ').trim().match(/[A-Za-z0-9'’-]+/g) || []).length;
+return { total: cjk + nonCjk, cjk };
+}
+function makeBlankOutline(u) {
+return {
+title: isZh() ? '新写作提纲' : 'New Essay Outline',
+thesis: '',
+words: 800,
+paragraphs: [
+{ name: 'Introduction', target: 120, text: '' },
+{ name: 'Body 1', target: 280, text: '' },
+{ name: 'Body 2', target: 280, text: '' },
+{ name: 'Conclusion', target: 120, text: '' }
+],
+date: u.today()
+};
+}
+function renderCounterPane() {
+const area = el('textarea', {
+className: 'textarea',
+placeholder: isZh() ? '粘贴英文或中文草稿，实时统计字数与阅读时间…' : 'Paste English or Chinese draft for live word, CJK, and reading stats…'
+});
+area.rows = 8;
+const statsEl = el('div', 'stat-row');
+const update = () => {
+clear(statsEl);
+const txt = area.value;
+const { total, cjk } = countWordsAndCjk(txt);
+const mins = Math.max(1, Math.ceil(total / 200));
+statsEl.appendChild(el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '总词/字数' : 'Words + CJK' }), el('div', { className: 'stat-tile__val', text: String(total) })));
+statsEl.appendChild(el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '汉字数' : 'CJK Chars' }), el('div', { className: 'stat-tile__val', text: String(cjk) })));
+statsEl.appendChild(el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '字符(含空格)' : 'Total Chars' }), el('div', { className: 'stat-tile__val', text: String(txt.length) })));
+statsEl.appendChild(el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '预计阅读' : 'Read Time' }), el('div', { className: 'stat-tile__val', text: total ? `${mins}m` : '0m' })));
+};
+area.addEventListener('input', update);
+update();
+return el('div', 'card card--pad stack', statsEl, area);
+}
+function renderOutlinePane() {
+const store = getStore();
+const u = getU();
+const root = el('div', 'card card--pad stack');
+const draw = () => {
+clear(root);
+const essays = store.all('essays').filter((e) => e && !e._del);
+let active = essays.find((e) => e.id === activeEssayId) || essays[0] || null;
+if (active) activeEssayId = active.id;
+let draft = active ? null : makeBlankOutline(u);
+const curObj = active || draft;
+const essaySel = el('select', { className: 'select', 'aria-label': isZh() ? '选择提纲' : 'Select outline' },
+...(essays.length
+? essays.map((e) => el('option', { value: e.id, text: e.title || (isZh() ? '未命名提纲' : 'Untitled Outline') }))
+: [el('option', { value: '', text: isZh() ? '（未保存草稿 — 编辑后自动保存）' : '(New draft — edits save automatically)' })])
+);
+essaySel.value = active ? active.id : '';
+essaySel.addEventListener('change', () => {
+activeEssayId = essaySel.value;
+draw();
+});
+const headerBar = el('div', 'row row--wrap row--between',
+essaySel,
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+text: `+ ${isZh() ? '新建提纲' : 'New Outline'}`,
+onClick: () => {
+const created = store.add('essays', makeBlankOutline(u));
+activeEssayId = created.id;
+showToast(t('toast_saved'), 'ok');
+draw();
+}
+}),
+active ? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--danger',
+text: t('delete'),
+onClick: () => {
+store.remove('essays', active.id);
+activeEssayId = '';
+showToast(t('toast_deleted'), 'ok');
+draw();
+}
+}) : null
+)
+);
+const totalChip = el('span', { className: 'chip chip--accent mono', text: '0w' });
+const titleIn = el('input', { type: 'text', className: 'input', value: curObj.title || '', placeholder: isZh() ? '提纲标题' : 'Outline title…' });
+const thesisIn = el('input', { type: 'text', className: 'input', value: curObj.thesis || '', placeholder: isZh() ? '中心论点 (Thesis)' : 'Thesis statement…' });
+const ensurePersisted = () => {
+if (active) return active;
+active = store.add('essays', draft);
+activeEssayId = active.id;
+draft = null;
+return active;
+};
+let saveTimer = null;
+const scheduleSave = () => {
+if (saveTimer) clearTimeout(saveTimer);
+saveTimer = setTimeout(() => {
+const rec = ensurePersisted();
+store.patch('essays', rec.id, {
+title: titleIn.value.trim() || (isZh() ? '新写作提纲' : 'Untitled Outline'),
+thesis: thesisIn.value,
+paragraphs: rec.paragraphs
+});
+}, 350);
+};
+const refreshTotalCount = () => {
+const target = active || curObj;
+const sum = (target.paragraphs || []).reduce((acc, p) => acc + countWordsAndCjk(p.text).total, 0);
+totalChip.textContent = `${sum}w`;
+};
+titleIn.addEventListener('input', () => { curObj.title = titleIn.value; scheduleSave(); });
+thesisIn.addEventListener('input', () => { curObj.thesis = thesisIn.value; scheduleSave(); });
+const parasEl = el('div', 'stack', ...(curObj.paragraphs || []).map((p, idx) => {
+const cntLbl = el('span', { className: 'mono cmdk__meta', text: `${countWordsAndCjk(p.text).total} / ${p.target}w` });
+const pArea = el('textarea', { className: 'textarea', value: p.text || '', placeholder: p.name });
+pArea.rows = 3;
+pArea.addEventListener('input', () => {
+const target = ensurePersisted();
+const next = (target.paragraphs || curObj.paragraphs || []).map((x, j) => (j === idx ? { ...x, text: pArea.value } : x));
+target.paragraphs = next;
+cntLbl.textContent = `${countWordsAndCjk(pArea.value).total} / ${p.target}w`;
+refreshTotalCount();
+scheduleSave();
+});
+return el('div', 'field',
+el('div', 'row row--between', el('span', { className: 'field__label', text: p.name }), cntLbl),
+pArea
+);
+}));
+refreshTotalCount();
+root.appendChild(headerBar);
+root.appendChild(el('div', 'row row--between', titleIn, totalChip));
+root.appendChild(thesisIn);
+root.appendChild(parasEl);
+};
+draw();
+return root;
+}
+function renderCitePane() {
+const authorIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '作者（如：Smith, John）' : 'Author (e.g. Smith, John)' });
+const titleIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '文章或书名' : 'Title' });
+const pubIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '期刊/出版社' : 'Journal / Publisher' });
+const yearIn = el('input', { type: 'text', className: 'input', placeholder: '2026' });
+const styleSel = el('select', 'select',
+el('option', { value: 'apa', text: 'APA 7' }),
+el('option', { value: 'mla', text: 'MLA 9' })
+);
+const out = el('div', { className: 'card card--pad mono', style: { fontSize: '12.5px' }, text: '' });
+const buildCite = () => {
+const a = authorIn.value.trim() || 'Author.';
+const ti = titleIn.value.trim() || 'Title';
+const pub = pubIn.value.trim() || 'Publisher';
+const y = yearIn.value.trim() || '2026';
+out.textContent = styleSel.value === 'apa'
+? `${a} (${y}). ${ti}. ${pub}.`
+: `${a} "${ti}." ${pub}, ${y}.`;
+};
+[authorIn, titleIn, pubIn, yearIn, styleSel].forEach((x) => x.addEventListener('input', buildCite));
+buildCite();
+return el('div', 'card card--pad stack',
+el('div', 'formgrid', authorIn, titleIn, pubIn, yearIn, styleSel),
+out,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: isZh() ? '复制引用' : 'Copy Citation',
+onClick: () => navigator.clipboard?.writeText(out.textContent).then(() => showToast(t('toast_saved'), 'ok'))
+})
+);
+}
+function renderWritingStudio() {
+const root = el('div', 'stack');
+const slot = el('div', 'stack');
+const draw = () => {
+clear(slot);
+if (writingTab === 'counter') slot.appendChild(renderCounterPane());
+else if (writingTab === 'outline') slot.appendChild(renderOutlinePane());
+else slot.appendChild(renderCitePane());
+};
+const tabs = el('div', 'seg', ...[
+['counter', isZh() ? '字数统计' : 'Word & CJK Counter'],
+['outline', isZh() ? '论文大纲' : 'Essay Outliner'],
+['cite', isZh() ? '引用生成' : 'Citation Maker']
+].map(([id, lbl]) => el('button', {
+type: 'button',
+className: `seg__btn${writingTab === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+writingTab = id;
+Array.from(tabs.children).forEach((b, i) => b.classList.toggle('is-active', ['counter', 'outline', 'cite'][i] === id));
+draw();
+}
+})));
+root.appendChild(tabs);
+root.appendChild(slot);
+draw();
+return root;
+}
+Object.defineProperty(__exp, "renderWritingStudio", { enumerable: true, get: () => renderWritingStudio });
+});
+__def("features/study/utilities-studio.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getSync, getU } = __req("core/env.js");
+const { openSubjectsManager } = __req("features/settings/settings-view.js");
+const { showToast } = __req("ui/toast.js");
+function accordionModule(title, defaultOpen, buildContent) {
+let open = Boolean(defaultOpen);
+const ind = el('span', { className: 'modrow__ind mono', 'aria-hidden': 'true', text: open ? '-' : '+' });
+const body = el('div', 'modrow__body');
+body.style.display = open ? 'flex' : 'none';
+if (open) body.appendChild(buildContent());
+const headerBtn = el('button', {
+type: 'button',
+className: 'modrow__head',
+'aria-expanded': open ? 'true' : 'false',
+onClick: () => {
+open = !open;
+headerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+headerBtn.parentElement?.classList.toggle('is-open', open);
+ind.textContent = open ? '-' : '+';
+body.style.display = open ? 'flex' : 'none';
+if (open && !body.hasChildNodes()) body.appendChild(buildContent());
+}
+}, el('strong', { text: title }), ind);
+return el('div', { className: `card modrow${open ? ' is-open' : ''}` }, headerBtn, body);
+}
+function renderUtilitiesStudio(initialSub = '') {
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+root.appendChild(accordionModule(isZh() ? '重要日倒计时' : 'Countdowns', initialSub === 'countdown' || !initialSub, () => {
+const box = el('div', 'stack');
+const draw = () => {
+clear(box);
+const tIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '例如：AP 微积分考试' : 'e.g. Final Exam' });
+const dIn = el('input', { type: 'date', className: 'input', value: u.addDays(u.today(), 14) });
+const list = store.all('countdowns').filter((c) => c && !c._del);
+box.appendChild(el('div', 'row row--wrap', tIn, dIn, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!tIn.value.trim() || !dIn.value) return;
+store.add('countdowns', { title: tIn.value.trim(), date: dIn.value });
+showToast(t('toast_saved'), 'ok');
+draw();
+}
+})));
+for (const c of list) {
+const diff = u.diffDays(u.today(), c.date);
+box.appendChild(el('div', 'kv-row',
+el('strong', { text: c.title }),
+el('div', 'row',
+el('span', { className: 'chip chip--accent mono', text: diff >= 0 ? `${diff}d` : `${-diff}d ago` }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('countdowns', c.id); draw(); } })
+)
+));
+}
+};
+draw();
+return box;
+}));
+root.appendChild(accordionModule(isZh() ? '阅读记录' : 'Reading Log', initialSub === 'reading', () => {
+const box = el('div', 'stack');
+const draw = () => {
+clear(box);
+const bIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '书名…' : 'Book title…' });
+const totIn = el('input', { type: 'number', className: 'input', value: '240' });
+totIn.style.maxWidth = '90px';
+box.appendChild(el('div', 'row', bIn, totIn, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+if (!bIn.value.trim()) return;
+store.add('reading', { title: bIn.value.trim(), current: 0, total: Math.max(1, Number(totIn.value) || 200) });
+draw();
+}
+})));
+for (const bk of store.all('reading').filter((b) => b && !b._del)) {
+const curPgIn = el('input', { type: 'number', className: 'input mono', min: 0, max: bk.total || 9999, value: String(bk.current || 0), 'aria-label': bk.title });
+curPgIn.style.maxWidth = '78px';
+curPgIn.addEventListener('change', () => {
+const clamped = Math.max(0, Math.min(bk.total || 9999, Number(curPgIn.value) || 0));
+store.patch('reading', bk.id, { current: clamped });
+draw();
+});
+box.appendChild(el('div', 'kv-row',
+el('span', { text: `${bk.title} (${bk.current || 0}/${bk.total})` }),
+el('div', 'row',
+curPgIn,
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: '+10p', onClick: () => { store.patch('reading', bk.id, { current: Math.min(bk.total, (bk.current || 0) + 10) }); draw(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('reading', bk.id); draw(); } })
+)
+));
+}
+};
+draw();
+return box;
+}));
+root.appendChild(accordionModule(isZh() ? '考勤与出勤记录' : 'Attendance Log', initialSub === 'attendance', () => {
+const box = el('div', 'stack');
+const draw = () => {
+clear(box);
+const subjects = store.activeSubjects();
+const subjSel = el('select', 'select',
+el('option', { value: '', text: t('unfiled') }),
+...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+const dateIn = el('input', { type: 'date', className: 'input', value: u.today() });
+const statusSel = el('select', 'select',
+el('option', { value: 'present', text: isZh() ? '出勤' : 'Present' }),
+el('option', { value: 'late', text: isZh() ? '迟到' : 'Late' }),
+el('option', { value: 'absent', text: isZh() ? '缺勤' : 'Absent' })
+);
+const rows = store.all('attendance').filter((a) => a && !a._del);
+const counts = { present: 0, late: 0, absent: 0 };
+rows.forEach((r) => { if (counts[r.status] !== undefined) counts[r.status]++; });
+box.appendChild(el('div', 'stat-row',
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '出勤' : 'Present' }), el('div', { className: 'stat-tile__val', text: String(counts.present) })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '迟到' : 'Late' }), el('div', { className: 'stat-tile__val', text: String(counts.late) })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '缺勤' : 'Absent' }), el('div', { className: 'stat-tile__val', text: String(counts.absent) }))
+));
+box.appendChild(el('div', 'row row--wrap', dateIn, subjSel, statusSel, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+store.add('attendance', { date: dateIn.value || u.today(), subjectId: subjSel.value || '', status: statusSel.value || 'present' });
+showToast(t('toast_saved'), 'ok');
+draw();
+}
+})));
+for (const a of rows.slice().reverse().slice(0, 20)) {
+box.appendChild(el('div', 'kv-row',
+el('span', { text: `${a.date || ''} · ${store.subjectName(a.subjectId) || t('unfiled')} (${a.status})` }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('attendance', a.id); draw(); } })
+));
+}
+};
+draw();
+return box;
+}));
+root.appendChild(accordionModule(isZh() ? '同房间文件快传' : 'File Transfer', initialSub === 'transfer', () => {
+const box = el('div', 'stack');
+const draw = async () => {
+clear(box);
+const sync = getSync();
+const code = sync?.state?.()?.code || '';
+if (!code) {
+box.appendChild(el('div', { className: 'cmdk__meta', text: isZh() ? '请先在“设置 → 同步与备份”生成或连接同步房间码，即可与同房间设备互传文件。' : 'Connect or generate a sync room code in Settings → Sync & Backup to transfer files across paired devices.' }));
+return;
+}
+const fileInp = el('input', { type: 'file', className: 'sr-only' });
+const listSlot = el('div', 'stack');
+const loadFiles = async () => {
+clear(listSlot);
+try {
+const res = await fetch(`/api/files/list?code=${encodeURIComponent(code)}`);
+const j = await res.json();
+if (!j?.ok || !Array.isArray(j.files)) throw new Error('load failed');
+if (!j.files.length) {
+listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+return;
+}
+for (const f of j.files) {
+listSlot.appendChild(el('div', 'kv-row',
+el('span', { className: 'truncate', text: `${f.name} (${Math.max(1, Math.round((f.size || 0) / 1024))} KB)` }),
+el('div', 'row',
+el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(code)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('delete'),
+onClick: async () => {
+await fetch('/api/files/delete', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ code, id: f.id })
+});
+loadFiles();
+}
+})
+)
+));
+}
+} catch (_) {
+listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('toast_error') }));
+}
+};
+fileInp.addEventListener('change', async () => {
+const f = fileInp.files?.[0];
+if (!f) return;
+try {
+const res = await fetch(`/api/files/upload?code=${encodeURIComponent(code)}&name=${encodeURIComponent(f.name)}&type=${encodeURIComponent(f.type || 'application/octet-stream')}`, {
+method: 'POST',
+body: f
+});
+const j = await res.json();
+if (!j?.ok) throw new Error(j?.error || 'upload failed');
+showToast(t('toast_saved'), 'ok');
+loadFiles();
+} catch (err) {
+showToast(err?.message || t('toast_error'), 'error');
+}
+});
+box.appendChild(el('div', 'row row--between',
+el('span', { className: 'chip mono', text: code }),
+fileInp,
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '上传文件' : 'Upload file', onClick: () => fileInp.click() })
+));
+box.appendChild(listSlot);
+if (typeof globalThis.fetch === 'function') loadFiles();
+};
+draw();
+return box;
+}));
+root.appendChild(accordionModule(isZh() ? '高频数理公式速查' : 'Formula Quick Reference', initialSub === 'formulas' || !initialSub, () => {
+const m = (...parts) => el('span', 'math-expr', ...parts);
+const frac = (num, den) => el('span', 'math-frac',
+el('span', 'math-frac__num', ...(Array.isArray(num) ? num : [num])),
+el('span', 'math-frac__den', ...(Array.isArray(den) ? den : [den]))
+);
+const sqrt = (body) => el('span', 'math-sqrt', '√', el('span', 'math-sqrt__body', ...(Array.isArray(body) ? body : [body])));
+const sup = (s) => el('sup', { text: String(s) });
+const sub = (s) => el('sub', { text: String(s) });
+const FORMULAS = [
+{ cat: 'alg', en: 'Algebra', zh: '代数', nameEn: 'Quadratic Formula', nameZh: '求根公式', expr: () => m('x =', frac(['−b ± ', sqrt(['b', sup(2), ' − 4ac'])], '2a')) },
+{ cat: 'alg', en: 'Algebra', zh: '代数', nameEn: 'Discriminant', nameZh: '判别式', expr: () => m('Δ = b', sup(2), ' − 4ac') },
+{ cat: 'alg', en: 'Algebra', zh: '代数', nameEn: 'AP Sum', nameZh: '等差数列前 n 项和', expr: () => m('S', sub('n'), ' =', frac('n', '2'), '(2a', sub('1'), ' + (n − 1)d)') },
+{ cat: 'alg', en: 'Algebra', zh: '代数', nameEn: 'GP Sum', nameZh: '等比数列前 n 项和', expr: () => m('S', sub('n'), ' = a', frac(['1 − r', sup('n')], '1 − r')) },
+{ cat: 'geo', en: 'Geometry', zh: '几何', nameEn: 'Sphere Volume', nameZh: '球体积', expr: () => m('V =', frac('4', '3'), 'πr', sup(3)) },
+{ cat: 'geo', en: 'Geometry', zh: '几何', nameEn: 'Cone Volume', nameZh: '圆锥体积', expr: () => m('V =', frac('1', '3'), 'πr', sup(2), 'h') },
+{ cat: 'geo', en: 'Geometry', zh: '几何', nameEn: 'Law of Cosines', nameZh: '余弦定理', expr: () => m('c', sup(2), ' = a', sup(2), ' + b', sup(2), ' − 2ab cos C') },
+{ cat: 'geo', en: 'Geometry', zh: '几何', nameEn: 'Law of Sines', nameZh: '正弦定理', expr: () => m(frac('a', 'sin A'), '=', frac('b', 'sin B'), '=', frac('c', 'sin C')) },
+{ cat: 'phy', en: 'Physics', zh: '物理', nameEn: 'Kinematics', nameZh: '匀变速位移', expr: () => m('Δx = v', sub(0), 't +', frac('1', '2'), 'at', sup(2)) },
+{ cat: 'phy', en: 'Physics', zh: '物理', nameEn: 'Kinetic Energy', nameZh: '动能定理', expr: () => m('E', sub('k'), ' =', frac('1', '2'), 'mv', sup(2)) },
+{ cat: 'phy', en: 'Physics', zh: '物理', nameEn: 'Centripetal Force', nameZh: '向心力', expr: () => m('F', sub('c'), ' =', frac(['mv', sup(2)], 'r')) },
+{ cat: 'phy', en: 'Physics', zh: '物理', nameEn: 'Ohm & Power', nameZh: '欧姆与电功率', expr: () => m('V = IR ,  P = VI = I', sup(2), 'R') },
+{ cat: 'chem', en: 'Chemistry', zh: '化学', nameEn: 'Ideal Gas Law', nameZh: '理想气体状态方程', expr: () => m('PV = nRT  (R = 8.314 J/mol·K)') },
+{ cat: 'chem', en: 'Chemistry', zh: '化学', nameEn: 'Molarity', nameZh: '物质的量浓度', expr: () => m('c =', frac('n', 'V'), ' ,  n =', frac('m', 'M')) },
+{ cat: 'stat', en: 'Statistics', zh: '统计', nameEn: 'Standard Deviation', nameZh: '标准差', expr: () => m('σ =', sqrt(frac(['Σ(x', sub('i'), ' − μ)', sup(2)], 'N'))) },
+{ cat: 'stat', en: 'Statistics', zh: '统计', nameEn: 'z-score', nameZh: '标准分数 z', expr: () => m('z =', frac('x − μ', 'σ')) },
+{ cat: 'alg', en: 'Calculus', zh: '微积分', nameEn: 'Integration by Parts', nameZh: '分部积分', expr: () => m('∫ u dv = uv − ∫ v du') }
+];
+let activeCat = 'all';
+let q = '';
+const box = el('div', 'stack');
+const searchIn = el('input', { type: 'search', className: 'input', placeholder: isZh() ? '搜索公式名称或符号…' : 'Search formula name or symbol…' });
+const chipsEl = el('div', 'chips chips--scroll');
+const listEl = el('div', 'stack');
+const CATS = [
+['all', isZh() ? '全部' : 'All'],
+['alg', isZh() ? '代数与微积分' : 'Algebra & Calc'],
+['geo', isZh() ? '几何三角' : 'Geometry'],
+['phy', isZh() ? '物理' : 'Physics'],
+['chem', isZh() ? '化学' : 'Chemistry'],
+['stat', isZh() ? '统计' : 'Statistics']
+];
+const draw = () => {
+clear(chipsEl);
+for (const [id, lbl] of CATS) {
+chipsEl.appendChild(el('button', {
+type: 'button',
+className: `chip${activeCat === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => { activeCat = id; draw(); }
+}));
+}
+clear(listEl);
+const term = q.trim().toLowerCase();
+const filtered = FORMULAS.filter((f) => {
+if (activeCat !== 'all' && f.cat !== activeCat) return false;
+if (!term) return true;
+return `${f.nameEn} ${f.nameZh} ${f.en} ${f.zh}`.toLowerCase().includes(term);
+});
+if (!filtered.length) {
+listEl.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') }));
+return;
+}
+for (const f of filtered) {
+listEl.appendChild(el('div', 'formula-row',
+el('div', null,
+el('div', { className: 'formula-row__label', text: isZh() ? f.nameZh : f.nameEn }),
+el('span', { className: 'cmdk__meta', text: isZh() ? f.zh : f.en })
+),
+f.expr()
+));
+}
+};
+searchIn.addEventListener('input', () => { q = searchIn.value; draw(); });
+draw();
+box.appendChild(searchIn);
+box.appendChild(chipsEl);
+box.appendChild(listEl);
+return box;
+}));
+root.appendChild(accordionModule(isZh() ? '元素周期表速查' : 'Periodic Table', initialSub === 'elements', () => {
+const ELEMENTS_RAW = '1,H,Hydrogen,1.008,nonmetal;2,He,Helium,4.0026,noble;3,Li,Lithium,6.94,alkali;4,Be,Beryllium,9.0122,alkaline;5,B,Boron,10.81,metalloid;6,C,Carbon,12.011,nonmetal;7,N,Nitrogen,14.007,nonmetal;8,O,Oxygen,15.999,nonmetal;9,F,Fluorine,18.998,halogen;10,Ne,Neon,20.180,noble;11,Na,Sodium,22.990,alkali;12,Mg,Magnesium,24.305,alkaline;13,Al,Aluminium,26.982,post;14,Si,Silicon,28.085,metalloid;15,P,Phosphorus,30.974,nonmetal;16,S,Sulfur,32.06,nonmetal;17,Cl,Chlorine,35.45,halogen;18,Ar,Argon,39.948,noble;19,K,Potassium,39.098,alkali;20,Ca,Calcium,40.078,alkaline;21,Sc,Scandium,44.956,transition;22,Ti,Titanium,47.867,transition;23,V,Vanadium,50.942,transition;24,Cr,Chromium,51.996,transition;25,Mn,Manganese,54.938,transition;26,Fe,Iron,55.845,transition;27,Co,Cobalt,58.933,transition;28,Ni,Nickel,58.693,transition;29,Cu,Copper,63.546,transition;30,Zn,Zinc,65.38,transition;31,Ga,Gallium,69.723,post;32,Ge,Germanium,72.630,metalloid;33,As,Arsenic,74.922,metalloid;34,Se,Selenium,78.971,nonmetal;35,Br,Bromine,79.904,halogen;36,Kr,Krypton,83.798,noble;37,Rb,Rubidium,85.468,alkali;38,Sr,Strontium,87.62,alkaline;39,Y,Yttrium,88.906,transition;40,Zr,Zirconium,91.224,transition;41,Nb,Niobium,92.906,transition;42,Mo,Molybdenum,95.95,transition;43,Tc,Technetium,98,transition;44,Ru,Ruthenium,101.07,transition;45,Rh,Rhodium,102.91,transition;46,Pd,Palladium,106.42,transition;47,Ag,Silver,107.87,transition;48,Cd,Cadmium,112.41,transition;49,In,Indium,114.82,post;50,Sn,Tin,118.71,post;51,Sb,Antimony,121.76,metalloid;52,Te,Tellurium,127.60,metalloid;53,I,Iodine,126.90,halogen;54,Xe,Xenon,131.29,noble;55,Cs,Caesium,132.91,alkali;56,Ba,Barium,137.33,alkaline;57,La,Lanthanum,138.91,lanthanide;58,Ce,Cerium,140.12,lanthanide;59,Pr,Praseodymium,140.91,lanthanide;60,Nd,Neodymium,144.24,lanthanide;61,Pm,Promethium,145,lanthanide;62,Sm,Samarium,150.36,lanthanide;63,Eu,Europium,151.96,lanthanide;64,Gd,Gadolinium,157.25,lanthanide;65,Tb,Terbium,158.93,lanthanide;66,Dy,Dysprosium,162.50,lanthanide;67,Ho,Holmium,164.93,lanthanide;68,Er,Erbium,167.26,lanthanide;69,Tm,Thulium,168.93,lanthanide;70,Yb,Ytterbium,173.05,lanthanide;71,Lu,Lutetium,174.97,lanthanide;72,Hf,Hafnium,178.49,transition;73,Ta,Tantalum,180.95,transition;74,W,Tungsten,183.84,transition;75,Re,Rhenium,186.21,transition;76,Os,Osmium,190.23,transition;77,Ir,Iridium,192.22,transition;78,Pt,Platinum,195.08,transition;79,Au,Gold,196.97,transition;80,Hg,Mercury,200.59,transition;81,Tl,Thallium,204.38,post;82,Pb,Lead,207.2,post;83,Bi,Bismuth,208.98,post;84,Po,Polonium,209,post;85,At,Astatine,210,halogen;86,Rn,Radon,222,noble;87,Fr,Francium,223,alkali;88,Ra,Radium,226,alkaline;89,Ac,Actinium,227,actinide;90,Th,Thorium,232.04,actinide;91,Pa,Protactinium,231.04,actinide;92,U,Uranium,238.03,actinide;93,Np,Neptunium,237,actinide;94,Pu,Plutonium,244,actinide;95,Am,Americium,243,actinide;96,Cm,Curium,247,actinide;97,Bk,Berkelium,247,actinide;98,Cf,Californium,251,actinide;99,Es,Einsteinium,252,actinide;100,Fm,Fermium,257,actinide;101,Md,Mendelevium,258,actinide;102,No,Nobelium,259,actinide;103,Lr,Lawrencium,266,actinide;104,Rf,Rutherfordium,267,transition;105,Db,Dubnium,268,transition;106,Sg,Seaborgium,269,transition;107,Bh,Bohrium,270,transition;108,Hs,Hassium,269,transition;109,Mt,Meitnerium,278,transition;110,Ds,Darmstadtium,281,transition;111,Rg,Roentgenium,282,transition;112,Cn,Copernicium,285,transition;113,Nh,Nihonium,286,post;114,Fl,Flerovium,289,post;115,Mc,Moscovium,290,post;116,Lv,Livermorium,293,post;117,Ts,Tennessine,294,halogen;118,Og,Oganesson,294,noble';
+const elems = ELEMENTS_RAW.split(';').map((r) => {
+const [z, sym, name, mass, cat] = r.split(',');
+return { z, sym, name, mass, cat };
+});
+const box = el('div', 'stack');
+const searchIn = el('input', { type: 'search', className: 'input', placeholder: isZh() ? '搜索元素符号、名称或原子序数 (如 Au, 79)…' : 'Search symbol, name, or Z (e.g. Au, 79)…' });
+const grid = el('div', 'elem-grid');
+const draw = () => {
+clear(grid);
+const q = searchIn.value.trim().toLowerCase();
+const shown = elems.filter((e) => !q || e.sym.toLowerCase() === q || e.sym.toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || e.z === q).slice(0, q ? 40 : 18);
+if (!shown.length) {
+grid.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') }));
+return;
+}
+for (const e of shown) {
+grid.appendChild(el('div', 'elem-tile',
+el('div', 'row row--between',
+el('span', { className: 'mono cmdk__meta', text: e.z }),
+el('span', { className: 'cmdk__meta', text: e.cat })
+),
+el('strong', { style: { fontSize: '18px' }, text: e.sym }),
+el('span', { className: 'cmdk__meta truncate', text: `${e.name} · ${e.mass}` })
+));
+}
+};
+searchIn.addEventListener('input', draw);
+draw();
+box.appendChild(searchIn);
+box.appendChild(grid);
+return box;
+}));
+root.appendChild(el('div', 'card card--pad row row--between',
+el('strong', { text: t('set_subjects') }),
+el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('edit'), onClick: () => openSubjectsManager() })
+));
+return root;
+}
+Object.defineProperty(__exp, "renderUtilitiesStudio", { enumerable: true, get: () => renderUtilitiesStudio });
+});
+__def("features/study/study-hub.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { t } = __req("core/i18n.js");
+const { renderFocusStudio } = __req("features/study/focus-studio.js");
+const { renderRecordsStudio } = __req("features/study/records-studio.js");
+const { renderMathLabStudio } = __req("features/study/math-studio.js");
+const { renderRecallStudio } = __req("features/study/recall-studio.js");
+const { renderWritingStudio } = __req("features/study/writing-studio.js");
+const { renderUtilitiesStudio } = __req("features/study/utilities-studio.js");
+const STUDIOS = [
+{ id: 'records', icon: 'chart', titleKey: 'studio_records', descKey: 'studio_records_desc' },
+{ id: 'focus', icon: 'clock', titleKey: 'studio_focus', descKey: 'studio_focus_desc' },
+{ id: 'math', icon: 'calc', titleKey: 'studio_math', descKey: 'studio_math_desc' },
+{ id: 'recall', icon: 'cards', titleKey: 'studio_recall', descKey: 'studio_recall_desc' },
+{ id: 'writing', icon: 'pen', titleKey: 'studio_writing', descKey: 'studio_writing_desc' },
+{ id: 'utilities', icon: 'grid', titleKey: 'studio_utils', descKey: 'studio_utils_desc' }
+];
+function renderStudyFeature(ctx) {
+const parts = String(ctx.sub || '').split(':');
+const studioId = parts[0];
+const utilSub = parts[1] || '';
+if (studioId) {
+const backBar = el('div', 'row row--between',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost',
+text: t('back_to_study'),
+onClick: () => ctx.navigate('study', '')
+})
+);
+let panel;
+if (studioId === 'focus') panel = renderFocusStudio(ctx);
+else if (studioId === 'records') panel = renderRecordsStudio();
+else if (studioId === 'math') panel = renderMathLabStudio();
+else if (studioId === 'recall') panel = renderRecallStudio();
+else if (studioId === 'writing') panel = renderWritingStudio();
+else if (studioId === 'utilities') panel = renderUtilitiesStudio(utilSub);
+else return renderStudyFeature({ ...ctx, sub: '' });
+return el('div', 'stack', backBar, panel);
+}
+return el('div', 'stack',
+el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }),
+el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
+type: 'button',
+className: 'studio-card',
+'data-studio': st.id,
+onClick: () => ctx.navigate('study', st.id)
+},
+el('div', 'row', icon(st.icon, 20), el('strong', { text: t(st.titleKey) })),
+el('span', { className: 'cmdk__meta', text: t(st.descKey) }))))
+);
+}
+Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
+});
+__def("ui/study-valley.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { getFocusState } = __req("ui/focus-dock.js");
+const { recordPoke, requestSensoryReward } = __req("ui/reward-pacing.js");
+const { playUiTick } = __req("core/audio.js");
+const { VALLEY_SEASONS, computeValleyState, formatValleyStatus, getActiveValleySeason, getValleyPref, getValleySeasonPref, setValleyPref: setValleyPrefBase, setValleySeasonOverride: setValleySeasonOverrideBase } = __req("core/valley-state.js");
+
+const VW = 240;
+const VH = 52;
+const FLOOR_Y = 44;
+const TICK_MS = 125;
+const EMOTE_MATRICES = {
+bang: ['...R...', '...R...', '...R...', '...R...', '.......', '...R...', '.......'],
+question: ['..YYY..', '.Y...Y.', '....Y..', '...Y...', '...Y...', '.......', '...Y...'],
+sweat: ['...C...', '..CCC..', '.CWCCC.', '.CCCCC.', '.CCCCC.', '..CCC..', '.......'],
+heart: ['.RR.RR.', 'RRRRRRR', 'RRRRRRR', '.RRRRR.', '..RRR..', '...R...', '.......'],
+music: ['...MMM.', '...M.M.', '...M.M.', '.MMM.M.', 'MM..MM.', 'MM..MM.', '.......'],
+zzz: ['.CCCC..', '....C..', '...C...', '..CCCC.', '.......', '.BBB...', '..B.BB.'],
+anger: ['R..R..R', '.R.R.R.', 'R.....R', '.R...R.', 'R..R..R', '..R.R..', '.......'],
+clock: ['..KKK..', '.KWWWK.', 'KWWKWWK', 'KWWKKWK', 'KWWWWWK', '.KWWWK.', '..KKK..'],
+bulb: ['..YYY..', '.YWWWY.', '.YYYYY.', '..YYY..', '..SSS..', '..SSS..', '.......'],
+sparkle: ['...Y...', '...Y...', '.Y.W.Y.', 'YYWWWYY', '.Y.W.Y.', '...Y...', '...Y...'],
+shiver: ['..C.C..', '.CCCCC.', 'CCWWCCC', '..CCC..', '.C...C.', 'C.....C', '.......'],
+water: ['...C...', '..CWC..', '.CCWCC.', '.CCCCC.', '.CCCCC.', '..CCC..', '.......']
+};
+const EMOTE_COLORS = {
+R: '#e12d39',
+Y: '#ffd166',
+C: '#38bdf8',
+W: '#ffffff',
+M: '#63e2a5',
+B: '#60a5fa',
+K: '#18141c',
+S: '#94a3b8'
+};
+const MICRO_FONT = {
+H: [0b101, 0b101, 0b111, 0b101, 0b101],
+E: [0b111, 0b100, 0b110, 0b100, 0b111],
+Y: [0b101, 0b101, 0b010, 0b010, 0b010],
+B: [0b110, 0b101, 0b110, 0b101, 0b110],
+U: [0b101, 0b101, 0b101, 0b101, 0b111],
+S: [0b111, 0b100, 0b111, 0b001, 0b111],
+R: [0b110, 0b101, 0b110, 0b101, 0b101],
+N: [0b111, 0b101, 0b101, 0b101, 0b101],
+'!': [0b010, 0b010, 0b010, 0b000, 0b010]
+};
+const BIOMES = {
+spring: {
+sky: '#1d2d44',
+skyLight: '#b9e3f7',
+turf: '#338c47',
+turfAlt: '#43a356',
+treeLeaf: '#f48fb1',
+treeLite: '#fbcfe8',
+treeShade: '#be4b78',
+particle: '#fbcfe8'
+},
+summer: {
+sky: '#182b49',
+skyLight: '#9fd8fa',
+turf: '#3f9638',
+turfAlt: '#5fb848',
+treeLeaf: '#1e783d',
+treeLite: '#45a856',
+treeShade: '#134f28',
+particle: '#ffd166'
+},
+autumn: {
+sky: '#291a2e',
+skyLight: '#f6d29f',
+turf: '#965928',
+turfAlt: '#b56e32',
+treeLeaf: '#d95b26',
+treeLite: '#f59e0b',
+treeShade: '#96281b',
+particle: '#f97316'
+},
+winter: {
+sky: '#131d33',
+skyLight: '#d1e7f7',
+turf: '#bdd8ed',
+turfAlt: '#e4f2fc',
+treeLeaf: '#1c5c3a',
+treeLite: '#e4f2fc',
+treeShade: '#103b25',
+particle: '#e8f6ff'
+}
+};
+const TREES = [76, 178];
+const COTTAGE = { x1: 12, x2: 46, y1: 18, y2: FLOOR_Y + 2 };
+let valleyState = {
+active: false,
+running: false,
+timerId: 0,
+tick: 0,
+canvas: null,
+ctx: null,
+stripEl: null,
+seasonButtons: [],
+seasonTagEl: null,
+statusEl: null,
+pokesTotal: 0,
+completedWeek: 0,
+overdueCount: 0,
+focusActive: false,
+classSoon: false,
+villagers: [],
+chicken: { x: 148, vx: 0, jumpT: 0, active: false },
+props: [],
+snowballs: [],
+chimneyHearts: [],
+confetti: [],
+particles: Array.from({ length: 18 }, (_, i) => ({
+x: (i * 19) % VW,
+y: (i * 11) % VH,
+dx: (i % 3) - 1,
+speed: 0.45 + (i % 3) * 0.25
+}))
+};
+function makeInitialVillagers() {
+return [
+{
+id: 0,
+x: 96,
+y: FLOOR_Y,
+vx: 0.65,
+dir: 1,
+state: 'stroll',
+stateTimer: 0,
+jumpDy: 0,
+jumpFrame: 0,
+peekTree: 76,
+pokes: 0,
+lastPokeMs: 0,
+emote: null,
+emoteTimer: 0,
+caption: '',
+captionTimer: 0,
+hat: '#e12d39',
+shirt: '#3b82f6'
+},
+{
+id: 1,
+x: 152,
+y: FLOOR_Y,
+vx: -0.55,
+dir: -1,
+state: 'stroll',
+stateTimer: 0,
+jumpDy: 0,
+jumpFrame: 0,
+peekTree: 178,
+pokes: 0,
+lastPokeMs: 0,
+emote: null,
+emoteTimer: 0,
+caption: '',
+captionTimer: 0,
+hat: '#ffd166',
+shirt: '#22c55e'
+}
+];
+}
+function setValleyPref(enabled) {
+const on = setValleyPrefBase(enabled);
+if (!on) destroyStudyValley();
+return on;
+}
+function setValleySeasonOverride(mode) {
+const clean = setValleySeasonOverrideBase(mode);
+updateSeasonBadgeUI();
+renderValleyFrame();
+return clean;
+}
+function isLightMode() {
+return globalThis.document?.documentElement?.getAttribute('data-theme') === 'light';
+}
+function syncContextFromStore() {
+const store = getStore();
+if (!store) return;
+const world = computeValleyState(store, getFocusState?.());
+valleyState.world = world;
+valleyState.completedWeek = world.doneRecent;
+valleyState.overdueCount = world.overdueTasks;
+valleyState.focusActive = world.companionPosture === 'reading_together';
+valleyState.classSoon = world.clocktower.status === 'class_soon';
+if (valleyState.villagers[1] && world.companions?.milo) {
+valleyState.villagers[1].scarf = world.companions.milo.scarfColor;
+}
+updateSeasonBadgeUI();
+}
+function notifyStudyValleyEvent(evt = 'task_done') {
+if (!valleyState.active || !valleyState.villagers.length) return;
+syncContextFromStore();
+const v = valleyState.villagers[0];
+const milo = valleyState.villagers[1] || v;
+const tier = evt === 'milestone' || evt === 'forgiven' ? 2 : 1;
+const rew = requestSensoryReward({
+source: 'valley',
+entityId: 'v' + v.id,
+tier,
+focusActive: valleyState.focusActive
+});
+if (evt === 'forgiven') {
+milo.state = 'stroll';
+milo.emote = 'heart';
+milo.emoteTimer = 14;
+valleyState.chimneyHearts.push({ x: 35, y: 12, life: 12 });
+} else if (evt === 'milestone') {
+v.state = 'jump';
+v.jumpFrame = 0;
+v.stateTimer = 8;
+v.emote = 'sparkle';
+v.emoteTimer = 14;
+for (let i = 0; i < 8; i++) {
+valleyState.confetti.push({
+x: Math.round(v.x + (i - 4) * 2),
+y: FLOOR_Y - 16 - (i % 3) * 3,
+vx: (i % 2 === 0 ? -1 : 1) * (0.7 + (i % 3) * 0.35),
+vy: -2.0 - (i % 2) * 0.6,
+col: ['#ffd166', '#ff4d6d', '#2dd4bf', '#a78bfa'][i % 4],
+life: 12
+});
+}
+} else if (evt === 'task_done') {
+valleyState.chimneyHearts.push({ x: 35, y: 12, life: 10 });
+if (rew.showEmote) {
+v.emote = 'heart';
+v.emoteTimer = 10;
+}
+} else if (rew.showEmote) {
+valleyState.chimneyHearts.push({ x: 35, y: 12, life: 10 });
+v.emote = 'heart';
+v.emoteTimer = 8;
+}
+renderValleyFrame();
+}
+function drawMicroCaption(ctx, cx, y, text) {
+const s = String(text || '').toUpperCase();
+let totalW = s.length * 4 - 1;
+let sx = Math.round(cx - totalW / 2);
+ctx.fillStyle = '#090503';
+ctx.fillRect(sx - 2, y - 2, totalW + 4, 9);
+ctx.fillStyle = '#ffd166';
+for (let i = 0; i < s.length; i++) {
+const rows = MICRO_FONT[s[i]];
+if (!rows) { sx += 4; continue; }
+for (let r = 0; r < 5; r++) {
+for (let c = 0; c < 3; c++) {
+if ((rows[r] >> (2 - c)) & 1) {
+ctx.fillRect(sx + c, y + r, 1, 1);
+}
+}
+}
+sx += 4;
+}
+}
+function drawEmoteBubble(ctx, cx, topY, key, tick) {
+const mat = EMOTE_MATRICES[key];
+if (!mat) return;
+const wobble = tick % 2 === 0 ? 0 : 1;
+const bx = Math.round(cx - 5);
+const by = Math.round(topY - 12 + (key === 'anger' ? wobble : 0));
+ctx.fillStyle = '#18141c';
+ctx.fillRect(bx, by, 11, 10);
+ctx.fillRect(Math.round(cx - 1), by + 10, 2, 2);
+ctx.fillStyle = '#fffdf7';
+ctx.fillRect(bx + 1, by + 1, 9, 8);
+for (let ry = 0; ry < mat.length; ry++) {
+const row = mat[ry];
+for (let rx = 0; rx < row.length; rx++) {
+const ch = row[rx];
+if (ch !== '.' && EMOTE_COLORS[ch]) {
+ctx.fillStyle = EMOTE_COLORS[ch];
+ctx.fillRect(bx + 2 + rx, by + 1 + ry, 1, 1);
+}
+}
+}
+}
+function drawTree(ctx, cx, season, shake, lush = false) {
+const b = BIOMES[season];
+const dx = shake ? ((valleyState.tick % 2 === 0) ? -1 : 1) : 0;
+ctx.fillStyle = '#542c12';
+ctx.fillRect(cx - 2, FLOOR_Y - 8, 4, 8);
+if (season === 'winter') {
+ctx.fillStyle = b.treeShade;
+ctx.fillRect(cx - 9 + dx, FLOOR_Y - 14, 18, 7);
+ctx.fillRect(cx - 7 + dx, FLOOR_Y - 21, 14, 7);
+ctx.fillRect(cx - 4 + dx, FLOOR_Y - 27, 8, 6);
+ctx.fillStyle = b.treeLeaf;
+ctx.fillRect(cx - 7 + dx, FLOOR_Y - 14, 14, 5);
+ctx.fillRect(cx - 5 + dx, FLOOR_Y - 21, 10, 5);
+ctx.fillStyle = b.treeLite;
+ctx.fillRect(cx - 6 + dx, FLOOR_Y - 15, 12, 2);
+ctx.fillRect(cx - 4 + dx, FLOOR_Y - 22, 8, 2);
+} else {
+ctx.fillStyle = b.treeShade;
+ctx.fillRect(cx - 10 + dx, FLOOR_Y - 24, 20, 15);
+ctx.fillStyle = b.treeLeaf;
+ctx.fillRect(cx - 9 + dx, FLOOR_Y - 25, 18, 13);
+ctx.fillStyle = b.treeLite;
+ctx.fillRect(cx - 6 + dx, FLOOR_Y - 24, 8, 5);
+if (season === 'spring') {
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(cx - 3 + dx, FLOOR_Y - 21, 2, 1);
+ctx.fillRect(cx + 4 + dx, FLOOR_Y - 17, 2, 1);
+}
+}
+if (lush) {
+ctx.fillStyle = b.treeLite;
+ctx.fillRect(cx - 6 + dx, FLOOR_Y - 28, 12, 4);
+ctx.fillStyle = (valleyState.tick % 4 < 2) ? '#ffd166' : '#ffeaa7';
+ctx.fillRect(cx - 5 + dx, FLOOR_Y - 11, 2, 2);
+ctx.fillRect(cx + 4 + dx, FLOOR_Y - 16, 2, 2);
+if (season === 'winter') ctx.fillRect(cx - 1 + dx, FLOOR_Y - 29, 2, 2);
+}
+}
+function drawVillagerSprite(ctx, v, season) {
+const px = Math.round(v.x);
+const py = Math.round(v.y - v.jumpDy);
+if (v.state === 'peek') {
+ctx.fillStyle = '#f8cba6';
+ctx.fillRect(px + 6, FLOOR_Y - 13, 5, 4);
+ctx.fillStyle = '#18141c';
+ctx.fillRect(px + 9, FLOOR_Y - 12, 1, 1);
+ctx.fillStyle = v.hat;
+ctx.fillRect(px + 5, FLOOR_Y - 15, 7, 2);
+return;
+}
+if (v.state === 'trip') {
+ctx.fillStyle = 'rgba(0,0,0,0.3)';
+ctx.fillRect(px - 7, FLOOR_Y, 14, 2);
+ctx.fillStyle = v.shirt;
+ctx.fillRect(px - 6, FLOOR_Y - 4, 8, 4);
+ctx.fillStyle = '#f8cba6';
+ctx.fillRect(px + 2, FLOOR_Y - 5, 5, 4);
+ctx.fillStyle = v.hat;
+ctx.fillRect(px + 4, FLOOR_Y - 7, 4, 3);
+if (v.emote) drawEmoteBubble(ctx, px, FLOOR_Y - 8, v.emote, valleyState.tick);
+return;
+}
+const step = Math.abs(v.vx) > 0.1 ? (valleyState.tick % 2) : 0;
+const crouch = v.state === 'jump' && v.jumpFrame === 0 ? 1 : 0;
+ctx.fillStyle = 'rgba(0,0,0,0.35)';
+ctx.fillRect(px - 4, FLOOR_Y, 8, 2);
+ctx.fillStyle = '#3b2416';
+ctx.fillRect(px - 3, py - 3 + step, 2, 3 - step);
+ctx.fillRect(px + 1, py - 3 + (1 - step), 2, 3 - (1 - step));
+ctx.fillStyle = '#2563eb';
+ctx.fillRect(px - 3, py - 7 + crouch, 6, 4);
+ctx.fillStyle = v.shirt;
+ctx.fillRect(px - 4, py - 10 + crouch, 8, 4);
+if (v.state === 'jump' || v.state === 'angry') {
+ctx.fillStyle = '#f8cba6';
+ctx.fillRect(px + 4, py - 14 + crouch, 2, 5);
+}
+ctx.fillStyle = '#f8cba6';
+ctx.fillRect(px - 3, py - 14 + crouch, 6, 4);
+ctx.fillStyle = '#f48fb1';
+ctx.fillRect(v.dir > 0 ? px + 1 : px - 3, py - 12 + crouch, 1, 1);
+ctx.fillStyle = '#18141c';
+ctx.fillRect(v.dir > 0 ? px + 1 : px - 2, py - 13 + crouch, 1, 1);
+ctx.fillStyle = season === 'winter' ? v.hat : '#e6a84c';
+ctx.fillRect(px - 4, py - 16 + crouch, 8, 2);
+ctx.fillRect(px - 2, py - 18 + crouch, 5, 2);
+if (v.id === 1 && v.scarf) {
+ctx.fillStyle = v.scarf;
+ctx.fillRect(px - 3, py - 10 + crouch, 6, 1);
+}
+if (v.state === 'boulder') {
+const bx = px + v.dir * 6;
+const wob = valleyState.tick % 2;
+ctx.fillStyle = '#8f5633';
+ctx.fillRect(bx - 3, FLOOR_Y - 12 - wob, 6, 3);
+ctx.fillStyle = '#38bdf8';
+ctx.fillRect(bx - 3, FLOOR_Y - 9 - wob, 6, 3);
+ctx.fillStyle = '#e12d39';
+ctx.fillRect(bx - 3, FLOOR_Y - 6, 6, 3);
+} else if (v.state === 'study') {
+ctx.fillStyle = '#fdf6e3';
+ctx.fillRect(px + 3, py - 8, 5, 3);
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(px + 5, py - 8, 1, 3);
+}
+if (v.emote) drawEmoteBubble(ctx, px, py - 18, v.emote, valleyState.tick);
+if (v.captionTimer > 0 && v.caption) drawMicroCaption(ctx, px, py - 30, v.caption);
+}
+function stepSimulation() {
+const s = getActiveValleySeason();
+valleyState.tick++;
+if (valleyState.tick % 16 === 0) syncContextFromStore();
+for (const pt of valleyState.particles) {
+pt.x = (pt.x + pt.dx * 0.5 + VW) % VW;
+if (s === 'summer') {
+pt.y += Math.sin(valleyState.tick * 0.35 + pt.x) * 0.6;
+if (pt.y < 6 || pt.y > FLOOR_Y - 4) pt.y = 18;
+} else {
+pt.y = (pt.y + pt.speed) % FLOOR_Y;
+}
+}
+valleyState.confetti = valleyState.confetti.filter((c) => {
+c.x += c.vx;
+c.y += c.vy;
+c.vy += 0.35;
+c.life--;
+return c.life > 0;
+});
+valleyState.chimneyHearts = valleyState.chimneyHearts.filter((h) => {
+h.y -= 1;
+h.life--;
+return h.life > 0;
+});
+valleyState.snowballs = valleyState.snowballs.filter((sb) => {
+sb.x += sb.vx;
+sb.y = FLOOR_Y - 10 - Math.round(Math.sin(sb.t * 0.4) * 8);
+sb.t++;
+return sb.x > 10 && sb.x < VW - 10 && sb.t < 16;
+});
+if (valleyState.chicken.active) {
+valleyState.chicken.x += valleyState.chicken.vx;
+if (valleyState.chicken.jumpT > 0) valleyState.chicken.jumpT--;
+if (valleyState.chicken.x < 30 || valleyState.chicken.x > VW - 14) {
+valleyState.chicken.vx *= -1;
+}
+}
+if (!valleyState.focusActive && valleyState.tick % 640 === 480 && !valleyState.chicken.active) {
+valleyState.chicken = { x: 220, vx: -1.4, jumpT: 0, active: true };
+}
+if (!valleyState.focusActive && s === 'winter' && valleyState.tick % 96 === 0) {
+valleyState.snowballs.push({ x: valleyState.villagers[0].x, y: FLOOR_Y - 10, vx: 3.2, t: 0 });
+}
+for (const v of valleyState.villagers) {
+if (v.emoteTimer > 0) {
+v.emoteTimer--;
+if (v.emoteTimer === 0) v.emote = null;
+}
+if (v.captionTimer > 0) {
+v.captionTimer--;
+if (v.captionTimer === 0) v.caption = '';
+}
+if (v.stateTimer > 0) v.stateTimer--;
+if (v.state === 'jump') {
+const arc = [0, 6, 10, 11, 8, 3, 0];
+v.jumpDy = arc[Math.min(arc.length - 1, v.jumpFrame)] || 0;
+v.jumpFrame++;
+if (v.jumpFrame >= arc.length) {
+v.jumpDy = 0;
+if (v.pokes >= 1 && v.stateTimer > 0) {
+v.state = 'runaway';
+v.vx = v.dir * 2.2;
+v.emote = 'sweat';
+v.emoteTimer = 14;
+} else {
+v.state = 'stroll';
+v.vx = v.dir * 0.6;
+}
+}
+continue;
+}
+if (v.state === 'trip') {
+if (v.stateTimer <= 0) {
+v.state = 'runaway';
+v.vx = (v.peekTree > v.x ? 2.4 : -2.4);
+v.dir = v.vx > 0 ? 1 : -1;
+v.stateTimer = 22;
+}
+continue;
+}
+if (v.state === 'runaway') {
+v.x += v.vx;
+if (v.pokes >= 2 && Math.abs(v.x - v.peekTree) < 5) {
+v.state = 'peek';
+v.vx = 0;
+v.stateTimer = 26;
+} else if (v.stateTimer <= 0 || v.x < 56 || v.x > VW - 16) {
+v.state = 'stroll';
+v.dir = v.x < 60 ? 1 : -1;
+v.vx = v.dir * 0.6;
+}
+v.x = Math.max(52, Math.min(VW - 12, v.x));
+continue;
+}
+if (v.state === 'peek' || v.state === 'angry') {
+if (v.stateTimer <= 0) {
+v.state = 'stroll';
+v.vx = (v.id === 0 ? 0.65 : -0.55);
+}
+continue;
+}
+if (valleyState.props.length > 0 && v.id === 0) {
+const pr = valleyState.props[0];
+if (Math.abs(v.x - pr.x) > 4) {
+v.dir = pr.x > v.x ? 1 : -1;
+v.x += v.dir * 1.1;
+if (!v.emote) {
+const r = requestSensoryReward({ source: 'valley', entityId: 'v0', tier: 1, focusActive: valleyState.focusActive });
+if (r.showEmote) { v.emote = 'question'; v.emoteTimer = 8; }
+}
+} else {
+valleyState.props.shift();
+const r = requestSensoryReward({ source: 'valley', entityId: 'v0', tier: 1, focusActive: valleyState.focusActive });
+if (r.showEmote) { v.emote = 'heart'; v.emoteTimer = 10; }
+}
+continue;
+}
+if (valleyState.focusActive) {
+v.state = 'study';
+v.vx = 0;
+v.emote = null;
+v.emoteTimer = 0;
+v.x += ((v.id === 0 ? 105 : 132) - v.x) * 0.15;
+continue;
+}
+if (valleyState.classSoon && v.id === 1) {
+v.state = 'stroll';
+v.vx = v.dir * 1.9;
+if (!v.emote) {
+const r = requestSensoryReward({ source: 'valley', entityId: 'v1', tier: 1, focusActive: false });
+if (r.showEmote) { v.emote = 'clock'; v.emoteTimer = 10; }
+}
+} else if (valleyState.overdueCount >= 2 && v.id === 0) {
+v.state = 'boulder';
+v.vx = v.dir * 0.35;
+if (valleyState.tick % 90 === 0) {
+const r = requestSensoryReward({ source: 'valley', entityId: 'v0', tier: 1, focusActive: false });
+if (r.showEmote) { v.emote = 'sweat'; v.emoteTimer = 9; }
+}
+} else {
+v.state = 'stroll';
+if (Math.abs(v.vx) < 0.3 || Math.abs(v.vx) > 1.2) v.vx = v.dir * 0.6;
+if (valleyState.tick % 120 === v.id * 60) {
+const r = requestSensoryReward({ source: 'valley', entityId: 'v' + v.id, tier: 1, focusActive: false });
+if (r.showEmote) {
+v.emote = s === 'spring' ? 'water' : s === 'summer' ? 'sparkle' : s === 'autumn' ? 'music' : 'heart';
+v.emoteTimer = 8;
+}
+}
+}
+v.x += v.vx;
+if (v.x < 56) { v.x = 56; v.dir = 1; v.vx = Math.abs(v.vx); }
+if (v.x > VW - 16) { v.x = VW - 16; v.dir = -1; v.vx = -Math.abs(v.vx); }
+}
+}
+function renderValleyFrame() {
+const ctx = valleyState.ctx;
+if (!ctx) return;
+const s = getActiveValleySeason();
+const b = BIOMES[s];
+const lm = isLightMode();
+ctx.fillStyle = lm ? b.skyLight : b.sky;
+ctx.fillRect(0, 0, VW, FLOOR_Y);
+ctx.fillStyle = lm ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
+ctx.fillRect(0, 28, VW, FLOOR_Y - 28);
+ctx.fillRect(36, 22, 64, 8);
+ctx.fillRect(142, 20, 74, 10);
+if (!lm) {
+ctx.fillStyle = '#fde68a';
+[[64, 7], [116, 11], [154, 6], [202, 13], [224, 8]].forEach(([sx, sy], i) => {
+if ((valleyState.tick + i) % 9 !== 0) ctx.fillRect(sx, sy, 1, 1);
+});
+}
+ctx.fillStyle = b.turf;
+ctx.fillRect(0, FLOOR_Y, VW, VH - FLOOR_Y);
+ctx.fillStyle = b.turfAlt;
+for (let gx = 4; gx < VW; gx += 16) {
+ctx.fillRect(gx, FLOOR_Y + 1, 8, 2);
+}
+const world = valleyState.world;
+const tier = world ? world.prosperityTier : 0;
+const hearthStage = world ? world.hearthStage : 0;
+const cottageCol = world?.activeCottage?.color || (s === 'winter' ? '#e8f4fc' : '#b84237');
+if (tier >= 1) {
+ctx.fillStyle = lm ? '#b39573' : '#6e5746';
+for (let cx = 42; cx < 198; cx += 10) ctx.fillRect(cx, FLOOR_Y + 1, 7, 2);
+}
+if (tier >= 2) {
+ctx.fillStyle = '#24150d';
+ctx.fillRect(46, 16, 134, 1);
+const lCols = ['#ffd166', '#ff4d6d', '#2dd4bf', '#a78bfa'];
+for (let lx = 52; lx < 176; lx += 12) {
+ctx.fillStyle = lCols[Math.abs(lx) % lCols.length];
+ctx.fillRect(lx, 17 + (lx % 24 === 0 ? 1 : 0), 2, 2);
+}
+}
+ctx.fillStyle = '#542c12';
+ctx.fillRect(14, FLOOR_Y - 14, 28, 14);
+ctx.fillStyle = '#e6c89a';
+ctx.fillRect(15, FLOOR_Y - 13, 26, 13);
+ctx.fillStyle = cottageCol;
+for (let i = 0; i < 8; i++) ctx.fillRect(12 + i, FLOOR_Y - 14 - i, 32 - i * 2, 1);
+if (hearthStage > 0) {
+ctx.fillStyle = hearthStage >= 3 ? 'rgba(255,209,102,0.34)' : hearthStage === 2 ? 'rgba(255,180,90,0.24)' : 'rgba(255,160,80,0.16)';
+ctx.fillRect(110 - hearthStage * 4, FLOOR_Y - 14, 20 + hearthStage * 8, 14);
+}
+ctx.fillStyle = '#6e3d21';
+ctx.fillRect(20, FLOOR_Y - 8, 5, 8);
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(30, FLOOR_Y - 10, 6, 5);
+ctx.fillStyle = '#64748b';
+ctx.fillRect(34, FLOOR_Y - 25, 4, 8);
+const sy = (valleyState.tick >> 1) % 6;
+ctx.fillStyle = 'rgba(255,255,255,0.6)';
+ctx.fillRect(35, FLOOR_Y - 28 - sy, 2, 2);
+if (tier >= 3) {
+ctx.fillStyle = '#8f5633';
+ctx.fillRect(52, FLOOR_Y - 9, 14, 9);
+ctx.fillStyle = cottageCol;
+ctx.fillRect(50, FLOOR_Y - 12, 18, 3);
+}
+if (tier >= 4) {
+ctx.fillStyle = '#f97316';
+ctx.fillRect(14, FLOOR_Y - 3, 4, 3);
+ctx.fillRect(17, FLOOR_Y - 4, 2, 2);
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(202, FLOOR_Y - 12, 2, 2);
+}
+ctx.fillStyle = '#4f3524';
+ctx.fillRect(214, FLOOR_Y - 24, 14, 24);
+ctx.fillStyle = world?.clocktower?.status === 'waiting' ? '#6b4730' : '#fdf0d5';
+ctx.fillRect(217, FLOOR_Y - 20, 8, 8);
+if (world?.clocktower?.status !== 'waiting') {
+ctx.fillStyle = world?.clocktower?.status === 'class_soon' ? '#ffd166' : '#18141c';
+ctx.fillRect(220, FLOOR_Y - 18, 2, 4);
+ctx.fillRect(220, FLOOR_Y - 16, 4, 2);
+}
+const p0 = valleyState.villagers[0]?.state === 'peek';
+const p1 = valleyState.villagers[1]?.state === 'peek';
+const isLush = Boolean(world?.lushTrees);
+drawTree(ctx, TREES[0], s, p0, isLush);
+drawTree(ctx, TREES[1], s, p1, isLush);
+if (isLush) drawTree(ctx, 128, s, false, true);
+if (s === 'autumn') {
+[108, 118, 128, 138].forEach((px, i) => {
+ctx.fillStyle = '#eab308';
+ctx.fillRect(px, FLOOR_Y - 6, 1, 6);
+ctx.fillRect(px - 1, FLOOR_Y - 7 + ((valleyState.tick >> 2) % 2), 3, 2);
+if (i % 2 === 0) {
+ctx.fillStyle = '#15803d';
+ctx.fillRect(px + 4, FLOOR_Y - 5, 2, 1);
+ctx.fillStyle = '#f97316';
+ctx.fillRect(px + 2, FLOOR_Y - 4, 5, 4);
+}
+});
+} else if (s === 'winter') {
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(204, FLOOR_Y - 6, 6, 6);
+ctx.fillRect(205, FLOOR_Y - 10, 4, 4);
+ctx.fillStyle = '#f97316';
+ctx.fillRect(209, FLOOR_Y - 9, 2, 1);
+ctx.fillStyle = '#542c12';
+ctx.fillRect(116, FLOOR_Y - 2, 8, 2);
+ctx.fillStyle = (valleyState.tick % 2 === 0) ? '#f97316' : '#ffd166';
+ctx.fillRect(118, FLOOR_Y - 5, 4, 3);
+} else if (s === 'spring') {
+[110, 124, 138].forEach((fx) => {
+ctx.fillStyle = '#22c55e';
+ctx.fillRect(fx, FLOOR_Y - 3, 1, 3);
+ctx.fillStyle = '#f48fb1';
+ctx.fillRect(fx - 1, FLOOR_Y - 5, 3, 2);
+});
+} else if (s === 'summer') {
+ctx.fillStyle = '#b91c1c';
+ctx.fillRect(116, FLOOR_Y - 2, 12, 2);
+ctx.fillStyle = '#22c55e';
+ctx.fillRect(120, FLOOR_Y - 5, 4, 3);
+}
+for (const pr of valleyState.props) {
+ctx.fillStyle = s === 'autumn' ? '#f97316' : s === 'winter' ? '#ffffff' : s === 'spring' ? '#f48fb1' : '#e12d39';
+ctx.fillRect(Math.round(pr.x - 2), FLOOR_Y - 4, 4, 4);
+}
+for (const sb of valleyState.snowballs) {
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(Math.round(sb.x), Math.round(sb.y), 3, 3);
+}
+if (valleyState.chicken.active) {
+const cx = Math.round(valleyState.chicken.x);
+const cy = FLOOR_Y - 5 - (valleyState.chicken.jumpT > 0 ? 7 : 0);
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(cx - 2, cy, 5, 4);
+ctx.fillStyle = '#e12d39';
+ctx.fillRect(cx - 1, cy - 1, 2, 1);
+ctx.fillStyle = '#f59e0b';
+ctx.fillRect(cx - 3, cy + 1, 1, 1);
+}
+for (const v of valleyState.villagers) {
+drawVillagerSprite(ctx, v, s);
+}
+ctx.fillStyle = b.particle;
+for (const pt of valleyState.particles) {
+ctx.fillRect(Math.round(pt.x), Math.round(pt.y), s === 'summer' ? 2 : 1, s === 'summer' ? 2 : 1);
+}
+for (const c of valleyState.confetti) {
+ctx.fillStyle = c.col;
+ctx.fillRect(Math.round(c.x), Math.round(c.y), 2, 2);
+}
+for (const h of valleyState.chimneyHearts) {
+ctx.fillStyle = '#ff4d6d';
+ctx.fillRect(h.x, h.y, 3, 2);
+ctx.fillRect(h.x + 1, h.y + 2, 1, 1);
+}
+}
+function handleValleyClick(vx, vy) {
+const now = Date.now();
+const sIdx = valleyState.snowballs.findIndex((sb) => Math.abs(sb.x - vx) < 8 && Math.abs(sb.y - vy) < 8);
+if (sIdx >= 0) {
+const sb = valleyState.snowballs.splice(sIdx, 1)[0];
+for (let i = 0; i < 6; i++) {
+valleyState.confetti.push({ x: sb.x, y: sb.y, vx: (i - 3) * 0.8, vy: -1.5, col: '#ffffff', life: 8 });
+}
+renderValleyFrame();
+return 'snowball';
+}
+if (valleyState.chicken.active && Math.abs(valleyState.chicken.x - vx) < 9 && vy >= FLOOR_Y - 12) {
+valleyState.chicken.jumpT = 6;
+renderValleyFrame();
+return 'chicken';
+}
+for (const v of valleyState.villagers) {
+if (Math.abs(v.x - vx) <= 10 && vy >= FLOOR_Y - 22) {
+valleyState.pokesTotal++;
+playUiTick();
+const poke = recordPoke('v' + v.id, now);
+v.pokes = poke.count;
+v.lastPokeMs = now;
+v.dir = vx <= v.x ? 1 : -1;
+if (poke.stage === 'first') {
+v.state = 'jump';
+v.jumpFrame = 0;
+v.stateTimer = 18;
+if (poke.showEmote) {
+v.emote = 'bang';
+v.emoteTimer = 10;
+}
+} else if (poke.stage === 'trip') {
+v.state = 'trip';
+v.stateTimer = 7;
+v.peekTree = Math.abs(v.x - TREES[0]) < Math.abs(v.x - TREES[1]) ? TREES[0] : TREES[1];
+v.emote = null;
+v.emoteTimer = 0;
+} else {
+v.state = 'peek';
+v.vx = 0;
+v.stateTimer = 28;
+v.emote = null;
+v.emoteTimer = 0;
+v.caption = 'BUSY!';
+v.captionTimer = 12;
+}
+renderValleyFrame();
+return poke.stage;
+}
+}
+if (vx >= COTTAGE.x1 && vx <= COTTAGE.x2 && vy >= COTTAGE.y1) {
+valleyState.chimneyHearts.push({ x: 35, y: 12, life: 12 });
+renderValleyFrame();
+return 'cottage';
+}
+for (const tx of TREES) {
+if (Math.abs(vx - tx) < 12 && vy >= 12 && vy <= FLOOR_Y) {
+for (let i = 0; i < 6; i++) {
+valleyState.confetti.push({ x: tx + (i - 3) * 3, y: 20, vx: (i - 3) * 0.4, vy: 0.8, col: BIOMES[getActiveValleySeason()].particle, life: 10 });
+}
+for (const v of valleyState.villagers) {
+if (Math.abs(v.x - tx) < 22) {
+v.state = 'jump'; v.jumpFrame = 0; v.stateTimer = 4;
+const r = requestSensoryReward({ source: 'valley', entityId: 'v' + v.id, tier: 1, focusActive: valleyState.focusActive });
+if (r.showEmote) { v.emote = 'shiver'; v.emoteTimer = 8; }
+}
+}
+renderValleyFrame();
+return 'tree';
+}
+}
+valleyState.props.push({ x: Math.max(58, Math.min(VW - 18, Math.round(vx))) });
+renderValleyFrame();
+return 'prop';
+}
+function updateSeasonBadgeUI() {
+const pref = getValleySeasonPref();
+const active = getActiveValleySeason();
+for (const btn of valleyState.seasonButtons) {
+const mode = btn.getAttribute('data-season-mode');
+btn.classList.toggle('is-active', pref === mode);
+btn.setAttribute('aria-pressed', String(pref === mode));
+}
+if (valleyState.seasonTagEl) {
+const statusLine = valleyState.world ? ` · ${formatValleyStatus(valleyState.world, isZh())}` : '';
+valleyState.seasonTagEl.textContent = (isZh()
+? (pref === 'auto' ? `每日轮换 · ${t(`valley_${active}`)}` : t(`valley_${active}`))
+: (pref === 'auto' ? `Daily · ${t(`valley_${active}`)}` : t(`valley_${active}`))) + statusLine;
+}
+}
+function destroyStudyValley() {
+if (valleyState.timerId) {
+clearInterval(valleyState.timerId);
+valleyState.timerId = 0;
+}
+valleyState.running = false;
+valleyState.active = false;
+}
+function getStudyValleyState() {
+return {
+active: valleyState.active,
+running: valleyState.running,
+season: getActiveValleySeason(),
+seasonPref: getValleySeasonPref(),
+tick: valleyState.tick,
+pokesTotal: valleyState.pokesTotal,
+villagerStates: valleyState.villagers.map((v) => v.state)
+};
+}
+function renderStudyValleyStrip() {
+destroyStudyValley();
+valleyState.villagers = makeInitialVillagers();
+valleyState.props = [];
+valleyState.snowballs = [];
+valleyState.confetti = [];
+valleyState.chimneyHearts = [];
+valleyState.tick = 0;
+const canvas = el('canvas', {
+className: 'study-valley__canvas',
+width: VW,
+height: VH,
+'data-testid': 'study-valley-canvas',
+'aria-label': t('valley_title')
+});
+const ctx = canvas.getContext?.('2d') || null;
+if (ctx) ctx.imageSmoothingEnabled = false;
+canvas.addEventListener?.('click', (e) => {
+const rect = canvas.getBoundingClientRect?.();
+if (!rect || !rect.width || !rect.height) {
+handleValleyClick(valleyState.villagers[0].x, FLOOR_Y - 8);
+return;
+}
+const vx = ((e.clientX - rect.left) / rect.width) * VW;
+const vy = ((e.clientY - rect.top) / rect.height) * VH;
+handleValleyClick(vx, vy);
+});
+const seasonButtons = [
+el('button', {
+type: 'button',
+className: 'valley-pill',
+'data-testid': 'valley-season-btn',
+'data-season-mode': 'auto',
+'data-season': 'auto',
+title: isZh() ? '按日自动轮换四季' : 'Auto rotate daily',
+onClick: () => setValleySeasonOverride('auto')
+}, createPixelIcon('auto', 11), el('span', { text: isZh() ? '日轮' : 'Auto' })),
+...VALLEY_SEASONS.map((s) => el('button', {
+type: 'button',
+className: 'valley-pill',
+'data-testid': 'valley-season-btn',
+'data-season-mode': s,
+'data-season': s,
+title: t(`valley_${s}`),
+onClick: () => setValleySeasonOverride(s)
+}, createPixelIcon(s, 11)))
+];
+const fullMapBtn = el('button', {
+type: 'button',
+className: 'valley-pill',
+'data-testid': 'open-full-village-btn',
+title: isZh() ? '打开全屏像素村庄地图' : 'Open Full-Screen Village Map',
+onClick: () => {
+try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
+if (globalThis.location) globalThis.location.hash = '#notes';
+}
+}, createPixelIcon('village', 11), el('span', { text: isZh() ? '全屏村' : 'Full Map' }));
+const seasonTagEl = el('span', { className: 'study-valley__tag' });
+const bar = el('div', 'study-valley__bar',
+el('div', 'study-valley__title', createPixelIcon('village', 12), el('strong', { text: t('valley_title') }), seasonTagEl),
+el('div', 'study-valley__seasons', ...seasonButtons, fullMapBtn)
+);
+const stripEl = el('div', {
+className: 'card study-valley',
+'data-testid': 'study-valley-strip'
+}, bar, canvas);
+valleyState.canvas = canvas;
+valleyState.ctx = ctx;
+valleyState.stripEl = stripEl;
+valleyState.seasonButtons = seasonButtons;
+valleyState.seasonTagEl = seasonTagEl;
+valleyState.active = true;
+syncContextFromStore();
+updateSeasonBadgeUI();
+renderValleyFrame();
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (!reduced) {
+valleyState.timerId = setInterval(() => {
+if (!valleyState.stripEl?.isConnected || globalThis.document?.hidden) {
+if (!valleyState.stripEl?.isConnected) destroyStudyValley();
+return;
+}
+stepSimulation();
+renderValleyFrame();
+}, TICK_MS);
+valleyState.running = true;
+}
+return stripEl;
+}
+globalThis.__notifyStudyValley = notifyStudyValleyEvent;
+Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
+Object.defineProperty(__exp, "setValleySeasonOverride", { enumerable: true, get: () => setValleySeasonOverride });
+Object.defineProperty(__exp, "notifyStudyValleyEvent", { enumerable: true, get: () => notifyStudyValleyEvent });
+Object.defineProperty(__exp, "renderValleyFrame", { enumerable: true, get: () => renderValleyFrame });
+Object.defineProperty(__exp, "handleValleyClick", { enumerable: true, get: () => handleValleyClick });
+Object.defineProperty(__exp, "destroyStudyValley", { enumerable: true, get: () => destroyStudyValley });
+Object.defineProperty(__exp, "getStudyValleyState", { enumerable: true, get: () => getStudyValleyState });
+Object.defineProperty(__exp, "renderStudyValleyStrip", { enumerable: true, get: () => renderStudyValleyStrip });
+Object.defineProperty(__exp, "VALLEY_SEASONS", { enumerable: true, get: () => VALLEY_SEASONS });
+Object.defineProperty(__exp, "getActiveValleySeason", { enumerable: true, get: () => getActiveValleySeason });
+Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
+Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
+});
+__def("features/valley/valley-view.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore } = __req("core/env.js");
+const { computeValleyState, formatValleyStatus, getValleyPref, setValleyPref } = __req("core/valley-state.js");
+const { getFocusState } = __req("ui/focus-dock.js");
+const { destroyStudyValley, renderStudyValleyStrip } = __req("ui/study-valley.js");
+function renderValleyView(ctx = {}) {
+const store = getStore();
+const root = el('div', { className: 'stack', 'data-testid': 'valley-view' });
+if (!getValleyPref()) {
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row', createPixelIcon('village', 16), el('strong', { text: t('valley_title') })),
+el('p', { className: 'cmdk__meta', text: t('valley_disabled_msg') }),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('valley_enable_btn'),
+onClick: () => {
+setValleyPref(true);
+ctx.refresh?.();
+}
+})
+)
+));
+return root;
+}
+root.appendChild(renderStudyValleyStrip());
+ctx.scope?.onCleanup?.(destroyStudyValley);
+const vs = computeValleyState(store, getFocusState());
+const statusLine = formatValleyStatus(vs, isZh());
+const ctLabel = vs.clocktower?.status === 'in_class' && vs.clocktower.currentSubject
+? vs.clocktower.currentSubject.name
+: vs.clocktower?.status === 'class_soon' && vs.clocktower.upcomingSubject
+? `${vs.clocktower.upcomingSubject.name} (${vs.clocktower.minsUntil}m)`
+: (isZh() ? '安宁' : 'Calm');
+const openVillageBtn = el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'valley-open-village-btn',
+onClick: () => {
+try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
+ctx.navigate?.('notes');
+}
+}, createPixelIcon('village', 13), el('span', { text: t('valley_open_village') }));
+root.appendChild(el('div', 'card card--pad stack',
+el('div', 'row row--between row--wrap',
+el('div', 'row', createPixelIcon('sparkle', 14), el('strong', { text: t('valley_almanac') })),
+openVillageBtn
+),
+el('div', { className: 'cmdk__meta', text: statusLine }),
+el('div', 'row row--wrap',
+el('span', { className: 'chip is-active', 'data-testid': 'valley-clock-chip', text: `${t('valley_clock')}: ${ctLabel}` }),
+el('span', { className: 'chip', text: `${t('valley_hearth')}: ${vs.hearthStage}/3` }),
+el('span', { className: 'chip', 'data-testid': 'valley-prosperity-chip', text: `${t('valley_prosperity')}: Tier ${vs.prosperityTier}` }),
+vs.lushTrees ? el('span', { className: 'chip is-active', 'data-testid': 'valley-lush-chip', text: t('valley_lush') }) : null,
+vs.activeCottage ? el('span', { className: 'chip', text: vs.activeCottage.name }) : null
+)
+));
+return root;
+}
+Object.defineProperty(__exp, "renderValleyView", { enumerable: true, get: () => renderValleyView });
+});
+__def("ui/lang-gateway.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { setLang } = __req("core/i18n.js");
+const { getStore } = __req("core/env.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const DRAGON_TICK_MS = 150;
+const EN_TICK_MS = 170;
+const gwState = {
+open: false,
+cardEl: null,
+dragonCanvas: null,
+dragonTimerId: 0,
+dragonRunning: false,
+dragonX: -48,
+dragonTick: 0,
+enStageEl: null,
+enCanvas: null,
+enTimerId: 0,
+enPreviewRunning: false,
+enTick: 0,
+confirmTimerId: 0
+};
+function drawChineseDragonFrame(canvas) {
+const ctx = canvas.getContext?.('2d');
+if (!ctx) return;
+ctx.imageSmoothingEnabled = false;
+const W = 320;
+const H = 180;
+ctx.clearRect(0, 0, W, H);
+const t = gwState.dragonTick;
+const hx = gwState.dragonX;
+const baseY = 76 + Math.round(Math.sin(t * 0.45) * 14);
+for (let c = 0; c < 4; c++) {
+const cx = Math.round(hx - 24 - c * 28);
+const cy = Math.round(baseY + Math.sin((t - c) * 0.45) * 14 + (c % 2 === 0 ? -12 : 12));
+if (cx > -20 && cx < W + 10) {
+ctx.fillStyle = 'rgba(255, 240, 210, 0.42)';
+ctx.fillRect(cx, cy, 12, 4);
+ctx.fillRect(cx + 3, cy - 2, 6, 2);
+}
+}
+const segCount = 15;
+for (let i = segCount; i >= 1; i--) {
+const sx = Math.round(hx - i * 8);
+const sy = Math.round(baseY + Math.sin((t - i * 0.55) * 0.55) * 15);
+if (sx < -14 || sx > W + 12) continue;
+const rad = i > 11 ? 3 : i > 6 ? 5 : 6;
+ctx.fillStyle = '#7f1d1d';
+ctx.fillRect(sx - 1, sy - 1, rad + 2, rad + 2);
+ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#b91c1c';
+ctx.fillRect(sx, sy, rad, rad);
+ctx.fillStyle = '#fbbf24';
+ctx.fillRect(sx, sy + rad - 2, rad, 2);
+if (i % 2 === 1) {
+ctx.fillStyle = '#fde047';
+ctx.fillRect(sx + 1, sy - 3, 2, 2);
+}
+if (i === 4 || i === 10) {
+ctx.fillStyle = '#fde047';
+ctx.fillRect(sx + 1, sy + rad + 1, 2, 3);
+ctx.fillRect(sx + 3, sy + rad + 3, 2, 1);
+}
+if (i === segCount) {
+ctx.fillStyle = '#fde047';
+ctx.fillRect(sx - 5, sy + ((t % 2) ? -1 : 2), 3, 2);
+ctx.fillStyle = '#f97316';
+ctx.fillRect(sx - 9, sy + 1, 2, 2);
+}
+}
+if (hx > -18 && hx < W + 18) {
+ctx.fillStyle = '#7f1d1d';
+ctx.fillRect(hx - 2, baseY - 3, 14, 11);
+ctx.fillStyle = '#dc2626';
+ctx.fillRect(hx - 1, baseY - 2, 12, 9);
+ctx.fillStyle = '#facc15';
+ctx.fillRect(hx - 1, baseY - 7, 2, 5);
+ctx.fillRect(hx + 2, baseY - 8, 2, 6);
+ctx.fillRect(hx + 3, baseY - 9, 2, 2);
+ctx.fillStyle = '#facc15';
+ctx.fillRect(hx + 8, baseY, 6, 4);
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(hx + 10, baseY + 4, 1, 2);
+ctx.fillStyle = '#fef08a';
+ctx.fillRect(hx + 5, baseY, 2, 2);
+ctx.fillStyle = '#fde047';
+ctx.fillRect(hx + 12, baseY - 2 + (t % 2), 5, 1);
+ctx.fillRect(hx + 12, baseY + 5 - (t % 2), 4, 1);
+ctx.fillStyle = '#f97316';
+ctx.fillRect(hx + 20, baseY - 1, 4, 4);
+ctx.fillStyle = '#fef08a';
+ctx.fillRect(hx + 21, baseY, 2, 2);
+}
+}
+function drawEnglishStageFrame(canvas) {
+const ctx = canvas.getContext?.('2d');
+if (!ctx) return;
+ctx.imageSmoothingEnabled = false;
+const W = 144;
+const H = 68;
+const t = gwState.enTick;
+ctx.fillStyle = '#18243d';
+ctx.fillRect(0, 0, W, H);
+ctx.fillStyle = '#233559';
+ctx.fillRect(0, 34, W, 34);
+const cx = 14 + ((t * 2) % 40);
+ctx.fillStyle = 'rgba(235, 245, 255, 0.72)';
+ctx.fillRect(cx, 12, 16, 4);
+ctx.fillRect(cx + 3, 9, 9, 3);
+const bx = 36;
+ctx.fillStyle = '#473628';
+ctx.fillRect(bx, 28, 18, 40);
+ctx.fillStyle = '#cbb082';
+ctx.fillRect(bx + 1, 29, 16, 39);
+ctx.fillStyle = '#a88d62';
+for (let sy = 32; sy < 66; sy += 6) {
+ctx.fillRect(bx + 3, sy, 2, 4);
+ctx.fillRect(bx + 8, sy, 2, 4);
+ctx.fillRect(bx + 13, sy, 2, 4);
+}
+ctx.fillStyle = '#785a3c';
+ctx.fillRect(bx - 1, 16, 20, 14);
+ctx.fillStyle = '#d9be8e';
+ctx.fillRect(bx, 17, 18, 12);
+ctx.fillStyle = '#18141c';
+ctx.fillRect(bx + 4, 19, 10, 8);
+ctx.fillStyle = '#fde68a';
+ctx.fillRect(bx + 5, 20, 8, 6);
+ctx.fillStyle = '#18141c';
+ctx.fillRect(bx + 8, 21, 1, 3);
+ctx.fillRect(bx + 9, 23, 2 + (t % 2), 1);
+ctx.fillStyle = '#1e293b';
+for (let i = 0; i < 12; i++) {
+const hw = Math.max(1, 10 - Math.floor(i * 0.85));
+ctx.fillRect(bx + 9 - hw, 15 - i, hw * 2, 1);
+}
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(bx + 8, 2, 2, 3);
+const fx = 78;
+const fy = 20;
+ctx.fillStyle = '#94a3b8';
+ctx.fillRect(fx - 2, fy - 2, 2, 48);
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(fx - 2, fy - 4, 2, 2);
+const fw = 36;
+const fh = 22;
+for (let col = 0; col < fw; col++) {
+const waveY = Math.round(Math.sin(t * 0.65 + col * 0.25) * 1.4);
+const sx = fx + col;
+const sy = fy + waveY;
+ctx.fillStyle = waveY > 0 ? '#dbe5f0' : '#ffffff';
+ctx.fillRect(sx, sy, 1, fh);
+ctx.fillStyle = '#dc2626';
+ctx.fillRect(sx, sy + 9, 1, 4);
+if (col >= 16 && col <= 19) {
+ctx.fillRect(sx, sy, 1, fh);
+}
+}
+for (let y = 0; y < H; y++) {
+for (let x = 0; x < W; x++) {
+const dist = Math.min(x, W - 1 - x, y, H - 1 - y);
+if (dist <= 1) {
+ctx.clearRect(x, y, 1, 1);
+} else if (dist <= 4 && (x + y) % 2 === 0) {
+ctx.clearRect(x, y, 1, 1);
+} else if (dist <= 7 && (x % 2 === 0 && y % 2 === 0)) {
+ctx.clearRect(x, y, 1, 1);
+}
+}
+}
+}
+function triggerDragonFlight() {
+if (gwState.dragonTimerId) {
+clearInterval(gwState.dragonTimerId);
+gwState.dragonTimerId = 0;
+}
+if (!gwState.dragonCanvas || !gwState.dragonCanvas.isConnected) {
+const cv = el('canvas', {
+className: 'lang-dragon-canvas',
+width: 320,
+height: 180,
+'data-testid': 'lang-dragon-canvas',
+'aria-hidden': 'true'
+});
+gwState.dragonCanvas = cv;
+globalThis.document?.body?.appendChild?.(cv);
+}
+gwState.dragonX = -32;
+gwState.dragonTick = 0;
+drawChineseDragonFrame(gwState.dragonCanvas);
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (reduced) {
+gwState.dragonX = 160;
+drawChineseDragonFrame(gwState.dragonCanvas);
+return;
+}
+gwState.dragonRunning = true;
+gwState.dragonTimerId = setInterval(() => {
+if (!gwState.dragonCanvas?.isConnected) {
+clearInterval(gwState.dragonTimerId);
+gwState.dragonTimerId = 0;
+gwState.dragonRunning = false;
+return;
+}
+gwState.dragonTick++;
+gwState.dragonX += 9;
+drawChineseDragonFrame(gwState.dragonCanvas);
+if (gwState.dragonX > 460) {
+clearInterval(gwState.dragonTimerId);
+gwState.dragonTimerId = 0;
+gwState.dragonRunning = false;
+gwState.dragonCanvas?.remove?.();
+gwState.dragonCanvas = null;
+}
+}, DRAGON_TICK_MS);
+}
+function startEnglishStage() {
+if (gwState.enStageEl) gwState.enStageEl.hidden = false;
+if (!gwState.enCanvas) return;
+gwState.enTick = 0;
+drawEnglishStageFrame(gwState.enCanvas);
+if (gwState.enTimerId) return;
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (reduced) return;
+gwState.enPreviewRunning = true;
+gwState.enTimerId = setInterval(() => {
+if (!gwState.enCanvas?.isConnected) {
+clearInterval(gwState.enTimerId);
+gwState.enTimerId = 0;
+gwState.enPreviewRunning = false;
+return;
+}
+gwState.enTick++;
+drawEnglishStageFrame(gwState.enCanvas);
+}, EN_TICK_MS);
+}
+function destroyLanguageGateway() {
+if (gwState.dragonTimerId) { clearInterval(gwState.dragonTimerId); gwState.dragonTimerId = 0; }
+if (gwState.enTimerId) { clearInterval(gwState.enTimerId); gwState.enTimerId = 0; }
+if (gwState.confirmTimerId) { clearTimeout(gwState.confirmTimerId); gwState.confirmTimerId = 0; }
+gwState.dragonRunning = false;
+gwState.enPreviewRunning = false;
+gwState.open = false;
+gwState.dragonCanvas?.remove?.();
+gwState.dragonCanvas = null;
+gwState.cardEl?.remove?.();
+gwState.cardEl = null;
+gwState.enStageEl = null;
+gwState.enCanvas = null;
+}
+function getLanguageGatewayState() {
+return {
+open: gwState.open,
+dragonRunning: gwState.dragonRunning,
+dragonX: gwState.dragonX,
+enPreviewRunning: gwState.enPreviewRunning
+};
+}
+function openLanguageGateway(opts = {}) {
+destroyLanguageGateway();
+gwState.open = true;
+const enCanvas = el('canvas', {
+className: 'lang-en-stage__canvas',
+width: 144,
+height: 68,
+'data-testid': 'lang-en-canvas',
+'aria-hidden': 'true'
+});
+const enStage = el('div', { className: 'lang-en-stage', 'data-testid': 'lang-en-stage' }, enCanvas);
+enStage.hidden = true;
+gwState.enCanvas = enCanvas;
+gwState.enStageEl = enStage;
+const choose = (code) => {
+const store = getStore();
+try { store?.setSettings?.({ lang: code }); } catch (_) {}
+setLang(code);
+if (code === 'en' && !opts.instant) {
+startEnglishStage();
+gwState.confirmTimerId = setTimeout(() => {
+destroyLanguageGateway();
+opts.onSelected?.(code);
+}, 450);
+} else {
+destroyLanguageGateway();
+opts.onSelected?.(code);
+}
+};
+const btnEn = el('button', {
+type: 'button',
+className: 'btn btn--sm lang-opt',
+'data-testid': 'lang-opt-en',
+onMouseenter: startEnglishStage,
+onFocus: startEnglishStage,
+onClick: () => choose('en')
+}, createPixelIcon('hourglass', 12), el('span', { text: 'English' }));
+const btnZh = el('button', {
+type: 'button',
+className: 'btn btn--sm lang-opt',
+'data-testid': 'lang-opt-zh',
+onMouseenter: triggerDragonFlight,
+onFocus: triggerDragonFlight,
+onClick: () => choose('zh')
+}, createPixelIcon('flame', 12), el('span', { text: '中文' }));
+const hintEl = el('div', {
+className: 'lang-gateway__hint',
+'data-testid': 'lang-gateway-hint',
+text: 'You can always change the language options in Settings · 随时可在设置中更改语言'
+});
+const card = el('div', {
+className: 'card onboarding-card lang-gateway',
+'data-testid': 'lang-gateway',
+role: 'region',
+'aria-label': 'Language Gateway'
+},
+el('div', 'onboarding-card__head',
+el('div', 'row', createPixelIcon('sparkle', 13), el('strong', { text: 'Choose Language / 选择语言' })),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'lang-skip',
+text: 'Skip',
+onClick: () => {
+destroyLanguageGateway();
+opts.onSkip?.();
+}
+})
+),
+enStage,
+el('div', 'lang-gateway__grid', btnEn, btnZh),
+hintEl);
+gwState.cardEl = card;
+globalThis.document?.body?.appendChild?.(card);
+return card;
+}
+Object.defineProperty(__exp, "triggerDragonFlight", { enumerable: true, get: () => triggerDragonFlight });
+Object.defineProperty(__exp, "destroyLanguageGateway", { enumerable: true, get: () => destroyLanguageGateway });
+Object.defineProperty(__exp, "getLanguageGatewayState", { enumerable: true, get: () => getLanguageGatewayState });
+Object.defineProperty(__exp, "openLanguageGateway", { enumerable: true, get: () => openLanguageGateway });
+});
+__def("ui/identity-gateway.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { getStore } = __req("core/env.js");
+const LS_ID_DONE = 'sp.v10.identity_done';
+const MORPH_MS = 450;
+const MYSTERY_THRESHOLD_MS = 7000;
+const PERSONAS = [
+{ skin: '#f8d5c2', hair: '#2c1b12', coat: '#3b82f6', style: 'straight' },
+{ skin: '#8d5524', hair: '#151218', coat: '#f59e0b', style: 'afro' },
+{ skin: '#e5b887', hair: '#4a2b13', coat: '#ef4444', style: 'bun' },
+{ skin: '#5c3317', hair: '#0d0c10', coat: '#10b981', style: 'braids' },
+{ skin: '#c68642', hair: '#2b1e16', coat: '#8b5cf6', style: 'wavy' },
+{ skin: '#ffe0bd', hair: '#c2410c', coat: '#14b8a6', style: 'fade' },
+{ skin: '#a5693d', hair: '#19161b', coat: '#ec4899', style: 'afro' },
+{ skin: '#f1c27d', hair: '#1f2430', coat: '#eab308', style: 'straight' }
+];
+const idState = {
+open: false,
+cardEl: null,
+canvasEl: null,
+inputEl: null,
+timerId: 0,
+elapsedMs: 0,
+tick: 0,
+mode: 'morphing'
+};
+function hasIdentityCompleted(storeOverride) {
+const store = storeOverride || getStore();
+if (String(store?.settings?.()?.displayName || '').trim()) return true;
+try {
+if (localStorage.getItem(LS_ID_DONE) === '1') return true;
+} catch (_) {}
+return false;
+}
+function getIdentityGatewayState() {
+return {
+open: idState.open,
+elapsedMs: idState.elapsedMs,
+tick: idState.tick,
+mode: idState.mode
+};
+}
+function drawPerchCharacter(canvas) {
+const ctx = canvas?.getContext?.('2d');
+if (!ctx) return;
+ctx.imageSmoothingEnabled = false;
+ctx.clearRect(0, 0, 36, 36);
+const px = (x, y, w, h, c) => {
+ctx.fillStyle = c;
+ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+};
+if (idState.mode === 'mystery') {
+const rim = '#e9d8a6';
+const blk = '#050507';
+const bob = idState.tick % 2 === 0 ? 0 : 1;
+px(16, 1 + bob, 4, 1, rim);
+px(19, 2 + bob, 1, 2, rim);
+px(17, 4 + bob, 2, 1, rim);
+px(17, 6 + bob, 2, 1, rim);
+px(12, 9, 12, 11, rim);
+px(11, 20, 14, 10, rim);
+px(12, 30, 4, 5, rim);
+px(20, 30, 4, 5, rim);
+px(13, 10, 10, 9, blk);
+px(12, 21, 12, 8, blk);
+px(13, 29, 2, 5, blk);
+px(21, 29, 2, 5, blk);
+return;
+}
+const p = PERSONAS[idState.tick % PERSONAS.length];
+const rim = '#18141c';
+if (p.style === 'afro') {
+px(10, 7, 16, 12, rim);
+px(11, 8, 14, 10, p.hair);
+} else if (p.style === 'bun') {
+px(15, 5, 6, 4, p.hair);
+px(12, 9, 12, 9, rim);
+px(13, 10, 10, 7, p.hair);
+} else if (p.style === 'braids') {
+px(12, 9, 12, 12, p.hair);
+px(10, 14, 2, 9, p.hair);
+px(24, 14, 2, 9, p.hair);
+} else {
+px(12, 9, 12, 10, rim);
+px(13, 10, 10, 8, p.hair);
+}
+px(13, 12, 10, 8, p.skin);
+px(14, 10, 8, 3, p.hair);
+px(15, 15, 1, 2, '#18141c');
+px(20, 15, 1, 2, '#18141c');
+px(11, 20, 14, 10, rim);
+px(12, 21, 12, 8, p.coat);
+px(10, 22, 2, 5, p.skin);
+px(24, 22, 2, 5, p.skin);
+const kick = idState.tick % 2;
+px(13, 29, 3, 5 + kick, '#2b3040');
+px(20, 29, 3, 6 - kick, '#2b3040');
+}
+function stepIdentityMorph(deltaMs = MORPH_MS) {
+idState.elapsedMs += Math.max(0, Number(deltaMs) || 0);
+idState.tick += 1;
+idState.mode = idState.elapsedMs >= MYSTERY_THRESHOLD_MS ? 'mystery' : 'morphing';
+if (idState.canvasEl) {
+idState.canvasEl.setAttribute('data-state', idState.mode);
+drawPerchCharacter(idState.canvasEl);
+}
+return getIdentityGatewayState();
+}
+function destroyIdentityGateway() {
+if (idState.timerId) {
+clearInterval(idState.timerId);
+idState.timerId = 0;
+}
+if (idState.cardEl) {
+idState.cardEl.remove?.();
+idState.cardEl = null;
+}
+idState.canvasEl = null;
+idState.inputEl = null;
+idState.open = false;
+}
+function openIdentityGateway(opts = {}) {
+const doc = globalThis.document;
+if (!doc?.body) return null;
+destroyIdentityGateway();
+idState.open = true;
+idState.elapsedMs = 0;
+idState.tick = 0;
+idState.mode = 'morphing';
+const perchCanvas = el('canvas', {
+width: 36,
+height: 36,
+className: 'identity-perch',
+'data-testid': 'identity-perch-canvas',
+'data-state': 'morphing',
+'aria-hidden': 'true'
+});
+idState.canvasEl = perchCanvas;
+drawPerchCharacter(perchCanvas);
+const nameInp = el('input', {
+type: 'text',
+className: 'input',
+autofocus: true,
+'data-testid': 'identity-name-input',
+placeholder: 'Alex / 小明…',
+'aria-label': 'What should we call you?'
+});
+idState.inputEl = nameInp;
+const commit = () => {
+const clean = nameInp.value.trim().slice(0, 40);
+const store = getStore();
+if (clean) store?.setSettings?.({ displayName: clean });
+try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
+destroyIdentityGateway();
+opts.onDone?.(clean);
+};
+const skip = () => {
+try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
+destroyIdentityGateway();
+opts.onSkip?.();
+};
+nameInp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter') {
+e.preventDefault();
+commit();
+}
+});
+const card = el('div', {
+className: 'card card--pad identity-gw',
+role: 'dialog',
+'aria-modal': 'true',
+'data-testid': 'identity-gateway'
+},
+perchCanvas,
+el('div', { className: 'identity-gw__title', text: 'What should we call you?' }),
+el('div', { className: 'identity-gw__sub', text: '怎么称呼你？ (可随时在设置中修改)' }),
+nameInp,
+el('div', 'row row--between',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'identity-skip-btn',
+text: 'Skip / 跳过',
+onClick: skip
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'identity-submit-btn',
+text: 'Continue / 继续 →',
+onClick: commit
+})
+));
+const backdrop = el('div', { className: 'modal-backdrop' }, card);
+doc.body.appendChild(backdrop);
+idState.cardEl = backdrop;
+if (opts.instant) nameInp.focus?.();
+else setTimeout(() => nameInp.focus?.(), 20);
+if (!opts.instant && typeof globalThis.setInterval === 'function') {
+idState.timerId = setInterval(() => {
+if (!backdrop.isConnected) {
+destroyIdentityGateway();
+return;
+}
+stepIdentityMorph(MORPH_MS);
+}, MORPH_MS);
+}
+return backdrop;
+}
+Object.defineProperty(__exp, "hasIdentityCompleted", { enumerable: true, get: () => hasIdentityCompleted });
+Object.defineProperty(__exp, "getIdentityGatewayState", { enumerable: true, get: () => getIdentityGatewayState });
+Object.defineProperty(__exp, "stepIdentityMorph", { enumerable: true, get: () => stepIdentityMorph });
+Object.defineProperty(__exp, "destroyIdentityGateway", { enumerable: true, get: () => destroyIdentityGateway });
+Object.defineProperty(__exp, "openIdentityGateway", { enumerable: true, get: () => openIdentityGateway });
+});
+__def("ui/onboarding.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { destroyLanguageGateway, openLanguageGateway } = __req("ui/lang-gateway.js");
+const { destroyIdentityGateway, hasIdentityCompleted, openIdentityGateway } = __req("ui/identity-gateway.js");
+const { claimQuestBonus } = __req("core/valley-state.js");
+const { playFanfare, playSuccessChime } = __req("core/audio.js");
+const LS_ONBOARDED = 'sp.v10.onboarded';
+const FINALE_TICK_MS = 170;
+const obState = {
+active: false,
+step: 0,
+cardEl: null,
+finaleEl: null,
+finaleRunning: false,
+finaleTick: 0,
+finaleTimerId: 0,
+marioJumpIdx: -1,
+rockets: [],
+sparks: [],
+spotlightEl: null,
+keyHandler: null,
+opts: {}
+};
+const PX_GLYPHS = {
+Q: [0b111, 0b101, 0b101, 0b111, 0b001],
+U: [0b101, 0b101, 0b101, 0b101, 0b111],
+E: [0b111, 0b100, 0b110, 0b100, 0b111],
+S: [0b111, 0b100, 0b111, 0b001, 0b111],
+T: [0b111, 0b010, 0b010, 0b010, 0b010],
+C: [0b111, 0b100, 0b100, 0b100, 0b111],
+O: [0b111, 0b101, 0b101, 0b101, 0b111],
+M: [0b101, 0b111, 0b111, 0b101, 0b101],
+P: [0b111, 0b101, 0b111, 0b100, 0b100],
+L: [0b100, 0b100, 0b100, 0b100, 0b111],
+'!': [0b010, 0b010, 0b010, 0b000, 0b010],
+' ': [0, 0, 0, 0, 0]
+};
+function shouldAutoLaunchOnboarding(storeOverride) {
+const store = storeOverride || getStore();
+try {
+if (localStorage.getItem(LS_ONBOARDED) === '1') return false;
+} catch (_) {}
+if (store?.settings?.()?.v10Onboarded === true) return false;
+const cols = ['timetable', 'homework', 'todos', 'notes', 'folio_note'];
+let total = 0;
+for (const col of cols) {
+const items = store?.all?.(col) || [];
+total += items.filter((x) => x && !x._del).length;
+}
+if (total > 0) {
+markOnboarded(store);
+return false;
+}
+return true;
+}
+function markOnboarded(storeOverride) {
+const store = storeOverride || getStore();
+try { localStorage.setItem(LS_ONBOARDED, '1'); } catch (_) {}
+try { store?.setSettings?.({ v10Onboarded: true }); } catch (_) {}
+}
+function clearSpotlight() {
+if (obState.spotlightEl) {
+obState.spotlightEl.classList?.remove('pixel-spotlight');
+obState.spotlightEl = null;
+}
+}
+function applySpotlight(selector) {
+clearSpotlight();
+if (!selector) return;
+const elFound = globalThis.document?.querySelector?.(selector);
+if (elFound) {
+elFound.classList?.add('pixel-spotlight');
+obState.spotlightEl = elFound;
+}
+}
+function getOnboardingState() {
+return {
+active: obState.active,
+step: obState.step,
+finaleOpen: Boolean(obState.finaleEl),
+finaleRunning: obState.finaleRunning,
+finaleTick: obState.finaleTick,
+marioJumpIdx: obState.marioJumpIdx
+};
+}
+function destroyOnboarding() {
+clearSpotlight();
+destroyIdentityGateway();
+destroyLanguageGateway();
+if (obState.finaleTimerId) {
+clearInterval(obState.finaleTimerId);
+obState.finaleTimerId = 0;
+}
+obState.finaleRunning = false;
+if (obState.keyHandler) {
+globalThis.removeEventListener?.('keydown', obState.keyHandler);
+obState.keyHandler = null;
+}
+if (obState.cardEl) {
+obState.cardEl.remove?.();
+obState.cardEl = null;
+}
+if (obState.finaleEl) {
+obState.finaleEl.remove?.();
+obState.finaleEl = null;
+}
+obState.active = false;
+}
+function spawnSideRocket(side) {
+const palette = ['#ffd166', '#ff4d6d', '#2dd4bf', '#c77dff', '#70d6ff'];
+obState.rockets.push({
+x: side === 'left' ? 22 + ((obState.finaleTick * 3) % 7) : 138 - ((obState.finaleTick * 5) % 7),
+y: 88,
+vy: -8,
+targetY: 20 + ((obState.finaleTick * 7) % 18),
+col: palette[(obState.finaleTick + (side === 'left' ? 0 : 2)) % palette.length],
+side
+});
+}
+function stepFinaleWorld() {
+const t = obState.finaleTick++;
+const calmPhase = t >= 35;
+if (obState.marioJumpIdx >= 0) {
+obState.marioJumpIdx++;
+if (obState.marioJumpIdx > 6) obState.marioJumpIdx = -1;
+} else if (!calmPhase && t % 10 === 4) {
+obState.marioJumpIdx = 0;
+}
+if (!calmPhase && t % 5 === 0) spawnSideRocket('left');
+if (!calmPhase && t % 5 === 2) spawnSideRocket('right');
+const nextRockets = [];
+for (const r of obState.rockets) {
+r.y += r.vy;
+if (r.y <= r.targetY) {
+const dirs = [
+[0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2],
+[0, -1.6], [1.6, 0], [0, 1.6], [-1.6, 0]
+];
+for (const [dx, dy] of dirs) {
+obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 7 });
+}
+} else {
+nextRockets.push(r);
+}
+}
+obState.rockets = nextRockets;
+const nextSparks = [];
+for (const s of obState.sparks) {
+s.x += s.vx;
+s.y += s.vy;
+s.vy += 0.55;
+s.life--;
+if (s.life > 0) nextSparks.push(s);
+}
+obState.sparks = nextSparks;
+}
+function drawBannerJiggle(ctx, tick) {
+const msg = 'QUEST COMPLETE!';
+let x = 22;
+const baseY = 8;
+for (let i = 0; i < msg.length; i++) {
+const glyph = PX_GLYPHS[msg[i]];
+const boilY = ((tick + i) % 3 === 0) ? -1 : ((tick + i) % 3 === 2 ? 1 : 0);
+if (glyph) {
+for (let r = 0; r < 5; r++) {
+for (let c = 0; c < 3; c++) {
+if ((glyph[r] >> (2 - c)) & 1) {
+ctx.fillStyle = '#090503';
+ctx.fillRect(x + c + 1, baseY + r + boilY + 1, 1, 1);
+ctx.fillStyle = (i % 2 === 0) ? '#ffd166' : '#fef08a';
+ctx.fillRect(x + c, baseY + r + boilY, 1, 1);
+}
+}
+}
+}
+x += msg[i] === ' ' ? 5 : 8;
+}
+}
+function drawStardewMarioCharacter(ctx, tick, jumpIdx) {
+const cx = 80;
+const floor = 88;
+const arcDy = [2, -6, -13, -17, -13, -6, 1];
+const dy = jumpIdx >= 0 ? arcDy[jumpIdx] : 0;
+const isJumping = jumpIdx >= 1 && jumpIdx <= 5;
+const crouch = jumpIdx === 0 || jumpIdx === 6;
+const jig = (!isJumping && !crouch) ? (tick % 4) : 0;
+const px = (dx, yOff, w, h, col) => {
+ctx.fillStyle = col;
+ctx.fillRect(Math.round(cx + dx), Math.round(floor + dy + yOff), Math.round(w), Math.round(h));
+};
+ctx.fillStyle = 'rgba(0,0,0,0.45)';
+ctx.fillRect(cx - (isJumping ? 5 : 8), floor, isJumping ? 10 : 16, 3);
+if (isJumping) {
+px(-6, -4, 4, 4, '#452312');
+px(2, -7, 5, 4, '#452312');
+} else {
+px(-5, jig === 1 ? -5 : -4, 4, 4, '#452312');
+px(1, jig === 3 ? -5 : -4, 4, 4, '#452312');
+}
+px(-5, crouch ? -9 : -11, 10, crouch ? 6 : 7, '#1d4ed8');
+px(-4, crouch ? -8 : -10, 8, 4, '#2563eb');
+px(-3, crouch ? -9 : -10, 2, 2, '#ffd166');
+px(1, crouch ? -9 : -10, 2, 2, '#ffd166');
+px(-6, crouch ? -13 : -15, 12, 4, '#dc2626');
+if (isJumping) {
+px(-8, -14, 2, 5, '#f8cba6');
+px(6, -24, 3, 10, '#f8cba6');
+if (jumpIdx >= 2 && jumpIdx <= 4) {
+const sy = jumpIdx === 3 ? -33 : -30;
+px(5, sy, 4, 5, '#ffd166');
+px(6, sy + 1, 2, 3, '#fff9c4');
+}
+} else {
+const lArmY = jig === 0 || jig === 1 ? -19 : -14;
+const rArmY = jig === 2 || jig === 3 ? -19 : -14;
+px(-8, lArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
+px(6, rArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
+}
+px(-5, crouch ? -19 : -21, 10, 6, '#f8cba6');
+px(-3, crouch ? -18 : -20, 2, 2, '#18141c');
+px(1, crouch ? -18 : -20, 2, 2, '#18141c');
+px(-4, crouch ? -16 : -18, 2, 1, '#f48fb1');
+px(2, crouch ? -16 : -18, 2, 1, '#f48fb1');
+const hatBoil = tick % 2 === 0 ? 0 : -1;
+px(-8, (crouch ? -21 : -23) + hatBoil, 16, 2, '#eab308');
+px(-5, (crouch ? -24 : -26) + hatBoil, 10, 3, '#facc15');
+px(-5, (crouch ? -22 : -24) + hatBoil, 10, 1, '#e12d39');
+}
+function drawFinaleCanvas(canvas) {
+const ctx = canvas.getContext?.('2d');
+if (!ctx) return;
+ctx.imageSmoothingEnabled = false;
+const W = 160;
+const H = 104;
+const t = obState.finaleTick;
+ctx.fillStyle = '#11162c';
+ctx.fillRect(0, 0, W, H);
+ctx.fillStyle = '#1a2342';
+ctx.fillRect(0, 56, W, 32);
+ctx.fillStyle = '#fef08a';
+[[14, 18], [40, 26], [66, 20], [104, 24], [126, 16], [148, 28]].forEach(([sx, sy], i) => {
+const jx = (t + i) % 2 === 0 ? 0 : 1;
+ctx.fillRect(sx + jx, sy, 2, 2);
+});
+ctx.fillStyle = '#255c3c';
+ctx.fillRect(0, 88, W, 16);
+ctx.fillStyle = '#409158';
+for (let gx = 4; gx < W; gx += 12) {
+ctx.fillRect(gx + (t % 2), 88, 6, 3);
+}
+[22, 134].forEach((mx) => {
+ctx.fillStyle = '#542c12';
+ctx.fillRect(mx - 2, 82, 6, 6);
+ctx.fillStyle = '#ffd166';
+ctx.fillRect(mx - 1, 83, 4, 2);
+});
+for (const r of obState.rockets) {
+const jx = (t % 2 === 0) ? -1 : 1;
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 4);
+ctx.fillStyle = r.col;
+ctx.fillRect(Math.round(r.x + jx), Math.round(r.y + 5), 2, 3);
+}
+for (const s of obState.sparks) {
+const j = ((Math.round(s.x) + t) % 2 === 0) ? 0 : 1;
+ctx.fillStyle = s.col;
+ctx.fillRect(Math.round(s.x + j), Math.round(s.y), s.life > 3 ? 3 : 2, s.life > 3 ? 3 : 2);
+}
+drawBannerJiggle(ctx, t);
+drawStardewMarioCharacter(ctx, t, obState.marioJumpIdx);
+}
+function openFinaleCelebration(onClose) {
+if (obState.finaleTimerId) clearInterval(obState.finaleTimerId);
+if (obState.finaleEl) { obState.finaleEl.remove(); obState.finaleEl = null; }
+obState.finaleTick = 0;
+obState.marioJumpIdx = 0;
+obState.rockets = [];
+obState.sparks = [];
+spawnSideRocket('left');
+spawnSideRocket('right');
+const canvas = el('canvas', {
+className: 'onboarding-finale__canvas',
+width: 160,
+height: 104,
+'data-testid': 'onboarding-finale-canvas',
+'aria-label': t('ob_finale_title'),
+onClick: () => {
+obState.marioJumpIdx = 0;
+spawnSideRocket(obState.finaleTick % 2 === 0 ? 'left' : 'right');
+drawFinaleCanvas(canvas);
+}
+});
+const closeModal = () => {
+destroyOnboarding();
+onClose?.();
+};
+const modal = el('div', {
+className: 'modal-backdrop onboarding-finale-backdrop',
+'data-testid': 'onboarding-finale-modal',
+role: 'dialog',
+'aria-modal': 'true'
+}, el('div', 'modal modal--sm onboarding-finale',
+el('div', 'modal__head',
+el('div', 'row', createPixelIcon('confetti', 15), el('h2', { className: 'modal__title', text: t('ob_finale_title') }))
+),
+el('div', 'modal__body stack',
+canvas,
+el('p', { className: 'onboarding-finale__copy', text: t('ob_finale_sub') })
+),
+el('div', 'modal__foot',
+el('button', {
+type: 'button',
+className: 'btn btn--primary',
+'data-testid': 'onboarding-finale-close',
+onClick: closeModal
+}, createPixelIcon('play', 12), el('span', { text: t('ob_finale_cta') }))
+)
+));
+obState.finaleEl = modal;
+globalThis.document?.body?.appendChild?.(modal);
+drawFinaleCanvas(canvas);
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (!reduced) {
+obState.finaleTimerId = setInterval(() => {
+if (!obState.finaleEl?.isConnected) {
+clearInterval(obState.finaleTimerId);
+obState.finaleTimerId = 0;
+obState.finaleRunning = false;
+return;
+}
+stepFinaleWorld();
+drawFinaleCanvas(canvas);
+}, FINALE_TICK_MS);
+obState.finaleRunning = true;
+}
+obState.keyHandler = (e) => { if (e.key === 'Escape') closeModal(); };
+globalThis.addEventListener?.('keydown', obState.keyHandler);
+return modal;
+}
+function getSteps(zh) {
+return [
+{
+view: 'timetable',
+spotlight: '[data-testid="tt-import-btn"], .card',
+icon: 'scroll',
+title: zh ? '第 1 步 · 先喂饱课程表' : 'Step 1 · Feed Your Timetable First',
+body: zh
+? '先把课表放进来！后面的“正在上课 / 下节预告”、速记自动认科目、SHSID GPA 学分和像素小镇街区全靠它自动运转。'
+: 'Feed me your schedule first! Once Timetable is loaded, Right Now / Up Next, Quick-Capture subject matching, GPA credits, and Pixel Village districts wire themselves automatically.',
+actionLabel: zh ? '填入 1 节示例物理课' : 'Fill 1 Demo Class'
+},
+{
+view: 'tasks',
+spotlight: '.quickcap',
+icon: 'bolt',
+title: zh ? '第 2 步 · 一句话施法记作业' : 'Step 2 · Cast 1-Line Task Spells',
+body: zh
+? '别再填 6 个下拉框啦！打一行如“物理 练习卷3 明天 40分钟 !! #考试”，或点一下魔法词片，科目、截止时间、预算全自动拆好。'
+: 'Forget 6 dropdowns. Type one line like "Phy ws3 tmw 40m !! #exam" (or tap the shorthand chips) and watch Subject, Due, Budget, and Tag snap into place live.',
+actionLabel: zh ? '自动输入示范咒语' : 'Auto-Type Demo Spell'
+},
+{
+view: 'today',
+spotlight: '.budget-card',
+icon: 'hourglass',
+title: zh ? '第 3 步 · 精力预算与学习小镇' : 'Step 3 · Effort Budget & Study Valley',
+body: zh
+? '你填的 40m 会自动统计成今晚负载。拖欠别慌——点一下宽容顺延零负罪感调整；底下还有四季像素村民陪你一起专注！'
+: 'Your 40m estimates guard Tonight\'s Effort Budget so you know if tonight is chill or overloaded. Missed deadlines? Use 1-tap Forgiveness guilt-free—while Study Valley villagers cheer you on!',
+actionLabel: zh ? '试用 1 键专注计时' : 'Test 1-Click Focus'
+},
+{
+view: 'notes',
+spotlight: '#folio-stage, .notes-list, .topbar',
+icon: 'village',
+title: zh ? '第 4 步 · 像素小镇与学习工坊' : 'Step 4 · Pixel Village & Study Studios',
+body: zh
+? '每门科目都是一片像素街区，每篇笔记就是一栋小屋（赶时间时随时切回极速列表）！此外“学习”页还藏着 SHSID GPA、科学计算器与公式卡。'
+: 'Every Subject is a village district and every Note is its own pixel cottage (or switch to Fast List before class!). Plus SHSID GPA, SciCalc & Flashcards live inside Study.',
+actionLabel: ''
+}
+];
+}
+function runStepAction(idx, bonusBadge) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+if (idx === 0) {
+const subs = store?.activeSubjects?.() || [];
+let phy = subs.find((s) => /phy|物理/i.test(`${s.name || ''} ${s.code || ''}`));
+if (!phy && store?.addSubject) {
+const res = store.addSubject({ name: zh ? '物理' : 'Physics', code: 'Phy', color: '#38bdf8' });
+phy = res?.subject || null;
+}
+const existingP = (store?.all?.('periods') || []).filter((p) => !p._del);
+if (!existingP.length && store?.add) {
+store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
+}
+if (phy && store?.add) {
+store.add('timetable', {
+day: 0,
+periodIndex: 1,
+start: '08:00',
+end: '08:45',
+subjectId: phy.id,
+room: 'Lab 302'
+});
+}
+obState.opts.refresh?.();
+bonusBadge.hidden = false;
+} else if (idx === 1) {
+const inp = globalThis.document?.querySelector?.('.quickcap input');
+if (inp) {
+inp.value = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
+inp.dispatchEvent(new Event('input', { bubbles: true }));
+inp.focus();
+} else {
+obState.opts.navigate?.('tasks');
+}
+bonusBadge.hidden = false;
+} else if (idx === 2) {
+startFocusTask({
+id: 'quest-demo',
+kind: 'free',
+title: zh ? '热身专注 25m' : 'Starter Focus Sprint',
+estMinutes: 25,
+withBreath: false
+});
+bonusBadge.hidden = false;
+}
+}
+function renderOnboardingCard() {
+const zh = isZh();
+const steps = getSteps(zh);
+const idx = Math.max(0, Math.min(steps.length - 1, obState.step));
+const cur = steps[idx];
+const isLast = idx === steps.length - 1;
+if (!obState.cardEl) {
+obState.cardEl = el('div', {
+className: 'card onboarding-card',
+'data-testid': 'onboarding-guide',
+role: 'region',
+'aria-label': t('ob_guide_label')
+});
+globalThis.document?.body?.appendChild?.(obState.cardEl);
+}
+clear(obState.cardEl);
+const store = getStore();
+let bonusClaimed = Boolean(store?.settings?.()?.valleyLushTrees);
+const bonusBadge = el('button', {
+type: 'button',
+className: bonusClaimed ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--primary',
+'data-testid': 'onboarding-claim-bonus',
+disabled: bonusClaimed,
+text: bonusClaimed ? t('ob_bonus_claimed') : t('ob_claim_bonus'),
+onClick: () => {
+if (bonusClaimed) return;
+bonusClaimed = true;
+claimQuestBonus(store);
+playSuccessChime();
+bonusBadge.disabled = true;
+bonusBadge.className = 'btn btn--xs btn--soft';
+bonusBadge.textContent = t('ob_bonus_claimed');
+globalThis.__notifyStudyValley?.('milestone');
+obState.opts.refresh?.();
+}
+});
+bonusBadge.hidden = !bonusClaimed;
+const actionBtn = cur.actionLabel
+? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'onboarding-action',
+onClick: () => runStepAction(idx, bonusBadge)
+}, createPixelIcon(cur.icon, 12), el('span', { text: cur.actionLabel }))
+: null;
+const primaryBtn = isLast
+? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'onboarding-finish',
+onClick: () => {
+markOnboarded();
+if (!getStore()?.settings?.()?.valleyLushTrees) {
+claimQuestBonus(getStore());
+}
+playFanfare();
+clearSpotlight();
+if (obState.cardEl) { obState.cardEl.remove(); obState.cardEl = null; }
+obState.active = false;
+openFinaleCelebration(() => obState.opts.refresh?.());
+}
+}, createPixelIcon('confetti', 12), el('span', { text: t('ob_finish') }))
+: el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'onboarding-next',
+onClick: () => {
+obState.step = Math.min(steps.length - 1, obState.step + 1);
+const nxt = steps[obState.step];
+obState.opts.navigate?.(nxt.view);
+renderOnboardingCard();
+}
+}, el('span', { text: t('ob_next') }));
+obState.cardEl.appendChild(el('div', 'onboarding-card__head',
+el('div', 'row', createPixelIcon('quest', 13), el('strong', { text: cur.title })),
+el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
+));
+obState.cardEl.appendChild(el('p', { className: 'onboarding-card__body', text: cur.body }));
+if (actionBtn) {
+obState.cardEl.appendChild(el('div', 'row row--wrap', actionBtn, bonusBadge));
+}
+obState.cardEl.appendChild(el('div', 'onboarding-card__foot',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'onboarding-skip',
+onClick: () => {
+markOnboarded();
+destroyOnboarding();
+}
+}, el('span', { text: t('ob_skip') })),
+el('div', 'row',
+idx > 0 ? el('button', {
+type: 'button',
+className: 'btn btn--xs',
+onClick: () => {
+obState.step = Math.max(0, obState.step - 1);
+obState.opts.navigate?.(steps[obState.step].view);
+renderOnboardingCard();
+}
+}, el('span', { text: t('ob_back') })) : null,
+primaryBtn
+)
+));
+setTimeout(() => applySpotlight(cur.spotlight), 20);
+}
+function startOnboarding(opts = {}) {
+obState.opts = opts;
+const startQuest = () => {
+obState.active = true;
+obState.step = 0;
+opts.navigate?.('timetable');
+renderOnboardingCard();
+};
+const launchLangOrQuest = () => {
+if (!opts.skipLang) {
+openLanguageGateway({
+onSelected: () => {
+opts.refresh?.();
+startQuest();
+},
+onSkip: () => {
+markOnboarded();
+destroyOnboarding();
+}
+});
+return;
+}
+startQuest();
+};
+if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
+openIdentityGateway({
+onDone: () => {
+opts.refresh?.();
+launchLangOrQuest();
+},
+onSkip: launchLangOrQuest
+});
+return;
+}
+launchLangOrQuest();
+}
+function maybeLaunchOnboarding(opts = {}) {
+if (!shouldAutoLaunchOnboarding(opts.store)) return false;
+startOnboarding(opts);
+return true;
+}
+Object.defineProperty(__exp, "shouldAutoLaunchOnboarding", { enumerable: true, get: () => shouldAutoLaunchOnboarding });
+Object.defineProperty(__exp, "getOnboardingState", { enumerable: true, get: () => getOnboardingState });
+Object.defineProperty(__exp, "destroyOnboarding", { enumerable: true, get: () => destroyOnboarding });
+Object.defineProperty(__exp, "openFinaleCelebration", { enumerable: true, get: () => openFinaleCelebration });
+Object.defineProperty(__exp, "startOnboarding", { enumerable: true, get: () => startOnboarding });
+Object.defineProperty(__exp, "maybeLaunchOnboarding", { enumerable: true, get: () => maybeLaunchOnboarding });
+});
+__def("features/timetable/pdf-engine.js", function(__req, __exp) {
+const { withRelayUrl } = __req("core/env.js");
+let pdfLoadPromise = null;
+function loadPdfJs() {
+if (globalThis.pdfjsLib) return Promise.resolve(globalThis.pdfjsLib);
+if (pdfLoadPromise) return pdfLoadPromise;
+pdfLoadPromise = new Promise((resolve, reject) => {
+const sc = document.createElement('script');
+sc.src = withRelayUrl('js/vendor/pdf.min.js');
+sc.async = true;
+sc.onload = () => {
+if (!globalThis.pdfjsLib) {
+reject(new Error('PDF engine could not load'));
+return;
+}
+globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = withRelayUrl('js/vendor/pdf.worker.js');
+resolve(globalThis.pdfjsLib);
+};
+sc.onerror = () => reject(new Error('PDF engine could not load'));
+document.head.appendChild(sc);
+}).catch((err) => {
+pdfLoadPromise = null;
+throw err;
+});
+return pdfLoadPromise;
+}
+function mulMatrix(a, b) {
+return [
+a[0] * b[0] + a[2] * b[1],
+a[1] * b[0] + a[3] * b[1],
+a[0] * b[2] + a[2] * b[3],
+a[1] * b[2] + a[3] * b[3],
+a[0] * b[4] + a[2] * b[5] + a[4],
+a[1] * b[4] + a[3] * b[5] + a[5]
+];
+}
+function applyCtm(ctm, x, y) {
+return [
+ctm[0] * x + ctm[2] * y + ctm[4],
+ctm[1] * x + ctm[3] * y + ctm[5]
+];
+}
+function clusterCoords(coords, tol = 2.5) {
+const sorted = coords.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+if (!sorted.length) return [];
+const clusters = [[sorted[0]]];
+for (let i = 1; i < sorted.length; i++) {
+const cur = clusters[clusters.length - 1];
+if (Math.abs(sorted[i] - cur[cur.length - 1]) <= tol) cur.push(sorted[i]);
+else clusters.push([sorted[i]]);
+}
+return clusters.map((c) => c.reduce((s, v) => s + v, 0) / c.length);
+}
+async function extractVectorRules(pdfPage, viewport, pdfjsLib) {
+const opList = await pdfPage.getOperatorList();
+const OPS = pdfjsLib.OPS;
+const hRaw = [];
+const vRaw = [];
+const pushSegment = (p0, p1) => {
+const dx = Math.abs(p1[0] - p0[0]);
+const dy = Math.abs(p1[1] - p0[1]);
+if (dx >= 40 && dy <= 4) {
+hRaw.push(viewport.height - (p0[1] + p1[1]) / 2);
+}
+if (dy >= 28 && dx <= 4) {
+vRaw.push((p0[0] + p1[0]) / 2);
+}
+};
+const pushRect = (ctm, rx, ry, rw, rh) => {
+const p0 = applyCtm(ctm, rx, ry);
+const p1 = applyCtm(ctm, rx + rw, ry + rh);
+const minX = Math.min(p0[0], p1[0]);
+const maxX = Math.max(p0[0], p1[0]);
+const minY = Math.min(p0[1], p1[1]);
+const maxY = Math.max(p0[1], p1[1]);
+const boxW = maxX - minX;
+const boxH = maxY - minY;
+if (boxW >= 40 && boxH <= 4.5) {
+hRaw.push(viewport.height - (minY + maxY) / 2);
+return;
+}
+if (boxH >= 28 && boxW <= 4.5) {
+vRaw.push((minX + maxX) / 2);
+return;
+}
+if (boxW >= 32 && boxH >= 14) {
+pushSegment([minX, minY], [maxX, minY]);
+pushSegment([minX, maxY], [maxX, maxY]);
+pushSegment([minX, minY], [minX, maxY]);
+pushSegment([maxX, minY], [maxX, maxY]);
+}
+};
+let ctm = [1, 0, 0, 1, 0, 0];
+const stack = [];
+for (let idx = 0; idx < opList.fnArray.length; idx++) {
+const fn = opList.fnArray[idx];
+const args = opList.argsArray[idx];
+if (fn === OPS.save) {
+stack.push(ctm.slice());
+} else if (fn === OPS.restore) {
+ctm = stack.pop() || ctm;
+} else if (fn === OPS.transform && Array.isArray(args)) {
+ctm = mulMatrix(ctm, args);
+} else if (fn === OPS.rectangle && Array.isArray(args) && args.length >= 4) {
+pushRect(ctm, args[0], args[1], args[2], args[3]);
+} else if (fn === OPS.constructPath && Array.isArray(args)) {
+const subOps = args[0] || [];
+const coords = args[1] || [];
+let ci = 0;
+let pen = null;
+let startPt = null;
+for (let k = 0; k < subOps.length; k++) {
+const sub = subOps[k];
+if (sub === OPS.rectangle) {
+pushRect(ctm, coords[ci], coords[ci + 1], coords[ci + 2], coords[ci + 3]);
+ci += 4;
+pen = null;
+startPt = null;
+} else if (sub === OPS.moveTo) {
+pen = applyCtm(ctm, coords[ci], coords[ci + 1]);
+startPt = pen;
+ci += 2;
+} else if (sub === OPS.lineTo) {
+const next = applyCtm(ctm, coords[ci], coords[ci + 1]);
+if (pen) pushSegment(pen, next);
+pen = next;
+ci += 2;
+} else if (sub === OPS.curveTo) {
+ci += 6;
+pen = null;
+} else if (sub === OPS.curveTo2 || sub === OPS.curveTo3) {
+ci += 4;
+pen = null;
+} else if (sub === OPS.closePath) {
+if (pen && startPt) pushSegment(pen, startPt);
+pen = startPt;
+}
+}
+}
+}
+return {
+hLines: clusterCoords(hRaw, 2.5).filter((y) => y > 1 && y < viewport.height - 1),
+vLines: clusterCoords(vRaw, 2.5).filter((x) => x > 1 && x < viewport.width - 1)
+};
+}
+function canvasInkRatio(canvas) {
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+if (!ctx || !canvas.width || !canvas.height) return 0;
+const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+let ink = 0;
+let sampled = 0;
+for (let i = 0; i < data.length; i += 16) {
+sampled++;
+if (data[i] < 230 || data[i + 1] < 230 || data[i + 2] < 230) ink++;
+}
+return sampled ? ink / sampled : 0;
+}
+async function renderPageCanvas(pdfPage, maxWidth, maxScale) {
+const baseVp = pdfPage.getViewport({ scale: 1 });
+const scale = Math.max(0.5, Math.min(maxScale, maxWidth / Math.max(1, baseVp.width)));
+const vp = pdfPage.getViewport({ scale });
+const canvas = document.createElement('canvas');
+canvas.width = Math.max(1, Math.round(vp.width));
+canvas.height = Math.max(1, Math.round(vp.height));
+const ctx = canvas.getContext('2d', { alpha: false });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+return canvas;
+}
+async function readPdfDocument(file, onProgress) {
+if (onProgress) onProgress({ status: 'loading pdf engine', progress: 0.1 });
+const pdfjsLib = await loadPdfJs();
+const bytes = new Uint8Array(await file.arrayBuffer());
+const doc = await pdfjsLib.getDocument({
+data: bytes,
+disableFontFace: true,
+isEvalSupported: false
+}).promise;
+const pages = [];
+const scans = [];
+let preview = null;
+try {
+const total = doc.numPages || 1;
+for (let pageNum = 1; pageNum <= total; pageNum++) {
+if (onProgress) {
+onProgress({
+status: 'reading pdf page',
+progress: 0.15 + (pageNum / total) * 0.65
+});
+}
+const pdfPage = await doc.getPage(pageNum);
+const vp = pdfPage.getViewport({ scale: 1 });
+const textContent = await pdfPage.getTextContent();
+const styles = textContent.styles || {};
+const rules = await extractVectorRules(pdfPage, vp, pdfjsLib);
+const items = [];
+let nonSpaceChars = 0;
+for (const it of textContent.items || []) {
+const s = String(it.str || '').trim();
+if (!s) continue;
+nonSpaceChars += s.replace(/\s+/g, '').length;
+const tr = it.transform || [10, 0, 0, 10, 0, 0];
+const fontSize = Math.max(4, Math.hypot(tr[0], tr[1]) || it.height || 10);
+const fam = String(styles[it.fontName]?.fontFamily || it.fontName || '');
+const isBold = /bold|black|heavy|semibold|demi/i.test(fam);
+items.push({
+s,
+x: tr[4],
+y: vp.height - tr[5],
+w: Math.max(0, Number(it.width) || 0),
+h: Math.max(fontSize, Number(it.height) || 0),
+fontSize,
+isBold
+});
+}
+pages.push({
+page: pageNum,
+width: vp.width,
+height: vp.height,
+hLines: rules.hLines,
+vLines: rules.vLines,
+items
+});
+const isScannedOrSparse = items.length < 6 || nonSpaceChars < 35;
+if (isScannedOrSparse) {
+const scanCanvas = await renderPageCanvas(pdfPage, 2200, 2.6);
+if (canvasInkRatio(scanCanvas) > 0.002) {
+scans.push({ page: pageNum, canvas: scanCanvas });
+if (!preview && pageNum === 1) preview = scanCanvas;
+}
+} else if (pageNum === 1) {
+preview = await renderPageCanvas(pdfPage, 1000, 2.0);
+}
+if (typeof pdfPage.cleanup === 'function') {
+try { pdfPage.cleanup(); } catch (_) {}
+}
+}
+} finally {
+try { await doc.destroy(); } catch (_) {}
+}
+return {
+pages,
+preview: preview || document.createElement('canvas'),
+scans,
+pageCount: pages.length
+};
+}
+Object.defineProperty(__exp, "extractVectorRules", { enumerable: true, get: () => extractVectorRules });
+Object.defineProperty(__exp, "readPdfDocument", { enumerable: true, get: () => readPdfDocument });
+Object.defineProperty(__exp, "loadPdfJs", { enumerable: true, get: () => loadPdfJs });
+});
+__def("features/timetable/layout-parser.js", function(__req, __exp) {
+const DAY_PATTERNS = [
+[/^(?:mon|mond|monda|monday)\.?$/i, 0],
+[/^(?:tue|tues|tuesd|tuesda|tuesday)\.?$/i, 1],
+[/^(?:wed|wedn|wedne|wednes|wednesd|wednesda|wednesday)\.?$/i, 2],
+[/^(?:thu|thur|thurs|thursd|thursda|thursday)\.?$/i, 3],
+[/^(?:fri|frid|frida|friday)\.?$/i, 4],
+[/^(?:sat|satu|satur|saturd|saturda|saturday)\.?$/i, 5],
+[/^(?:sun|sund|sunda|sunday)\.?$/i, 6],
+[/^(?:一|周一|星期一|周1|星期1|礼拜一)$/, 0],
+[/^(?:二|周二|星期二|周2|星期2|礼拜二)$/, 1],
+[/^(?:三|周三|星期三|周3|星期3|礼拜三)$/, 2],
+[/^(?:四|周四|星期四|周4|星期4|礼拜四)$/, 3],
+[/^(?:五|周五|星期五|周5|星期5|礼拜五)$/, 4],
+[/^(?:六|周六|星期六|周6|星期6|礼拜六)$/, 5],
+[/^(?:日|天|周日|周天|星期日|星期天|礼拜日|礼拜天)$/, 6]
+];
+const STANDARD_DAY_RE = /^(?:mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\.?$/i;
+function isClippedDayToken(raw) {
+const s = normalizeText(raw).replace(/\s+/g, '');
+if (!/^[A-Za-z.]+$/.test(s)) return false;
+return dayOf(s) >= 0 && !STANDARD_DAY_RE.test(s);
+}
+const TIME_RE = /^(\d{1,2})[:：.](\d{2})(?:\s*[-–—~至]\s*(\d{1,2})[:：.](\d{2}))?/;
+const TEACHER_EN_TITLE_RE = /(?:^|\s)(?:mr|mrs|ms|miss|mx|dr|prof|sir|madam|coach|teacher)\.?\s+/i;
+const TEACHER_ZH_SUFFIX_RE = /(?:老师|教师|教授|先生|女士)$/;
+const COMMON_ZH_SURNAMES = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘钭厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴郁胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍却璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓公';
+const EXPLICIT_ROOM_EN_RE = /\b(?:(?:Science|Computer|Chem(?:istry)?|Bio(?:logy)?|Phys(?:ics)?|Music|Art|Language|Design|Comp(?:uter)?|Drama|Dance)\s+)?(?:Room|Rm\.?|Lab|Studio|Hall|Gym|Auditorium|Library|Bldg|Building|Floor|Fl\.?|Suite|Classroom|Wing)\s*[#:]?\s*(?:[A-Za-z]{1,3}[- ]?\d{1,4}[A-Za-z]?|\d{1,4}[A-Za-z]?|[A-Z])?\b/i;
+const EXPLICIT_ROOM_ZH_RE = /(?:[\u4e00-\u9fa5]{1,6}(?:楼|栋|馆|堂|中心)\s*[A-Za-z]?\d{1,4}[A-Za-z]?|[\u4e00-\u9fa5]{0,4}(?:教室|实验室|机房|微机室|语音室|阶梯教室|报告厅|体育馆|操场|图书馆|音乐室|美术室|画室|舞蹈房)\s*[A-Za-z]?\d{0,4}|(?:教室|实验室|机房|地点|课室)[：:\s]*[A-Za-z0-9\u4e00-\u9fa5\-]{1,14}|[A-Za-z]?\d{2,4}室)/;
+const CAMPUS_ROOM_RE = /^[a-z]{2,4}\s+\d{2,4}(?:\s+[A-Za-z\u4e00-\u9fa5][A-Za-z\u4e00-\u9fa5\s\-]{0,36})?$/i;
+const ROOM_CONT_RE = /^(?:(?:Zhong\s+)?Xing\s+B(?:uilding)?|Building|Bldg\.?|Hall|Center|Centre|Wing|Lab|Floor|楼|栋|馆|中心|教室|实验室)$/i;
+const COMPACT_ROOM_RE = /^(?:[A-GHJ-NP-Z]\d{2,4}[A-Za-z]?|[A-Za-z]{1,2}-\d{2,4}[A-Za-z]?|\d{1,2}F[- ]?\d{2,3}|#\d{2,4}|(?:Rm|RM|Fl|FL|LT|ZT|XM|ZX)\d{2,4})$/;
+const COURSE_CODE_NOISE_RE = /^(?:AP|IB|HL|SL|Honors?|Regular|Standard)$/i;
+const SUBJECT_WORD_STOPLIST = new Set([
+'honors', 'honor', 'standard', 'regular', 'language', 'literature',
+'biology', 'chemistry', 'physics', 'english', 'chinese', 'spanish',
+'french', 'german', 'japanese', 'history', 'geography', 'geometry',
+'algebra', 'calculus', 'statistics', 'economics', 'psychology',
+'basketball', 'volleyball', 'football', 'swimming', 'tennis',
+'music', 'arts', 'art', 'drama', 'dance', 'computer', 'science',
+'introduction', 'a-level', 'ap', 'ib', 'cas', 'tok', 'theory',
+'world', 'modern', 'studio', 'seminar', 'studies', 'pe', 'writing'
+]);
+const OCR_WEEK_A_STAMP_RE = /(?:^|\s)(?:[围图固国早甲])(?:\s*[)\]])?(?=\s|$)/;
+const OCR_WEEK_B_STAMP_RE = /(?:^|\s)(?:[园四又欢])(?:\s*[)\]])?(?=\s|$)/;
+function normalizeText(raw) {
+return String(raw ?? '')
+.replace(/\u00a0/g, ' ')
+.replace(/\s+/g, ' ')
+.replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5\d])/g, '$1')
+.replace(/\s*([（(])\s*/g, ' $1')
+.replace(/\s*([）)])\s*/g, '$1 ')
+.replace(/\s*([，,、])\s*/g, '$1 ')
+.trim();
+}
+function dayOf(raw) {
+const s = normalizeText(raw).replace(/\s+/g, '');
+for (const [re, idx] of DAY_PATTERNS) {
+if (re.test(s)) return idx;
+}
+return -1;
+}
+function parseTimeRange(raw) {
+const m = normalizeText(raw).match(TIME_RE);
+if (!m) return null;
+const h1 = Number(m[1]);
+const m1 = Number(m[2]);
+if (h1 > 23 || m1 > 59) return null;
+const start = `${String(h1).padStart(2, '0')}:${String(m1).padStart(2, '0')}`;
+let end = '';
+if (m[3] !== undefined && m[3] !== '') {
+const h2 = Number(m[3]);
+const m2 = Number(m[4] || '00');
+if (h2 <= 23 && m2 <= 59) {
+end = `${String(h2).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
+}
+}
+return { start, end };
+}
+function extractWeek(raw) {
+const s = normalizeText(raw);
+if (!s) return { week: '', rest: '' };
+let week = '';
+let rest = s;
+if (/(?:^|\s|[(\[])(?:单|单周|week\s*a|odd)(?=\s|[)\]]|$)/i.test(s) || OCR_WEEK_A_STAMP_RE.test(s)) {
+week = 'A';
+rest = s
+.replace(/(?:^|\s)[(\[]?(?:单周|单|week\s*a|odd)[)\]]?(?=\s|$)/gi, ' ')
+.replace(/(?:^|\s)[围图固国早甲](?:\s*[)\]])?(?=\s|$)/g, ' ');
+} else if (/(?:^|\s|[(\[])(?:双|双周|week\s*b|even)(?=\s|[)\]]|$)/i.test(s) || OCR_WEEK_B_STAMP_RE.test(s)) {
+week = 'B';
+rest = s
+.replace(/(?:^|\s)[(\[]?(?:双周|双|week\s*b|even)[)\]]?(?=\s|$)/gi, ' ')
+.replace(/(?:^|\s)[园四又欢](?:\s*[)\]])?(?=\s|$)/g, ' ');
+}
+return { week, rest: normalizeText(rest) };
+}
+function extractRoom(raw) {
+const s = normalizeText(raw);
+if (!s) return null;
+const atMatch = s.match(/^(.*?)\s+@([A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5\- .]{0,18})$/);
+if (atMatch && !COURSE_CODE_NOISE_RE.test(atMatch[2].trim())) {
+return { room: atMatch[2].trim(), rest: atMatch[1].trim() };
+}
+const parenMatch = s.match(/^(.*?)\s*[(\[（【]([^()\[\]（）【】]{1,22})[)\]）】]\s*$/);
+if (parenMatch) {
+const inner = parenMatch[2].trim();
+if (!COURSE_CODE_NOISE_RE.test(inner) && /^(?:A|B|Odd|Even|单|双)$/i.test(inner) === false) {
+if (EXPLICIT_ROOM_EN_RE.test(inner) || EXPLICIT_ROOM_ZH_RE.test(inner) || COMPACT_ROOM_RE.test(inner) || /^\d{3,4}[A-Za-z]?$/.test(inner)) {
+return { room: inner.replace(/^(?:教室|Room|Rm\.?)[：:\s]+/i, '').trim(), rest: parenMatch[1].trim() };
+}
+}
+}
+const zhMatch = s.match(EXPLICIT_ROOM_ZH_RE);
+if (zhMatch) {
+const rm = zhMatch[0].replace(/^(?:教室|实验室|机房|地点|课室)[：:\s]+/, '').trim();
+const rest = normalizeText(s.replace(zhMatch[0], ' '));
+return { room: rm, rest };
+}
+if (CAMPUS_ROOM_RE.test(s)) {
+return { room: s, rest: '' };
+}
+const enMatch = s.match(EXPLICIT_ROOM_EN_RE);
+if (enMatch && /\S/.test(enMatch[0])) {
+const rm = enMatch[0].replace(/^(?:Room|Classroom)[：:\s]+/i, '').trim();
+const rest = normalizeText(s.replace(enMatch[0], ' '));
+return { room: rm, rest };
+}
+if (COMPACT_ROOM_RE.test(s)) {
+return { room: s.replace(/^#/, ''), rest: '' };
+}
+const tokens = s.split(/\s+/);
+if (tokens.length >= 2) {
+const tail = tokens[tokens.length - 1];
+if (COMPACT_ROOM_RE.test(tail)) {
+return { room: tail.replace(/^#/, ''), rest: tokens.slice(0, -1).join(' ') };
+}
+}
+return null;
+}
+function extractTeacher(raw, knownSubjects, opts = {}) {
+const s = normalizeText(raw);
+if (!s || s.length > 44) return null;
+if (knownSubjects && knownSubjects.has(s.toLowerCase())) return null;
+const inlineEn = s.match(/^(.*?)\s+((?:mr|mrs|ms|miss|mx|dr|prof|coach|teacher)\.?\s+[A-Za-z][A-Za-z.'\- ]{0,24})$/i);
+if (inlineEn) {
+return { teacher: inlineEn[2].trim(), rest: inlineEn[1].trim() };
+}
+if (TEACHER_EN_TITLE_RE.test(` ${s}`)) {
+return { teacher: s, rest: '' };
+}
+if (TEACHER_ZH_SUFFIX_RE.test(s) && s.length <= 8) {
+return { teacher: s, rest: '' };
+}
+const inlineZh = s.match(/^(.*?)\s+([\u4e00-\u9fa5]{1,3}(?:老师|教师|教授|先生|女士))$/);
+if (inlineZh) {
+return { teacher: inlineZh[2].trim(), rest: inlineZh[1].trim() };
+}
+if (/^[\u4e00-\u9fa5]{2,3}$/.test(s) && COMMON_ZH_SURNAMES.includes(s[0])) {
+return { teacher: s, rest: '' };
+}
+if (opts.allowUntitledLatin !== false && /^[A-Z][a-z.'\-]+(?:\s+[A-Z][a-z.'\-]+){1,2}$/.test(s)) {
+const words = s.toLowerCase().split(/\s+/);
+if (!words.some((w) => SUBJECT_WORD_STOPLIST.has(w))) {
+return { teacher: s, rest: '' };
+}
+}
+return null;
+}
+function buildKnownSubjectSet(knownSubjects = []) {
+const set = new Set([
+'math', 'mathematics', 'english', 'chinese', 'physics', 'chemistry', 'biology',
+'history', 'geography', 'economics', 'art', 'music', 'pe', 'computer science',
+'calculus', 'ap calculus', 'ap physics', 'ap chemistry', 'ap biology', 'psychology',
+'数学', '语文', '英语', '物理', '化学', '生物', '历史', '地理', '政治', '体育', '音乐', '美术', '计算机', '信息', '微积分', '经济'
+]);
+for (const s of knownSubjects) {
+if (!s) continue;
+if (typeof s === 'string') set.add(s.toLowerCase().trim());
+else {
+if (s.name) set.add(String(s.name).toLowerCase().trim());
+if (s.nameZh) set.add(String(s.nameZh).toLowerCase().trim());
+if (s.code) set.add(String(s.code).toLowerCase().trim());
+}
+}
+return set;
+}
+function stitchWrappedLines(lines) {
+const cleaned = lines
+.map((ln) => normalizeText(ln))
+.filter((clean) => clean && !/^[\d\s.()\-/:]+$/.test(clean) && dayOf(clean) < 0);
+const stitched = [];
+for (let i = 0; i < cleaned.length; i++) {
+let cur = cleaned[i];
+if (i + 1 < cleaned.length) {
+const next = cleaned[i + 1];
+if ((/^[a-z]{2,4}\s+\d{2,4}\b/i.test(cur) || Boolean(extractRoom(cur))) && ROOM_CONT_RE.test(next)) {
+cur = `${cur} ${next}`;
+i++;
+} else if (
+TEACHER_EN_TITLE_RE.test(` ${cur}`) &&
+cur.split(/\s+/).length <= 3 &&
+/^[A-Z][a-z.'\-]{1,18}$/.test(next) &&
+!SUBJECT_WORD_STOPLIST.has(next.toLowerCase()) &&
+!/^(?:Odd|Even)$/i.test(next) &&
+dayOf(next) < 0 &&
+!extractRoom(next)
+) {
+cur = `${cur} ${next}`;
+i++;
+}
+}
+stitched.push(cur);
+}
+return stitched;
+}
+function splitCellSegments(lines) {
+const blocks = [];
+let cur = [];
+for (const clean of stitchWrappedLines(lines)) {
+cur.push(clean);
+if (extractRoom(clean)) {
+blocks.push(cur);
+cur = [];
+}
+}
+if (cur.length) blocks.push(cur);
+return blocks;
+}
+function classifyCellLines(blockLines, knownSubjectSet) {
+let week = '';
+let room = '';
+let teacher = '';
+const keptLines = [];
+for (let idx = 0; idx < blockLines.length; idx++) {
+const wk = extractWeek(blockLines[idx]);
+if (wk.week && !week) week = wk.week;
+let txt = wk.rest;
+if (!txt) continue;
+const rm = extractRoom(txt);
+if (rm) {
+if (!room) room = rm.room;
+txt = rm.rest;
+}
+if (txt) {
+const allowUntitledLatin = idx > 0 && blockLines.length >= 2;
+const tc = extractTeacher(txt, knownSubjectSet, { allowUntitledLatin });
+if (tc) {
+if (!teacher) teacher = tc.teacher;
+txt = tc.rest;
+}
+}
+if (txt) {
+keptLines.push({ text: txt, origIdx: idx });
+}
+}
+if (!keptLines.length && !teacher && !room) return null;
+const zhSubject = keptLines.find((l) => /[\u4e00-\u9fa5]/.test(l.text) && !/[A-Za-z]/.test(l.text));
+const anyZh = keptLines.find((l) => /[\u4e00-\u9fa5]/.test(l.text));
+const enLines = keptLines.filter((l) => /[A-Za-z]/.test(l.text)).map((l) => l.text);
+const subject = zhSubject?.text || anyZh?.text || enLines[0] || keptLines[0]?.text || '';
+const subjectEn = (zhSubject || anyZh) ? (enLines.find((e) => e !== subject) || '') : '';
+const leftovers = keptLines.filter((l) => l.text !== subject && l.text !== subjectEn);
+return {
+subject,
+subjectEn,
+teacher,
+room,
+week: week || 'all',
+leftovers,
+blockLines,
+source: blockLines.join(' | ')
+};
+}
+function applyDynamicConsensus(lessons, knownSubjectSet) {
+if (!lessons.length) return;
+const confirmedRooms = new Set();
+const confirmedTeachers = new Set();
+let multiLineCells = 0;
+let lastLineIsRoom = 0;
+for (const ls of lessons) {
+if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
+if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
+if (ls.blockLines && ls.blockLines.length >= 2) {
+multiLineCells++;
+const last = ls.blockLines[ls.blockLines.length - 1];
+const rm = extractRoom(last);
+if (rm || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) {
+lastLineIsRoom++;
+}
+}
+}
+const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
+for (const ls of lessons) {
+if (!ls.room && ls.leftovers?.length) {
+for (let i = ls.leftovers.length - 1; i >= 0; i--) {
+const cand = ls.leftovers[i].text;
+if (confirmedRooms.has(cand.toLowerCase())) {
+ls.room = cand;
+ls.leftovers.splice(i, 1);
+break;
+}
+}
+}
+if (!ls.teacher && ls.leftovers?.length) {
+for (let i = ls.leftovers.length - 1; i >= 0; i--) {
+const cand = ls.leftovers[i].text;
+if (confirmedTeachers.has(cand.toLowerCase())) {
+ls.teacher = cand;
+ls.leftovers.splice(i, 1);
+break;
+}
+}
+}
+if (!ls.room && roomSlotDominant && ls.blockLines?.length >= 2) {
+const lastIdx = ls.blockLines.length - 1;
+const lastText = normalizeText(extractWeek(ls.blockLines[lastIdx]).rest);
+const isLeftover = ls.leftovers?.some((l) => l.origIdx === lastIdx && l.text === lastText);
+const candidate = isLeftover
+? lastText
+: (ls.blockLines.length >= 2 && !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase()) ? lastText : '');
+if (candidate && candidate.length <= 22 && !/^[\W_]+$/.test(candidate) && !COURSE_CODE_NOISE_RE.test(candidate)) {
+if (isLeftover || /\d|[-#]/.test(candidate)) {
+ls.room = candidate;
+if (ls.leftovers) {
+ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
+}
+if (ls.subjectEn === candidate) ls.subjectEn = '';
+confirmedRooms.add(candidate.toLowerCase());
+}
+}
+}
+ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
+delete ls.leftovers;
+delete ls.blockLines;
+}
+const fullRooms = new Map();
+const fullTeachers = [];
+const fullSubjects = [];
+const teacherToSubjects = new Map();
+for (const ls of lessons) {
+if (ls._clippedCol) continue;
+if (ls.room) {
+const rmLow = ls.room.toLowerCase();
+if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) {
+fullRooms.set(rmLow, ls.room);
+}
+}
+if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) {
+fullTeachers.push(ls.teacher);
+}
+if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) {
+fullSubjects.push(ls.subject);
+}
+if (ls.teacher && ls.subject) {
+const tk = ls.teacher.toLowerCase();
+if (!teacherToSubjects.has(tk)) teacherToSubjects.set(tk, new Set());
+teacherToSubjects.get(tk).add(ls.subject);
+}
+}
+const fullRoomList = Array.from(fullRooms.values());
+for (const ls of lessons) {
+if (ls._clippedCol) {
+if (ls.room) {
+const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
+if (prefixM) {
+const codePrefix = prefixM[1].toLowerCase();
+const roomHits = fullRoomList.filter((r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length);
+const uniqRooms = Array.from(new Set(roomHits));
+if (uniqRooms.length === 1) ls.room = uniqRooms[0];
+} else {
+const rmLow = ls.room.toLowerCase();
+const hits = fullRoomList.filter((r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length);
+if (hits.length === 1) ls.room = hits[0];
+}
+}
+if (ls.teacher && ls.teacher.length >= 4) {
+const tcLow = ls.teacher.toLowerCase();
+const hits = fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
+if (hits.length === 1) ls.teacher = hits[0];
+}
+if (ls.subject && ls.subject.length >= 3) {
+const subLow = ls.subject.toLowerCase();
+const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
+const scopedHits = teacherSubs.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+if (scopedHits.length === 1) {
+ls.subject = scopedHits[0];
+} else {
+const globalHits = fullSubjects.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+if (globalHits.length === 1) ls.subject = globalHits[0];
+}
+}
+}
+delete ls._clippedCol;
+}
+for (let i = 0; i < lessons.length; i++) {
+const row = lessons[i];
+const pair = lessons.filter((r) => r.day === row.day && r.periodIndex === row.periodIndex);
+if (pair.length !== 2 || pair.some((r) => (r.week || 'all') !== 'all')) continue;
+const wkA = OCR_WEEK_A_STAMP_RE.test(pair[0].source) ? 'A' : (OCR_WEEK_B_STAMP_RE.test(pair[0].source) ? 'B' : '');
+const wkB = OCR_WEEK_A_STAMP_RE.test(pair[1].source) ? 'A' : (OCR_WEEK_B_STAMP_RE.test(pair[1].source) ? 'B' : '');
+if (!wkA && !wkB) continue;
+pair[0].week = wkA || (wkB === 'A' ? 'B' : 'A');
+pair[1].week = wkB || (pair[0].week === 'A' ? 'B' : 'A');
+}
+}
+function mergeSplitLessons(lessons) {
+const merged = [];
+for (const ls of lessons) {
+const existing = merged.find((a) => {
+if (a.day !== ls.day || a.periodIndex !== ls.periodIndex) return false;
+const w1 = a.week || 'all';
+const w2 = ls.week || 'all';
+return (w1 === w2 || w1 === 'all' || w2 === 'all') && ((!a.teacher || !a.room) !== (!ls.teacher || !ls.room));
+});
+if (existing) {
+if (!existing.subject && ls.subject) existing.subject = ls.subject;
+if (!existing.subjectEn && ls.subjectEn) existing.subjectEn = ls.subjectEn;
+if (!existing.teacher && ls.teacher) existing.teacher = ls.teacher;
+if (!existing.room && ls.room) existing.room = ls.room;
+if (!existing.note && ls.note) existing.note = ls.note;
+if (existing.week === 'all' && ls.week && ls.week !== 'all') existing.week = ls.week;
+} else {
+merged.push(ls);
+}
+}
+merged.sort((a, b) => a.day - b.day || a.periodIndex - b.periodIndex || (a.week || '').localeCompare(b.week || ''));
+return merged;
+}
+function clusterLinesByY(cellItems) {
+const lines = [];
+const sorted = cellItems.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+for (const it of sorted) {
+const hit = lines.find((ln) => Math.abs(ln.y - it.y) < Math.max(5.5, (it.h || 10) * 0.48));
+if (hit) hit.items.push(it);
+else lines.push({ y: it.y, items: [it] });
+}
+for (const ln of lines) {
+ln.items.sort((a, b) => a.x - b.x);
+ln.text = normalizeText(ln.items.map((x) => x.s).join(' '));
+}
+lines.sort((a, b) => a.y - b.y);
+return lines.map((l) => l.text);
+}
+function detectHeaderRoom(items, headerBoundaryY) {
+const topLines = clusterLinesByY(items.filter((it) => it.y <= headerBoundaryY));
+for (const line of topLines) {
+if (/(?:Homeroom|Class(?:room)?|Room|Rm|教室|班级)[：:\s]/i.test(line)) {
+const rm = extractRoom(line);
+if (rm?.room) return rm.room;
+}
+}
+return '';
+}
+function parseSinglePage(page, knownSubjectSet, isOcr) {
+const items = (page.items || [])
+.map((it) => ({
+...it,
+s: normalizeText(it.s),
+x: Number(it.x) || 0,
+y: Number(it.y) || 0,
+w: Number(it.w) || 0,
+h: Number(it.h) || 10
+}))
+.filter((it) => it.s);
+if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
+let minX = Infinity;
+let maxX = -Infinity;
+let minY = Infinity;
+let maxY = -Infinity;
+for (const it of items) {
+if (it.x < minX) minX = it.x;
+if (it.x + it.w > maxX) maxX = it.x + it.w;
+if (it.y < minY) minY = it.y;
+if (it.y > maxY) maxY = it.y;
+}
+const spanW = Math.max(maxX - minX, 1);
+const spanH = Math.max(maxY - minY, 1);
+const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
+const yBands = [];
+for (const it of dayCandidates) {
+const band = yBands.find((b) => Math.abs(b.y - it.y) <= 14);
+if (band) band.items.push(it);
+else yBands.push({ y: it.y, items: [it] });
+}
+let topDays = [];
+for (const b of yBands) {
+const uniq = [];
+for (const it of b.items) {
+const d = dayOf(it.s);
+if (d >= 0 && !uniq.some((u) => u.day === d)) {
+uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
+}
+}
+if (uniq.length > topDays.length) topDays = uniq;
+}
+topDays.sort((a, b) => a.day - b.day);
+const leftDays = [];
+for (const it of items) {
+if (it.x <= minX + spanW * 0.25 && it.s.length <= 24) {
+const d = dayOf(it.s);
+if (d >= 0 && !leftDays.some((x) => x.day === d)) {
+leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
+}
+}
+}
+leftDays.sort((a, b) => a.y - b.y);
+const transposed = leftDays.length >= 3 && topDays.length < 3;
+const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+if (transposed) {
+const periodHeaders = items
+.filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
+.sort((a, b) => a.x - b.x)
+.map((it, idx) => {
+const tm = parseTimeRange(it.s);
+const num = it.s.match(/\d{1,2}/)?.[0];
+return {
+index: num && !tm ? Number(num) : idx + 1,
+x: it.x + it.w * 0.5,
+start: tm?.start || '',
+end: tm?.end || ''
+};
+});
+if (!periodHeaders.length) return { lessons: [], periods: [], defaultRoom: '', transposed: true };
+const colBoxes = periodHeaders.map((ph, i) => {
+const step = periodHeaders.length > 1 ? (periodHeaders[1].x - periodHeaders[0].x) / 2 : spanW * 0.1;
+const left = i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2;
+const right = i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2;
+return { ...ph, left, right };
+});
+const rowBoxes = leftDays.map((ld, i) => {
+const step = leftDays.length > 1 ? (leftDays[1].y - leftDays[0].y) / 2 : 40;
+const top = i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2;
+const bottom = i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2;
+return { day: ld.day, top, bottom };
+});
+const lessons = [];
+for (const rb of rowBoxes) {
+for (const cb of colBoxes) {
+const cellItems = items.filter((it) => it.x >= cb.left && it.x < cb.right && it.y >= rb.top && it.y < rb.bottom && dayOf(it.s) < 0);
+if (!cellItems.length) continue;
+for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
+const parsed = classifyCellLines(blk, knownSubjectSet);
+if (!parsed) continue;
+parsed.day = rb.day;
+parsed.periodIndex = cb.index;
+parsed.start = cb.start;
+parsed.end = cb.end;
+parsed.parseMethod = 'transposed-grid';
+lessons.push(parsed);
+}
+}
+}
+const defaultRoom = detectHeaderRoom(items, leftDays[0].y - 10);
+return {
+lessons,
+periods: colBoxes.map((c) => ({ index: c.index, start: c.start, end: c.end })).filter((p) => p.start),
+defaultRoom,
+transposed: true
+};
+}
+let dayCols = topDays;
+if (dayCols.length < 3) {
+dayCols = [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + spanW * ((d + 0.5) / 5), guess: true }));
+}
+const headerY = dayCols[0]?.y ?? (minY + spanH * 0.14);
+const defaultRoom = detectHeaderRoom(items, headerY);
+const timeAnchors = items
+.filter((it) => it.x < minX + spanW * 0.22 && TIME_RE.test(it.s) && it.y > headerY - 2)
+.map((it) => ({ ...parseTimeRange(it.s), y: it.y, h: it.h }))
+.filter((t) => t.start)
+.sort((a, b) => a.y - b.y);
+const pairedTimes = [];
+for (const t of timeAnchors) {
+const prev = pairedTimes[pairedTimes.length - 1];
+const gap = Math.max(17, 2.5 * t.h, prev ? 2.5 * prev.h : 0);
+if (prev && !prev.end && t.y - prev.y < gap) {
+prev.end = t.start;
+} else {
+pairedTimes.push({ ...t });
+}
+}
+const periodNumbers = items
+.filter((it) => it.x < minX + spanW * 0.18 && /^(?:Period\s*|P|第)?([1-9]\d?)节?$/i.test(it.s) && it.y > headerY - 2)
+.map((it) => ({ n: Number(it.s.match(/\d{1,2}/)[0]), y: it.y }))
+.sort((a, b) => a.y - b.y);
+let rowAnchors = pairedTimes.length >= 1
+? pairedTimes
+: periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
+if (!rowAnchors.length) {
+const bodyYs = items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b);
+const clusters = [];
+for (const y of bodyYs) {
+if (!clusters.length || y - clusters[clusters.length - 1] > 22) clusters.push(y);
+}
+rowAnchors = clusters.slice(0, 12).map((y, idx) => ({ y, start: '', end: '', index: idx + 1 }));
+}
+const mergedHLines = [];
+for (const y of hLines) {
+if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) {
+mergedHLines.push(y);
+} else {
+mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
+}
+}
+let rowBands = null;
+if (mergedHLines.length >= rowAnchors.length + 1) {
+const snapped = rowAnchors.map((ra, idx) => {
+for (let i = 0; i < mergedHLines.length - 1; i++) {
+if (ra.y >= mergedHLines[i] - 2 && ra.y < mergedHLines[i + 1] + 2) {
+const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
+return {
+index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
+top: mergedHLines[i],
+bottom: mergedHLines[i + 1],
+start: ra.start || '',
+end: ra.end || ''
+};
+}
+}
+return null;
+});
+if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) {
+rowBands = snapped;
+}
+}
+const vectorMatched = Boolean(rowBands);
+if (!rowBands) {
+rowBands = rowAnchors.map((ra, idx) => {
+const prevY = rowAnchors[idx - 1]?.y ?? (ra.y - 26);
+const nextY = rowAnchors[idx + 1]?.y ?? maxY;
+const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
+const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
+return {
+index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
+top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2,
+bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2,
+start: ra.start || '',
+end: ra.end || ''
+};
+});
+}
+let colBands = [];
+if (vLines.length >= 2) {
+const bracketed = dayCols.map((dc) => {
+let left = null;
+let right = null;
+for (const vx of vLines) {
+if (vx <= dc.x) left = vx;
+else if (right === null) right = vx;
+}
+if (left !== null && right === null) {
+right = Math.max(maxX + 6, page.width || maxX + 6);
+}
+return left !== null && right !== null && right - left >= 24
+? { day: dc.day, left, right, clipped: Boolean(dc.clipped) }
+: null;
+});
+if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) {
+colBands = bracketed;
+}
+}
+if (!colBands.length) {
+dayCols.forEach((dc, idx) => {
+const step = dayCols.length > 1 ? (dayCols[1].x - dayCols[0].x) / 2 : spanW * 0.12;
+colBands.push({
+day: dc.day,
+left: idx === 0 ? Math.max(minX, dc.x - step) : (dayCols[idx - 1].x + dc.x) / 2,
+right: idx === dayCols.length - 1 ? Math.max(maxX + 6, dc.x + step) : (dc.x + dayCols[idx + 1].x) / 2,
+clipped: Boolean(dc.clipped)
+});
+});
+}
+const lessons = [];
+for (const col of colBands) {
+for (const row of rowBands) {
+const cellItems = items.filter((it) => {
+const cy = it.y - (it.h || 8) * 0.35;
+return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
+});
+if (!cellItems.length) continue;
+for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
+const parsed = classifyCellLines(blk, knownSubjectSet);
+if (!parsed) continue;
+parsed.day = col.day;
+parsed.periodIndex = row.index;
+parsed.start = row.start;
+parsed.end = row.end;
+parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
+parsed._clippedCol = Boolean(col.clipped);
+lessons.push(parsed);
+}
+}
+}
+return {
+lessons,
+periods: rowBands.filter((r) => r.start).map((r) => ({ index: r.index, start: r.start, end: r.end })),
+defaultRoom,
+transposed: false
+};
+}
+function parsePages(pages, opts = {}) {
+const knownSubjectSet = buildKnownSubjectSet(opts.knownSubjects);
+const allLessons = [];
+const periodMap = new Map();
+let defaultRoom = '';
+let transposed = false;
+for (const page of pages || []) {
+const res = parseSinglePage(page, knownSubjectSet, Boolean(opts.isOcr || page.ocr));
+if (res.defaultRoom && !defaultRoom) defaultRoom = res.defaultRoom;
+if (res.transposed) transposed = true;
+for (const p of res.periods) {
+if (!periodMap.has(p.index)) periodMap.set(p.index, p);
+}
+allLessons.push(...res.lessons);
+}
+applyDynamicConsensus(allLessons, knownSubjectSet);
+const finalRows = mergeSplitLessons(allLessons);
+const daysDetected = new Set(finalRows.map((r) => r.day)).size;
+const periods = Array.from(periodMap.values()).sort((a, b) => a.index - b.index);
+return Object.assign(finalRows, {
+periods,
+meta: {
+defaultRoom,
+daysDetected,
+periodCount: periods.length || Math.max(0, ...finalRows.map((r) => r.periodIndex || 0)),
+transposed
+}
+});
+}
+function parseLineEntry(rawLine, knownSubjectSet) {
+const clean = normalizeText(rawLine);
+if (!clean) return null;
+let parts = null;
+if (rawLine.includes('\t')) parts = rawLine.split('\t').map((p) => p.trim());
+else if (/[|;]/.test(rawLine)) parts = rawLine.split(/\s*[|;]\s*/).map((p) => p.trim());
+if (parts && parts.length >= 4) {
+const d = dayOf(parts[0]);
+const pIdx = Number(String(parts[1]).replace(/\D/g, ''));
+if (d >= 0 && pIdx >= 1 && pIdx <= 12) {
+const wk = extractWeek(parts.slice(2).join(' '));
+const subjWk = extractWeek(parts[2] || '');
+return {
+day: d,
+periodIndex: pIdx,
+start: '',
+end: '',
+subject: subjWk.rest || parts[2] || '',
+subjectEn: '',
+teacher: parts[3] || '',
+room: parts[4] || '',
+week: wk.week || 'all',
+note: parts.slice(5).filter(Boolean).join(' · '),
+source: rawLine.trim()
+};
+}
+}
+if (parts && parts.length === 3) {
+const m = normalizeText(parts[0]).match(/^(\S+)\s+P?(\d{1,2})\s+(.+)$/i);
+if (m) {
+const d = dayOf(m[1]);
+if (d >= 0) {
+const wk = extractWeek(m[3]);
+return {
+day: d,
+periodIndex: Number(m[2]),
+start: '',
+end: '',
+subject: wk.rest.trim(),
+subjectEn: '',
+teacher: parts[1] || '',
+room: parts[2] || '',
+week: wk.week || 'all',
+note: '',
+source: rawLine.trim()
+};
+}
+}
+}
+const mLine = clean.match(/^(\S+)\s+P?(\d{1,2})\s+(.+)$/i);
+if (!mLine) return null;
+const d = dayOf(mLine[1]);
+const pIdx = Number(mLine[2]);
+if (d < 0 || pIdx < 1 || pIdx > 12) return null;
+let body = mLine[3].replace(/[|;]/g, ' ');
+const wk = extractWeek(body);
+body = wk.rest;
+let room = '';
+const rm = extractRoom(body);
+if (rm) {
+room = rm.room;
+body = rm.rest;
+}
+let teacher = '';
+const tc = extractTeacher(body, knownSubjectSet);
+if (tc) {
+teacher = tc.teacher;
+body = tc.rest;
+}
+if (!room && body) {
+const rm2 = extractRoom(body);
+if (rm2) {
+room = rm2.room;
+body = rm2.rest;
+}
+}
+return {
+day: d,
+periodIndex: pIdx,
+start: '',
+end: '',
+subject: normalizeText(body),
+subjectEn: '',
+teacher,
+room,
+week: wk.week || 'all',
+note: '',
+source: rawLine.trim()
+};
+}
+function parseText(rawText, opts = {}) {
+const text = String(rawText || '');
+const lines = text.split(/\r?\n/).filter((l) => l.trim());
+if (!lines.length) return Object.assign([], { periods: [], meta: { defaultRoom: '', daysDetected: 0, periodCount: 0, transposed: false } });
+const knownSubjectSet = buildKnownSubjectSet(opts.knownSubjects);
+const firstCols = lines[0].split('\t').map((c) => normalizeText(c));
+const headerDayMap = firstCols.map((c) => dayOf(c));
+if (headerDayMap.filter((d) => d >= 0).length >= 2) {
+const rows = [];
+const periods = [];
+for (let r = 1; r < lines.length; r++) {
+const cells = lines[r].split('\t');
+const rowHead = normalizeText(cells[0] || '');
+const tm = parseTimeRange(rowHead);
+const pMatch = rowHead.match(/\d{1,2}/);
+const pIdx = tm ? r : (pMatch ? Number(pMatch[0]) : r);
+if (tm?.start) periods.push({ index: pIdx, start: tm.start, end: tm.end || '' });
+for (let c = 0; c < Math.min(cells.length, headerDayMap.length); c++) {
+const d = headerDayMap[c];
+if (d < 0) continue;
+const val = cells[c]?.trim();
+if (!val) continue;
+const subLines = val.split(/\s*(?:\/|\n|·)\s*/).filter(Boolean);
+const classified = classifyCellLines(subLines, knownSubjectSet);
+if (!classified) continue;
+classified.day = d;
+classified.periodIndex = pIdx;
+classified.start = tm?.start || '';
+classified.end = tm?.end || '';
+classified.parseMethod = 'sheet-grid';
+rows.push(classified);
+}
+}
+applyDynamicConsensus(rows, knownSubjectSet);
+const finalRows = mergeSplitLessons(rows);
+return Object.assign(finalRows, {
+periods,
+meta: { defaultRoom: '', daysDetected: new Set(finalRows.map((x) => x.day)).size, periodCount: periods.length || finalRows.length, transposed: false }
+});
+}
+const parsed = lines.map((ln) => parseLineEntry(ln, knownSubjectSet)).filter((r) => r && (r.subject || r.room || r.teacher));
+return Object.assign(parsed, {
+periods: [],
+meta: { defaultRoom: '', daysDetected: new Set(parsed.map((x) => x.day)).size, periodCount: Math.max(0, ...parsed.map((x) => x.periodIndex || 0)), transposed: false }
+});
+}
+Object.defineProperty(__exp, "normalizeText", { enumerable: true, get: () => normalizeText });
+Object.defineProperty(__exp, "dayOf", { enumerable: true, get: () => dayOf });
+Object.defineProperty(__exp, "parseTimeRange", { enumerable: true, get: () => parseTimeRange });
+Object.defineProperty(__exp, "extractWeek", { enumerable: true, get: () => extractWeek });
+Object.defineProperty(__exp, "extractRoom", { enumerable: true, get: () => extractRoom });
+Object.defineProperty(__exp, "extractTeacher", { enumerable: true, get: () => extractTeacher });
+Object.defineProperty(__exp, "parsePages", { enumerable: true, get: () => parsePages });
+Object.defineProperty(__exp, "parseText", { enumerable: true, get: () => parseText });
+});
+__def("features/timetable/ocr-engine.js", function(__req, __exp) {
+const { withRelayUrl } = __req("core/env.js");
+const { dayOf, parsePages } = __req("features/timetable/layout-parser.js");
+let workerPromise = null;
+let idleTimer = null;
+function createCanvas(w, h) {
+const c = document.createElement('canvas');
+c.width = Math.max(1, Math.round(w));
+c.height = Math.max(1, Math.round(h));
+return c;
+}
+function releaseWorkerLater() {
+if (idleTimer) clearTimeout(idleTimer);
+idleTimer = setTimeout(() => {
+idleTimer = null;
+closeOcrWorker();
+}, 90000);
+}
+function closeOcrWorker() {
+if (idleTimer) {
+clearTimeout(idleTimer);
+idleTimer = null;
+}
+const p = workerPromise;
+workerPromise = null;
+return p ? p.then((w) => w.terminate(), () => {}) : Promise.resolve();
+}
+function loadOcrWorker(onProgress) {
+if (workerPromise) return workerPromise;
+workerPromise = new Promise((resolve, reject) => {
+if (globalThis.Tesseract) {
+resolve(globalThis.Tesseract);
+return;
+}
+const sc = document.createElement('script');
+sc.src = withRelayUrl('js/vendor/tesseract/tesseract.min.js');
+sc.async = true;
+sc.onload = () => {
+if (globalThis.Tesseract) resolve(globalThis.Tesseract);
+else reject(new Error('The offline recognition engine could not load.'));
+};
+sc.onerror = () => reject(new Error('The offline recognition engine could not load.'));
+document.head.appendChild(sc);
+}).then((Tesseract) => {
+const base = new URL('js/vendor/tesseract/', document.baseURI).href;
+return Tesseract.createWorker('eng+chi_sim', 1, {
+workerPath: `${base}worker.min.js`,
+corePath: base.replace(/\/$/, ''),
+langPath: `${base}lang`,
+workerBlobURL: false,
+cacheMethod: 'none',
+gzip: true,
+logger: (msg) => {
+if (onProgress) onProgress(msg);
+}
+});
+}).catch((err) => {
+workerPromise = null;
+throw err;
+});
+return workerPromise;
+}
+function decodeImageFile(file) {
+if (typeof globalThis.createImageBitmap === 'function') {
+return globalThis.createImageBitmap(file, { imageOrientation: 'from-image' })
+.catch(() => globalThis.createImageBitmap(file));
+}
+return new Promise((resolve, reject) => {
+const url = URL.createObjectURL(file);
+const img = new Image();
+img.onload = () => {
+URL.revokeObjectURL(url);
+resolve(img);
+};
+img.onerror = () => {
+URL.revokeObjectURL(url);
+reject(new Error('This image could not be opened.'));
+};
+img.src = url;
+});
+}
+function normalizeImagePixels(rgba, w, h) {
+const n = w * h;
+const gray = new Float32Array(n);
+let mean = 0;
+let darkBg = 0;
+for (let p = 0, i = 0; p < n; p++, i += 4) {
+const g = rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114;
+gray[p] = g;
+mean += g;
+if (g < 112) darkBg++;
+}
+mean /= Math.max(1, n);
+if (mean < 118 && darkBg / Math.max(1, n) > 0.56) {
+for (let p = 0; p < n; p++) gray[p] = 255 - gray[p];
+}
+const iw = w + 1;
+const integ = new Float64Array(iw * (h + 1));
+for (let y = 0; y < h; y++) {
+let rowSum = 0;
+const rowOff = (y + 1) * iw;
+const prevOff = y * iw;
+const gOff = y * w;
+for (let x = 0; x < w; x++) {
+rowSum += gray[gOff + x];
+integ[rowOff + x + 1] = integ[prevOff + x + 1] + rowSum;
+}
+}
+const rad = Math.max(16, Math.min(44, Math.round(Math.min(w, h) * 0.026)));
+const norm = new Float32Array(n);
+for (let y = 0; y < h; y++) {
+const y0 = Math.max(0, y - rad);
+const y1 = Math.min(h, y + rad + 1);
+const off0 = y0 * iw;
+const off1 = y1 * iw;
+const dy = y1 - y0;
+const rowOff = y * w;
+for (let x = 0; x < w; x++) {
+const x0 = Math.max(0, x - rad);
+const x1 = Math.min(w, x + rad + 1);
+const localMean = (integ[off1 + x1] - integ[off0 + x1] - integ[off1 + x0] + integ[off0 + x0]) / ((x1 - x0) * dy);
+let val = (gray[rowOff + x] / Math.max(28, localMean)) * 246;
+val = val >= 232 ? 255 : Math.max(0, Math.min(255, (val - 188) * 1.48 + 205));
+norm[rowOff + x] = val;
+}
+}
+for (let y = 0; y < h; y++) {
+const row = y * w;
+const up = Math.max(0, y - 1) * w;
+const dn = Math.min(h - 1, y + 1) * w;
+for (let x = 0; x < w; x++) {
+const idx = row + x;
+const v0 = norm[idx];
+let v = v0;
+if (v0 < 248 && x > 0 && x < w - 1) {
+const blur = (norm[up + x] + norm[dn + x] + norm[idx - 1] + norm[idx + 1] + v0 * 4) * 0.125;
+v = Math.max(0, Math.min(255, v0 + (v0 - blur) * 0.55));
+}
+const o = idx * 4;
+rgba[o] = v;
+rgba[o + 1] = v;
+rgba[o + 2] = v;
+rgba[o + 3] = 255;
+}
+}
+}
+function estimateDeskewAngle(canvas) {
+const sw = Math.min(360, canvas.width);
+const scale = sw / Math.max(1, canvas.width);
+const sh = Math.max(32, Math.round(canvas.height * scale));
+const tmp = createCanvas(sw, sh);
+const ctx = tmp.getContext('2d', { willReadFrequently: true });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, sw, sh);
+ctx.drawImage(canvas, 0, 0, sw, sh);
+const data = ctx.getImageData(0, 0, sw, sh).data;
+const darkPts = [];
+for (let y = Math.floor(sh * 0.06); y < sh * 0.94; y += 2) {
+for (let x = Math.floor(sw * 0.06); x < sw * 0.94; x += 2) {
+if (data[(y * sw + x) * 4] < 165) {
+darkPts.push(x - sw * 0.5, y - sh * 0.5);
+}
+}
+}
+if (darkPts.length < 150) return 0;
+const bins = new Int32Array(sh + 8);
+const scoreAngle = (deg) => {
+bins.fill(0);
+const rad = (deg * Math.PI) / 180;
+const s = Math.sin(rad);
+const co = Math.cos(rad);
+const half = sh * 0.5;
+for (let i = 0; i < darkPts.length; i += 2) {
+const ry = Math.round(darkPts[i] * s + darkPts[i + 1] * co + half);
+if (ry >= 0 && ry < sh) bins[ry]++;
+}
+let energy = 0;
+for (let j = 0; j < sh; j++) energy += bins[j] * bins[j];
+return energy;
+};
+const zeroScore = scoreAngle(0);
+let bestDeg = 0;
+let bestScore = zeroScore;
+for (let d = -5.0; d <= 5.001; d += 0.75) {
+const sc = scoreAngle(d);
+if (sc > bestScore) {
+bestScore = sc;
+bestDeg = d;
+}
+}
+for (let f = bestDeg - 0.5; f <= bestDeg + 0.501; f += 0.25) {
+const sf = scoreAngle(f);
+if (sf > bestScore) {
+bestScore = sf;
+bestDeg = f;
+}
+}
+return Math.abs(bestDeg) >= 0.45 && bestScore > zeroScore * 1.06 ? bestDeg : 0;
+}
+function preprocessCanvas(source) {
+const sw = source.width || source.naturalWidth;
+const sh = source.height || source.naturalHeight;
+if (!sw || !sh) throw new Error('The image is empty.');
+let scale = Math.min(2400 / Math.max(sw, sh), Math.sqrt(5000000 / (sw * sh)), 2200 / Math.min(sw, sh));
+scale = Math.max(0.25, Math.min(2.5, scale));
+const w = Math.round(sw * scale);
+const h = Math.round(sh * scale);
+const c = createCanvas(w, h);
+const ctx = c.getContext('2d', { willReadFrequently: true });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, w, h);
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
+ctx.drawImage(source, 0, 0, w, h);
+const img = ctx.getImageData(0, 0, w, h);
+normalizeImagePixels(img.data, w, h);
+ctx.putImageData(img, 0, 0);
+if (typeof source.close === 'function') source.close();
+const deg = estimateDeskewAngle(c);
+if (!deg) return c;
+const out = createCanvas(c.width, c.height);
+const octx = out.getContext('2d', { willReadFrequently: true });
+octx.fillStyle = '#ffffff';
+octx.fillRect(0, 0, out.width, out.height);
+octx.translate(out.width / 2, out.height / 2);
+octx.rotate((deg * Math.PI) / 180);
+octx.imageSmoothingEnabled = true;
+octx.imageSmoothingQuality = 'high';
+octx.drawImage(c, -c.width / 2, -c.height / 2);
+out.__deskewDeg = deg;
+return out;
+}
+function detectHorizontalRules(canvas) {
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const w = canvas.width;
+const h = canvas.height;
+const data = ctx.getImageData(0, 0, w, h).data;
+const spans = [];
+let active = null;
+const samples = Math.max(1, Math.ceil((w * 0.87) / 2));
+for (let y = 0; y < h; y++) {
+let dark = 0;
+for (let x = Math.floor(w * 0.08); x < w * 0.95; x += 2) {
+if (data[(y * w + x) * 4] < 188) dark++;
+}
+const isRule = dark / samples > 0.58;
+if (isRule && active === null) active = y;
+else if (!isRule && active !== null) {
+spans.push({ pos: (active + y - 1) / 2, start: active, end: y - 1 });
+active = null;
+}
+}
+if (active !== null) spans.push({ pos: (active + h - 1) / 2, start: active, end: h - 1 });
+const filtered = spans.filter((s, i, all) => (s.end - s.start) <= 10 && (!i || s.pos - all[i - 1].pos > 3));
+const out = filtered.map((s) => s.pos);
+out.spans = filtered;
+return out;
+}
+function detectVerticalRules(canvas, hLines) {
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const w = canvas.width;
+const h = canvas.height;
+const data = ctx.getImageData(0, 0, w, h).data;
+const banded = Array.isArray(hLines) && hLines.length >= 2 && hLines[hLines.length - 1] - hLines[0] >= 20;
+const top = banded ? Math.max(0, Math.floor(hLines[0])) : Math.floor(h * 0.08);
+const bottom = banded ? Math.min(h, Math.ceil(hLines[hLines.length - 1])) : Math.floor(h * 0.95);
+const spans = [];
+let active = null;
+for (let x = 0; x < w; x++) {
+let dark = 0;
+let total = 0;
+for (let y = top; y < bottom; y += 2) {
+total++;
+if (data[(y * w + x) * 4] < 194) dark++;
+}
+const isRule = total > 0 && dark / total > 0.45;
+if (isRule && active === null) active = x;
+else if (!isRule && active !== null) {
+spans.push({ pos: (active + x - 1) / 2, start: active, end: x - 1 });
+active = null;
+}
+}
+if (active !== null) spans.push({ pos: (active + w - 1) / 2, start: active, end: w - 1 });
+const filtered = spans.filter((s, i, all) => (s.end - s.start) <= 10 && (!i || s.pos - all[i - 1].pos > 3));
+const out = filtered.map((s) => s.pos);
+out.spans = filtered;
+return out;
+}
+function eraseGridRules(canvas, hLines, vLines) {
+const clean = createCanvas(canvas.width, canvas.height);
+const ctx = clean.getContext('2d', { willReadFrequently: true });
+ctx.drawImage(canvas, 0, 0);
+ctx.fillStyle = '#ffffff';
+const hSpans = hLines?.spans || (hLines || []).map((y) => ({ start: Math.floor(y) - 1, end: Math.ceil(y) + 1 }));
+const vSpans = vLines?.spans || (vLines || []).map((x) => ({ start: Math.floor(x) - 1, end: Math.ceil(x) + 1 }));
+for (const sp of hSpans) {
+const top = Math.max(0, sp.start - 1);
+const thick = Math.min(7, Math.max(2, sp.end - sp.start + 3));
+ctx.fillRect(0, top, clean.width, thick);
+}
+for (const sp of vSpans) {
+const left = Math.max(0, sp.start - 1);
+const thick = Math.min(7, Math.max(2, sp.end - sp.start + 3));
+ctx.fillRect(left, 0, thick, clean.height);
+}
+return clean;
+}
+function repairOcrToken(raw) {
+let tok = String(raw || '').replace(/[|｜]/g, ' ').trim();
+if (/^[0-9OoIl]{1,2}[:：;.,][0-9OoIl]{2}(?:\s*[-–—~至]\s*[0-9OoIl]{1,2}[:：;.,][0-9OoIl]{2})?$/.test(tok)) {
+tok = tok.replace(/[Oo]/g, '0').replace(/[Il]/g, '1').replace(/[：;]/g, ':');
+}
+return tok;
+}
+function itemsFromTsv(tsv, width, height, vLines) {
+const lines = String(tsv || '').split(/\r?\n/);
+const words = [];
+for (let i = 1; i < lines.length; i++) {
+const cols = lines[i].split('\t');
+if (cols.length < 12 || cols[0] !== '5') continue;
+const text = repairOcrToken(cols.slice(11).join('\t'));
+const conf = Number(cols[10]);
+if (!text || !Number.isFinite(conf) || conf < 0) continue;
+const left = Number(cols[6]);
+const top = Number(cols[7]);
+const w = Number(cols[8]);
+const h = Number(cols[9]);
+words.push({
+s: text,
+x: left,
+y: top + h * 0.78,
+w,
+h,
+confidence: conf,
+line: cols.slice(1, 5).join('/')
+});
+}
+const lineGroups = new Map();
+for (const w of words) {
+if (!lineGroups.has(w.line)) lineGroups.set(w.line, []);
+lineGroups.get(w.line).push(w);
+}
+const items = [];
+const rules = vLines || [];
+for (const [lineKey, arr] of lineGroups.entries()) {
+const sorted = arr.slice().sort((a, b) => a.x - b.x);
+let current = [];
+let prev = null;
+const flushSegment = () => {
+if (!current.length) return;
+const left = Math.min(...current.map((k) => k.x));
+const right = Math.max(...current.map((k) => k.x + k.w));
+const conf = current.reduce((s, k) => s + k.confidence, 0) / current.length;
+const avgY = current.reduce((s, k) => s + k.y, 0) / current.length;
+const maxH = Math.max(...current.map((k) => k.h));
+const joined = current.map((k) => k.s).join(' ').replace(/\s+/g, ' ').trim();
+if (joined) {
+items.push({ s: joined, x: left, y: avgY, w: right - left, h: maxH, confidence: conf, line: lineKey });
+}
+current = [];
+};
+for (const wd of sorted) {
+const crossedRule = prev && rules.some((rx) => rx > prev.x + prev.w - 2 && rx < wd.x + 2);
+const farApart = prev && (wd.x - prev.x - prev.w > Math.max(wd.h * 1.5, 34));
+if (prev && (crossedRule || farApart)) flushSegment();
+current.push(wd);
+prev = wd;
+}
+flushSegment();
+}
+items.sort((a, b) => a.y - b.y || a.x - b.x);
+return { width, height, items, ocr: true };
+}
+function inkRatioOfBox(ctx, x0, y0, w, h) {
+if (w < 6 || h < 6) return 0;
+const data = ctx.getImageData(Math.floor(x0), Math.floor(y0), Math.floor(w), Math.floor(h)).data;
+let dark = 0;
+const total = data.length / 4;
+for (let i = 0; i < data.length; i += 4) {
+if (data[i] < 175) dark++;
+}
+return dark / Math.max(1, total);
+}
+async function refineGridCells(worker, readingCanvas, page) {
+const { hLines, vLines } = page;
+if (!hLines || hLines.length < 4 || !vLines || vLines.length < 4) return;
+const ctx = readingCanvas.getContext('2d', { willReadFrequently: true });
+const candidates = [];
+for (let r = 0; r < hLines.length - 1; r++) {
+for (let c = 0; c < vLines.length - 1; c++) {
+const x0 = vLines[c] + 4;
+const x1 = vLines[c + 1] - 4;
+const y0 = hLines[r] + 4;
+const y1 = hLines[r + 1] - 4;
+const w = x1 - x0;
+const h = y1 - y0;
+if (w < 28 || h < 18) continue;
+const existing = page.items.filter(
+(it) => it.x + it.w * 0.5 >= x0 - 2 && it.x + it.w * 0.5 <= x1 + 2 && it.y >= y0 - 2 && it.y <= y1 + 2
+);
+const avgConf = existing.length
+? existing.reduce((s, it) => s + (it.confidence || 0), 0) / existing.length
+: 0;
+const ink = inkRatioOfBox(ctx, x0, y0, w, h);
+if ((existing.length === 0 && ink > 0.014) || (existing.length > 0 && avgConf < 70 && ink > 0.01)) {
+candidates.push({ x0, y0, w, h, existing, avgConf });
+}
+}
+}
+if (!candidates.length) return;
+await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+const pad = 12;
+const zoom = 1.5;
+for (const cell of candidates.slice(0, 24)) {
+const crop = createCanvas(cell.w * zoom + pad * 2, cell.h * zoom + pad * 2);
+const cctx = crop.getContext('2d', { willReadFrequently: true });
+cctx.fillStyle = '#ffffff';
+cctx.fillRect(0, 0, crop.width, crop.height);
+cctx.imageSmoothingEnabled = true;
+cctx.imageSmoothingQuality = 'high';
+cctx.drawImage(readingCanvas, cell.x0, cell.y0, cell.w, cell.h, pad, pad, cell.w * zoom, cell.h * zoom);
+const res = await worker.recognize(crop, { rotateAuto: false, rotateRadians: 0 }, { tsv: true, text: true });
+const parsed = itemsFromTsv(res.data.tsv, crop.width, crop.height, []);
+const cellConf = Number(res.data.confidence) || 0;
+if (!parsed.items.length) continue;
+if (cell.existing.length && cellConf <= cell.avgConf + 4) continue;
+const existingSet = new Set(cell.existing);
+page.items = page.items.filter((it) => !existingSet.has(it));
+for (const it of parsed.items) {
+page.items.push({
+s: it.s,
+x: cell.x0 + (it.x - pad) / zoom,
+y: cell.y0 + (it.y - pad) / zoom,
+w: it.w / zoom,
+h: it.h / zoom,
+confidence: Math.max(it.confidence, cellConf),
+line: `cell_${it.line}`
+});
+}
+}
+}
+async function runOcrPass(worker, readingCanvas, canvas, hLines, vLines, psm, opts) {
+await worker.setParameters({ tessedit_pageseg_mode: String(psm), preserve_interword_spaces: '1' });
+const out = await worker.recognize(readingCanvas, { rotateAuto: false, rotateRadians: 0 }, {
+text: true,
+tsv: true,
+blocks: false,
+hocr: false,
+box: false,
+unlv: false,
+osd: false,
+pdf: false
+});
+const page = itemsFromTsv(out.data.tsv, canvas.width, canvas.height, vLines);
+page.hLines = hLines;
+page.vLines = vLines;
+page.confidence = Number(out.data.confidence) || 0;
+page.text = out.data.text || '';
+page.preview = canvas;
+page.readingPreview = readingCanvas;
+page.psm = psm;
+page.rows = parsePages([page], { ...opts, isOcr: true });
+return page;
+}
+function passScore(page) {
+const days = new Set();
+for (const it of page.items) {
+const d = dayOf(it.s);
+if (d >= 0) days.add(d);
+}
+return page.rows.length * 24 + page.confidence + days.size * 70;
+}
+function orientationScore(page) {
+const days = new Set();
+let times = 0;
+for (const it of page.items) {
+const d = dayOf(it.s);
+if (d >= 0) days.add(d);
+if (/^\d{1,2}[:.]\d{2}/.test(it.s)) times++;
+}
+const validLessons = page.rows.filter(
+(r) => String(r.subject || '').replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, '').length >= 3
+).length;
+page.dayCount = days.size;
+page.timeCount = times;
+page.orientationScore = days.size * 300 + times * 150 + validLessons * 25 + page.confidence;
+page.orientationReliable = days.size >= 3 || (days.size >= 2 && times >= 2);
+return page.orientationScore;
+}
+function rotateCanvas(source, deg) {
+if (!deg) return source;
+const sideways = deg % 180 !== 0;
+const c = createCanvas(sideways ? source.height : source.width, sideways ? source.width : source.height);
+const ctx = c.getContext('2d');
+ctx.translate(c.width / 2, c.height / 2);
+ctx.rotate((deg * Math.PI) / 180);
+ctx.drawImage(source, -source.width / 2, -source.height / 2);
+return c;
+}
+function scaledCanvas(source, k) {
+const c = createCanvas(source.width * k, source.height * k);
+const ctx = c.getContext('2d');
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
+ctx.drawImage(source, 0, 0, c.width, c.height);
+return c;
+}
+function profileContrast(c) {
+const sw = Math.min(360, c.width);
+const sh = Math.max(16, Math.round((c.height * sw) / Math.max(1, c.width)));
+const t = createCanvas(sw, sh);
+const ctx = t.getContext('2d', { willReadFrequently: true });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, sw, sh);
+ctx.drawImage(c, 0, 0, sw, sh);
+const d = ctx.getImageData(0, 0, sw, sh).data;
+const rows = new Float64Array(sh);
+const cols = new Float64Array(sw);
+for (let y = 0; y < sh; y++) {
+for (let x = 0; x < sw; x++) {
+if (d[(y * sw + x) * 4] < 150) {
+rows[y]++;
+cols[x]++;
+}
+}
+}
+const measure = (arr) => {
+let mean = 0;
+let diff = 0;
+for (let i = 0; i < arr.length; i++) mean += arr[i];
+mean /= Math.max(1, arr.length);
+if (!mean) return 0;
+for (let i = 1; i < arr.length; i++) diff += Math.abs(arr[i] - arr[i - 1]);
+return diff / (arr.length * mean);
+};
+return { rows: measure(rows), cols: measure(cols) };
+}
+async function recognizeCanvas(canvas, onProgress, opts = {}) {
+if (idleTimer) {
+clearTimeout(idleTimer);
+idleTimer = null;
+}
+try {
+const worker = await loadOcrWorker(onProgress);
+const hLines = detectHorizontalRules(canvas);
+const vLines = detectVerticalRules(canvas, hLines);
+const readingCanvas = eraseGridRules(canvas, hLines, vLines);
+let page = await runOcrPass(worker, readingCanvas, canvas, hLines, vLines, 11, opts);
+const expectedMin = hLines.length >= 4 && vLines.length >= 4 ? Math.max(4, Math.floor((hLines.length - 1) * 1.5)) : 4;
+if (!opts.isProbe && (page.confidence < 68 || page.rows.length < expectedMin)) {
+if (onProgress) onProgress({ status: 'refining dense table layout', progress: 0.72 });
+const alt = await runOcrPass(worker, readingCanvas, canvas, hLines, vLines, 6, opts);
+if (passScore(alt) > passScore(page)) page = alt;
+}
+if (!opts.isProbe) {
+if (onProgress) onProgress({ status: 'refining low-confidence cells', progress: 0.86 });
+await refineGridCells(worker, readingCanvas, page);
+page.rows = parsePages([page], { ...opts, isOcr: true });
+}
+const lowTokens = page.items.filter((it) => (it.confidence || 0) < 72).map((it) => it.s);
+for (const r of page.rows) {
+r.parseMethod = 'ocr-layout';
+r.confidence = page.confidence;
+r.reviewRequired = true;
+r.confirmed = false;
+const hit = lowTokens.filter((tok) => (r.source || '').includes(tok));
+if (hit.length) {
+r.note = (r.note ? `${r.note} · ` : '') + `Low-confidence text: ${hit.slice(0, 5).join(' ')}`;
+}
+}
+return page;
+} finally {
+releaseWorkerLater();
+}
+}
+async function recognizeImageFile(file, onProgress, opts = {}) {
+if (idleTimer) {
+clearTimeout(idleTimer);
+idleTimer = null;
+}
+try {
+if (onProgress) onProgress({ status: 'enhancing image contrast & alignment', progress: 0.1 });
+const decoded = await decodeImageFile(file);
+const base = preprocessCanvas(decoded);
+const order = [0, 90, 270, 180];
+let best = await recognizeCanvas(order[0] ? rotateCanvas(base, order[0]) : base, onProgress, opts);
+best.angle = order[0];
+orientationScore(best);
+if (!best.orientationReliable) {
+const probeScale = Math.min(base.width, base.height) >= 1400 ? 0.5 : 1;
+let topProbe = null;
+for (let i = 1; i < order.length; i++) {
+if (onProgress) onProgress({ status: 'checking orientation', progress: 0.25 + 0.14 * i });
+const view = rotateCanvas(base, order[i]);
+const target = probeScale < 1 ? scaledCanvas(view, probeScale) : view;
+const probe = await recognizeCanvas(target, onProgress, { ...opts, isProbe: true });
+probe.angle = order[i];
+probe.view = view;
+orientationScore(probe);
+if (!topProbe || probe.orientationScore > topProbe.orientationScore) topProbe = probe;
+if (probe.orientationReliable) break;
+}
+if (topProbe && topProbe.orientationScore > best.orientationScore * (probeScale < 1 ? 0.75 : 1)) {
+const full = probeScale < 1
+? await recognizeCanvas(topProbe.view, onProgress, opts)
+: topProbe;
+full.angle = topProbe.angle;
+orientationScore(full);
+if (full.orientationScore > best.orientationScore) best = full;
+}
+}
+if (!best.rows.length) {
+const err = new Error('No reliable timetable cells were found. Try a sharper, upright photo, or use the editable grid.');
+err.noGrid = true;
+throw err;
+}
+return best;
+} finally {
+releaseWorkerLater();
+}
+}
+Object.defineProperty(__exp, "recognizeCanvas", { enumerable: true, get: () => recognizeCanvas });
+Object.defineProperty(__exp, "recognizeImageFile", { enumerable: true, get: () => recognizeImageFile });
+Object.defineProperty(__exp, "closeOcrWorker", { enumerable: true, get: () => closeOcrWorker });
+Object.defineProperty(__exp, "preprocessCanvas", { enumerable: true, get: () => preprocessCanvas });
+Object.defineProperty(__exp, "detectHorizontalRules", { enumerable: true, get: () => detectHorizontalRules });
+Object.defineProperty(__exp, "detectVerticalRules", { enumerable: true, get: () => detectVerticalRules });
+Object.defineProperty(__exp, "eraseGridRules", { enumerable: true, get: () => eraseGridRules });
+Object.defineProperty(__exp, "repairOcrToken", { enumerable: true, get: () => repairOcrToken });
+Object.defineProperty(__exp, "itemsFromTsv", { enumerable: true, get: () => itemsFromTsv });
+});
+__def("features/timetable/timetable-import-ui.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getSync } = __req("core/env.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const { readPdfDocument } = __req("features/timetable/pdf-engine.js");
+const { recognizeCanvas, recognizeImageFile } = __req("features/timetable/ocr-engine.js");
+const { normalizeText, parsePages, parseText } = __req("features/timetable/layout-parser.js");
+const PALETTE = ['#2563eb', '#0d9488', '#d97706', '#e11d48', '#7c3aed', '#0284c7', '#16a34a', '#ea580c'];
+const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+function loc(en, zh) {
+return isZh() ? zh : en;
+}
+function normKey(s) {
+let out = String(s || '').trim();
+try {
+if (out.normalize) out = out.normalize('NFKC');
+} catch (_) {}
+return out.replace(/\s+/g, ' ').toLowerCase();
+}
+function formatImportError(err) {
+const msg = String(err?.message || err || '');
+if (/PDF engine could not load/i.test(msg)) return t('tt_err_pdf_engine');
+if (/offline recognition engine could not load/i.test(msg)) return t('tt_err_ocr_engine');
+if (/image could not be opened/i.test(msg)) return t('tt_err_image');
+if (err && /^(InvalidPDFException|MissingPDFException|UnexpectedResponseException|FormatError)$/.test(err.name)) {
+return t('tt_err_pdf');
+}
+if (/invalid pdf|pdf structure|password/i.test(msg)) return t('tt_err_pdf');
+return msg;
+}
+function blankLesson(day = 0, periodIndex = 1, week = 'all') {
+return {
+day,
+periodIndex,
+start: '',
+end: '',
+subject: '',
+subjectEn: '',
+teacher: '',
+room: '',
+week,
+confirmed: false,
+reviewRequired: false,
+note: '',
+source: '',
+_blank: false
+};
+}
+function commitTimetableImport(rawRows, opts = {}) {
+const store = opts.store || getStore();
+const rows = (rawRows || [])
+.map((r) => ({ ...r, subject: String(r?.subject || '').trim() }))
+.filter((r) => r.subject);
+if (!rows.length) {
+return { ok: false, validationError: loc('Add at least one class before importing.', '请至少填写一节课程后再导入。') };
+}
+const allSubjects = store.all('subjects').filter((s) => s && !s._del);
+const subById = new Map(allSubjects.map((s) => [s.id, s]));
+const distinctSubjects = Array.from(new Set(rows.map((r) => r.subject)));
+const mapping = opts.subjectMap || new Map();
+const plannedNew = [];
+for (const name of distinctSubjects) {
+const cfg = mapping.get(name) || autoSubjectPlan(name, allSubjects);
+if (cfg.mode === 'sync') {
+const target = store.get('subjects', cfg.targetId);
+if (!target) {
+return {
+ok: false,
+validationError: loc(`Choose an existing subject for "${name}".`, `请为“${name}”选择一个现有科目。`)
+};
+}
+if (cfg.nameSrc === 'pdf' && name !== target.name) {
+const patch = { name, ...( /[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
+if (store.findSubjectDuplicate({ ...target, ...patch }, target.id)) {
+return {
+ok: false,
+validationError: loc(`"${name}" conflicts with another subject.`, `“${name}”与另一已有科目重名。`)
+};
+}
+}
+} else {
+const baseTarget = cfg.nameSrc === 'existing' && cfg.targetId ? subById.get(cfg.targetId) : null;
+const finalName = String((baseTarget ? baseTarget.name : name) || '').trim();
+const code = String(cfg.code || '').trim();
+if (!finalName) {
+return { ok: false, validationError: loc('New subject must have a name.', '新科目必须填写名称。') };
+}
+const cand = { name: finalName, nameZh: /[\u4e00-\u9fa5]/.test(finalName) ? finalName : '', code };
+if (store.findSubjectDuplicate(cand)) {
+return {
+ok: false,
+validationError: loc(
+`Subject "${finalName}" already exists. Switch it to "Sync existing" or add a distinct course code.`,
+`科目“${finalName}”已存在。请切换为“同步现有课程”或填写课程代码。`
+)
+};
+}
+const dupKey = `${normKey(finalName)}|${normKey(code)}`;
+if (plannedNew.some((x) => x.dupKey === dupKey)) {
+return {
+ok: false,
+validationError: loc(
+`Two imported names map to the same new subject "${finalName}". Map them cleanly or set distinct codes.`,
+`有两个导入名称指向同一新科目“${finalName}”，请合并或区分代码。`
+)
+};
+}
+plannedNew.push({ origName: name, finalName, code, dupKey });
+}
+}
+const snap = store.snapshot?.('pre-timetable-import');
+const snapAt = snap?.at;
+try {
+const resolvedIds = {};
+const existingPeriods = store.all('periods').filter((p) => p && !p._del).slice();
+const periodByIdx = new Map(existingPeriods.map((p) => [Number(p.index), p]));
+const settings = store.settings?.() || {};
+let colorIdx = allSubjects.length;
+const moveRefs = (fromId, toId) => {
+if (fromId && toId && fromId !== toId) {
+store.moveSubjectReferences(fromId, toId);
+if (subById.has(fromId)) store.patch('subjects', fromId, { archived: true });
+}
+};
+for (const name of distinctSubjects) {
+const cfg = mapping.get(name) || autoSubjectPlan(name, allSubjects);
+if (cfg.mode === 'sync') {
+const sub = subById.get(cfg.targetId);
+if (cfg.nameSrc === 'pdf' && name && name !== sub.name) {
+const patch = { name, ...( /[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
+store.patch('subjects', sub.id, patch);
+subById.set(sub.id, { ...sub, ...patch });
+}
+resolvedIds[name] = sub.id;
+moveRefs(cfg.moveFromId, sub.id);
+} else {
+const baseTarget = cfg.nameSrc === 'existing' && cfg.targetId ? subById.get(cfg.targetId) : null;
+const finalName = String((baseTarget ? baseTarget.name : name) || '').trim();
+const created = store.addSubject({
+name: finalName,
+nameZh: /[\u4e00-\u9fa5]/.test(finalName) ? finalName : '',
+code: String(cfg.code || '').trim(),
+teacher: settings.teacher || '',
+room: '',
+color: PALETTE[colorIdx++ % PALETTE.length],
+archived: false
+});
+if (!created?.ok || !created.subject) {
+throw new Error(loc(`Could not create subject "${finalName}".`, `无法创建科目“${finalName}”。`));
+}
+subById.set(created.subject.id, created.subject);
+resolvedIds[name] = created.subject.id;
+moveRefs(cfg.moveFromId, created.subject.id);
+}
+}
+if (typeof opts.onBeforeLessons === 'function') opts.onBeforeLessons();
+if (opts.syncPeriodTimes && Array.isArray(opts.detectedPeriods)) {
+for (const dp of opts.detectedPeriods) {
+const existingP = periodByIdx.get(Number(dp.index));
+if (existingP && dp.start) {
+store.patch('periods', existingP.id, { start: dp.start, ...(dp.end ? { end: dp.end } : {}) });
+}
+}
+}
+let added = 0;
+let replaced = 0;
+let skipped = 0;
+const conflictMode = opts.conflictMode === 'replace' ? 'replace' : 'skip';
+for (const r of rows) {
+const pIdx = Math.min(12, Math.max(1, Number(r.periodIndex) || 1));
+let per = periodByIdx.get(pIdx);
+if (!per) {
+per = store.add('periods', {
+index: pIdx,
+label: `P${pIdx}`,
+start: r.start || '08:00',
+end: r.end || '08:45'
+});
+periodByIdx.set(pIdx, per);
+}
+const subjectId = resolvedIds[r.subject];
+if (!subjectId) throw new Error(`Missing resolved subject for "${r.subject}"`);
+const week = r.week || 'all';
+const clash = store.all('timetable').find(
+(cur) => cur && !cur._del && cur.day === r.day && cur.periodId === per.id && (cur.week || 'all') === week
+);
+const lessonData = {
+subjectId,
+periodId: per.id,
+day: r.day,
+week,
+teacher: String(r.teacher || '').trim(),
+room: String(r.room || '').trim(),
+note: String(r.note || '').trim()
+};
+if (clash) {
+if (conflictMode === 'replace') {
+store.patch('timetable', clash.id, lessonData);
+replaced++;
+} else {
+skipped++;
+}
+} else {
+store.add('timetable', lessonData);
+added++;
+}
+}
+if (rows.some((r) => r.week === 'A' || r.week === 'B')) {
+store.setSettings?.({ rotation: true });
+}
+return { ok: true, added, replaced, skipped };
+} catch (err) {
+let rolledBack = false;
+if (snapAt && typeof store.restoreSnapshot === 'function') {
+try { rolledBack = Boolean(store.restoreSnapshot(snapAt)); } catch (_) {}
+}
+return { ok: false, rolledBack, error: err, message: formatImportError(err) };
+}
+}
+function autoSubjectPlan(name, activeSubjects) {
+const k = normKey(name);
+const hits = activeSubjects.filter((s) => normKey(s.name) === k || normKey(s.nameZh) === k || (s.code && normKey(s.code) === k));
+if (hits.length === 1) {
+return { mode: 'sync', targetId: hits[0].id, nameSrc: 'existing', code: '', moveFromId: '' };
+}
+return { mode: 'new', targetId: '', nameSrc: 'pdf', code: '', moveFromId: '' };
+}
+function drawPreviewWithOverlay(hostEl, sourceCanvas, pages, showOverlay) {
+clear(hostEl);
+if (!sourceCanvas || !sourceCanvas.width || !sourceCanvas.height) return;
+const out = document.createElement('canvas');
+out.width = sourceCanvas.width;
+out.height = sourceCanvas.height;
+out.className = 'ttimp__canvas';
+const ctx = out.getContext('2d');
+ctx.drawImage(sourceCanvas, 0, 0);
+if (showOverlay && pages?.length) {
+const p0 = pages[0];
+const scaleX = out.width / Math.max(1, p0.width || out.width);
+const scaleY = out.height / Math.max(1, p0.height || out.height);
+ctx.save();
+ctx.strokeStyle = 'rgba(37, 99, 235, 0.55)';
+ctx.lineWidth = Math.max(1, out.width / 600);
+for (const y of p0.hLines || []) {
+ctx.beginPath();
+ctx.moveTo(0, y * scaleY);
+ctx.lineTo(out.width, y * scaleY);
+ctx.stroke();
+}
+ctx.strokeStyle = 'rgba(13, 148, 136, 0.55)';
+for (const x of p0.vLines || []) {
+ctx.beginPath();
+ctx.moveTo(x * scaleX, 0);
+ctx.lineTo(x * scaleX, out.height);
+ctx.stroke();
+}
+ctx.restore();
+}
+hostEl.appendChild(out);
+}
+function openTimetableImport(onImported) {
+const store = getStore();
+const subjects = store.all('subjects').filter((s) => s && !s._del && !s.archived);
+const ac = new AbortController();
+let rows = [blankLesson(0, 1, 'all')];
+let detectedPeriods = [];
+let meta = { defaultRoom: '', daysDetected: 0, periodCount: 0, transposed: false };
+let viewMode = 'grid';
+let weekFilter = 'all';
+let reviewOnly = false;
+let syncPeriodTimes = true;
+let conflictMode = 'skip';
+let showGridOverlay = true;
+let lastPreviewCanvas = null;
+let lastPages = [];
+let loadSeq = 0;
+const subjectMap = new Map();
+const root = el('div', 'ttimp stack');
+const fileInp = el('input', {
+type: 'file',
+className: 'ttimp__file',
+accept: '.pdf,image/png,image/jpeg,image/webp',
+'aria-label': loc('Choose timetable PDF or photo', '选择课表 PDF 或照片')
+});
+const statusText = el('div', {
+className: 'cmdk__meta',
+'aria-live': 'polite',
+text: loc('Offline engine ready (PDF vector + bundled eng/chi_sim OCR).', '离线引擎就绪（支持 PDF 矢量网格 + 本地内置中英识别）。')
+});
+const progFill = el('div', { className: 'progress__fill', style: { width: '0%' } });
+const progWrap = el('div', 'progress', progFill);
+progWrap.style.display = 'none';
+const dropzone = el('label', 'ttimp__dropzone',
+icon('upload', 20),
+el('strong', { text: t('tt_imp_drop') }),
+el('span', { className: 'cmdk__meta', text: 'PDF · PNG · JPG · WEBP · 100% On-Device' }),
+fileInp
+);
+let pasteOpen = false;
+const pasteArea = el('textarea', {
+className: 'textarea',
+rows: 4,
+placeholder: loc(
+'One per line: "Mon 1 AP Physics | Dr. Lin | Lab 302"\nOr paste an Excel / Google Sheets table directly.',
+'每行一节："周一 1 物理 | 李老师 | 实验楼302"\n或直接从 Excel / 表格复制整张课表。'
+)
+});
+const parseTextBtn = el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+text: loc('Fill grid from text', '从文本提取课表'),
+onClick: () => {
+const parsed = parseText(pasteArea.value, { knownSubjects: subjects });
+if (!parsed.length) {
+statusText.textContent = loc('No lessons found in pasted text. Include weekday + period or a table header row.', '未识别到课表，请包含星期与节次或完整表格表头。');
+return;
+}
+applyDetectedRows(parsed, parsed.periods, parsed.meta, true);
+statusText.textContent = loc(`${parsed.length} classes extracted cleanly (with rooms/teachers).`, `已从文本智能解析 ${parsed.length} 节课程。`);
+}
+});
+const pasteBody = el('div', 'stack', pasteArea, el('div', 'row row--between', parseTextBtn));
+pasteBody.style.display = 'none';
+const pasteToggle = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('tt_imp_paste_toggle'),
+onClick: () => {
+pasteOpen = !pasteOpen;
+pasteBody.style.display = pasteOpen ? 'flex' : 'none';
+}
+});
+const previewWrap = el('div', 'ttimp__preview');
+const overlayChk = el('input', { type: 'checkbox', checked: true });
+overlayChk.addEventListener('change', () => {
+showGridOverlay = overlayChk.checked;
+drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
+});
+const previewCanvasSlot = el('div', 'ttimp__canvasslot');
+const previewControls = el('div', 'row row--between row--wrap',
+el('strong', { className: 'cmdk__meta', text: loc('Source preview', '原图预览') }),
+el('label', 'row', overlayChk, el('span', { className: 'cmdk__meta', text: loc('Show detected grid', '显示识别网格线') }))
+);
+previewWrap.appendChild(previewControls);
+previewWrap.appendChild(previewCanvasSlot);
+previewWrap.style.display = 'none';
+const statsSlot = el('div', 'ttimp__stats');
+const subjDatalist = el('datalist', { id: 'ttimp-subj-list' });
+const tableEl = el('table', 'ttimp__table');
+const tableWrap = el('div', 'ttimp__tablewrap', subjDatalist, tableEl);
+const subjectSyncSlot = el('div', 'stack');
+const gridBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: loc('Grid', '表格视图'), onClick: () => { viewMode = 'grid'; renderEditor(); } });
+const listBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: loc('List', '列表视图'), onClick: () => { viewMode = 'list'; renderEditor(); } });
+const wkSel = el('select', { className: 'select ttimp__wk', 'aria-label': t('tt_week_scope') },
+el('option', { value: 'all', text: t('tt_both') }),
+el('option', { value: 'A', text: t('tt_week_a') }),
+el('option', { value: 'B', text: t('tt_week_b') })
+);
+wkSel.addEventListener('change', () => { weekFilter = wkSel.value; renderEditor(); });
+const reviewBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: loc('Review needed', '仅看未确认'),
+onClick: () => { reviewOnly = !reviewOnly; renderEditor(); }
+});
+const addRowBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: `+ ${loc('Row', '加一行')}`,
+onClick: () => {
+rows.push(blankLesson(0, 1, weekFilter));
+renderEditor();
+}
+});
+const checkAllBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: loc('Check all', '全确认'),
+onClick: () => {
+rows.forEach((r) => { if (r.subject) r.confirmed = true; });
+renderEditor();
+}
+});
+const controlsBar = el('div', 'row row--between row--wrap',
+el('div', 'row row--wrap', gridBtn, listBtn, wkSel),
+el('div', 'row row--wrap', reviewBtn, addRowBtn, checkAllBtn)
+);
+const syncPerChk = el('input', { type: 'checkbox', checked: true });
+syncPerChk.addEventListener('change', () => { syncPeriodTimes = syncPerChk.checked; });
+const replaceChk = el('input', { type: 'checkbox', checked: false });
+replaceChk.addEventListener('change', () => { conflictMode = replaceChk.checked ? 'replace' : 'skip'; });
+const optionsRow = el('div', 'row row--between row--wrap card card--pad',
+el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_sync_periods') })),
+el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_replace') }))
+);
+function refreshDatalist() {
+clear(subjDatalist);
+const seen = new Set();
+for (const s of subjects) {
+for (const nm of [s.name, s.nameZh]) {
+if (nm && !seen.has(nm)) {
+seen.add(nm);
+subjDatalist.appendChild(el('option', { value: nm }));
+}
+}
+}
+for (const r of rows) {
+if (r.subject && !seen.has(r.subject)) {
+seen.add(r.subject);
+subjDatalist.appendChild(el('option', { value: r.subject }));
+}
+}
+}
+function renderStats() {
+clear(statsSlot);
+const active = rows.filter((r) => r.subject?.trim());
+const roomsCount = active.filter((r) => r.room?.trim()).length;
+const teachersCount = active.filter((r) => r.teacher?.trim()).length;
+statsSlot.appendChild(el('span', { className: 'chip chip--accent', text: loc(`${active.length} lessons`, `${active.length} 节课程`) }));
+statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${roomsCount} rooms detected`, `${roomsCount} 间教室`) }));
+if (teachersCount) statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${teachersCount} teachers`, `${teachersCount} 位教师`) }));
+if (meta.transposed) statsSlot.appendChild(el('span', { className: 'chip', text: loc('Transposed grid', '横置课表') }));
+if (meta.defaultRoom) {
+statsSlot.appendChild(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: loc(`Apply header room (${meta.defaultRoom})`, `填充默认教室 (${meta.defaultRoom})`),
+onClick: () => {
+let filled = 0;
+rows.forEach((r) => {
+if (r.subject && !r.room) {
+r.room = meta.defaultRoom;
+filled++;
+}
+});
+showToast(loc(`Applied room to ${filled} classes`, `已填充 ${filled} 节课教室`), 'ok');
+renderEditor();
+}
+}));
+}
+}
+function renderSubjectSync() {
+clear(subjectSyncSlot);
+const names = Array.from(new Set(rows.map((r) => r.subject?.trim()).filter(Boolean)));
+if (!names.length) return;
+subjectSyncSlot.appendChild(el('strong', { text: loc('Subject Mapping', '科目同步映射') }));
+for (const nm of names) {
+if (!subjectMap.has(nm)) subjectMap.set(nm, autoSubjectPlan(nm, subjects));
+const cfg = subjectMap.get(nm);
+const modeSel = el('select', { className: 'select', 'aria-label': `${nm} mode` },
+el('option', { value: 'new', text: loc('Create new subject', '新建科目') }),
+...(subjects.length ? [el('option', { value: 'sync', text: loc('Sync existing course', '同步现有科目') })] : [])
+);
+modeSel.value = cfg.mode;
+const targetSel = el('select', { className: 'select', 'aria-label': `${nm} target` },
+el('option', { value: '', text: loc('Choose existing…', '选择现有课程…') }),
+...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+targetSel.value = cfg.targetId || '';
+targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
+const codeInp = el('input', {
+type: 'text',
+className: 'input',
+placeholder: loc('Optional code', '可选课程代码'),
+value: cfg.code || ''
+});
+codeInp.style.maxWidth = '130px';
+codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
+modeSel.addEventListener('change', () => {
+cfg.mode = modeSel.value;
+targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
+codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
+});
+targetSel.addEventListener('change', () => { cfg.targetId = targetSel.value; });
+codeInp.addEventListener('input', () => { cfg.code = codeInp.value; });
+subjectSyncSlot.appendChild(el('div', 'ttimp__map',
+el('span', { className: 'ttimp__mapname', text: nm }),
+modeSel,
+targetSel,
+codeInp
+));
+}
+}
+function renderEditor() {
+gridBtn.className = `btn btn--xs ${viewMode === 'grid' ? 'btn--soft' : 'btn--ghost'}`;
+listBtn.className = `btn btn--xs ${viewMode === 'list' ? 'btn--soft' : 'btn--ghost'}`;
+reviewBtn.className = `btn btn--xs ${reviewOnly ? 'btn--primary' : 'btn--ghost'}`;
+wkSel.value = weekFilter;
+refreshDatalist();
+renderStats();
+clear(tableEl);
+if (viewMode === 'list') {
+tableEl.className = 'ttimp__table ttimp__list';
+const head = el('tr', null,
+el('th', { text: loc('Day', '星期') }),
+el('th', { text: loc('Period', '节次') }),
+el('th', { text: t('subject_label') }),
+el('th', { text: t('tt_room') }),
+el('th', { text: t('tt_teacher') }),
+el('th', { text: t('tt_week_scope') }),
+el('th', { text: '' })
+);
+tableEl.appendChild(el('thead', null, head));
+const tbody = el('tbody');
+const dows = isZh() ? DOW_ZH : DOW_EN;
+rows.forEach((r, idx) => {
+if (reviewOnly && r.confirmed) return;
+const daySel = el('select', 'select', ...dows.map((d, di) => el('option', { value: String(di), text: d })));
+daySel.value = String(r.day || 0);
+daySel.addEventListener('change', () => { r.day = Number(daySel.value); });
+const pInp = el('input', { type: 'number', className: 'input', min: 1, max: 12, value: String(r.periodIndex || 1) });
+pInp.style.width = '58px';
+pInp.addEventListener('change', () => { r.periodIndex = Math.min(12, Math.max(1, Math.round(Number(pInp.value)) || 1)); });
+const subInp = el('input', { type: 'text', className: 'input', list: 'ttimp-subj-list', value: r.subject || '', placeholder: t('subject_label') });
+subInp.addEventListener('input', () => { r.subject = subInp.value.trim(); r.confirmed = Boolean(r.subject); });
+subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
+const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: t('tt_room') });
+rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
+rmInp.addEventListener('change', () => renderStats());
+const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: t('tt_teacher') });
+tcInp.addEventListener('input', () => { r.teacher = tcInp.value.trim(); });
+const wSel = el('select', 'select',
+el('option', { value: 'all', text: t('tt_both') }),
+el('option', { value: 'A', text: 'A' }),
+el('option', { value: 'B', text: 'B' })
+);
+wSel.value = r.week || 'all';
+wSel.addEventListener('change', () => { r.week = wSel.value; });
+const delBtn = el('button', {
+type: 'button',
+className: 'iconbtn',
+'aria-label': t('delete'),
+onClick: () => { rows.splice(idx, 1); renderEditor(); }
+}, icon('close', 14));
+tbody.appendChild(el('tr', r.subject && !r.confirmed ? 'needs-review' : '',
+el('td', null, daySel),
+el('td', null, pInp),
+el('td', null, subInp),
+el('td', null, rmInp),
+el('td', null, tcInp),
+el('td', null, wSel),
+el('td', null, delBtn)
+));
+});
+tableEl.appendChild(tbody);
+renderSubjectSync();
+return;
+}
+tableEl.className = 'ttimp__table ttimp__grid';
+const hasWeekend = rows.some((r) => r.day >= 5 && r.subject);
+const daysCount = hasWeekend ? 7 : 5;
+const dows = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
+const maxP = Math.max(
+8,
+store.all('periods').length,
+...rows.map((r) => Number(r.periodIndex) || 0)
+);
+const thead = el('thead', null,
+el('tr', null,
+el('th', 'ttimp__ph', loc('Period', '节次')),
+...dows.map((d) => el('th', { text: d }))
+)
+);
+tableEl.appendChild(thead);
+const tbody = el('tbody');
+const existingPeriods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+for (let pIdx = 1; pIdx <= maxP; pIdx++) {
+const detP = detectedPeriods.find((x) => x.index === pIdx);
+const exP = existingPeriods[pIdx - 1];
+const timeStr = detP?.start ? `${detP.start}${detP.end ? '–' + detP.end : ''}` : (exP?.start ? `${exP.start}–${exP.end}` : '');
+const tr = el('tr', null,
+el('th', 'ttimp__ph',
+el('div', { style: { fontWeight: '700' }, text: `P${pIdx}` }),
+timeStr ? el('div', { className: 'mono cmdk__meta', style: { fontSize: '10px' }, text: timeStr }) : null
+)
+);
+for (let d = 0; d < daysCount; d++) {
+const cellMatches = rows.filter(
+(r) => r.day === d && Number(r.periodIndex) === pIdx &&
+(weekFilter === 'all' || (r.week || 'all') === weekFilter || (r.week || 'all') === 'all') &&
+(!reviewOnly || !r.confirmed)
+);
+const list = cellMatches.length ? cellMatches : [blankLesson(d, pIdx, weekFilter)];
+const td = el('td', 'ttimp__cell');
+for (const item of list) {
+const card = el('div', `ttimp__lesson${item.subject && !item.confirmed ? ' needs-review' : ''}`);
+const wkBadge = el('span', {
+className: 'chip',
+style: { fontSize: '10px', padding: '1px 6px' },
+text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : t('tt_both'))
+});
+const confirmBtn = item.subject
+? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: item.confirmed ? '✓' : loc('Check', '核对'),
+onClick: () => { item.confirmed = !item.confirmed; renderEditor(); }
+})
+: null;
+const subInp = el('input', {
+type: 'text',
+className: 'input ttimp__subj',
+list: 'ttimp-subj-list',
+placeholder: `+ ${loc('Subject', '科目')}`,
+value: item.subject || '',
+'aria-label': `Day ${d + 1} P${pIdx} subject`
+});
+subInp.addEventListener('input', () => {
+if (!rows.includes(item)) rows.push(item);
+item.subject = subInp.value.trim();
+item.confirmed = Boolean(item.subject);
+card.classList.toggle('needs-review', false);
+});
+subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
+const rmInp = el('input', {
+type: 'text',
+className: 'input ttimp__mini',
+placeholder: t('tt_room'),
+value: item.room || '',
+'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_room')}`
+});
+rmInp.addEventListener('input', () => {
+if (!rows.includes(item)) rows.push(item);
+item.room = rmInp.value.trim();
+});
+rmInp.addEventListener('change', () => renderStats());
+const tcInp = el('input', {
+type: 'text',
+className: 'input ttimp__mini',
+placeholder: t('tt_teacher'),
+value: item.teacher || '',
+'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_teacher')}`
+});
+tcInp.addEventListener('input', () => {
+if (!rows.includes(item)) rows.push(item);
+item.teacher = tcInp.value.trim();
+});
+card.appendChild(el('div', 'row row--between', wkBadge, confirmBtn));
+card.appendChild(subInp);
+card.appendChild(el('div', 'ttimp__minirow', rmInp, tcInp));
+td.appendChild(card);
+}
+tr.appendChild(td);
+}
+tbody.appendChild(tr);
+}
+tableEl.appendChild(tbody);
+renderSubjectSync();
+}
+function applyDetectedRows(newRows, newPeriods = [], newMeta = {}, autoConfirm = false) {
+rows = newRows.length
+? newRows.map((r) => ({ ...blankLesson(r.day, r.periodIndex, r.week), ...r, confirmed: autoConfirm }))
+: [blankLesson(0, 1, 'all')];
+detectedPeriods = Array.isArray(newPeriods) ? newPeriods : [];
+meta = { defaultRoom: '', daysDetected: 0, periodCount: 0, transposed: false, ...(newMeta || {}) };
+const hasAll = rows.some((r) => r.subject && (r.week || 'all') === 'all');
+if (!hasAll && rows.some((r) => r.subject && r.week === 'A')) weekFilter = 'A';
+else if (!hasAll && rows.some((r) => r.subject && r.week === 'B')) weekFilter = 'B';
+else weekFilter = 'all';
+renderEditor();
+}
+async function processFile(file) {
+if (!file) return;
+const mySeq = ++loadSeq;
+fileInp.disabled = true;
+progWrap.style.display = 'block';
+progFill.style.width = '8%';
+const updateProg = (info) => {
+if (mySeq !== loadSeq) return;
+const pct = Math.min(100, Math.max(8, Math.round((info?.progress || 0.1) * 100)));
+progFill.style.width = `${pct}%`;
+const st = String(info?.status || '');
+if (/recognizing text/i.test(st)) statusText.textContent = `${loc('Offline OCR recognizing text…', '正在离线识别课表文字…')} ${pct}%`;
+else if (/loading language/i.test(st)) statusText.textContent = loc('Loading bundled eng+chi_sim model…', '正在载入离线中英识别模型…');
+else if (/refining/i.test(st)) statusText.textContent = loc('Refining low-confidence cells & rooms…', '正在精细重识教室与模糊格子…');
+else if (/checking orientation/i.test(st)) statusText.textContent = `${loc('Checking page orientation…', '正在检测图片方向…')} ${pct}%`;
+else statusText.textContent = loc('Analyzing timetable offline…', '正在本机离线解析课表…');
+};
+try {
+const isPdf = /\.pdf$/i.test(file.name || '') || file.type === 'application/pdf';
+if (isPdf) {
+statusText.textContent = loc('Reading PDF vector grid & text offline…', '正在离线解析 PDF 表格线与文本…');
+const doc = await readPdfDocument(file, updateProg);
+if (mySeq !== loadSeq) return;
+lastPreviewCanvas = doc.preview;
+lastPages = doc.pages;
+previewWrap.style.display = 'flex';
+drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
+let parsed = parsePages(doc.pages, { knownSubjects: subjects });
+if (!parsed.length && doc.scans.length) {
+const allScanRows = [];
+const scanPages = [];
+for (const sc of doc.scans) {
+statusText.textContent = loc(`PDF has no text layer — running offline OCR on page ${sc.page}…`, `PDF 无文本层，正在离线 OCR 识别第 ${sc.page} 页…`);
+const ocrPage = await recognizeCanvas(sc.canvas, updateProg, { knownSubjects: subjects });
+if (mySeq !== loadSeq) return;
+allScanRows.push(...(ocrPage.rows || []));
+scanPages.push(ocrPage);
+}
+parsed = Object.assign(allScanRows, {
+periods: parsed.periods,
+meta: scanPages[0]?.rows?.meta || { defaultRoom: '', transposed: false }
+});
+if (scanPages.length) lastPages = scanPages;
+drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
+}
+if (!parsed.length) {
+statusText.textContent = loc('No timetable grid detected in this PDF. Edit manually below.', '此 PDF 未检测到标准课表网格，请在下方手动编辑。');
+applyDetectedRows([]);
+return;
+}
+const rmCount = parsed.filter((r) => r.room).length;
+statusText.textContent = loc(
+`Extracted ${parsed.length} classes (${rmCount} rooms detected) cleanly from PDF.`,
+`已从 PDF 精准提取 ${parsed.length} 节课（含 ${rmCount} 个教室）。`
+);
+applyDetectedRows(parsed, parsed.periods, parsed.meta, false);
+} else {
+statusText.textContent = loc('Preparing image for offline OCR (eng+chi_sim)…', '正在增强图像对比度与纠偏（纯离线 OCR）…');
+const ocr = await recognizeImageFile(file, updateProg, { knownSubjects: subjects });
+if (mySeq !== loadSeq) return;
+lastPreviewCanvas = ocr.preview;
+lastPages = [ocr];
+previewWrap.style.display = 'flex';
+drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
+const rmCount = ocr.rows.filter((r) => r.room).length;
+statusText.textContent = loc(
+`OCR extracted ${ocr.rows.length} classes (${rmCount} rooms, ${Math.round(ocr.confidence)}% confidence). Review below.`,
+`离线识别到 ${ocr.rows.length} 节课（含 ${rmCount} 个教室，置信度 ${Math.round(ocr.confidence)}%），请核对。`
+);
+applyDetectedRows(ocr.rows, ocr.rows.periods, ocr.rows.meta, false);
+}
+} catch (err) {
+if (mySeq !== loadSeq) return;
+statusText.textContent = `${loc('Could not recognize file: ', '识别失败：')}${formatImportError(err)}`;
+showToast(formatImportError(err), 'error');
+} finally {
+if (mySeq === loadSeq) {
+fileInp.disabled = false;
+progFill.style.width = '100%';
+setTimeout(() => {
+if (mySeq === loadSeq) progWrap.style.display = 'none';
+}, 400);
+}
+}
+}
+fileInp.addEventListener('change', () => {
+const f = fileInp.files?.[0];
+if (f) processFile(f);
+});
+globalThis.addEventListener('paste', (e) => {
+const items = e.clipboardData?.items;
+if (!items) return;
+for (const it of items) {
+if (it.type && it.type.startsWith('image/')) {
+const file = it.getAsFile();
+if (file) {
+e.preventDefault();
+processFile(file);
+return;
+}
+}
+}
+}, { signal: ac.signal });
+root.appendChild(dropzone);
+root.appendChild(el('div', 'row row--between row--wrap', statusText, pasteToggle));
+root.appendChild(progWrap);
+root.appendChild(pasteBody);
+root.appendChild(previewWrap);
+root.appendChild(statsSlot);
+root.appendChild(controlsBar);
+root.appendChild(tableWrap);
+root.appendChild(optionsRow);
+root.appendChild(subjectSyncSlot);
+renderEditor();
+openDialog({
+title: t('tt_imp_title'),
+body: root,
+size: 'lg',
+actions: [
+{ label: t('cancel'), onClick: () => { ac.abort(); } },
+{
+label: t('tt_imp_apply'),
+kind: 'primary',
+onClick: () => {
+const res = commitTimetableImport(rows, {
+store,
+subjectMap,
+detectedPeriods,
+syncPeriodTimes,
+conflictMode
+});
+if (!res.ok) {
+const errText = res.rolledBack
+? t('tt_err_rolled_back').replace('{msg}', res.message || '')
+: (res.validationError || res.message || 'Import failed');
+statusText.textContent = errText;
+showToast(errText, 'error');
+return false;
+}
+ac.abort();
+getSync()?.now?.();
+globalThis.App?.refresh?.();
+if (typeof onImported === 'function') onImported();
+showToast(
+loc(
+`Imported ${res.added} lessons${res.replaced ? `, replaced ${res.replaced}` : ''}${res.skipped ? `, skipped ${res.skipped}` : ''}.`,
+`已导入 ${res.added} 节课${res.replaced ? `，覆盖 ${res.replaced} 节` : ''}${res.skipped ? `，跳过 ${res.skipped} 个冲突` : ''}。`
+),
+'ok'
+);
+return true;
+}
+}
+]
+});
+}
+Object.defineProperty(__exp, "formatImportError", { enumerable: true, get: () => formatImportError });
+Object.defineProperty(__exp, "commitTimetableImport", { enumerable: true, get: () => commitTimetableImport });
+Object.defineProperty(__exp, "openTimetableImport", { enumerable: true, get: () => openTimetableImport });
+});
+__def("study-entry.js", function(__req, __exp) {
+const { SHSIDGPA } = __req("engines/shsid-gpa.js");
+const { SCICALC } = __req("engines/scicalc.js");
+const { renderStudyFeature } = __req("features/study/study-hub.js");
+const { renderValleyView } = __req("features/valley/valley-view.js");
+const { destroyStudyValley } = __req("ui/study-valley.js");
+const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
+const { openTimetableImport, commitTimetableImport } = __req("features/timetable/timetable-import-ui.js");
+const { readPdfDocument } = __req("features/timetable/pdf-engine.js");
+const { recognizeImageFile, recognizeCanvas, closeOcrWorker } = __req("features/timetable/ocr-engine.js");
+const { parsePages, parseText, dayOf } = __req("features/timetable/layout-parser.js");
+globalThis.SHSIDGPA = SHSIDGPA;
+globalThis.SCICALC = SCICALC;
+globalThis.__V10_RENDER_STUDY__ = renderStudyFeature;
+globalThis.__V10_RENDER_VALLEY__ = renderValleyView;
+globalThis.__V10_DESTROY_VALLEY__ = destroyStudyValley;
+globalThis.__V10_MAYBE_ONBOARD__ = maybeLaunchOnboarding;
+globalThis.__V10_START_ONBOARD__ = startOnboarding;
+globalThis.__SP_V10_STUDY__ = true;
+globalThis.TimetableImport = {
+open: openTimetableImport,
+readPdf: readPdfDocument,
+commit: commitTimetableImport
+};
+globalThis.TimetableParse = {
+parsePages,
+parseText,
+parseLines: parseText,
+dayOf
+};
+globalThis.TimetableOCR = {
+recognize: recognizeImageFile,
+recogniseCanvas: recognizeCanvas,
+close: closeOcrWorker
+};
+});
+__req("study-entry.js");
+})();
+//# sourceMappingURL=study.js.map

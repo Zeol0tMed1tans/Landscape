@@ -1,0 +1,11 @@
+{
+  "build": "2026-12-12.254-xmas",
+  "version": "V10.1.10-XMAS",
+  "published": "2026-12-12",
+  "notes": [
+    "Noema V10.1.10-XMAS (Pixel Christmas Edition): replaces liquid glass with a cozy 16-bit pixel-art Christmas UI featuring offline Pixelify Sans & Silkscreen fonts, zero-blur stepped bevel chrome, interactive Pixel Santa + Christmas Tree diorama, and full Noema architecture."
+  ],
+  "notesZh": [
+    "Noema V10.1.10-XMAS（像素圣诞特别版）：告别液态玻璃模糊，全面焕新为 16-bit 像素圣诞风格，内置离线 Pixelify Sans 与 Silkscreen 像素字体、零模糊像素立体边框、可互动像素圣诞老人与圣诞树微缩场景，并保留完整 Noema 架构。"
+  ]
+}

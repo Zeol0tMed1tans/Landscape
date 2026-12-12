@@ -1,0 +1,21 @@
+[package]
+name = "s-planner-neo"
+version = "10.1.10"
+description = "S-Planner V10.1.10-NEO — Liquid Glass Academic Flow"
+authors = ["Sam Jiang"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

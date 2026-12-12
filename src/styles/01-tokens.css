@@ -1,0 +1,180 @@
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("../fonts/pixelify-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Silkscreen";
+  src: url("../fonts/silkscreen-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Silkscreen";
+  src: url("../fonts/silkscreen-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("../fonts/atkinson-hyperlegible-mono.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer tokens {
+  :root {
+    --font-pixel: "Silkscreen", "Pixelify Sans", "Atkinson Hyperlegible Mono", "PingFang SC", monospace;
+    --font-sans: "Pixelify Sans", "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+    --font-mono: "Pixelify Sans", "Atkinson Hyperlegible Mono", ui-monospace, Menlo, monospace;
+
+    --fs-xs: 0.875rem;
+    --fs-sm: 0.9375rem;
+    --fs-md: 1rem;
+    --fs-lg: 1.1875rem;
+    --fs-xl: 1.375rem;
+    --fs-2xl: 1.75rem;
+
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --radius-pill: 0px;
+
+    --pad-card: 16px;
+    --pad-page: 22px;
+    --gap-stack: 14px;
+    --row-pad: 11px;
+    --sidebar-w: 232px;
+    --topbar-h: 56px;
+    --tabbar-h: 62px;
+
+    /* Calm Frosted Slate Daylight */
+    --bg: #f3f5f8;
+    --surface: #ffffff;
+    --surface-2: #eceff4;
+    --surface-3: #e2e6ee;
+    --text: #16181d;
+    --text-dim: #4b5260;
+    --text-faint: #6e7685;
+    --border: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.20);
+    --topbar-bg: rgba(243, 245, 248, 0.84);
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 10px 28px -8px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(15, 23, 42, 0.04);
+
+    /* Default Accent: Slate */
+    --accent: #475569;
+    --accent-ink: #334155;
+    --accent-soft: rgba(71, 85, 105, 0.11);
+    --on-accent: #ffffff;
+
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.12);
+    --warn: #b45309;
+    --warn-soft: rgba(180, 83, 9, 0.12);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, 0.11);
+  }
+
+  html[data-theme="dark"] {
+    --bg: #16181d;
+    --surface: #1e2128;
+    --surface-2: #262a33;
+    --surface-3: #303540;
+    --text: #eef0f4;
+    --text-dim: #adb4c2;
+    --text-faint: #7c8494;
+    --border: rgba(236, 242, 255, 0.09);
+    --border-strong: rgba(236, 242, 255, 0.18);
+    --topbar-bg: rgba(22, 24, 29, 0.84);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+    --shadow-md: 0 14px 36px -8px rgba(0, 0, 0, 0.50);
+
+    --accent: #94a3b8;
+    --accent-ink: #e2e8f0;
+    --accent-soft: rgba(148, 163, 184, 0.15);
+    --on-accent: #141413;
+
+    --ok: #4ade80;
+    --ok-soft: rgba(74, 222, 128, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.15);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.16);
+  }
+
+  html[data-theme="oled"] {
+    --bg: #000000;
+    --surface: #121211;
+    --surface-2: #1c1c1a;
+    --surface-3: #262624;
+    --text: #f3f3ef;
+    --text-dim: #b4b3ac;
+    --text-faint: #7d7c75;
+    --border: rgba(255, 255, 252, 0.10);
+    --border-strong: rgba(255, 255, 252, 0.22);
+    --topbar-bg: rgba(0, 0, 0, 0.88);
+    --shadow-sm: none;
+    --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.8);
+
+    --accent: #f5b82e;
+    --accent-ink: #fcd34d;
+    --accent-soft: rgba(245, 184, 46, 0.18);
+    --on-accent: #1a1004;
+
+    --ok: #4ade80;
+    --ok-soft: rgba(74, 222, 128, 0.16);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.17);
+  }
+
+  /* 6 Curated Pixel Christmas Accents */
+  html[data-accent="cobalt"] { --accent: #2563eb; --accent-ink: #1d4ed8; --accent-soft: rgba(37, 99, 235, 0.12); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="cobalt"],
+  html[data-theme="oled"][data-accent="cobalt"] { --accent: #60a5fa; --accent-ink: #93c5fd; --accent-soft: rgba(96, 165, 250, 0.18); --on-accent: #09152a; }
+
+  html[data-accent="sage"] { --accent: #0d9488; --accent-ink: #0f766e; --accent-soft: rgba(13, 148, 136, 0.12); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="sage"],
+  html[data-theme="oled"][data-accent="sage"] { --accent: #2dd4bf; --accent-ink: #5eead4; --accent-soft: rgba(45, 212, 191, 0.16); --on-accent: #042f2e; }
+
+  html[data-accent="amber"] { --accent: #d97706; --accent-ink: #b45309; --accent-soft: rgba(217, 119, 6, 0.14); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="amber"],
+  html[data-theme="oled"][data-accent="amber"] { --accent: #f5b82e; --accent-ink: #fcd34d; --accent-soft: rgba(245, 184, 46, 0.18); --on-accent: #1a1004; }
+
+  html[data-accent="rose"] { --accent: #e11d48; --accent-ink: #be123c; --accent-soft: rgba(225, 29, 72, 0.11); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="rose"],
+  html[data-theme="oled"][data-accent="rose"] { --accent: #fb7185; --accent-ink: #fda4af; --accent-soft: rgba(251, 113, 133, 0.16); --on-accent: #2c0711; }
+
+  html[data-accent="violet"] { --accent: #7c3aed; --accent-ink: #6d28d9; --accent-soft: rgba(124, 58, 237, 0.11); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="violet"],
+  html[data-theme="oled"][data-accent="violet"] { --accent: #a78bfa; --accent-ink: #c4b5fd; --accent-soft: rgba(167, 139, 250, 0.17); --on-accent: #180838; }
+
+  html[data-accent="slate"] { --accent: #475569; --accent-ink: #334155; --accent-soft: rgba(71, 85, 105, 0.12); --on-accent: #ffffff; }
+  html[data-theme="dark"][data-accent="slate"],
+  html[data-theme="oled"][data-accent="slate"] { --accent: #94a3b8; --accent-ink: #cbd5e1; --accent-soft: rgba(148, 163, 184, 0.16); --on-accent: #0f172a; }
+
+  html[data-density="compact"] {
+    --pad-card: 15px;
+    --pad-page: 18px;
+    --gap-stack: 12px;
+    --row-pad: 10px;
+  }
+}
