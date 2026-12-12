@@ -100,7 +100,7 @@ export function applyMarkdownFormat(textarea, action) {
 function appendInlineFormatted(parent, lineText, elFn) {
   const doc = globalThis.document;
   const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\))/g;
+  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task):\s*([^\]]+)\])/g;
   let lastIdx = 0;
   let match;
   while ((match = inlineRe.exec(lineText)) !== null) {
@@ -125,6 +125,8 @@ function appendInlineFormatted(parent, lineText, elFn) {
         className: 'note-md__link',
         text: match[6]
       }));
+    } else if (match[8] !== undefined) {
+      parent.appendChild(elFn('span', { className: 'note-md__ref', text: tok }));
     } else {
       const node = textNode(tok);
       if (typeof node !== 'string') parent.appendChild(node);

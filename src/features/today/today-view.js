@@ -8,7 +8,8 @@ import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getStore, getU } from '../../core/env.js';
-import { computeEffortBudget, rescheduleOverdue } from '../../core/tasks.js';
+import { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } from '../../core/tasks.js';
+import { resolveEffortHorizon } from '../../core/usage-log.js';
 import { renderQuickCapture, renderTaskRow } from '../tasks/task-ui.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
@@ -80,14 +81,16 @@ function buildNowCard(today) {
   return card;
 }
 
-function buildBudgetCard(budget, onRefresh) {
+function buildBudgetCard(budget, onRefresh, horizon = 'today') {
   const store = getStore();
   const u = getU();
   const pct = Math.min(100, Math.round(budget.ratio * 100));
   const fillCls = budget.status === 'heavy' ? 'progress__fill is-over'
     : budget.status === 'steady' ? 'progress__fill is-warn' : 'progress__fill';
 
-  const caps = [60, 90, 120, 180].map((m) => el('button', {
+  const PRESETS = [60, 90, 120, 180];
+  const isCustomActive = !PRESETS.includes(budget.capMins);
+  const caps = PRESETS.map((m) => el('button', {
     type: 'button',
     className: `chip${budget.capMins === m ? ' is-active' : ''}`,
     text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
@@ -97,16 +100,74 @@ function buildBudgetCard(budget, onRefresh) {
     }
   }));
 
+  const customInp = el('input', {
+    type: 'text',
+    className: 'input mono',
+    'data-testid': 'budget-custom-input',
+    value: isCustomActive ? formatCapLabel(budget.capMins) : '',
+    placeholder: t('budget_custom_ph'),
+    style: { width: '88px', minHeight: '26px', padding: '2px 6px', fontSize: '12px' }
+  });
+  const submitCustom = () => {
+    const mins = parseCustomCapDuration(customInp.value);
+    if (mins === null) {
+      showToast(t('budget_custom_err'), 'warn');
+      customInp.focus?.();
+      return;
+    }
+    store.setSettings({ dailyCapMins: mins });
+    onRefresh();
+  };
+  const customForm = el('div', {
+    className: 'row',
+    'data-testid': 'budget-custom-form',
+    style: { gap: '4px', marginTop: '4px' }
+  },
+    customInp,
+    el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--primary',
+      'data-testid': 'budget-custom-apply',
+      text: t('done'),
+      onClick: submitCustom
+    })
+  );
+  customForm.hidden = true;
+  customInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+    else if (e.key === 'Escape') { customForm.hidden = true; }
+  });
+
+  const customBtn = el('button', {
+    type: 'button',
+    className: `chip${isCustomActive ? ' is-active' : ''}`,
+    'data-testid': 'budget-custom-chip',
+    text: isCustomActive ? formatCapLabel(budget.capMins) : t('budget_custom'),
+    onClick: () => {
+      customForm.hidden = !customForm.hidden;
+      if (!customForm.hidden) {
+        customInp.focus?.();
+        customInp.select?.();
+      }
+    }
+  });
+
+  const titleKey = horizon === 'today' ? 'budget_title_today' : 'budget_title';
+  const statusKey = horizon === 'today' && (budget.status === 'clear' || budget.status === 'steady')
+    ? `budget_${budget.status}_today`
+    : `budget_${budget.status}`;
+
   return el('div', 'card card--pad budget-card',
     el('div', 'budget-card__row',
-      el('strong', { text: t('budget_title') }),
+      el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
       el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
     ),
     el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
     el('div', 'budget-card__row',
-      el('span', { className: 'cmdk__meta', text: t(`budget_${budget.status}`) }),
-      el('div', 'chips', ...caps)
+      el('span', { className: 'cmdk__meta', text: t(statusKey) }),
+      el('div', { className: 'chips' }, ...caps, customBtn)
     ),
+    customForm,
     el('div', 'row row--between',
       el('span', { className: 'cmdk__meta', text: t('digest_title') }),
       el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
@@ -114,7 +175,7 @@ function buildBudgetCard(budget, onRefresh) {
   );
 }
 
-function buildForgivenessBanner(overdueCount, onRefresh) {
+function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
   const store = getStore();
   const u = getU();
   const today = u.today();
@@ -137,9 +198,15 @@ function buildForgivenessBanner(overdueCount, onRefresh) {
 
   return el('div', 'card card--pad forgiveness-card stack',
     el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
-    el('p', { className: 'cmdk__meta', text: t('forgive_sub') }),
+    el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
     el('div', 'row row--wrap',
-      el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('forgive_tonight'), onClick: () => move(today) }),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        'data-testid': 'forgive-today-btn',
+        text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
+        onClick: () => move(today)
+      }),
       el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
     )
   );
@@ -235,9 +302,10 @@ export function renderTodayView(ctx) {
     className: 'btn btn--xs btn--soft',
     onClick: () => ctx.navigate('tasks', 'list')
   });
+  const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
   const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
     el('div', 'card__head',
-      el('div', 'card__title', icon('today', 17), el('span', { text: t('top3_title') })),
+      el('div', 'card__title', icon('today', 17), topTitleEl),
       seeAllBtn
     ),
     topBody
@@ -250,13 +318,15 @@ export function renderTodayView(ctx) {
   };
 
   function buildContent() {
+    const horizon = resolveEffortHorizon(new Date());
+    topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
     const budget = computeEffortBudget(today, undefined, { store, u });
     const frag = document.createDocumentFragment();
 
     // Top 2-column command grid: Now Card + Effort Budget
     frag.appendChild(el('div', 'today-grid',
       buildNowCard(today),
-      buildBudgetCard(budget, rerender)
+      buildBudgetCard(budget, rerender, horizon)
     ));
 
     // Inline Quick-Capture
@@ -272,7 +342,7 @@ export function renderTodayView(ctx) {
 
     // 1-Tap Forgiveness Triage if overdue items exist
     if (budget.overdueCount > 0) {
-      frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender));
+      frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
     }
 
     // Tonight's Top 3 Queue (persistent container + keyed reconciliation keeps untouched task rows stable)

@@ -245,11 +245,21 @@ try {
   })()`);
   await new Promise((r) => setTimeout(r, 100));
 
-  // Navigate to #today, wait for lazy ambient study widgets, and verify Study Valley is NOT embedded inside #today
+  // Navigate to #today, wait for lazy ambient study widgets, and verify Study Valley is NOT embedded + time-aware Today's Effort Budget & Custom 6h slot
   await cdp.evalJs('location.hash = "#today"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".hero-now"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".hero-now") && document.querySelector("[data-testid=budget-title]"))'));
   await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.getElementById("pixel-snow-canvas") && document.querySelector("[data-testid=pixel-santa]"))'), 8000);
   assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]"))'), false, '#today must not embed Study Valley strip');
+  const budgetTitleTxt = await cdp.evalJs('document.querySelector("[data-testid=budget-title]")?.textContent || ""');
+  assert.ok(budgetTitleTxt.includes("Today's Effort Budget"), `Weekend/daytime #today must show Today's Effort Budget, got: ${budgetTitleTxt}`);
+  await cdp.evalJs('document.querySelector("[data-testid=budget-custom-chip]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=budget-custom-form]")?.hidden === false'));
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="budget-custom-input"]');
+    if (inp) inp.value = '6h';
+    document.querySelector('[data-testid="budget-custom-apply"]')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=budget-custom-chip]")?.textContent === "6h" && document.querySelector("[data-testid=budget-custom-chip]")?.classList?.contains("is-active")'));
 
   const bootSnap = await cdp.evalJs(`(async () => {
     await document.fonts.ready;
@@ -450,6 +460,24 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]") && document.querySelector("[data-testid=instant-notes-parked-pill]"))'), 8000);
   const deskFont = await cdp.evalJs('({ title: getComputedStyle(document.querySelector("[data-testid=note-desk-title]")).fontFamily, body: getComputedStyle(document.querySelector("[data-testid=note-desk-body]")).fontFamily })');
   assert.ok(deskFont.body.includes('Atkinson Hyperlegible Next') && !deskFont.body.includes('Pixel'), `Official Note body must use clear note font: ${deskFont.body}`);
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value = '@c';
+    body.selectionStart = 2; body.selectionEnd = 2;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-at-popup]")?.hidden === false && document.querySelector("[data-testid=note-at-popup] mark.note-at__hl")?.textContent === "C"'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-at-item-calculator]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-body]")?.value === "@calculator: "'));
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value = '@calculator: 1x34';
+    body.selectionStart = body.value.length; body.selectionEnd = body.value.length;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-calc-ghost]")?.textContent === "=34"'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-calc-tab-pill]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-body]")?.value === "@calculator: 1x34=34"'));
   await cdp.evalJs(`(() => {
     const body = document.querySelector('[data-testid="note-desk-body"]');
     body.value = '**edited**\\n- bullet item';

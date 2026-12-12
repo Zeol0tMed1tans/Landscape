@@ -3851,6 +3851,402 @@ return root;
 }
 Object.defineProperty(__exp, "renderWritingStudio", { enumerable: true, get: () => renderWritingStudio });
 });
+__def("features/settings/settings-view.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, setLang, t } = __req("core/i18n.js");
+const { getStore, getSync, getU } = __req("core/env.js");
+const { ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setAccent, setDensity, setPixel, setSeasonal, setSnow, setTheme } = __req("core/theme.js");
+const { openDialog, confirmDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
+const { startOnboardingLazy } = __req("ui/onboarding-shell.js");
+const { getSoundPref, playUiTick, setSoundPref } = __req("core/audio.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+function openSubjectsManager(onDone) {
+const store = getStore();
+const u = getU();
+const wrap = el('div', 'stack');
+const draw = () => {
+clear(wrap);
+const nameInp = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '新增科目名称…' : 'New subject name…' });
+wrap.appendChild(el('div', 'row',
+nameInp,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('add'),
+onClick: () => {
+const n = nameInp.value.trim();
+if (!n) return;
+store.addSubject({ name: n, color: u.colorFor(n) });
+draw();
+}
+})
+));
+for (const s of store.all('subjects')) {
+if (s._del) continue;
+wrap.appendChild(el('div', 'kv-row',
+el('div', 'row',
+el('span', { className: 'taskrow__dot', style: { background: s.color || '#2563eb' } }),
+el('span', { text: store.subjectName(s.id) }),
+s.archived ? el('span', { className: 'chip', text: isZh() ? '已归档' : 'Archived' }) : null
+),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: s.archived ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '归档' : 'Archive'),
+onClick: () => { store.patch('subjects', s.id, { archived: !s.archived }); draw(); }
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--danger',
+text: t('delete'),
+onClick: () => { store.deleteSubject(s.id); draw(); }
+})
+)
+));
+}
+};
+draw();
+openDialog({
+title: t('set_subjects'),
+body: wrap,
+size: 'md',
+actions: [{ label: t('done'), kind: 'primary', onClick: () => onDone?.() }]
+});
+}
+function renderSettingsView(onGlobalRefresh) {
+const store = getStore();
+const s = store.settings();
+const root = el('div', 'stack');
+const themeCur = getThemePref();
+const themeSeg = el('div', { className: 'seg', role: 'tablist' }, ...THEMES.map((th) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(themeCur === th),
+className: `seg__btn${themeCur === th ? ' is-active' : ''}`,
+text: t(`theme_${th}`),
+onClick: () => {
+setTheme(th);
+onGlobalRefresh?.();
+}
+})));
+const accCur = getAccentPref();
+const accRow = el('div', 'chips', ...ACCENTS.map((a) => el('button', {
+type: 'button',
+className: `chip${accCur === a.id ? ' is-active' : ''}`,
+onClick: () => { setAccent(a.id); onGlobalRefresh?.(); }
+},
+el('span', { className: 'taskrow__dot', style: { background: a.hex } }),
+el('span', { text: isZh() ? a.zh : a.en }))));
+const pixelCur = getPixelPref();
+const pixelSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'pixel-style-seg' }, ...PIXEL_STYLES.map((p) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(pixelCur === p.id),
+className: `seg__btn${pixelCur === p.id ? ' is-active' : ''}`,
+text: isZh() ? p.zh : p.en,
+onClick: () => { setPixel(p.id); onGlobalRefresh?.(); }
+})));
+const denCur = getDensityPref();
+const denSeg = el('div', { className: 'seg', role: 'tablist' }, ...['comfortable', 'compact'].map((d) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(denCur === d),
+className: `seg__btn${denCur === d ? ' is-active' : ''}`,
+text: t(`density_${d}`),
+onClick: () => { setDensity(d); onGlobalRefresh?.(); }
+})));
+const seaCur = getSeasonalPref();
+const seasonalSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'seasonal-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(seaCur === flag),
+className: `seg__btn${seaCur === flag ? ' is-active' : ''}`,
+text: label,
+onClick: () => { setSeasonal(flag); onGlobalRefresh?.(); }
+})));
+const snowCur = getSnowPref();
+const snowSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'snow-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(snowCur === flag),
+className: `seg__btn${snowCur === flag ? ' is-active' : ''}`,
+text: label,
+onClick: () => { setSnow(flag); onGlobalRefresh?.(); }
+})));
+const valleyCur = getValleyPref();
+const valleySeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'valley-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(valleyCur === flag),
+className: `seg__btn${valleyCur === flag ? ' is-active' : ''}`,
+text: label,
+onClick: () => { setValleyPref(flag); onGlobalRefresh?.(); }
+})));
+const sfxCur = getSoundPref();
+const sfxSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'sfx-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(sfxCur === flag),
+className: `seg__btn${sfxCur === flag ? ' is-active' : ''}`,
+text: label,
+onClick: () => {
+setSoundPref(flag);
+if (flag) playUiTick();
+onGlobalRefresh?.();
+}
+})));
+const langSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['en', 'English'], ['zh', '中文']].map(([code, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String((s.lang || 'en') === code),
+className: `seg__btn${(s.lang || 'en') === code ? ' is-active' : ''}`,
+text: label,
+onClick: () => {
+store.setSettings({ lang: code });
+setLang(code);
+onGlobalRefresh?.();
+}
+})));
+const nameInp = el('input', {
+type: 'text',
+className: 'input',
+'data-testid': 'settings-display-name',
+value: s.displayName || '',
+placeholder: isZh() ? '你的称呼…' : 'Your name…'
+});
+nameInp.style.maxWidth = '170px';
+nameInp.addEventListener('change', () => {
+store.setSettings({ displayName: nameInp.value.trim().slice(0, 40) });
+onGlobalRefresh?.();
+});
+root.appendChild(el('div', 'card',
+el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
+el('div', 'card__body',
+el('div', 'kv-row', el('span', { text: t('set_display_name') }), nameInp),
+el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
+el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
+el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
+el('div', 'kv-row', el('span', { text: t('set_density') }), denSeg),
+el('div', 'kv-row', el('span', { text: t('set_seasonal') }), seasonalSeg),
+el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
+el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
+el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
+el('div', 'kv-row',
+el('span', { text: t('set_replay_guide') }),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'replay-onboarding-btn',
+text: t('replay_guide_btn'),
+onClick: () => startOnboardingLazy({
+force: true,
+navigate: (v) => { globalThis.location.hash = `#${v}`; },
+refresh: onGlobalRefresh
+})
+})
+),
+el('div', 'kv-row', el('span', { text: t('set_lang') }), langSeg)
+)
+));
+const capInp = el('input', { type: 'number', className: 'input', min: 30, max: 360, step: 15, value: s.dailyCapMins || 90 });
+capInp.style.maxWidth = '110px';
+capInp.addEventListener('change', () => store.setSettings({ dailyCapMins: Number(capInp.value) || 90 }));
+const estInp = el('input', { type: 'number', className: 'input', min: 5, max: 240, step: 5, value: s.defaultEstimate || 30 });
+estInp.style.maxWidth = '110px';
+estInp.addEventListener('change', () => store.setSettings({ defaultEstimate: Number(estInp.value) || 30 }));
+const cutInp = el('input', { type: 'date', className: 'input', value: s.cutoff || '' });
+cutInp.style.maxWidth = '160px';
+cutInp.addEventListener('change', () => store.setSettings({ cutoff: cutInp.value }));
+const methodSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['mean', isZh() ? '算术平均' : 'Mean'], ['weighted', isZh() ? '加权平均' : 'Weighted']].map(([m, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String((s.method || 'mean') === m),
+className: `seg__btn${(s.method || 'mean') === m ? ' is-active' : ''}`,
+text: label,
+onClick: () => { store.setSettings({ method: m }); onGlobalRefresh?.(); }
+})));
+root.appendChild(el('div', 'card',
+el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_academic') }))),
+el('div', 'card__body',
+el('div', 'kv-row', el('span', { text: t('set_daily_cap') }), capInp),
+el('div', 'kv-row', el('span', { text: t('set_def_est') }), estInp),
+el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
+el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
+el('div', 'kv-row',
+el('span', { text: t('set_subjects') }),
+el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
+)
+)
+));
+const sync = getSync();
+const st = sync?.state?.() || {};
+const codeInp = el('input', { type: 'text', className: 'input', value: st.code || '', placeholder: t('set_pair_ph') });
+codeInp.style.maxWidth = '180px';
+const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
+fileInp.addEventListener('change', async () => {
+const f = fileInp.files?.[0];
+if (!f) return;
+try {
+const parsed = JSON.parse(await f.text());
+const doImport = (mode) => {
+store.importEnvelope(parsed, mode);
+sync?.now?.();
+showToast(t('toast_saved'), 'ok');
+onGlobalRefresh?.();
+};
+openDialog({
+title: t('set_import'),
+body: t('set_import_mode'),
+size: 'sm',
+actions: [
+{ label: t('cancel') },
+{ label: t('set_import_merge'), onClick: () => doImport('merge') },
+{ label: t('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
+]
+});
+} catch (_) {
+showToast(t('toast_error'), 'error');
+} finally {
+fileInp.value = '';
+}
+});
+const syncStatusChip = st.code
+? el('span', {
+className: `chip${st.status === 'error' ? ' chip--danger' : st.status === 'online' ? ' chip--ok' : ''}`,
+text: `${st.status || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
+})
+: null;
+root.appendChild(el('div', 'card',
+el('div', 'card__head',
+el('div', 'card__title', el('span', { text: t('set_sync') })),
+el('div', 'row',
+syncStatusChip,
+el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.0'} · ${globalThis.APP_BUILD || ''}` })
+)
+),
+el('div', 'card__body',
+el('div', 'kv-row',
+el('span', { text: t('set_pair_code') }),
+el('div', 'row row--wrap',
+codeInp,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+text: t('set_connect'),
+onClick: async () => {
+const code = codeInp.value.trim();
+if (code.length < 8) { showToast(t('set_code_short'), 'warn'); return; }
+try {
+await sync.pair(code);
+showToast(t('toast_saved'), 'ok');
+onGlobalRefresh?.();
+} catch (err) {
+showToast(err?.message || t('toast_error'), 'error');
+}
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: t('set_gen_code'),
+onClick: async () => {
+const fresh = sync?.newPairCode?.();
+if (!fresh) return;
+codeInp.value = fresh;
+try {
+await sync.pair(fresh);
+showToast(t('toast_saved'), 'ok');
+onGlobalRefresh?.();
+} catch (err) {
+showToast(err?.message || t('toast_error'), 'error');
+}
+}
+}),
+st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: t('set_sync_now'), onClick: () => sync?.now?.() }) : null,
+st.code ? el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: t('set_copy_link'),
+onClick: async () => {
+const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
+try {
+await globalThis.navigator?.clipboard?.writeText(link);
+showToast(t('set_link_copied'), 'ok');
+} catch (_) {
+codeInp.value = link;
+codeInp.select();
+showToast(t('set_link_copied'), 'ok');
+}
+}
+}) : null,
+st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: t('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
+)
+),
+el('div', 'kv-row',
+el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
+el('div', 'row row--wrap',
+fileInp,
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: t('set_export'),
+onClick: () => getU().download(`s-planner-backup-${getU().today()}.json`, store.exportText(), 'application/json')
+}),
+el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--danger',
+text: t('set_reset_data'),
+onClick: async () => {
+const ok = await confirmDialog({
+title: t('set_reset_data'),
+message: t('set_reset_confirm'),
+confirmLabel: t('set_reset_data'),
+kind: 'danger'
+});
+if (!ok) return;
+store.snapshot?.('pre-reset');
+store.wipe();
+try { globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1'); } catch (_) {}
+getChunk('notes')?.resetInstantNotes?.();
+showToast(t('toast_deleted'), 'ok');
+onGlobalRefresh?.();
+}
+})
+)
+)
+)
+));
+const studyChunk = getChunk('study');
+if (studyChunk?.renderPrivacyCard) {
+root.appendChild(studyChunk.renderPrivacyCard());
+} else {
+const privSlot = el('div', { 'data-testid': 'settings-privacy-slot' });
+root.appendChild(privSlot);
+ensureStudyLoaded().then((ok) => {
+const pCard = ok ? getChunk('study')?.renderPrivacyCard?.() : null;
+if (pCard && privSlot.parentNode) privSlot.parentNode.replaceChild(pCard, privSlot);
+});
+}
+if (studyChunk?.renderKairiosAboutCard) {
+root.appendChild(studyChunk.renderKairiosAboutCard());
+} else {
+const aboutSlot = el('div', { 'data-testid': 'settings-about-slot' });
+root.appendChild(aboutSlot);
+ensureStudyLoaded().then((ok) => {
+const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
+if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
+});
+}
+return root;
+}
+Object.defineProperty(__exp, "openSubjectsManager", { enumerable: true, get: () => openSubjectsManager });
+Object.defineProperty(__exp, "renderSettingsView", { enumerable: true, get: () => renderSettingsView });
+});
 __def("features/study/utilities-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
@@ -6703,7 +7099,7 @@ const sections = zh
 [
 '第一条 · 数据的保存位置',
 [
-['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟与你的称呼——均仅保存在当前设备。'],
+['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟、使用时间记录与你的称呼——均仅保存在当前设备。'],
 ['(b) 防中断备份副本：', '应用会在同一台设备上自动保留几份恢复副本，防止保存过程被意外中断时丢失记录。'],
 ['(c) 无账号与无追踪：', '本应用不设注册登录，不含统计分析、广告或任何后台使用情况上报。']
 ]
@@ -6737,7 +7133,7 @@ const sections = zh
 [
 'SECTION 1. WHERE YOUR DATA IS STORED',
 [
-['(a) On This Device Only:', 'Everything typed—tasks, homework, grades, class schedule, notes, instant notes, alarms, and display name—is saved only on this device.'],
+['(a) On This Device Only:', 'Everything typed or recorded—tasks, homework, grades, class schedule, notes, instant notes, alarms, usage times, and display name—is saved only on this device.'],
 ['(b) Crash Safety Copies:', 'The app keeps automatic backup copies on this same device to recover your records if a save is interrupted.'],
 ['(c) No Accounts or Tracking:', 'No sign-up, no analytics, no ads, and no background usage reports exist in this app.']
 ]
@@ -10884,6 +11280,7 @@ const { registerChunk } = __req("core/chunks.js");
 const { computeValleyState } = __req("core/valley-state.js");
 const { renderStudyFeature } = __req("features/study/study-hub.js");
 const { renderValleyView } = __req("features/valley/valley-view.js");
+const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
 const { destroyStudyValley } = __req("ui/study-valley.js");
 const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
 const { renderKairiosAboutCard } = __req("ui/kairios-egg.js");
@@ -10912,6 +11309,8 @@ globalThis.Store.setSettings({ gpaModel: cleanModel });
 registerChunk('study', {
 renderStudy: renderStudyFeature,
 renderValley: renderValleyView,
+renderSettings: renderSettingsView,
+openSubjectsManager,
 destroyValley: destroyStudyValley,
 maybeOnboard: maybeLaunchOnboarding,
 startOnboard: startOnboarding,

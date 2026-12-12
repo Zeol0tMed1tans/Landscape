@@ -40,7 +40,7 @@ export function renderPrivacyCard() {
         [
           '第一条 · 数据的保存位置',
           [
-            ['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟与你的称呼——均仅保存在当前设备。'],
+            ['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟、使用时间记录与你的称呼——均仅保存在当前设备。'],
             ['(b) 防中断备份副本：', '应用会在同一台设备上自动保留几份恢复副本，防止保存过程被意外中断时丢失记录。'],
             ['(c) 无账号与无追踪：', '本应用不设注册登录，不含统计分析、广告或任何后台使用情况上报。']
           ]
@@ -74,7 +74,7 @@ export function renderPrivacyCard() {
         [
           'SECTION 1. WHERE YOUR DATA IS STORED',
           [
-            ['(a) On This Device Only:', 'Everything typed—tasks, homework, grades, class schedule, notes, instant notes, alarms, and display name—is saved only on this device.'],
+            ['(a) On This Device Only:', 'Everything typed or recorded—tasks, homework, grades, class schedule, notes, instant notes, alarms, usage times, and display name—is saved only on this device.'],
             ['(b) Crash Safety Copies:', 'The app keeps automatic backup copies on this same device to recover your records if a save is interrupted.'],
             ['(c) No Accounts or Tracking:', 'No sign-up, no analytics, no ads, and no background usage reports exist in this app.']
           ]

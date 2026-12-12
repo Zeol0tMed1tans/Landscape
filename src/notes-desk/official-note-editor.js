@@ -4,6 +4,7 @@
  * Pure DOM (zero innerHTML), zero core static imports.
  */
 import { createFormattingToolbar } from './markdown-dom.js';
+import { attachNoteAtAssistant } from './note-at-menu.js';
 import { nt } from './notes-i18n.js';
 
 function broadcastNotesEvent(payload) {
@@ -293,12 +294,28 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     tagsInp.addEventListener('input', updateStatus);
     bodyArea.addEventListener('input', updateStatus);
 
+    const editorWrap = el('div', { className: 'note-editor-wrap note-desk__editor-wrap' }, bodyArea);
+    let atAssistant = null;
     const toolbar = createFormattingToolbar({
       el,
       clear,
       isZh,
       textarea: bodyArea,
-      previewEl
+      previewEl,
+      onTogglePreview: (pv) => {
+        editorWrap.hidden = Boolean(pv);
+        if (pv) atAssistant?.hide?.();
+      }
+    });
+    atAssistant = attachNoteAtAssistant({
+      textarea: bodyArea,
+      editorWrap,
+      toolbarEl: toolbar.el,
+      storeRef,
+      el,
+      clear,
+      isZh,
+      ac
     });
 
     // Conflict banner if linked Instant Note has divergent body
@@ -474,7 +491,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     const mainArea = el('div', { className: 'note-desk__main stack' },
       conflictBox,
       toolbar.el,
-      bodyArea,
+      editorWrap,
       previewEl
     );
 
@@ -485,6 +502,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     updateStatus();
 
     globalThis.addEventListener?.('keydown', (e) => {
+      if (e.defaultPrevented || atAssistant?.isPopupOpen?.()) return;
       if (e.target?.closest?.('.instant-pad')) return;
       if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
         e.preventDefault();

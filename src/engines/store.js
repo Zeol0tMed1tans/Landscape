@@ -16,6 +16,8 @@ const global = globalThis;
   var LS_META = 'samsplanner.meta.v1';
   var LS_SNAP = 'samsplanner.snapshots.v1';
   var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
+  var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
+  var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
   /* Written verbatim when the main blob cannot be parsed, so a corrupt
      read can never be the last time the data exists. */
   var LS_RESCUE = 'samsplanner.rescue.v1';
@@ -90,6 +92,26 @@ const global = globalThis;
       var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
       var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
       if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+    } catch (_) {}
+  }
+  function readUsageLog() {
+    try {
+      var raw = global.localStorage ? global.localStorage.getItem(LS_USAGE_LOG) : '';
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && parsed.days ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function writeUsageLog(logObj) {
+    try {
+      if (!global.localStorage) return;
+      if (logObj && typeof logObj === 'object' && logObj.days && Object.keys(logObj.days).length) {
+        global.localStorage.setItem(LS_USAGE_LOG, JSON.stringify({ v: 1, days: logObj.days }));
+      } else {
+        global.localStorage.removeItem(LS_USAGE_LOG);
+      }
     } catch (_) {}
   }
 
@@ -1784,7 +1806,8 @@ const global = globalThis;
       deviceId: meta.deviceId,
       counts: countRecords(),
       data: global.U.deepClone(data),
-      instantNotes: readInstantNotes()
+      instantNotes: readInstantNotes(),
+      usageLog: readUsageLog()
     };
   };
 
@@ -1865,6 +1888,10 @@ const global = globalThis;
       markReplaced();
       saveNow();
       if (Array.isArray(env.instantNotes)) writeInstantNotes(env.instantNotes);
+      if (env.usageLog && typeof env.usageLog === 'object') {
+        writeUsageLog(env.usageLog);
+        if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+      }
       emit({ type: 'reload', reason: 'import' });
       return { ok: true, mode: mode, count: countRecords() };
     }
@@ -1941,6 +1968,28 @@ const global = globalThis;
       });
       writeInstantNotes(Object.keys(instMap).map(function (k) { return instMap[k]; }));
     }
+    if (env.usageLog && env.usageLog.days && typeof env.usageLog.days === 'object') {
+      var curLog = readUsageLog() || { v: 1, days: {} };
+      Object.keys(env.usageLog.days).forEach(function (dk) {
+        var inc = env.usageLog.days[dk];
+        if (!inc || typeof inc !== 'object') return;
+        var prev = curLog.days[dk];
+        if (!prev) {
+          curLog.days[dk] = inc;
+        } else {
+          curLog.days[dk] = {
+            firstSeenAt: prev.firstSeenAt && (!inc.firstSeenAt || prev.firstSeenAt < inc.firstSeenAt) ? prev.firstSeenAt : (inc.firstSeenAt || prev.firstSeenAt || ''),
+            lastSeenAt: prev.lastSeenAt && (!inc.lastSeenAt || prev.lastSeenAt > inc.lastSeenAt) ? prev.lastSeenAt : (inc.lastSeenAt || prev.lastSeenAt || ''),
+            daytimeSeen: Boolean(prev.daytimeSeen || inc.daytimeSeen),
+            nightSeen: Boolean(prev.nightSeen || inc.nightSeen),
+            isWeekend: Boolean(prev.isWeekend || inc.isWeekend),
+            sessions: (Array.isArray(prev.sessions) ? prev.sessions : []).concat(Array.isArray(inc.sessions) ? inc.sessions : []).slice(-32)
+          };
+        }
+      });
+      writeUsageLog(curLog);
+      if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+    }
     saveNow();
     emit({ type: 'reload', reason: 'merge' });
     return { ok: true, mode: mode, added: added, updated: updated, count: countRecords() };
@@ -1950,7 +1999,14 @@ const global = globalThis;
     data = emptyData();
     markReplaced();
     stamp(data.settings);
-    try { if (global.localStorage) global.localStorage.removeItem(LS_INSTANT_NOTES); } catch (_) {}
+    try {
+      if (global.localStorage) {
+        global.localStorage.removeItem(LS_INSTANT_NOTES);
+        global.localStorage.removeItem(LS_USAGE_LOG);
+        global.localStorage.removeItem(LS_USAGE_OUTBOX);
+      }
+    } catch (_) {}
+    if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
     var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
     if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
     saveNow();

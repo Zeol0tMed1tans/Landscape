@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.259-landscape';
+const APP_BUILD = '2026-12-12.261-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -570,6 +570,8 @@ var LS_KEY = 'samsplanner.data.v1';
 var LS_META = 'samsplanner.meta.v1';
 var LS_SNAP = 'samsplanner.snapshots.v1';
 var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
+var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
+var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
 var LS_RESCUE = 'samsplanner.rescue.v1';
 var LS_SAFE_A = 'samsplanner.safety.a.v1';
 var LS_SAFE_B = 'samsplanner.safety.b.v1';
@@ -632,6 +634,26 @@ global.localStorage.removeItem(LS_INSTANT_NOTES);
 var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
 var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
 if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+} catch (_) {}
+}
+function readUsageLog() {
+try {
+var raw = global.localStorage ? global.localStorage.getItem(LS_USAGE_LOG) : '';
+if (!raw) return null;
+var parsed = JSON.parse(raw);
+return parsed && typeof parsed === 'object' && parsed.days ? parsed : null;
+} catch (_) {
+return null;
+}
+}
+function writeUsageLog(logObj) {
+try {
+if (!global.localStorage) return;
+if (logObj && typeof logObj === 'object' && logObj.days && Object.keys(logObj.days).length) {
+global.localStorage.setItem(LS_USAGE_LOG, JSON.stringify({ v: 1, days: logObj.days }));
+} else {
+global.localStorage.removeItem(LS_USAGE_LOG);
+}
 } catch (_) {}
 }
 function defaultSettings() {
@@ -1922,7 +1944,8 @@ device: meta.deviceName,
 deviceId: meta.deviceId,
 counts: countRecords(),
 data: global.U.deepClone(data),
-instantNotes: readInstantNotes()
+instantNotes: readInstantNotes(),
+usageLog: readUsageLog()
 };
 };
 function countRecords() {
@@ -1986,6 +2009,10 @@ recordTombstone(o.c, o.id, nextRev());
 markReplaced();
 saveNow();
 if (Array.isArray(env.instantNotes)) writeInstantNotes(env.instantNotes);
+if (env.usageLog && typeof env.usageLog === 'object') {
+writeUsageLog(env.usageLog);
+if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+}
 emit({ type: 'reload', reason: 'import' });
 return { ok: true, mode: mode, count: countRecords() };
 }
@@ -2054,6 +2081,28 @@ if (!instMap[r.id] || (r.updated || 0) > (instMap[r.id].updated || 0)) instMap[r
 });
 writeInstantNotes(Object.keys(instMap).map(function (k) { return instMap[k]; }));
 }
+if (env.usageLog && env.usageLog.days && typeof env.usageLog.days === 'object') {
+var curLog = readUsageLog() || { v: 1, days: {} };
+Object.keys(env.usageLog.days).forEach(function (dk) {
+var inc = env.usageLog.days[dk];
+if (!inc || typeof inc !== 'object') return;
+var prev = curLog.days[dk];
+if (!prev) {
+curLog.days[dk] = inc;
+} else {
+curLog.days[dk] = {
+firstSeenAt: prev.firstSeenAt && (!inc.firstSeenAt || prev.firstSeenAt < inc.firstSeenAt) ? prev.firstSeenAt : (inc.firstSeenAt || prev.firstSeenAt || ''),
+lastSeenAt: prev.lastSeenAt && (!inc.lastSeenAt || prev.lastSeenAt > inc.lastSeenAt) ? prev.lastSeenAt : (inc.lastSeenAt || prev.lastSeenAt || ''),
+daytimeSeen: Boolean(prev.daytimeSeen || inc.daytimeSeen),
+nightSeen: Boolean(prev.nightSeen || inc.nightSeen),
+isWeekend: Boolean(prev.isWeekend || inc.isWeekend),
+sessions: (Array.isArray(prev.sessions) ? prev.sessions : []).concat(Array.isArray(inc.sessions) ? inc.sessions : []).slice(-32)
+};
+}
+});
+writeUsageLog(curLog);
+if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+}
 saveNow();
 emit({ type: 'reload', reason: 'merge' });
 return { ok: true, mode: mode, added: added, updated: updated, count: countRecords() };
@@ -2062,7 +2111,14 @@ Store.wipe = function () {
 data = emptyData();
 markReplaced();
 stamp(data.settings);
-try { if (global.localStorage) global.localStorage.removeItem(LS_INSTANT_NOTES); } catch (_) {}
+try {
+if (global.localStorage) {
+global.localStorage.removeItem(LS_INSTANT_NOTES);
+global.localStorage.removeItem(LS_USAGE_LOG);
+global.localStorage.removeItem(LS_USAGE_OUTBOX);
+}
+} catch (_) {}
+if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
 var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
 if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
 saveNow();
@@ -3630,16 +3686,25 @@ no_classes_today: 'No classes scheduled today',
 ends_in: 'Ends in {m}m · {room}',
 starts_in: 'Starts in {m}m · {room}',
 budget_title: "Tonight's Effort Budget",
+budget_title_today: "Today's Effort Budget",
 budget_calm: 'Comfortable pace — plenty of margin.',
 budget_steady: 'Steady evening — stick to your top 3.',
+budget_steady_today: 'Steady pace — stick to your top 3.',
 budget_heavy: 'Heavy load — consider shifting 1 non-urgent item to tomorrow.',
 budget_clear: 'Evening clear — zero pending load.',
+budget_clear_today: 'No workload queued for today.',
+budget_custom: 'Custom',
+budget_custom_ph: 'e.g. 6h',
+budget_custom_err: 'Enter 15m–12h (e.g. 6h, 1.5h, 45m).',
 forgive_title: '{n} slipped past due — reset calmly',
 forgive_sub: 'Falling behind happens. Move them to tonight or tomorrow in one tap.',
+forgive_sub_today: 'Falling behind happens. Move them to today or tomorrow in one tap.',
 forgive_tonight: 'Move to Tonight',
+forgive_today: 'Move to Today',
 forgive_tomorrow: 'Shift to Tomorrow',
 forgive_moved: 'Moved {n} item(s) smoothly.',
 top3_title: "Tonight's Top 3",
+top3_title_today: "Today's Top 3",
 see_all_tasks: 'See all ({n})',
 week_strip_title: 'This Week',
 month_toggle: 'Month view',
@@ -3936,16 +4001,25 @@ no_classes_today: '今日暂无排课',
 ends_in: '距下课 {m} 分钟 · {room}',
 starts_in: '{m} 分钟后上课 · {room}',
 budget_title: '今晚精力预算',
+budget_title_today: '今日精力预算',
 budget_calm: '节奏从容，留有充足余量。',
 budget_steady: '任务适中，先攻克前三项。',
+budget_steady_today: '节奏稳健，先攻克前三项。',
 budget_heavy: '负荷偏高，建议把 1 项非紧急任务顺延到明天。',
 budget_clear: '今晚暂无待办负荷。',
+budget_clear_today: '今日暂无待办负荷。',
+budget_custom: '自定义',
+budget_custom_ph: '如 6h',
+budget_custom_err: '请输入 15m–12h（如 6h、1.5h、45m）。',
 forgive_title: '有 {n} 项任务已逾期 —— 轻松重整',
 forgive_sub: '进度落后很正常，一键重新安排到今晚或明天即可。',
+forgive_sub_today: '进度落后很正常，一键重新安排到今日或明天即可。',
 forgive_tonight: '全部移至今晚',
+forgive_today: '全部移至今日',
 forgive_tomorrow: '顺延到明天',
 forgive_moved: '已重新安排 {n} 项任务。',
 top3_title: '今晚优先 Top 3',
+top3_title_today: '今日优先 Top 3',
 see_all_tasks: '查看全部 ({n})',
 week_strip_title: '本周日程',
 month_toggle: '月视图',
@@ -5563,6 +5637,248 @@ Object.defineProperty(__exp, "shouldRefreshView", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "ViewScope", { enumerable: true, get: () => ViewScope });
 Object.defineProperty(__exp, "VALID_VIEWS", { enumerable: true, get: () => VALID_VIEWS });
 });
+__def("core/usage-log.js", function(__req, __exp) {
+const LS_USAGE_LOG = 'sp.v10.usage_log.v1';
+const LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
+const RETENTION_DAYS = 90;
+const COALESCE_SEC = 900;
+const ACTIVITY_THROTTLE_MS = 300000;
+let memState = null;
+let lastActivityMs = 0;
+function pad2(n) {
+return n < 10 ? `0${n}` : String(n);
+}
+function formatLocalDayKey(date = new Date()) {
+const d = date instanceof Date ? date : new Date(date);
+return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function isWeekendDate(date = new Date()) {
+const d = date instanceof Date ? date : new Date(date);
+const dow = d.getDay();
+return dow === 0 || dow === 6;
+}
+function isDaytimeHour(hour) {
+return hour >= 5 && hour < 18;
+}
+function emptyUsageState() {
+return { v: 1, days: {} };
+}
+function normalizeUsageState(rawObj) {
+const out = emptyUsageState();
+const srcDays = rawObj && typeof rawObj === 'object' && rawObj.days && typeof rawObj.days === 'object'
+? rawObj.days
+: {};
+for (const k of Object.keys(srcDays).sort().slice(-RETENTION_DAYS)) {
+const rec = srcDays[k];
+if (!rec || typeof rec !== 'object') continue;
+out.days[k] = {
+firstSeenAt: String(rec.firstSeenAt || ''),
+lastSeenAt: String(rec.lastSeenAt || ''),
+daytimeSeen: Boolean(rec.daytimeSeen),
+nightSeen: Boolean(rec.nightSeen),
+isWeekend: Boolean(rec.isWeekend),
+sessions: Array.isArray(rec.sessions)
+? rec.sessions.filter((p) => Array.isArray(p) && p.length === 2).slice(-32)
+: []
+};
+}
+return out;
+}
+function readOutboxSafe() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_USAGE_OUTBOX);
+const parsed = raw ? JSON.parse(raw) : [];
+return Array.isArray(parsed) ? parsed : [];
+} catch (_) {
+return [];
+}
+}
+function writeOutboxSafe(queue) {
+try {
+if (!queue.length) globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
+else globalThis.localStorage?.setItem?.(LS_USAGE_OUTBOX, JSON.stringify(queue.slice(-200)));
+} catch (_) {}
+}
+function createLocalUsageAdapter() {
+return {
+mode: 'local',
+load() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_USAGE_LOG);
+return raw ? normalizeUsageState(JSON.parse(raw)) : emptyUsageState();
+} catch (_) {
+return emptyUsageState();
+}
+},
+save(state) {
+try {
+globalThis.localStorage?.setItem?.(LS_USAGE_LOG, JSON.stringify(normalizeUsageState(state)));
+} catch (_) {}
+},
+enqueue() {},
+async flush() {
+return { ok: true, sent: 0, mode: 'local' };
+},
+clear() {
+try {
+globalThis.localStorage?.removeItem?.(LS_USAGE_LOG);
+globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
+} catch (_) {}
+}
+};
+}
+function createServerUsageAdapter(opts = {}) {
+const local = createLocalUsageAdapter();
+const endpoint = String(opts.endpoint || '');
+const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+const fetchFn = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
+return {
+mode: 'server',
+load: () => local.load(),
+save: (state) => local.save(state),
+enqueue(evt) {
+const q = readOutboxSafe();
+q.push(evt);
+writeOutboxSafe(q);
+},
+async flush() {
+const q = readOutboxSafe();
+if (!q.length) return { ok: true, sent: 0, mode: 'server' };
+if (!endpoint || typeof fetchFn !== 'function') {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+try {
+const res = await fetchFn(endpoint, {
+method: 'POST',
+headers,
+body: JSON.stringify({ events: q })
+});
+if (!res || !res.ok) {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+writeOutboxSafe([]);
+return { ok: true, sent: q.length, mode: 'server' };
+} catch (_) {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+},
+clear: () => local.clear()
+};
+}
+let activeAdapter = createLocalUsageAdapter();
+function ensureState() {
+if (!memState) memState = activeAdapter.load();
+return memState;
+}
+function getUsageTransportMode() {
+return activeAdapter.mode;
+}
+function configureUsageTransport(opts = {}) {
+memState = null;
+if (opts?.mode === 'server') {
+activeAdapter = createServerUsageAdapter(opts);
+} else {
+activeAdapter = createLocalUsageAdapter();
+}
+return activeAdapter.mode;
+}
+async function flushUsageOutbox() {
+return activeAdapter.flush();
+}
+function getUsageLogState() {
+return normalizeUsageState(ensureState());
+}
+function getUsageDayRecord(dayKey = formatLocalDayKey()) {
+const st = ensureState();
+return st.days[dayKey] ? { ...st.days[dayKey] } : null;
+}
+function resolveEffortHorizon(now = new Date()) {
+const d = now instanceof Date ? now : new Date(now);
+if (isWeekendDate(d)) return 'today';
+if (isDaytimeHour(d.getHours())) return 'today';
+const dayKey = formatLocalDayKey(d);
+const rec = ensureState().days[dayKey];
+return rec && rec.daytimeSeen ? 'today' : 'tonight';
+}
+function recordUsageHeartbeat(now = new Date()) {
+const d = now instanceof Date ? now : new Date(now);
+const dayKey = formatLocalDayKey(d);
+const iso = d.toISOString();
+const epochSec = Math.floor(d.getTime() / 1000);
+const st = ensureState();
+const rec = st.days[dayKey] || {
+firstSeenAt: iso,
+lastSeenAt: iso,
+daytimeSeen: false,
+nightSeen: false,
+isWeekend: isWeekendDate(d),
+sessions: []
+};
+if (!rec.firstSeenAt) rec.firstSeenAt = iso;
+rec.lastSeenAt = iso;
+rec.isWeekend = isWeekendDate(d);
+if (isDaytimeHour(d.getHours())) rec.daytimeSeen = true;
+else rec.nightSeen = true;
+if (!Array.isArray(rec.sessions)) rec.sessions = [];
+const lastPair = rec.sessions[rec.sessions.length - 1];
+if (lastPair && Math.abs(epochSec - lastPair[1]) <= COALESCE_SEC) {
+lastPair[1] = Math.max(lastPair[1], epochSec);
+} else {
+rec.sessions.push([epochSec, epochSec]);
+}
+if (rec.sessions.length > 32) rec.sessions = rec.sessions.slice(-32);
+st.days[dayKey] = rec;
+const pruned = normalizeUsageState(st);
+memState = pruned;
+activeAdapter.save(pruned);
+activeAdapter.enqueue({ dayKey, at: iso, daytime: isDaytimeHour(d.getHours()), weekend: rec.isWeekend });
+return { dayKey, horizon: resolveEffortHorizon(d), record: { ...rec } };
+}
+function resetUsageLog() {
+memState = null;
+activeAdapter.clear();
+}
+function reloadUsageLogCache() {
+memState = null;
+}
+function startUsageTracker() {
+if (typeof globalThis.document === 'undefined') return () => {};
+const ac = new AbortController();
+lastActivityMs = Date.now();
+const ping = () => {
+const nowMs = Date.now();
+if (nowMs - lastActivityMs < ACTIVITY_THROTTLE_MS) return;
+lastActivityMs = nowMs;
+recordUsageHeartbeat(new Date(nowMs));
+};
+globalThis.document.addEventListener?.('visibilitychange', () => {
+if (globalThis.document?.visibilityState === 'visible') {
+lastActivityMs = Date.now();
+recordUsageHeartbeat(new Date());
+}
+}, { signal: ac.signal });
+globalThis.document.addEventListener?.('pointerdown', ping, { passive: true, signal: ac.signal });
+globalThis.document.addEventListener?.('keydown', ping, { passive: true, signal: ac.signal });
+return () => ac.abort();
+}
+globalThis.__LANDSCAPE_RESET_USAGE__ = resetUsageLog;
+globalThis.__LANDSCAPE_RELOAD_USAGE__ = reloadUsageLogCache;
+Object.defineProperty(__exp, "flushUsageOutbox", { enumerable: true, get: () => flushUsageOutbox });
+Object.defineProperty(__exp, "formatLocalDayKey", { enumerable: true, get: () => formatLocalDayKey });
+Object.defineProperty(__exp, "isWeekendDate", { enumerable: true, get: () => isWeekendDate });
+Object.defineProperty(__exp, "isDaytimeHour", { enumerable: true, get: () => isDaytimeHour });
+Object.defineProperty(__exp, "getUsageTransportMode", { enumerable: true, get: () => getUsageTransportMode });
+Object.defineProperty(__exp, "configureUsageTransport", { enumerable: true, get: () => configureUsageTransport });
+Object.defineProperty(__exp, "getUsageLogState", { enumerable: true, get: () => getUsageLogState });
+Object.defineProperty(__exp, "getUsageDayRecord", { enumerable: true, get: () => getUsageDayRecord });
+Object.defineProperty(__exp, "resolveEffortHorizon", { enumerable: true, get: () => resolveEffortHorizon });
+Object.defineProperty(__exp, "recordUsageHeartbeat", { enumerable: true, get: () => recordUsageHeartbeat });
+Object.defineProperty(__exp, "resetUsageLog", { enumerable: true, get: () => resetUsageLog });
+Object.defineProperty(__exp, "reloadUsageLogCache", { enumerable: true, get: () => reloadUsageLogCache });
+Object.defineProperty(__exp, "startUsageTracker", { enumerable: true, get: () => startUsageTracker });
+Object.defineProperty(__exp, "LS_USAGE_LOG", { enumerable: true, get: () => LS_USAGE_LOG });
+Object.defineProperty(__exp, "LS_USAGE_OUTBOX", { enumerable: true, get: () => LS_USAGE_OUTBOX });
+});
 __def("ui/toast.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
 function showToast(msg, kind = '', opts = {}) {
@@ -6027,11 +6343,36 @@ status: 'todo',
 createdAt: new Date().toISOString()
 });
 }
+function parseCustomCapDuration(raw) {
+const s = String(raw || '').trim().toLowerCase();
+if (!s) return null;
+const hm = s.match(/^(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h|小时)\s*(\d+)?\s*(?:mins?|minutes?|m|分钟?)?$/i);
+let mins = null;
+if (hm) {
+mins = Math.round(Number(hm[1]) * 60 + (hm[2] ? Number(hm[2]) : 0));
+} else {
+const mm = s.match(/^(\d+(?:\.\d+)?)\s*(?:mins?|minutes?|m|分钟?)$/i);
+if (mm) {
+mins = Math.round(Number(mm[1]));
+} else if (/^\d+(?:\.\d+)?$/.test(s)) {
+const n = Number(s);
+mins = Math.round(n <= 12 ? n * 60 : n);
+}
+}
+if (!Number.isFinite(mins) || mins < 15 || mins > 720) return null;
+return mins;
+}
+function formatCapLabel(mins) {
+const m = Math.max(15, Math.min(720, Math.round(Number(mins) || 90)));
+if (m >= 60 && m % 60 === 0) return `${m / 60}h`;
+if (m > 120 && m % 60 !== 0) return `${Math.floor(m / 60)}h${m % 60}m`;
+return `${m}m`;
+}
 function computeEffortBudget(dayKey, capMins, deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
 const s = store.settings();
-const cap = Math.max(30, Math.min(360, Number(capMins || s.dailyCapMins || 90)));
+const cap = Math.max(15, Math.min(720, Number(capMins || s.dailyCapMins || 90)));
 const allOpen = getUnifiedTasks({ includeDone: false }, { store });
 const dueTonight = allOpen.filter((t) => !t.dueDate || t.dueDate <= dayKey);
 const overdue = allOpen.filter((t) => t.dueDate && t.dueDate < dayKey);
@@ -6066,6 +6407,8 @@ Object.defineProperty(__exp, "setTaskDone", { enumerable: true, get: () => setTa
 Object.defineProperty(__exp, "deferTask", { enumerable: true, get: () => deferTask });
 Object.defineProperty(__exp, "rescheduleOverdue", { enumerable: true, get: () => rescheduleOverdue });
 Object.defineProperty(__exp, "createTaskFromParsed", { enumerable: true, get: () => createTaskFromParsed });
+Object.defineProperty(__exp, "parseCustomCapDuration", { enumerable: true, get: () => parseCustomCapDuration });
+Object.defineProperty(__exp, "formatCapLabel", { enumerable: true, get: () => formatCapLabel });
 Object.defineProperty(__exp, "computeEffortBudget", { enumerable: true, get: () => computeEffortBudget });
 });
 __def("core/valley-pref.js", function(__req, __exp) {
@@ -8955,7 +9298,8 @@ const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
-const { computeEffortBudget, rescheduleOverdue } = __req("core/tasks.js");
+const { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } = __req("core/tasks.js");
+const { resolveEffortHorizon } = __req("core/usage-log.js");
 const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
 const { showToast } = __req("ui/toast.js");
 const { openDialog } = __req("ui/dialog.js");
@@ -9021,13 +9365,15 @@ onClick: () => openAlarmPanelLazy()
 }
 return card;
 }
-function buildBudgetCard(budget, onRefresh) {
+function buildBudgetCard(budget, onRefresh, horizon = 'today') {
 const store = getStore();
 const u = getU();
 const pct = Math.min(100, Math.round(budget.ratio * 100));
 const fillCls = budget.status === 'heavy' ? 'progress__fill is-over'
 : budget.status === 'steady' ? 'progress__fill is-warn' : 'progress__fill';
-const caps = [60, 90, 120, 180].map((m) => el('button', {
+const PRESETS = [60, 90, 120, 180];
+const isCustomActive = !PRESETS.includes(budget.capMins);
+const caps = PRESETS.map((m) => el('button', {
 type: 'button',
 className: `chip${budget.capMins === m ? ' is-active' : ''}`,
 text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
@@ -9036,23 +9382,78 @@ store.setSettings({ dailyCapMins: m });
 onRefresh();
 }
 }));
+const customInp = el('input', {
+type: 'text',
+className: 'input mono',
+'data-testid': 'budget-custom-input',
+value: isCustomActive ? formatCapLabel(budget.capMins) : '',
+placeholder: t('budget_custom_ph'),
+style: { width: '88px', minHeight: '26px', padding: '2px 6px', fontSize: '12px' }
+});
+const submitCustom = () => {
+const mins = parseCustomCapDuration(customInp.value);
+if (mins === null) {
+showToast(t('budget_custom_err'), 'warn');
+customInp.focus?.();
+return;
+}
+store.setSettings({ dailyCapMins: mins });
+onRefresh();
+};
+const customForm = el('div', {
+className: 'row',
+'data-testid': 'budget-custom-form',
+style: { gap: '4px', marginTop: '4px' }
+},
+customInp,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'budget-custom-apply',
+text: t('done'),
+onClick: submitCustom
+})
+);
+customForm.hidden = true;
+customInp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+else if (e.key === 'Escape') { customForm.hidden = true; }
+});
+const customBtn = el('button', {
+type: 'button',
+className: `chip${isCustomActive ? ' is-active' : ''}`,
+'data-testid': 'budget-custom-chip',
+text: isCustomActive ? formatCapLabel(budget.capMins) : t('budget_custom'),
+onClick: () => {
+customForm.hidden = !customForm.hidden;
+if (!customForm.hidden) {
+customInp.focus?.();
+customInp.select?.();
+}
+}
+});
+const titleKey = horizon === 'today' ? 'budget_title_today' : 'budget_title';
+const statusKey = horizon === 'today' && (budget.status === 'clear' || budget.status === 'steady')
+? `budget_${budget.status}_today`
+: `budget_${budget.status}`;
 return el('div', 'card card--pad budget-card',
 el('div', 'budget-card__row',
-el('strong', { text: t('budget_title') }),
+el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
 el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
 ),
 el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
 el('div', 'budget-card__row',
-el('span', { className: 'cmdk__meta', text: t(`budget_${budget.status}`) }),
-el('div', 'chips', ...caps)
+el('span', { className: 'cmdk__meta', text: t(statusKey) }),
+el('div', { className: 'chips' }, ...caps, customBtn)
 ),
+customForm,
 el('div', 'row row--between',
 el('span', { className: 'cmdk__meta', text: t('digest_title') }),
 el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
 )
 );
 }
-function buildForgivenessBanner(overdueCount, onRefresh) {
+function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
 const store = getStore();
 const u = getU();
 const today = u.today();
@@ -9073,9 +9474,15 @@ onRefresh();
 };
 return el('div', 'card card--pad forgiveness-card stack',
 el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
-el('p', { className: 'cmdk__meta', text: t('forgive_sub') }),
+el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
 el('div', 'row row--wrap',
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('forgive_tonight'), onClick: () => move(today) }),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'forgive-today-btn',
+text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
+onClick: () => move(today)
+}),
 el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
 )
 );
@@ -9162,9 +9569,10 @@ type: 'button',
 className: 'btn btn--xs btn--soft',
 onClick: () => ctx.navigate('tasks', 'list')
 });
+const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
 const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
 el('div', 'card__head',
-el('div', 'card__title', icon('today', 17), el('span', { text: t('top3_title') })),
+el('div', 'card__title', icon('today', 17), topTitleEl),
 seeAllBtn
 ),
 topBody
@@ -9175,11 +9583,13 @@ clear(root);
 root.appendChild(buildContent());
 };
 function buildContent() {
+const horizon = resolveEffortHorizon(new Date());
+topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
 const budget = computeEffortBudget(today, undefined, { store, u });
 const frag = document.createDocumentFragment();
 frag.appendChild(el('div', 'today-grid',
 buildNowCard(today),
-buildBudgetCard(budget, rerender)
+buildBudgetCard(budget, rerender, horizon)
 ));
 frag.appendChild(renderQuickCapture({
 onCreated: (added, flyMeta) => {
@@ -9191,7 +9601,7 @@ if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added
 }
 }));
 if (budget.overdueCount > 0) {
-frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender));
+frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
 }
 const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
 seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
@@ -9975,401 +10385,41 @@ return wrap;
 }
 Object.defineProperty(__exp, "renderStudyShellView", { enumerable: true, get: () => renderStudyShellView });
 });
-__def("features/settings/settings-view.js", function(__req, __exp) {
+__def("features/settings/settings-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
-const { isZh, setLang, t } = __req("core/i18n.js");
-const { getStore, getSync, getU } = __req("core/env.js");
-const { ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setAccent, setDensity, setPixel, setSeasonal, setSnow, setTheme } = __req("core/theme.js");
-const { openDialog, confirmDialog } = __req("ui/dialog.js");
-const { showToast } = __req("ui/toast.js");
-const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
-const { startOnboardingLazy } = __req("ui/onboarding-shell.js");
-const { getSoundPref, playUiTick, setSoundPref } = __req("core/audio.js");
 const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-function openSubjectsManager(onDone) {
-const store = getStore();
-const u = getU();
+const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+function renderSettingsShellView(onGlobalRefresh, ctx = {}) {
 const wrap = el('div', 'stack');
-const draw = () => {
+const mount = () => {
 clear(wrap);
-const nameInp = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '新增科目名称…' : 'New subject name…' });
-wrap.appendChild(el('div', 'row',
-nameInp,
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('add'),
-onClick: () => {
-const n = nameInp.value.trim();
-if (!n) return;
-store.addSubject({ name: n, color: u.colorFor(n) });
-draw();
+const fn = getChunk('study')?.renderSettings;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(onGlobalRefresh));
+return true;
 }
-})
-));
-for (const s of store.all('subjects')) {
-if (s._del) continue;
-wrap.appendChild(el('div', 'kv-row',
-el('div', 'row',
-el('span', { className: 'taskrow__dot', style: { background: s.color || '#2563eb' } }),
-el('span', { text: store.subjectName(s.id) }),
-s.archived ? el('span', { className: 'chip', text: isZh() ? '已归档' : 'Archived' }) : null
-),
-el('div', 'row',
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: s.archived ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '归档' : 'Archive'),
-onClick: () => { store.patch('subjects', s.id, { archived: !s.archived }); draw(); }
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--danger',
-text: t('delete'),
-onClick: () => { store.deleteSubject(s.id); draw(); }
-})
-)
-));
-}
+return false;
 };
-draw();
-openDialog({
-title: t('set_subjects'),
-body: wrap,
-size: 'md',
-actions: [{ label: t('done'), kind: 'primary', onClick: () => onDone?.() }]
-});
-}
-function renderSettingsView(onGlobalRefresh) {
-const store = getStore();
-const s = store.settings();
-const root = el('div', 'stack');
-const themeCur = getThemePref();
-const themeSeg = el('div', { className: 'seg', role: 'tablist' }, ...THEMES.map((th) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(themeCur === th),
-className: `seg__btn${themeCur === th ? ' is-active' : ''}`,
-text: t(`theme_${th}`),
-onClick: () => {
-setTheme(th);
-onGlobalRefresh?.();
-}
-})));
-const accCur = getAccentPref();
-const accRow = el('div', 'chips', ...ACCENTS.map((a) => el('button', {
-type: 'button',
-className: `chip${accCur === a.id ? ' is-active' : ''}`,
-onClick: () => { setAccent(a.id); onGlobalRefresh?.(); }
-},
-el('span', { className: 'taskrow__dot', style: { background: a.hex } }),
-el('span', { text: isZh() ? a.zh : a.en }))));
-const pixelCur = getPixelPref();
-const pixelSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'pixel-style-seg' }, ...PIXEL_STYLES.map((p) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(pixelCur === p.id),
-className: `seg__btn${pixelCur === p.id ? ' is-active' : ''}`,
-text: isZh() ? p.zh : p.en,
-onClick: () => { setPixel(p.id); onGlobalRefresh?.(); }
-})));
-const denCur = getDensityPref();
-const denSeg = el('div', { className: 'seg', role: 'tablist' }, ...['comfortable', 'compact'].map((d) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(denCur === d),
-className: `seg__btn${denCur === d ? ' is-active' : ''}`,
-text: t(`density_${d}`),
-onClick: () => { setDensity(d); onGlobalRefresh?.(); }
-})));
-const seaCur = getSeasonalPref();
-const seasonalSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'seasonal-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(seaCur === flag),
-className: `seg__btn${seaCur === flag ? ' is-active' : ''}`,
-text: label,
-onClick: () => { setSeasonal(flag); onGlobalRefresh?.(); }
-})));
-const snowCur = getSnowPref();
-const snowSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'snow-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(snowCur === flag),
-className: `seg__btn${snowCur === flag ? ' is-active' : ''}`,
-text: label,
-onClick: () => { setSnow(flag); onGlobalRefresh?.(); }
-})));
-const valleyCur = getValleyPref();
-const valleySeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'valley-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(valleyCur === flag),
-className: `seg__btn${valleyCur === flag ? ' is-active' : ''}`,
-text: label,
-onClick: () => { setValleyPref(flag); onGlobalRefresh?.(); }
-})));
-const sfxCur = getSoundPref();
-const sfxSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'sfx-toggle' }, ...[[true, t('seasonal_on')], [false, t('seasonal_off')]].map(([flag, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(sfxCur === flag),
-className: `seg__btn${sfxCur === flag ? ' is-active' : ''}`,
-text: label,
-onClick: () => {
-setSoundPref(flag);
-if (flag) playUiTick();
-onGlobalRefresh?.();
-}
-})));
-const langSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['en', 'English'], ['zh', '中文']].map(([code, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String((s.lang || 'en') === code),
-className: `seg__btn${(s.lang || 'en') === code ? ' is-active' : ''}`,
-text: label,
-onClick: () => {
-store.setSettings({ lang: code });
-setLang(code);
-onGlobalRefresh?.();
-}
-})));
-const nameInp = el('input', {
-type: 'text',
-className: 'input',
-'data-testid': 'settings-display-name',
-value: s.displayName || '',
-placeholder: isZh() ? '你的称呼…' : 'Your name…'
-});
-nameInp.style.maxWidth = '170px';
-nameInp.addEventListener('change', () => {
-store.setSettings({ displayName: nameInp.value.trim().slice(0, 40) });
-onGlobalRefresh?.();
-});
-root.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
-el('div', 'card__body',
-el('div', 'kv-row', el('span', { text: t('set_display_name') }), nameInp),
-el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
-el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
-el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
-el('div', 'kv-row', el('span', { text: t('set_density') }), denSeg),
-el('div', 'kv-row', el('span', { text: t('set_seasonal') }), seasonalSeg),
-el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
-el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
-el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
-el('div', 'kv-row',
-el('span', { text: t('set_replay_guide') }),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'replay-onboarding-btn',
-text: t('replay_guide_btn'),
-onClick: () => startOnboardingLazy({
-force: true,
-navigate: (v) => { globalThis.location.hash = `#${v}`; },
-refresh: onGlobalRefresh
-})
-})
-),
-el('div', 'kv-row', el('span', { text: t('set_lang') }), langSeg)
-)
-));
-const capInp = el('input', { type: 'number', className: 'input', min: 30, max: 360, step: 15, value: s.dailyCapMins || 90 });
-capInp.style.maxWidth = '110px';
-capInp.addEventListener('change', () => store.setSettings({ dailyCapMins: Number(capInp.value) || 90 }));
-const estInp = el('input', { type: 'number', className: 'input', min: 5, max: 240, step: 5, value: s.defaultEstimate || 30 });
-estInp.style.maxWidth = '110px';
-estInp.addEventListener('change', () => store.setSettings({ defaultEstimate: Number(estInp.value) || 30 }));
-const cutInp = el('input', { type: 'date', className: 'input', value: s.cutoff || '' });
-cutInp.style.maxWidth = '160px';
-cutInp.addEventListener('change', () => store.setSettings({ cutoff: cutInp.value }));
-const methodSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['mean', isZh() ? '算术平均' : 'Mean'], ['weighted', isZh() ? '加权平均' : 'Weighted']].map(([m, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String((s.method || 'mean') === m),
-className: `seg__btn${(s.method || 'mean') === m ? ' is-active' : ''}`,
-text: label,
-onClick: () => { store.setSettings({ method: m }); onGlobalRefresh?.(); }
-})));
-root.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_academic') }))),
-el('div', 'card__body',
-el('div', 'kv-row', el('span', { text: t('set_daily_cap') }), capInp),
-el('div', 'kv-row', el('span', { text: t('set_def_est') }), estInp),
-el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
-el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
-el('div', 'kv-row',
-el('span', { text: t('set_subjects') }),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
-)
-)
-));
-const sync = getSync();
-const st = sync?.state?.() || {};
-const codeInp = el('input', { type: 'text', className: 'input', value: st.code || '', placeholder: t('set_pair_ph') });
-codeInp.style.maxWidth = '180px';
-const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
-fileInp.addEventListener('change', async () => {
-const f = fileInp.files?.[0];
-if (!f) return;
-try {
-const parsed = JSON.parse(await f.text());
-const doImport = (mode) => {
-store.importEnvelope(parsed, mode);
-sync?.now?.();
-showToast(t('toast_saved'), 'ok');
-onGlobalRefresh?.();
-};
-openDialog({
-title: t('set_import'),
-body: t('set_import_mode'),
-size: 'sm',
-actions: [
-{ label: t('cancel') },
-{ label: t('set_import_merge'), onClick: () => doImport('merge') },
-{ label: t('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
-]
-});
-} catch (_) {
-showToast(t('toast_error'), 'error');
-} finally {
-fileInp.value = '';
-}
-});
-const syncStatusChip = st.code
-? el('span', {
-className: `chip${st.status === 'error' ? ' chip--danger' : st.status === 'online' ? ' chip--ok' : ''}`,
-text: `${st.status || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
-})
-: null;
-root.appendChild(el('div', 'card',
-el('div', 'card__head',
-el('div', 'card__title', el('span', { text: t('set_sync') })),
-el('div', 'row',
-syncStatusChip,
-el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.0'} · ${globalThis.APP_BUILD || ''}` })
-)
-),
-el('div', 'card__body',
-el('div', 'kv-row',
-el('span', { text: t('set_pair_code') }),
-el('div', 'row row--wrap',
-codeInp,
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('set_connect'),
-onClick: async () => {
-const code = codeInp.value.trim();
-if (code.length < 8) { showToast(t('set_code_short'), 'warn'); return; }
-try {
-await sync.pair(code);
-showToast(t('toast_saved'), 'ok');
-onGlobalRefresh?.();
-} catch (err) {
-showToast(err?.message || t('toast_error'), 'error');
-}
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-text: t('set_gen_code'),
-onClick: async () => {
-const fresh = sync?.newPairCode?.();
-if (!fresh) return;
-codeInp.value = fresh;
-try {
-await sync.pair(fresh);
-showToast(t('toast_saved'), 'ok');
-onGlobalRefresh?.();
-} catch (err) {
-showToast(err?.message || t('toast_error'), 'error');
-}
-}
-}),
-st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: t('set_sync_now'), onClick: () => sync?.now?.() }) : null,
-st.code ? el('button', {
-type: 'button',
-className: 'btn btn--sm',
-text: t('set_copy_link'),
-onClick: async () => {
-const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
-try {
-await globalThis.navigator?.clipboard?.writeText(link);
-showToast(t('set_link_copied'), 'ok');
-} catch (_) {
-codeInp.value = link;
-codeInp.select();
-showToast(t('set_link_copied'), 'ok');
-}
-}
-}) : null,
-st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: t('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
-)
-),
-el('div', 'kv-row',
-el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
-el('div', 'row row--wrap',
-fileInp,
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-text: t('set_export'),
-onClick: () => getU().download(`s-planner-backup-${getU().today()}.json`, store.exportText(), 'application/json')
-}),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--danger',
-text: t('set_reset_data'),
-onClick: async () => {
-const ok = await confirmDialog({
-title: t('set_reset_data'),
-message: t('set_reset_confirm'),
-confirmLabel: t('set_reset_data'),
-kind: 'danger'
-});
-if (!ok) return;
-store.snapshot?.('pre-reset');
-store.wipe();
-try { globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1'); } catch (_) {}
-getChunk('notes')?.resetInstantNotes?.();
-showToast(t('toast_deleted'), 'ok');
-onGlobalRefresh?.();
-}
-})
-)
-)
-)
-));
-const studyChunk = getChunk('study');
-if (studyChunk?.renderPrivacyCard) {
-root.appendChild(studyChunk.renderPrivacyCard());
-} else {
-const privSlot = el('div', { 'data-testid': 'settings-privacy-slot' });
-root.appendChild(privSlot);
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Settings…' })));
 ensureStudyLoaded().then((ok) => {
-const pCard = ok ? getChunk('study')?.renderPrivacyCard?.() : null;
-if (pCard && privSlot.parentNode) privSlot.parentNode.replaceChild(pCard, privSlot);
+if (ok && !ctx.scope?.signal?.aborted) mount();
 });
 }
-if (studyChunk?.renderKairiosAboutCard) {
-root.appendChild(studyChunk.renderKairiosAboutCard());
-} else {
-const aboutSlot = el('div', { 'data-testid': 'settings-about-slot' });
-root.appendChild(aboutSlot);
+return wrap;
+}
+function openSubjectsManagerLazy(onDone) {
+const fn = getChunk('study')?.openSubjectsManager;
+if (typeof fn === 'function') {
+fn(onDone);
+return;
+}
 ensureStudyLoaded().then((ok) => {
-const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
-if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
+if (ok) getChunk('study')?.openSubjectsManager?.(onDone);
 });
 }
-return root;
-}
-Object.defineProperty(__exp, "openSubjectsManager", { enumerable: true, get: () => openSubjectsManager });
-Object.defineProperty(__exp, "renderSettingsView", { enumerable: true, get: () => renderSettingsView });
+Object.defineProperty(__exp, "renderSettingsShellView", { enumerable: true, get: () => renderSettingsShellView });
+Object.defineProperty(__exp, "openSubjectsManagerLazy", { enumerable: true, get: () => openSubjectsManagerLazy });
 });
 __def("main.js", function(__req, __exp) {
 const { APP_BUILD, APP_VERSION } = __req("engines/build.js");
@@ -10383,6 +10433,7 @@ const { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initTh
 const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js");
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
+const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
 const { ensureNotesDeskLoaded, scheduleIdlePreload } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
@@ -10397,7 +10448,7 @@ const { renderTimetableView } = __req("features/timetable/timetable-view.js");
 const { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } = __req("features/notes/notes-view.js");
 const { renderValleyShellView } = __req("features/valley/valley-shell.js");
 const { renderStudyShellView } = __req("features/study/study-view.js");
-const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
+const { openSubjectsManagerLazy, renderSettingsShellView } = __req("features/settings/settings-shell.js");
 const NAV_TABS = [
 ['home', 'home', 'nav_home'],
 ['today', 'today', 'nav_today'],
@@ -10723,9 +10774,9 @@ viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
 } else if (route.view === 'study') {
 viewEl = renderStudyShellView(ctx);
 } else if (route.view === 'settings') {
-viewEl = renderSettingsView(() => {
+viewEl = renderSettingsShellView(() => {
 renderShell();
-});
+}, ctx);
 } else {
 viewEl = renderHomeView(ctx);
 }
@@ -10770,6 +10821,8 @@ if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'm
 try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
 }
 store.init();
+recordUsageHeartbeat();
+startUsageTracker();
 initLang();
 initThemeWatcher();
 registerChunk('core', {
@@ -10791,7 +10844,7 @@ navigate: (v, sub) => navigate(v, sub),
 refresh: () => renderShell(),
 getFocusState,
 updateAlarmBadge,
-openSubjectsManager: () => openSubjectsManager(() => renderShell()),
+openSubjectsManager: () => openSubjectsManagerLazy(() => renderShell()),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
 const finishBoot = () => {

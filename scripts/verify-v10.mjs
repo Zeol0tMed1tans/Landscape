@@ -46,6 +46,11 @@ import { openDialog } from '../src/ui/dialog.js';
 import { registerChunk, getChunk } from '../src/core/chunks.js';
 import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
 import { renderTodayView } from '../src/features/today/today-view.js';
+import { parseCustomCapDuration } from '../src/core/tasks.js';
+import {
+  configureUsageTransport, flushUsageOutbox, getUsageDayRecord,
+  getUsageTransportMode, recordUsageHeartbeat, resetUsageLog, resolveEffortHorizon
+} from '../src/core/usage-log.js';
 import { renderMathLabStudio } from '../src/features/study/math-studio.js';
 import { SCICALC } from '../src/engines/scicalc.js';
 import { renderPrivacyCard } from '../src/ui/privacy-charter.js';
@@ -196,13 +201,14 @@ class MockNode {
     this.listeners.get(type)?.delete(fn);
   }
   dispatchEvent(evt) {
-    const e = { currentTarget: this, target: evt.target || this, preventDefault() {}, stopPropagation() {}, ...evt };
+    const e = { currentTarget: this, target: evt.target || this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...evt };
     for (const fn of Array.from(this.listeners.get(evt.type) || [])) fn(e);
-    return true;
+    return !e.defaultPrevented;
   }
   click() { this.dispatchEvent({ type: 'click', target: this }); }
   focus() { if (mockDoc) mockDoc.activeElement = this; }
   select() {}
+  setSelectionRange(s, e) { this.selectionStart = s; this.selectionEnd = e; }
   getContext() {
     return {
       fillRect() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
@@ -728,7 +734,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.259-landscape';
+  const BUILD = '2026-12-12.261-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2181,8 +2187,9 @@ await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-wind
   Store.wipe();
   Store.add('homework', { id: 'hw_forgive_1', title: 'Overdue HW', status: 'todo', dueDate: '2020-01-01', estMinutes: 20 });
   const todayEl = renderTodayView({ navigate: () => {} });
-  const forgiveBtn = Array.from(todayEl.querySelectorAll('button')).find((b) => b.textContent.includes('Tonight') || b.textContent.includes('今晚'));
-  assert.ok(forgiveBtn, 'Overdue forgiveness Tonight button missing');
+  const forgiveBtn = todayEl.querySelector('[data-testid="forgive-today-btn"]')
+    || Array.from(todayEl.querySelectorAll('button')).find((b) => /Tonight|Today|今晚|今日/.test(b.textContent || ''));
+  assert.ok(forgiveBtn, 'Overdue forgiveness Move button missing');
   assert.doesNotThrow(() => forgiveBtn.click(), 'Forgiveness button must not throw ReferenceError');
   const undoBtn = Array.from(mockDoc.body.querySelectorAll('button')).find((b) => b.textContent.includes('Undo') || b.textContent.includes('撤销'));
   assert.ok(undoBtn, 'Undo toast action missing after Forgive');
@@ -2299,6 +2306,145 @@ await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-wind
 
   const notesDeskCss = fs.readFileSync(path.join(ROOT, 'src/notes-desk/notes-desk.css'), 'utf8');
   assert.ok(notesDeskCss.includes('ul.note-md__list') && notesDeskCss.includes('ol.note-md__list'), 'notes-desk.css must restore list-style for ul/ol previews');
+});
+
+// 25. Gate O: Time-Aware Effort Budget, Dual-Mode Usage Log, Custom Cap Slot & Notes @ Menu / @calculator: Ghost
+await asyncTest('Gate O: Dual-mode UsageLogService (local+server), Today vs Tonight horizon, Custom 6h slot & Notes @calculator: Tab fill', async () => {
+  Store.wipe();
+  resetUsageLog();
+  configureUsageTransport({ mode: 'local' });
+  assert.equal(getUsageTransportMode(), 'local');
+
+  // 1) Local UsageLog & Time-Aware Horizon resolution
+  const satNight = new Date('2026-12-12T20:30:00'); // Saturday
+  assert.equal(resolveEffortHorizon(satNight), 'today', 'Weekend must ALWAYS resolve to today');
+
+  const monMorning = new Date('2026-12-14T10:15:00'); // Monday daytime
+  const hbMon = recordUsageHeartbeat(monMorning);
+  assert.equal(hbMon.horizon, 'today');
+  assert.equal(getUsageDayRecord('2026-12-14')?.daytimeSeen, true, 'Workday daytime visit must set daytimeSeen = true');
+
+  const monNight = new Date('2026-12-14T21:15:00'); // Monday night after morning use
+  assert.equal(resolveEffortHorizon(monNight), 'today', 'Workday night AFTER daytime use must remain today');
+
+  const tueNight = new Date('2026-12-15T20:45:00'); // Tuesday night with NO daytime use
+  assert.equal(resolveEffortHorizon(tueNight), 'tonight', 'Workday night with NO prior daytime use must resolve to tonight');
+
+  // Export / Wipe / Import governance for usageLog
+  const envWithUsage = Store.exportEnvelope();
+  assert.ok(envWithUsage.usageLog?.days?.['2026-12-14']?.daytimeSeen === true, 'Store.exportEnvelope must include usageLog');
+  Store.wipe();
+  assert.equal(localStorageShim.getItem('sp.v10.usage_log.v1'), null, 'Store.wipe must clear sp.v10.usage_log.v1');
+  assert.equal(resolveEffortHorizon(monNight), 'tonight', 'After wipe, unvisited Monday night resolves to tonight again');
+  Store.importEnvelope(envWithUsage, 'replace');
+  assert.equal(resolveEffortHorizon(monNight), 'today', 'Store.importEnvelope must restore usageLog');
+
+  // 2) Server Transport Adapter (outbox queue + flush)
+  const sentBatches = [];
+  configureUsageTransport({
+    mode: 'server',
+    endpoint: 'https://sync.example.test/api/usage',
+    fetchImpl: async (url, init) => {
+      sentBatches.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, status: 200 };
+    }
+  });
+  assert.equal(getUsageTransportMode(), 'server');
+  recordUsageHeartbeat(new Date('2026-12-16T09:00:00'));
+  assert.ok(JSON.parse(localStorageShim.getItem('sp.v10.usage_outbox.v1')).length >= 1, 'Server adapter must queue delta outbox');
+  const flushRes = await flushUsageOutbox();
+  assert.equal(flushRes.ok, true);
+  assert.ok(sentBatches.length === 1 && sentBatches[0].body.events.length >= 1, 'flushUsageOutbox must POST queued events');
+  assert.equal(localStorageShim.getItem('sp.v10.usage_outbox.v1'), null, 'Successful flush must clear outbox');
+  configureUsageTransport({ mode: 'local' });
+  resetUsageLog();
+
+  // 3) Custom Effort Budget Duration Slot (1h..12h)
+  assert.equal(parseCustomCapDuration('6h'), 360);
+  assert.equal(parseCustomCapDuration('1.5h'), 90);
+  assert.equal(parseCustomCapDuration('45m'), 45);
+  assert.equal(parseCustomCapDuration('2h30m'), 150);
+  assert.equal(parseCustomCapDuration('6'), 360);
+  assert.equal(parseCustomCapDuration('5m'), null);
+
+  let refreshed = 0;
+  const todayEl = renderTodayView({ navigate: () => {} });
+  const customChip = todayEl.querySelector('[data-testid="budget-custom-chip"]');
+  const customForm = todayEl.querySelector('[data-testid="budget-custom-form"]');
+  const customInp = todayEl.querySelector('[data-testid="budget-custom-input"]');
+  const customApply = todayEl.querySelector('[data-testid="budget-custom-apply"]');
+  assert.ok(customChip && customForm && customInp && customApply, 'Today Custom budget controls missing');
+  customChip.click();
+  assert.equal(customForm.hidden, false, 'Clicking Custom chip must reveal inline duration input');
+  customInp.value = '6h';
+  customApply.click();
+  assert.equal(Store.settings().dailyCapMins, 360, 'Custom 6h budget must persist dailyCapMins = 360');
+  const todayAfter = renderTodayView({ navigate: () => { refreshed++; } });
+  const activeCustomChip = todayAfter.querySelector('[data-testid="budget-custom-chip"]');
+  assert.equal(activeCustomChip?.textContent, '6h', 'Active custom cap chip must display 6h');
+  assert.ok(activeCustomChip?.classList?.contains('is-active'), 'Active custom cap chip must have is-active class');
+  void refreshed;
+
+  // 4) Notes `@` Reference Menu & `@calculator:` Gray Ghost + `Tab` Auto-Fill
+  Store.wipe();
+  Store.add('homework', { id: 'hw_at_1', title: 'Physics Worksheet', status: 'todo', dueDate: '2026-12-14', estMinutes: 30 });
+  const desk = getChunk('notes');
+  desk.init(getChunk('core'));
+  desk.openOfficialEditor({ allowEmpty: true });
+  const noteDesk = mockDoc.body.querySelector('[data-testid="official-note-desk"]');
+  const bodyArea = noteDesk.querySelector('[data-testid="note-desk-body"]');
+  const atPopup = noteDesk.querySelector('[data-testid="note-at-popup"]');
+  const ghostEl = noteDesk.querySelector('[data-testid="note-calc-ghost"]');
+  assert.ok(bodyArea && atPopup && ghostEl, 'Note Desk @ popup and calculator ghost elements missing');
+
+  // Typing `@c` with NO homework starting with C shows ONLY Calculator with <mark class="note-at__hl">C</mark>
+  bodyArea.value = '@c';
+  bodyArea.selectionStart = 2;
+  bodyArea.selectionEnd = 2;
+  bodyArea.dispatchEvent({ type: 'input', target: bodyArea });
+  assert.equal(atPopup.hidden, false, 'Typing @c must open @ popup');
+  const calcItems = atPopup.querySelectorAll('[data-testid="note-at-item-calculator"]');
+  const taskItems = atPopup.querySelectorAll('[data-testid="note-at-item-task"]');
+  assert.equal(calcItems.length, 1, 'Expected Calculator match on @c');
+  assert.equal(taskItems.length, 0, 'Expected zero HW/Task matches on @c when none start with C');
+  assert.equal(calcItems[0].querySelector('mark')?.textContent, 'C', 'Matched prefix C must be highlighted inside <mark>');
+
+  // Selecting Calculator inserts `@calculator: `
+  bodyArea.dispatchEvent({ type: 'keydown', key: 'Enter', target: bodyArea });
+  assert.equal(bodyArea.value, '@calculator: ', 'Enter on Calculator must insert "@calculator: "');
+  assert.equal(atPopup.hidden, true);
+
+  // Typing `1+1` -> ghost `=2`
+  bodyArea.value = '@calculator: 1+1';
+  bodyArea.selectionStart = bodyArea.value.length;
+  bodyArea.selectionEnd = bodyArea.value.length;
+  bodyArea.dispatchEvent({ type: 'input', target: bodyArea });
+  assert.equal(ghostEl.textContent, '=2', '@calculator: 1+1 must predict gray ghost =2');
+
+  // Typing `1x34` -> ghost `=34`, pressing Tab auto-fills `=34`
+  bodyArea.value = '@calculator: 1x34';
+  bodyArea.selectionStart = bodyArea.value.length;
+  bodyArea.selectionEnd = bodyArea.value.length;
+  bodyArea.dispatchEvent({ type: 'input', target: bodyArea });
+  assert.equal(ghostEl.textContent, '=34', '@calculator: 1x34 must predict gray ghost =34');
+
+  bodyArea.dispatchEvent({ type: 'keydown', key: 'Tab', target: bodyArea });
+  assert.equal(bodyArea.value, '@calculator: 1x34=34', 'Pressing Tab must auto-fill =34 into note body');
+  assert.equal(ghostEl.textContent, '', 'Ghost prediction must clear after Tab completion');
+
+  // Typing `@ph` highlights `Ph` in Physics Worksheet -> selecting inserts @[HW: Physics Worksheet] 
+  bodyArea.value = '@calculator: 1x34=34\n@ph';
+  bodyArea.selectionStart = bodyArea.value.length;
+  bodyArea.selectionEnd = bodyArea.value.length;
+  bodyArea.dispatchEvent({ type: 'input', target: bodyArea });
+  const hwMatch = atPopup.querySelectorAll('[data-testid="note-at-item-task"]');
+  assert.equal(hwMatch.length, 1, 'Expected Physics Worksheet match on @ph');
+  assert.equal(hwMatch[0].querySelector('mark')?.textContent, 'Ph');
+  hwMatch[0].click();
+  assert.ok(bodyArea.value.includes('@[HW: Physics Worksheet] '), 'Clicking HW candidate must insert structured reference');
+
+  noteDesk.querySelector('[data-testid="note-desk-close"]').click();
+  mockDoc.body.querySelector('[data-testid="note-guard-discard"]').click();
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

@@ -136,6 +136,33 @@ export function createTaskFromParsed(parsed, kind, overrides = {}, deps = {}) {
   });
 }
 
+export function parseCustomCapDuration(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return null;
+  const hm = s.match(/^(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h|小时)\s*(\d+)?\s*(?:mins?|minutes?|m|分钟?)?$/i);
+  let mins = null;
+  if (hm) {
+    mins = Math.round(Number(hm[1]) * 60 + (hm[2] ? Number(hm[2]) : 0));
+  } else {
+    const mm = s.match(/^(\d+(?:\.\d+)?)\s*(?:mins?|minutes?|m|分钟?)$/i);
+    if (mm) {
+      mins = Math.round(Number(mm[1]));
+    } else if (/^\d+(?:\.\d+)?$/.test(s)) {
+      const n = Number(s);
+      mins = Math.round(n <= 12 ? n * 60 : n);
+    }
+  }
+  if (!Number.isFinite(mins) || mins < 15 || mins > 720) return null;
+  return mins;
+}
+
+export function formatCapLabel(mins) {
+  const m = Math.max(15, Math.min(720, Math.round(Number(mins) || 90)));
+  if (m >= 60 && m % 60 === 0) return `${m / 60}h`;
+  if (m > 120 && m % 60 !== 0) return `${Math.floor(m / 60)}h${m % 60}m`;
+  return `${m}m`;
+}
+
 /**
  * Compute evening Effort Budget metrics for Today Command Center.
  * @param {string} dayKey
@@ -146,7 +173,7 @@ export function computeEffortBudget(dayKey, capMins, deps = {}) {
   const store = deps.store || getStore();
   const u = deps.u || getU();
   const s = store.settings();
-  const cap = Math.max(30, Math.min(360, Number(capMins || s.dailyCapMins || 90)));
+  const cap = Math.max(15, Math.min(720, Number(capMins || s.dailyCapMins || 90)));
   const allOpen = getUnifiedTasks({ includeDone: false }, { store });
 
   const dueTonight = allOpen.filter((t) => !t.dueDate || t.dueDate <= dayKey);

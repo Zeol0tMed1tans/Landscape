@@ -14,6 +14,7 @@ import { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initT
 import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
+import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { ensureNotesDeskLoaded, scheduleIdlePreload } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
@@ -28,7 +29,7 @@ import { renderTimetableView } from './features/timetable/timetable-view.js';
 import { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } from './features/notes/notes-view.js';
 import { renderValleyShellView } from './features/valley/valley-shell.js';
 import { renderStudyShellView } from './features/study/study-view.js';
-import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
+import { openSubjectsManagerLazy, renderSettingsShellView } from './features/settings/settings-shell.js';
 
 const NAV_TABS = [
   ['home', 'home', 'nav_home'],
@@ -399,9 +400,9 @@ function renderCurrentView() {
   } else if (route.view === 'study') {
     viewEl = renderStudyShellView(ctx);
   } else if (route.view === 'settings') {
-    viewEl = renderSettingsView(() => {
+    viewEl = renderSettingsShellView(() => {
       renderShell();
-    });
+    }, ctx);
   } else {
     viewEl = renderHomeView(ctx);
   }
@@ -451,6 +452,8 @@ function boot() {
     try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
   }
   store.init();
+  recordUsageHeartbeat();
+  startUsageTracker();
   initLang();
   initThemeWatcher();
 
@@ -473,7 +476,7 @@ function boot() {
     refresh: () => renderShell(),
     getFocusState,
     updateAlarmBadge,
-    openSubjectsManager: () => openSubjectsManager(() => renderShell()),
+    openSubjectsManager: () => openSubjectsManagerLazy(() => renderShell()),
     ensureNotesDesk: ensureNotesDeskLoaded
   });
 

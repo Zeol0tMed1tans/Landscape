@@ -1,3 +1,3 @@
 /* Auto-stamped by build-v10.mjs */
-window.APP_BUILD = '2026-12-12.259-landscape';
+window.APP_BUILD = '2026-12-12.261-landscape';
 window.APP_VERSION = 'V10.1.10-XMAS';

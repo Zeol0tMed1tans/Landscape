@@ -5,6 +5,7 @@
  * close warnings, pure DOM (zero innerHTML), zero external network calls.
  */
 import { createFormattingToolbar } from './markdown-dom.js';
+import { attachNoteAtAssistant } from './note-at-menu.js';
 import { nt } from './notes-i18n.js';
 
 export const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
@@ -418,12 +419,28 @@ export function createInstantNotesManager(runtime = {}) {
     const previewEl = el('div', { className: 'note-md instant-pad__preview', 'data-testid': 'instant-note-preview' });
     previewEl.hidden = true;
 
+    const editorWrap = el('div', { className: 'note-editor-wrap instant-pad__editor-wrap' }, textarea);
+    let atAssistant = null;
     const toolbar = createFormattingToolbar({
       el,
       clear,
       isZh,
       textarea,
-      previewEl
+      previewEl,
+      onTogglePreview: (pv) => {
+        editorWrap.hidden = Boolean(pv);
+        if (pv) atAssistant?.hide?.();
+      }
+    });
+    atAssistant = attachNoteAtAssistant({
+      textarea,
+      editorWrap,
+      toolbarEl: toolbar.el,
+      storeRef,
+      el,
+      clear,
+      isZh,
+      ac
     });
 
     const resizeGrip = el('div', {
@@ -466,7 +483,7 @@ export function createInstantNotesManager(runtime = {}) {
     pad.appendChild(head);
     pad.appendChild(drawerEl);
     pad.appendChild(toolbar.el);
-    pad.appendChild(textarea);
+    pad.appendChild(editorWrap);
     pad.appendChild(previewEl);
     pad.appendChild(resizeGrip);
     return pad;

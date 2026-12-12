@@ -1467,12 +1467,43 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     d && d.updateData && (d.updateData(o || JSON.parse(A.lastPayload)), A.delivered = !0);
                 } catch (e) {}
             }
+            function pushOrbitTasks() {
+                try {
+                    var st = e.Store;
+                    if (!st || !st.all) return;
+                    var list = [];
+                    (st.all("homework") || []).forEach(function(h) {
+                        if (h && !h._del && h.status !== "done" && h.title) {
+                            list.push({
+                                id: h.id,
+                                kind: "HW",
+                                title: h.title,
+                                dueDate: h.dueDate || ""
+                            });
+                        }
+                    });
+                    (st.all("todos") || []).forEach(function(td) {
+                        if (td && !td._del && !td.done && td.title) {
+                            list.push({
+                                id: td.id,
+                                kind: "Task",
+                                title: td.title,
+                                dueDate: td.dueDate || ""
+                            });
+                        }
+                    });
+                    u(E, {
+                        type: "orbit-tasks",
+                        items: list
+                    });
+                } catch (err) {}
+            }
             function D() {
                 A.ready = !0, e.clearInterval(N);
                 var n = A.currentRoot || t;
                 n.setAttribute("data-galaxy-ready", "true"), n.setAttribute("data-galaxy-ready-at", String(performance.now())), 
                 n.removeAttribute("data-galaxy-error"), m.classList.remove("is-recovery"), m.hidden = !0,
-                h(E), A.delivered || deliverPayload();
+                h(E), A.delivered || deliverPayload(), pushOrbitTasks();
             }
             function R() {
                 if (E.isConnected) {
@@ -1768,7 +1799,7 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     try {
                         e.localStorage.setItem("orbitnotes.v1", i);
                     } catch (e) {}
-                    deliverPayload(o);
+                    deliverPayload(o), pushOrbitTasks();
                 },
                 openSystem: function(e) {
                     try {

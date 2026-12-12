@@ -357,10 +357,28 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 .nv-fmtbar{display:flex;gap:4px;flex-wrap:wrap;padding:5px 10px;border-bottom:2px solid #59260d;background:#e8c78d}
 .nv-fmtbar button{font-family:monospace;font-size:11px;padding:2px 6px;background:#fff7e3;color:#2e1608;border:1px solid #59260d;cursor:pointer}
 .nv-fmtbar button:hover{background:#ffd166}
+.nv-editor-wrap{position:relative;flex:1;display:flex;flex-direction:column;min-height:0}
 .nv-editor,#nvEditor{
-  flex:1;width:100%;padding:14px 16px;border:0;outline:none;resize:none;
+  position:relative;z-index:1;flex:1;width:100%;height:100%;padding:14px 16px;border:0;outline:none;resize:none;
   background:#fff8e8;color:#261206;font-family:var(--font-note);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text;
 }
+.nv-calc-mirror{
+  position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;
+  padding:14px 16px;background:transparent;font-family:var(--font-note);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;
+}
+.nv-calc-mirror__pre{color:transparent}
+.nv-calc-ghost{color:#8a7763;opacity:.85}
+.nv-at-popup{
+  position:absolute;left:12px;right:12px;bottom:10px;z-index:12;max-height:190px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:2px;padding:4px;background:#fff8e8;border:2px solid #59260d;
+}
+.nv-at-row{
+  display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:5px 8px;background:transparent;border:1px solid transparent;
+  color:#261206;font-family:var(--font-note);font-size:13px;cursor:pointer;
+}
+.nv-at-row:hover,.nv-at-row.is-active{background:#fae0aa;border-color:#8a4b1f}
+.nv-at__hl{background:#ffd166;color:#261206;font-weight:700;padding:0 1px}
+.nv-at__badge{font-family:monospace;font-size:10px;padding:1px 5px;background:#e8c78d;border:1px solid #59260d;color:#261206;flex:0 0 auto}
 .nv-preview,#nvPreview{
   flex:1;overflow:auto;padding:14px 18px;background:#fff8e8;color:#261206;font-family:var(--font-note);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text;
 }
@@ -557,7 +575,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
         <button type="button" data-nv-fmt="code" title="Code">&lt;/&gt;</button>
         <button type="button" data-nv-fmt="link" title="Link">Link</button>
       </div>
-      <textarea class="nv-editor" id="nvEditor" placeholder="Write Markdown notes inside your cozy pixel house…"></textarea>
+      <div class="nv-editor-wrap" id="nvEditorWrap">
+        <div class="nv-calc-mirror" id="nvCalcMirror" aria-hidden="true"><span class="nv-calc-mirror__pre" id="nvCalcPre"></span><span class="nv-calc-ghost" id="nvCalcGhost"></span></div>
+        <textarea class="nv-editor" id="nvEditor" placeholder="Write Markdown notes inside your cozy pixel house…"></textarea>
+        <div class="nv-at-popup" id="nvAtPopup" style="display:none"></div>
+      </div>
       <div class="nv-preview" id="nvPreview" style="display:none"></div>
       <div class="nv-cards" id="nvCards" style="display:none">
         <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -2148,7 +2170,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     qs('#nvTabPreview').classList.toggle('on', tab === 'preview');
     qs('#nvTabCards').classList.toggle('on', tab === 'cards');
     qs('#nvFmtBar').style.display = tab === 'write' ? 'flex' : 'none';
+    qs('#nvEditorWrap').style.display = tab === 'write' ? 'flex' : 'none';
     qs('#nvEditor').style.display = tab === 'write' ? 'block' : 'none';
+    if (tab !== 'write') { qs('#nvAtPopup').style.display = 'none'; qs('#nvCalcGhost').textContent = ''; }
     qs('#nvPreview').style.display = tab === 'preview' ? 'block' : 'none';
     qs('#nvCards').style.display = tab === 'cards' ? 'flex' : 'none';
     if (tab === 'preview') {
@@ -2357,6 +2381,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     if (ev.key === LS_SEASON) setSeason(getSavedSeason());
   });
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
       if (e.target.id === 'nvEditor' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
         const k = String(e.key || '').toLowerCase();
@@ -2541,11 +2566,146 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     if (msg.type === 'orbit-theme') setTheme(msg.theme);
     else if (msg.type === 'orbit-toggle-blur') toggleSnow();
     else if (msg.type === 'orbit-reset-view') goHome();
+    else if (msg.type === 'orbit-tasks') state.parentTasks = Array.isArray(msg.items) ? msg.items : [];
     else if (msg.type === 'orbit-close-noteview-discard') {
       state.nvCleanSnap = null;
       closeNoteEditor(false);
     }
   });
+
+  // Village `@` Mention Popup & `@calculator:` Ghost Prediction (zero eval)
+  (() => {
+    const ed = qs('#nvEditor');
+    const pop = qs('#nvAtPopup');
+    const pre = qs('#nvCalcPre');
+    const ghost = qs('#nvCalcGhost');
+    const mir = qs('#nvCalcMirror');
+    let trigStart = -1; let trigQ = ''; let rows = []; let activeIdx = 0; let pred = null;
+
+    function evalExpr(raw) {
+      const s0 = String(raw || '').trim();
+      if (!/[+\-*/^%xX×÷]/.test(s0)) return null;
+      const expr = s0.replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/(\d|\))\s*[xX]\s*(?=[+\-]?\d|\(|\.)/g, '$1*');
+      const toks = []; let i = 0;
+      while (i < expr.length) {
+        const ch = expr[i];
+        if (/\s/.test(ch)) { i++; continue; }
+        if (/[0-9.]/.test(ch)) {
+          const m = expr.slice(i).match(/^(?:\d+\.?\d*|\.\d+)/);
+          if (!m) return null;
+          toks.push({ t: 'n', v: Number(m[0]) }); i += m[0].length; continue;
+        }
+        if ('+-*/^%()'.includes(ch)) { toks.push({ t: ch }); i++; continue; }
+        return null;
+      }
+      if (!toks.length) return null;
+      let p = 0;
+      const peek = () => toks[p]; const take = () => toks[p++];
+      const pPrim = () => {
+        const tk = peek(); if (!tk) return NaN;
+        if (tk.t === 'n') { take(); return tk.v; }
+        if (tk.t === '(') { take(); const v = pAdd(); return take()?.t === ')' ? v : NaN; }
+        return NaN;
+      };
+      const pPow = () => { const b = pPrim(); if (peek()?.t === '^') { take(); return Math.pow(b, pUn()); } return b; };
+      const pUn = () => peek()?.t === '+' ? (take(), pUn()) : (peek()?.t === '-' ? (take(), -pUn()) : pPow());
+      const pMul = () => {
+        let v = pUn();
+        while (peek()?.t === '*' || peek()?.t === '/' || peek()?.t === '%') {
+          const op = take().t; const r = pUn();
+          v = op === '*' ? v * r : (op === '/' ? (r === 0 ? NaN : v / r) : (r === 0 ? NaN : v % r));
+        }
+        return v;
+      };
+      const pAdd = () => {
+        let v = pMul();
+        while (peek()?.t === '+' || peek()?.t === '-') { const op = take().t; v = op === '+' ? v + pMul() : v - pMul(); }
+        return v;
+      };
+      const res = pAdd();
+      if (p !== toks.length || !Number.isFinite(res)) return null;
+      const clean = Math.abs(res) < 1e-14 ? 0 : Number(res.toPrecision(12));
+      return Number.isFinite(clean) ? String(clean) : null;
+    }
+
+    const hidePop = () => { trigStart = -1; trigQ = ''; rows = []; activeIdx = 0; pop.style.display = 'none'; pop.textContent = ''; };
+    const clearGhost = () => { pred = null; pre.textContent = ''; ghost.textContent = ''; };
+    const insertText = (sIdx, eIdx, txt) => {
+      ed.value = ed.value.slice(0, sIdx) + txt + ed.value.slice(eIdx);
+      const np = sIdx + txt.length;
+      ed.setSelectionRange(np, np);
+      ed.focus();
+      emitNoteDirty(isNvDirty());
+      syncAt();
+    };
+    const commitRow = (idx) => {
+      const it = rows[idx]; if (!it || trigStart < 0) return;
+      const caret = ed.selectionStart || 0;
+      const out = it.kind === 'CALC' ? '@calculator: ' : `@[${it.kind}: ${it.title}] `;
+      const st = trigStart;
+      hidePop();
+      insertText(st, caret, out);
+    };
+    const drawPop = () => {
+      pop.textContent = '';
+      if (!rows.length) {
+        const em = document.createElement('div'); em.style.cssText = 'padding:5px 8px;font-size:12px;color:#6c4627';
+        em.textContent = 'No matching reference'; pop.appendChild(em); pop.style.display = 'flex'; return;
+      }
+      rows.forEach((it, idx) => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.className = 'nv-at-row' + (idx === activeIdx ? ' is-active' : '');
+        const bg = document.createElement('span'); bg.className = 'nv-at__badge'; bg.textContent = it.kind;
+        const ts = document.createElement('span');
+        if (trigQ.length > 0) {
+          const mk = document.createElement('mark'); mk.className = 'nv-at__hl'; mk.textContent = it.title.slice(0, trigQ.length);
+          ts.appendChild(mk);
+        }
+        ts.appendChild(document.createTextNode(it.title.slice(trigQ.length)));
+        b.append(bg, ts);
+        b.onmousedown = (e) => e.preventDefault();
+        b.onclick = () => commitRow(idx);
+        pop.appendChild(b);
+      });
+      pop.style.display = 'flex';
+    };
+    const syncAt = () => {
+      if (ed.style.display === 'none' || ed.selectionStart !== ed.selectionEnd) { hidePop(); clearGhost(); return; }
+      const before = ed.value.slice(0, ed.selectionStart || 0);
+      const tm = before.match(/(?:^|[\s([{"'])@([^\s@:]*)$/);
+      if (tm) {
+        clearGhost(); trigQ = tm[1]; trigStart = before.length - (trigQ.length + 1);
+        const ql = trigQ.toLowerCase();
+        const all = [{ kind: 'CALC', title: 'Calculator' }, ...(state.parentTasks || [])];
+        rows = (ql ? all.filter((x) => x.title.toLowerCase().startsWith(ql)) : all).slice(0, 8);
+        activeIdx = Math.min(activeIdx, Math.max(0, rows.length - 1));
+        drawPop(); return;
+      }
+      hidePop();
+      const ln = before.slice(before.lastIndexOf('\n') + 1);
+      const cm = ln.match(/@calculator:\s*([^=\n]+?)(=)?\s*$/i);
+      const val = cm ? evalExpr(cm[1]) : null;
+      if (cm && val !== null) {
+        pred = cm[2] ? val : '=' + val;
+        mir.scrollTop = ed.scrollTop; pre.textContent = before; ghost.textContent = pred;
+      } else clearGhost();
+    };
+    ed.addEventListener('input', syncAt);
+    ed.addEventListener('click', syncAt);
+    ed.addEventListener('scroll', () => { mir.scrollTop = ed.scrollTop; });
+    ed.addEventListener('blur', () => setTimeout(() => { hidePop(); clearGhost(); }, 120));
+    ed.addEventListener('keydown', (e) => {
+      if (pop.style.display !== 'none') {
+        if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); e.stopPropagation(); activeIdx = (activeIdx + 1) % rows.length; drawPop(); }
+        else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); e.stopPropagation(); activeIdx = (activeIdx - 1 + rows.length) % rows.length; drawPop(); }
+        else if ((e.key === 'Enter' || e.key === 'Tab') && rows.length) { e.preventDefault(); e.stopPropagation(); commitRow(activeIdx); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hidePop(); }
+      } else if (pred && e.key === 'Tab') {
+        e.preventDefault(); e.stopPropagation();
+        const c = ed.selectionStart || 0; const txt = pred; clearGhost(); insertText(c, c, txt);
+      }
+    });
+  })();
 
   function updateData(newDb) {
     if (state.inNote) return false;

@@ -8,6 +8,8 @@ import { getChunk, registerChunk } from './core/chunks.js';
 import { createInstantNotesManager } from './notes-desk/instant-notes.js';
 import { createOfficialNoteController } from './notes-desk/official-note-editor.js';
 import { applyMarkdownFormat, renderMarkdownDom } from './notes-desk/markdown-dom.js';
+import { evaluateCalcExpression } from './notes-desk/calc-expr.js';
+import { extractCalcPrediction, filterAtCandidates } from './notes-desk/note-at-menu.js';
 
 let instantMgr = null;
 let officialCtrl = null;
@@ -83,7 +85,10 @@ export const NOTES_DESK = {
     return instantMgr?.getState?.() || null;
   },
   applyMarkdownFormat,
-  renderMarkdownDom
+  renderMarkdownDom,
+  filterAtCandidates,
+  extractCalcPrediction,
+  evaluateCalcExpression
 };
 
 registerChunk('notes', NOTES_DESK);

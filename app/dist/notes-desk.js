@@ -164,7 +164,7 @@ dispatchInputEvent(textarea);
 function appendInlineFormatted(parent, lineText, elFn) {
 const doc = globalThis.document;
 const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\))/g;
+const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task):\s*([^\]]+)\])/g;
 let lastIdx = 0;
 let match;
 while ((match = inlineRe.exec(lineText)) !== null) {
@@ -189,6 +189,8 @@ rel: 'noopener noreferrer',
 className: 'note-md__link',
 text: match[6]
 }));
+} else if (match[8] !== undefined) {
+parent.appendChild(elFn('span', { className: 'note-md__ref', text: tok }));
 } else {
 const node = textNode(tok);
 if (typeof node !== 'string') parent.appendChild(node);
@@ -345,8 +347,453 @@ Object.defineProperty(__exp, "applyMarkdownFormat", { enumerable: true, get: () 
 Object.defineProperty(__exp, "renderMarkdownDom", { enumerable: true, get: () => renderMarkdownDom });
 Object.defineProperty(__exp, "createFormattingToolbar", { enumerable: true, get: () => createFormattingToolbar });
 });
+__def("notes-desk/calc-expr.js", function(__req, __exp) {
+const CONSTANTS = { pi: Math.PI, e: Math.E };
+const FUNCS = {
+sqrt: Math.sqrt,
+abs: Math.abs,
+sin: Math.sin,
+cos: Math.cos,
+tan: Math.tan,
+log: Math.log10,
+ln: Math.log,
+round: Math.round,
+floor: Math.floor,
+ceil: Math.ceil,
+min: Math.min,
+max: Math.max
+};
+function normalizeCalcExpression(raw) {
+return String(raw || '')
+.replace(/÷/g, '/')
+.replace(/[−–]/g, '-')
+.replace(/×/g, '*')
+.replace(/(\d|\))\s*[xX]\s*(?=[+\-]?\d|\(|\.)/g, '$1*')
+.trim();
+}
+function formatCalcNumber(val) {
+if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+if (Math.abs(val) < 1e-14) return '0';
+const cleaned = Number(val.toPrecision(12));
+if (!Number.isFinite(cleaned)) return null;
+return Object.is(cleaned, -0) ? '0' : String(cleaned);
+}
+function tokenizeCalc(src) {
+const toks = [];
+let i = 0;
+while (i < src.length) {
+const ch = src[i];
+if (/\s/.test(ch)) { i++; continue; }
+if (/[0-9.]/.test(ch)) {
+const m = src.slice(i).match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+\-]?\d+)?/);
+if (!m) return null;
+const num = Number(m[0]);
+if (!Number.isFinite(num)) return null;
+toks.push({ t: 'n', v: num });
+i += m[0].length;
+continue;
+}
+if (/[A-Za-z_]/.test(ch)) {
+const m = src.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+toks.push({ t: 'id', v: m[0].toLowerCase() });
+i += m[0].length;
+continue;
+}
+if ('+-*/^%(),'.includes(ch)) {
+toks.push({ t: ch, v: ch });
+i++;
+continue;
+}
+return null;
+}
+return toks;
+}
+function evaluateCalcExpression(raw) {
+const rawStr = String(raw || '').trim();
+if (!rawStr) return { ok: false };
+const hasOpOrFn = /[+\-*/^%xX×÷]/.test(rawStr)
+|| /\b(?:sqrt|abs|sin|cos|tan|log|ln|round|floor|ceil|min|max)\s*\(/i.test(rawStr);
+if (!hasOpOrFn) return { ok: false };
+const expr = normalizeCalcExpression(rawStr);
+const toks = tokenizeCalc(expr);
+if (!toks || !toks.length) return { ok: false };
+let pos = 0;
+const peek = () => toks[pos] || null;
+const take = () => toks[pos++];
+function parsePrimary() {
+const tok = peek();
+if (!tok) return NaN;
+if (tok.t === 'n') { take(); return tok.v; }
+if (tok.t === 'id') {
+take();
+if (peek()?.t === '(') {
+const fn = FUNCS[tok.v];
+if (!fn) return NaN;
+take();
+const args = [];
+if (peek()?.t !== ')') {
+args.push(parseAddSub());
+while (peek()?.t === ',') { take(); args.push(parseAddSub()); }
+}
+if (take()?.t !== ')') return NaN;
+if (!args.length && (tok.v === 'min' || tok.v === 'max')) return NaN;
+return fn(...args);
+}
+return Object.prototype.hasOwnProperty.call(CONSTANTS, tok.v) ? CONSTANTS[tok.v] : NaN;
+}
+if (tok.t === '(') {
+take();
+const val = parseAddSub();
+if (take()?.t !== ')') return NaN;
+return val;
+}
+return NaN;
+}
+function parseImplicitMul() {
+let left = parsePrimary();
+while (Number.isFinite(left) && (peek()?.t === '(' || peek()?.t === 'id')) {
+left *= parsePrimary();
+}
+return left;
+}
+function parsePower() {
+const base = parseImplicitMul();
+if (peek()?.t === '^') {
+take();
+return Math.pow(base, parseUnary());
+}
+return base;
+}
+function parseUnary() {
+if (peek()?.t === '+') { take(); return parseUnary(); }
+if (peek()?.t === '-') { take(); return -parseUnary(); }
+return parsePower();
+}
+function parseMulDiv() {
+let val = parseUnary();
+while (peek()?.t === '*' || peek()?.t === '/' || peek()?.t === '%') {
+const op = take().t;
+const rhs = parseUnary();
+if (op === '*') val *= rhs;
+else if (op === '/') { if (rhs === 0) return NaN; val /= rhs; }
+else { if (rhs === 0) return NaN; val %= rhs; }
+}
+return val;
+}
+function parseAddSub() {
+let val = parseMulDiv();
+while (peek()?.t === '+' || peek()?.t === '-') {
+const op = take().t;
+const rhs = parseMulDiv();
+val = op === '+' ? val + rhs : val - rhs;
+}
+return val;
+}
+const result = parseAddSub();
+if (pos !== toks.length || !Number.isFinite(result)) return { ok: false };
+const formatted = formatCalcNumber(result);
+return formatted === null ? { ok: false } : { ok: true, value: result, formatted };
+}
+Object.defineProperty(__exp, "normalizeCalcExpression", { enumerable: true, get: () => normalizeCalcExpression });
+Object.defineProperty(__exp, "formatCalcNumber", { enumerable: true, get: () => formatCalcNumber });
+Object.defineProperty(__exp, "evaluateCalcExpression", { enumerable: true, get: () => evaluateCalcExpression });
+});
+__def("notes-desk/note-at-menu.js", function(__req, __exp) {
+const { evaluateCalcExpression } = __req("notes-desk/calc-expr.js");
+function collectTaskCandidates(storeRef, isZh) {
+const zh = Boolean(isZh?.());
+const out = [{
+id: 'tool:calculator',
+kind: 'tool',
+title: 'Calculator',
+badge: 'CALC',
+meta: zh ? '行内计算器 (@calculator: )' : 'Inline calculator (@calculator: )'
+}];
+if (!storeRef) return out;
+const openTasks = typeof storeRef.unifiedTasks === 'function'
+? storeRef.unifiedTasks({ includeDone: false })
+: [
+...(storeRef.all?.('homework') || []).filter((x) => x && !x._del && x.status !== 'done')
+.map((x) => ({ kind: 'homework', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
+...(storeRef.all?.('todos') || []).filter((x) => x && !x._del && !x.done)
+.map((x) => ({ kind: 'todo', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
+];
+for (const tk of openTasks) {
+const title = String(tk?.title || '').trim();
+if (!title) continue;
+const isTodo = tk.kind === 'todo';
+const subName = tk.subjectId ? (storeRef.subjectName?.(tk.subjectId) || '') : '';
+const meta = [subName, tk.dueDate || ''].filter(Boolean).join(' · ');
+out.push({
+id: `${tk.kind}:${tk.id}`,
+kind: isTodo ? 'Task' : 'HW',
+title,
+badge: isTodo ? 'Task' : 'HW',
+meta
+});
+}
+return out;
+}
+function filterAtCandidates(query, storeRef, isZh) {
+const qLow = String(query || '').toLowerCase();
+const list = collectTaskCandidates(storeRef, isZh);
+if (!qLow) return list.slice(0, 9);
+return list.filter((item) => item.title.toLowerCase().startsWith(qLow)).slice(0, 9);
+}
+function extractCalcPrediction(textBeforeCaret) {
+const raw = String(textBeforeCaret || '');
+const lineStart = raw.lastIndexOf('\n') + 1;
+const line = raw.slice(lineStart);
+const m = line.match(/@calculator:\s*([^=\n]+?)(=)?\s*$/i);
+if (!m) return null;
+const res = evaluateCalcExpression(m[1]);
+if (!res.ok) return null;
+const hasEquals = Boolean(m[2]);
+return {
+lineKey: `${lineStart}:${line}`,
+expr: m[1],
+hasEquals,
+formatted: res.formatted,
+ghostText: hasEquals ? res.formatted : `=${res.formatted}`
+};
+}
+function attachNoteAtAssistant(opts = {}) {
+const { textarea, editorWrap, toolbarEl, storeRef, el, clear, isZh, ac } = opts;
+if (!textarea || !editorWrap || !el || !clear) {
+return { update: () => {}, hide: () => {}, isPopupOpen: () => false };
+}
+const mirrorPre = el('span', { className: 'note-calc-mirror__pre' });
+const ghostEl = el('span', { className: 'note-calc-ghost', 'data-testid': 'note-calc-ghost' });
+const mirrorEl = el('div', { className: 'note-calc-mirror', 'aria-hidden': 'true' }, mirrorPre, ghostEl);
+const popupEl = el('div', {
+className: 'note-at-popup card',
+'data-testid': 'note-at-popup',
+role: 'listbox'
+});
+popupEl.hidden = true;
+const tabPillBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost note-calc-tab-pill',
+'data-testid': 'note-calc-tab-pill',
+title: 'Tab'
+});
+tabPillBtn.hidden = true;
+editorWrap.insertBefore?.(mirrorEl, textarea);
+editorWrap.appendChild(popupEl);
+if (toolbarEl) {
+const modeBtn = toolbarEl.querySelector?.('[data-testid="fmt-preview-toggle"]');
+if (modeBtn && toolbarEl.insertBefore) toolbarEl.insertBefore(tabPillBtn, modeBtn);
+else toolbarEl.appendChild(tabPillBtn);
+}
+let triggerStart = -1;
+let triggerQuery = '';
+let matches = [];
+let activeIdx = 0;
+let activePred = null;
+let dismissedCalcKey = '';
+const hidePopup = () => {
+triggerStart = -1;
+triggerQuery = '';
+matches = [];
+activeIdx = 0;
+popupEl.hidden = true;
+clear(popupEl);
+};
+const clearGhost = () => {
+activePred = null;
+mirrorPre.textContent = '';
+ghostEl.textContent = '';
+mirrorEl.scrollTop = textarea.scrollTop || 0;
+tabPillBtn.hidden = true;
+tabPillBtn.textContent = '';
+};
+const insertAtSelection = (startIdx, endIdx, inserted) => {
+const val = String(textarea.value || '');
+textarea.value = val.slice(0, startIdx) + inserted + val.slice(endIdx);
+const nextPos = startIdx + inserted.length;
+if (typeof textarea.setSelectionRange === 'function') {
+try { textarea.setSelectionRange(nextPos, nextPos); } catch (_) {}
+} else {
+try {
+textarea.selectionStart = nextPos;
+textarea.selectionEnd = nextPos;
+} catch (_) {}
+}
+textarea.focus?.();
+try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
+try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
+}
+};
+const commitCandidate = (idx) => {
+const item = matches[idx];
+if (!item || triggerStart < 0) return false;
+const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
+const inserted = item.id === 'tool:calculator'
+? '@calculator: '
+: `@[${item.badge}: ${item.title}] `;
+const startIdx = triggerStart;
+hidePopup();
+insertAtSelection(startIdx, caret, inserted);
+return true;
+};
+const commitCalcPrediction = () => {
+if (!activePred) return false;
+const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
+const text = activePred.ghostText;
+dismissedCalcKey = '';
+clearGhost();
+insertAtSelection(caret, caret, text);
+return true;
+};
+tabPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
+tabPillBtn.addEventListener('click', () => commitCalcPrediction());
+const renderPopup = () => {
+clear(popupEl);
+if (!matches.length) {
+popupEl.appendChild(el('div', {
+className: 'note-at-empty cmdk__meta',
+text: isZh?.() ? '无匹配项' : 'No matching reference'
+}));
+popupEl.hidden = false;
+return;
+}
+const qLen = triggerQuery.length;
+matches.forEach((item, idx) => {
+const titleSpan = el('span', { className: 'note-at__title' });
+if (qLen > 0) {
+titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: item.title.slice(0, qLen) }));
+}
+titleSpan.appendChild(el('span', { text: item.title.slice(qLen) }));
+const row = el('button', {
+type: 'button',
+className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
+role: 'option',
+'aria-selected': String(idx === activeIdx),
+'data-testid': item.id === 'tool:calculator' ? 'note-at-item-calculator' : 'note-at-item-task',
+onClick: () => commitCandidate(idx)
+},
+el('span', { className: 'note-at__badge', text: item.badge }),
+titleSpan,
+item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
+);
+row.addEventListener('pointerdown', (e) => e.preventDefault?.());
+popupEl.appendChild(row);
+});
+popupEl.hidden = false;
+};
+const syncMirrorMetrics = () => {
+try {
+const cs = globalThis.getComputedStyle?.(textarea);
+if (cs) {
+mirrorEl.style.fontFamily = cs.fontFamily;
+mirrorEl.style.fontSize = cs.fontSize;
+mirrorEl.style.lineHeight = cs.lineHeight;
+mirrorEl.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+}
+} catch (_) {}
+mirrorEl.scrollTop = textarea.scrollTop || 0;
+};
+const update = () => {
+if (textarea.hidden) {
+hidePopup();
+clearGhost();
+return;
+}
+const val = String(textarea.value || '');
+const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : val.length;
+const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
+if (start !== end) {
+hidePopup();
+clearGhost();
+return;
+}
+const before = val.slice(0, start);
+const trig = before.match(/(?:^|[\s([{"'])@([^\s@:]*)$/);
+if (trig) {
+clearGhost();
+triggerQuery = trig[1];
+triggerStart = before.length - (triggerQuery.length + 1);
+matches = filterAtCandidates(triggerQuery, storeRef, isZh);
+activeIdx = Math.min(activeIdx, Math.max(0, matches.length - 1));
+renderPopup();
+return;
+}
+hidePopup();
+const pred = extractCalcPrediction(before);
+if (pred && pred.lineKey !== dismissedCalcKey) {
+activePred = pred;
+syncMirrorMetrics();
+mirrorPre.textContent = before;
+ghostEl.textContent = pred.ghostText;
+tabPillBtn.textContent = `Tab → ${pred.ghostText}`;
+tabPillBtn.hidden = false;
+} else {
+clearGhost();
+if (!pred) dismissedCalcKey = '';
+}
+};
+const sig = ac ? { signal: ac.signal } : undefined;
+textarea.addEventListener('input', update, sig);
+textarea.addEventListener('click', update, sig);
+textarea.addEventListener('keyup', (e) => {
+if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) return;
+update();
+}, sig);
+textarea.addEventListener('scroll', () => {
+mirrorEl.scrollTop = textarea.scrollTop || 0;
+}, sig);
+textarea.addEventListener('blur', () => {
+setTimeout(() => { hidePopup(); clearGhost(); }, 120);
+}, sig);
+textarea.addEventListener('keydown', (e) => {
+if (!popupEl.hidden) {
+if (e.key === 'ArrowDown' && matches.length) {
+e.preventDefault?.();
+e.stopPropagation?.();
+activeIdx = (activeIdx + 1) % matches.length;
+renderPopup();
+} else if (e.key === 'ArrowUp' && matches.length) {
+e.preventDefault?.();
+e.stopPropagation?.();
+activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+renderPopup();
+} else if ((e.key === 'Enter' || e.key === 'Tab') && matches.length) {
+e.preventDefault?.();
+e.stopPropagation?.();
+commitCandidate(activeIdx);
+} else if (e.key === 'Escape') {
+e.preventDefault?.();
+e.stopPropagation?.();
+hidePopup();
+}
+return;
+}
+if (activePred) {
+if (e.key === 'Tab') {
+e.preventDefault?.();
+e.stopPropagation?.();
+commitCalcPrediction();
+} else if (e.key === 'Escape') {
+e.preventDefault?.();
+e.stopPropagation?.();
+dismissedCalcKey = activePred.lineKey;
+clearGhost();
+}
+}
+}, { capture: true, ...(ac ? { signal: ac.signal } : {}) });
+return {
+update,
+hide: () => { hidePopup(); clearGhost(); },
+isPopupOpen: () => !popupEl.hidden
+};
+}
+Object.defineProperty(__exp, "filterAtCandidates", { enumerable: true, get: () => filterAtCandidates });
+Object.defineProperty(__exp, "extractCalcPrediction", { enumerable: true, get: () => extractCalcPrediction });
+Object.defineProperty(__exp, "attachNoteAtAssistant", { enumerable: true, get: () => attachNoteAtAssistant });
+});
 __def("notes-desk/instant-notes.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
+const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
 const { nt } = __req("notes-desk/notes-i18n.js");
 const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 const MAX_INSTANT_NOTES = 5;
@@ -719,12 +1166,28 @@ scheduleFlush();
 textarea.addEventListener('blur', () => flushAll());
 const previewEl = el('div', { className: 'note-md instant-pad__preview', 'data-testid': 'instant-note-preview' });
 previewEl.hidden = true;
+const editorWrap = el('div', { className: 'note-editor-wrap instant-pad__editor-wrap' }, textarea);
+let atAssistant = null;
 const toolbar = createFormattingToolbar({
 el,
 clear,
 isZh,
 textarea,
-previewEl
+previewEl,
+onTogglePreview: (pv) => {
+editorWrap.hidden = Boolean(pv);
+if (pv) atAssistant?.hide?.();
+}
+});
+atAssistant = attachNoteAtAssistant({
+textarea,
+editorWrap,
+toolbarEl: toolbar.el,
+storeRef,
+el,
+clear,
+isZh,
+ac
 });
 const resizeGrip = el('div', {
 className: 'instant-pad__resize',
@@ -764,7 +1227,7 @@ globalThis.document?.addEventListener('pointercancel', stopResize);
 pad.appendChild(head);
 pad.appendChild(drawerEl);
 pad.appendChild(toolbar.el);
-pad.appendChild(textarea);
+pad.appendChild(editorWrap);
 pad.appendChild(previewEl);
 pad.appendChild(resizeGrip);
 return pad;
@@ -1002,6 +1465,7 @@ Object.defineProperty(__exp, "MAX_INSTANT_NOTES", { enumerable: true, get: () =>
 });
 __def("notes-desk/official-note-editor.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
+const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
 const { nt } = __req("notes-desk/notes-i18n.js");
 function broadcastNotesEvent(payload) {
 try {
@@ -1258,12 +1722,28 @@ titleInp.addEventListener('input', updateStatus);
 subjSel.addEventListener('change', updateStatus);
 tagsInp.addEventListener('input', updateStatus);
 bodyArea.addEventListener('input', updateStatus);
+const editorWrap = el('div', { className: 'note-editor-wrap note-desk__editor-wrap' }, bodyArea);
+let atAssistant = null;
 const toolbar = createFormattingToolbar({
 el,
 clear,
 isZh,
 textarea: bodyArea,
-previewEl
+previewEl,
+onTogglePreview: (pv) => {
+editorWrap.hidden = Boolean(pv);
+if (pv) atAssistant?.hide?.();
+}
+});
+atAssistant = attachNoteAtAssistant({
+textarea: bodyArea,
+editorWrap,
+toolbarEl: toolbar.el,
+storeRef,
+el,
+clear,
+isZh,
+ac
 });
 let conflictBox = null;
 const conflict = instantMgr?.checkLinkedConflict?.(activeNoteId, note);
@@ -1427,7 +1907,7 @@ charsEl
 const mainArea = el('div', { className: 'note-desk__main stack' },
 conflictBox,
 toolbar.el,
-bodyArea,
+editorWrap,
 previewEl
 );
 wrap.appendChild(topBar);
@@ -1436,6 +1916,7 @@ wrap.appendChild(mainArea);
 rootHost.appendChild(wrap);
 updateStatus();
 globalThis.addEventListener?.('keydown', (e) => {
+if (e.defaultPrevented || atAssistant?.isPopupOpen?.()) return;
 if (e.target?.closest?.('.instant-pad')) return;
 if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
 e.preventDefault();
@@ -1500,6 +1981,8 @@ const { getChunk, registerChunk } = __req("core/chunks.js");
 const { createInstantNotesManager } = __req("notes-desk/instant-notes.js");
 const { createOfficialNoteController } = __req("notes-desk/official-note-editor.js");
 const { applyMarkdownFormat, renderMarkdownDom } = __req("notes-desk/markdown-dom.js");
+const { evaluateCalcExpression } = __req("notes-desk/calc-expr.js");
+const { extractCalcPrediction, filterAtCandidates } = __req("notes-desk/note-at-menu.js");
 let instantMgr = null;
 let officialCtrl = null;
 let lastRuntime = null;
@@ -1571,7 +2054,10 @@ getInstantState() {
 return instantMgr?.getState?.() || null;
 },
 applyMarkdownFormat,
-renderMarkdownDom
+renderMarkdownDom,
+filterAtCandidates,
+extractCalcPrediction,
+evaluateCalcExpression
 };
 registerChunk('notes', NOTES_DESK);
 globalThis.__LANDSCAPE_NOTES_DESK__ = NOTES_DESK;
