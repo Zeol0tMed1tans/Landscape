@@ -1,20 +1,24 @@
 /**
  * @fileoverview Distraction-Free Claude / Notion Launchpad (`home-view.js`).
- * Poetic time-aware [Name] greeting + Offline Smart Omnibar with live intent
- * pills, Tab ghost autocomplete, and 1-click navigation shortcuts.
+ * Poetic time-aware [Name] greeting + Offline Micro-NLU Smart Omnibar with
+ * live categorized tags, logical duration-vs-later disambiguation, Tab ghost
+ * autocomplete, two-step tag review/transition flow, and 1-click navigation.
  */
 import { clear, el } from '../../ui/dom.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getStore, getSync, getU } from '../../core/env.js';
+import { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } from '../../core/parser.js';
 import { showToast } from '../../ui/toast.js';
 import { openAlarmPanel } from '../../ui/alarm-ui.js';
+import { startFocusTask } from '../../ui/focus-dock.js';
 import { flyCapsuleToTarget, mountModularTagShelf } from '../../ui/tag-drag.js';
-import { playSuccessChime } from '../../core/audio.js';
+import { playSuccessChime, playUiTick } from '../../core/audio.js';
 import {
   OMNIBAR_TARGETS,
   classifyOmnibarInput,
   commitOmnibarEntry,
+  commitStructuredOmnibarEntry,
   computeOmnibarGhost,
   getPoeticGreeting
 } from '../../core/omnibar.js';
@@ -26,8 +30,14 @@ import {
 export function renderHomeView(ctx = {}) {
   const store = getStore();
   const u = getU();
+  const zh = isZh();
   const name = store?.settings?.()?.displayName || '';
   let overrideTarget = '';
+  let disambigChoice = '';
+  let lastAmbigPhrase = '';
+  const dismissedAiTags = new Set();
+  let step2Open = false;
+  let lastCommit = null;
 
   const root = el('div', { className: 'home-launchpad', 'data-testid': 'home-launchpad' });
   const greetingEl = el('h2', {
@@ -38,11 +48,7 @@ export function renderHomeView(ctx = {}) {
 
   const ghostTyped = el('span', { className: 'omni-ghost__typed' });
   const ghostSuffix = el('span', { className: 'omni-ghost__suffix' });
-  const ghostEl = el('div', {
-    className: 'omni-ghost',
-    'data-testid': 'omnibar-ghost',
-    'aria-hidden': 'true'
-  }, ghostTyped, ghostSuffix);
+  const ghostEl = el('div', { className: 'omni-ghost', 'data-testid': 'omnibar-ghost', 'aria-hidden': 'true' }, ghostTyped, ghostSuffix);
 
   const inp = el('input', {
     type: 'text',
@@ -51,6 +57,14 @@ export function renderHomeView(ctx = {}) {
     placeholder: '',
     'aria-label': t('home_ph'),
     autocomplete: 'off'
+  });
+
+  const nextStepBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--sm btn--soft',
+    'data-testid': 'omnibar-next-step-btn',
+    text: t('omni_next_step'),
+    disabled: true
   });
 
   const submitBtn = el('button', {
@@ -63,41 +77,94 @@ export function renderHomeView(ctx = {}) {
   const sideSelect = el('select', {
     className: 'select omni-side-select',
     'data-testid': 'omni-side-selector',
-    'aria-label': isZh() ? '模式' : 'Mode'
+    'aria-label': zh ? '模式' : 'Mode'
   },
-    el('option', { value: '', text: isZh() ? '自动' : 'Auto' }),
+    el('option', { value: '', text: zh ? '自动' : 'Auto' }),
     ...OMNIBAR_TARGETS.map((tgt) => el('option', { value: tgt, text: t(`omni_${tgt}`) }))
   );
-  sideSelect.addEventListener('change', () => {
-    overrideTarget = sideSelect.value;
-    syncBar();
-    inp.focus();
-  });
 
+  const disambigBox = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-disambig' });
+  disambigBox.hidden = true;
   const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
   const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
-  const statusEl = el('div', { className: 'cmdk__meta', text: t('home_tab_hint') });
+  const statusEl = el('div', { className: 'cmdk__meta', text: t('omni_step_hint') });
+  const step2Panel = el('div', { className: 'stack omni-step2', 'data-testid': 'omni-step2-panel' });
+  step2Panel.hidden = true;
+  const afterCommitEl = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-after-commit' });
+  afterCommitEl.hidden = true;
 
   let lastGhost = { full: '', suffix: '' };
   let syncBar = () => {};
   const tagShelf = mountModularTagShelf({
     store,
-    zh: isZh(),
+    zh,
     input: inp,
     onChange: () => syncBar(),
     testId: 'home-omni-tokens'
   });
 
+  const finishCommitEffects = (res, srcRect) => {
+    getSync()?.now?.();
+    lastCommit = res;
+    inp.value = '';
+    overrideTarget = '';
+    disambigChoice = '';
+    lastAmbigPhrase = '';
+    dismissedAiTags.clear();
+    step2Open = false;
+    step2Panel.hidden = true;
+    syncBar();
+    const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
+    const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
+    const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
+      .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
+    const destEl = alarmBtn || navMatch || null;
+    if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
+    playSuccessChime();
+    showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && ctx.navigate ? {
+      label: zh ? '查看' : 'Open',
+      onClick: () => ctx.navigate(res.navigateTo)
+    } : undefined);
+    statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+  };
+
   syncBar = () => {
     const val = inp.value;
-    const cls = classifyOmnibarInput(val, { store, u });
+    if (!val.trim()) {
+      disambigChoice = '';
+      lastAmbigPhrase = '';
+      dismissedAiTags.clear();
+      step2Open = false;
+      step2Panel.hidden = true;
+    }
+
+    const cls = classifyOmnibarInput(val, { store, u, zh, disambigChoice });
+    if (cls.ambiguity) {
+      if (cls.ambiguity.rawPhrase !== lastAmbigPhrase) lastAmbigPhrase = cls.ambiguity.rawPhrase;
+    } else if (disambigChoice && !val.includes(lastAmbigPhrase)) {
+      disambigChoice = '';
+      lastAmbigPhrase = '';
+    }
+
     const activeTarget = overrideTarget || cls.target;
     lastGhost = computeOmnibarGhost(val, { store });
 
     sideSelect.value = overrideTarget;
     ghostTyped.textContent = val;
     ghostSuffix.textContent = lastGhost.suffix || (val ? '' : lastGhost.full);
+    nextStepBtn.disabled = !val.trim();
     tagShelf.syncActive(val);
+
+    const nlp = globalThis.__LANDSCAPE_NLP__;
+    if (nlp?.renderDisambig) {
+      nlp.renderDisambig(disambigBox, {
+        el, clear, t, activeTarget, cls, disambigChoice,
+        onChoose: (choice) => { disambigChoice = choice; playUiTick(); syncBar(); }
+      });
+    } else {
+      clear(disambigBox);
+      disambigBox.hidden = true;
+    }
 
     clear(targetRow);
     for (const tgt of OMNIBAR_TARGETS) {
@@ -114,35 +181,73 @@ export function renderHomeView(ctx = {}) {
       }));
     }
 
-    clear(previewRow);
-    if (val.trim()) {
-      for (const b of cls.badges) {
-        previewRow.appendChild(el('span', { className: 'chip', text: b }));
-      }
+    if (nlp?.renderPreview) {
+      nlp.renderPreview(previewRow, {
+        el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags,
+        hasText: Boolean(val.trim()),
+        onToggleAiTag: (v) => { if (dismissedAiTags.has(v)) dismissedAiTags.delete(v); else dismissedAiTags.add(v); syncBar(); }
+      });
+    } else {
+      clear(previewRow);
+      if (val.trim()) for (const b of cls.badges) previewRow.appendChild(el('span', { className: 'chip', text: b }));
+    }
+
+    if (step2Open && val.trim() && nlp?.renderStep2) {
+      nlp.renderStep2(step2Panel, {
+        el, clear, t, zh, storeRef: store, dateUtil: u,
+        categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITIES,
+        catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget,
+        rawInput: val, dismissedAiTags,
+        onOverrideTarget: (tgt) => { overrideTarget = tgt; sideSelect.value = tgt; },
+        onBack: () => { step2Open = false; step2Panel.hidden = true; inp.focus(); },
+        onCommit: (draft, andGo) => {
+          const srcRect = inp.getBoundingClientRect?.() || null;
+          const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
+          if (!res?.ok) return;
+          finishCommitEffects(res, srcRect);
+          if (!andGo) return;
+          if (res.target === 'homework' || res.target === 'todo') {
+            startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
+          } else if (res.target === 'alarm') openAlarmPanel();
+          else if (res.navigateTo) ctx.navigate?.(res.navigateTo);
+        }
+      });
+    } else {
+      clear(step2Panel);
+      step2Panel.hidden = true;
+    }
+
+    if (nlp?.renderAfterCommit) {
+      nlp.renderAfterCommit(afterCommitEl, {
+        el, clear, t, zh, createPixelIcon, lastCommit,
+        onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
+        onOpenAlarm: () => openAlarmPanel(),
+        onNavigate: (v) => ctx.navigate?.(v)
+      });
     }
   };
+
+  sideSelect.addEventListener('change', () => {
+    overrideTarget = sideSelect.value;
+    syncBar();
+    inp.focus();
+  });
+
+  nextStepBtn.addEventListener('click', () => {
+    if (!inp.value.trim()) return;
+    step2Open = true;
+    playUiTick();
+    syncBar();
+  });
 
   const handleSubmit = () => {
     if (!inp.value.trim()) return;
     const srcRect = inp.getBoundingClientRect?.() || null;
-    const res = commitOmnibarEntry(inp.value, overrideTarget, { store, u });
+    const res = commitOmnibarEntry(inp.value, overrideTarget, {
+      store, u, zh, disambigChoice, dismissedTags: Array.from(dismissedAiTags)
+    });
     if (!res?.ok) return;
-    getSync()?.now?.();
-    inp.value = '';
-    overrideTarget = '';
-    syncBar();
-    const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
-    const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
-    const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
-      .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
-    const destEl = alarmBtn || navMatch || null;
-    if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
-    playSuccessChime();
-    showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && ctx.navigate ? {
-      label: isZh() ? '查看' : 'Open',
-      onClick: () => ctx.navigate(res.navigateTo)
-    } : undefined);
-    statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+    finishCommitEffects(res, srcRect);
   };
 
   inp.addEventListener('input', syncBar);
@@ -155,7 +260,10 @@ export function renderHomeView(ctx = {}) {
       e.preventDefault();
       inp.value = lastGhost.full;
       syncBar();
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      if (inp.value.trim()) { step2Open = true; syncBar(); }
+    } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       handleSubmit();
     }
@@ -163,17 +271,15 @@ export function renderHomeView(ctx = {}) {
   submitBtn.addEventListener('click', handleSubmit);
 
   const omniCard = el('div', 'card card--pad stack home-omni',
-    el('div', 'row home-omni__row',
-      sideSelect,
-      el('div', 'omni-stack', ghostEl, inp),
-      submitBtn
-    ),
+    el('div', 'row home-omni__row', sideSelect, el('div', 'omni-stack', ghostEl, inp), nextStepBtn, submitBtn),
+    disambigBox,
     tagShelf.el,
     previewRow,
-    el('div', 'row row--between row--wrap', targetRow, statusEl)
+    step2Panel,
+    el('div', 'row row--between row--wrap', targetRow, statusEl),
+    afterCommitEl
   );
 
-  // Clean quick navigation strip (never traps the user)
   const navBar = el('div', 'row row--center row--wrap',
     el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
     el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 12), el('span', { text: t('nav_valley') })),

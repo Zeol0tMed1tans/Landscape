@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.255-landscape';
-export const SW_VERSION = 'sp-v10110-xmas-20261212255';
+export const BUILD = '2026-12-12.256-landscape';
+export const SW_VERSION = 'sp-v10110-xmas-20261212256';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -429,7 +429,18 @@ function buildBundles() {
     studyChunks
   );
 
-  return { coreBundle, studyBundle };
+  const nlpEntry = path.join(SRC, 'nlp-entry.js');
+  const nlpModules = resolveGraph(nlpEntry).filter((m) => !coreSet.has(m));
+  const nlpChunks = nlpModules.map(transformModule);
+
+  const nlpBundle = emitBundleWithSourceMap(
+    path.join(DIST, 'nlp.js'),
+    path.join(DIST, 'nlp.js.map'),
+    'nlp-entry.js',
+    nlpChunks
+  );
+
+  return { coreBundle, studyBundle, nlpBundle };
 }
 
 function updateAppShell() {
@@ -466,6 +477,7 @@ function updateAppShell() {
   'index.html',
   'manifest.webmanifest',
   'dist/v10.css',
+  'dist/nlp.js',
   'dist/core.js',
   'dist/study.js',
   'folio/folio-bundle.js',
@@ -502,6 +514,7 @@ function updateAppShell() {
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${BUILD}">
 <link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=${BUILD}">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=${BUILD}">
+<link rel="preload" href="dist/nlp.js?v=${BUILD}" as="script">
 <link rel="preload" href="dist/core.js?v=${BUILD}" as="script">
 <link rel="stylesheet" href="dist/v10.css?v=${BUILD}">
 <style>
@@ -537,6 +550,7 @@ try{
 </div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
+<script src="dist/nlp.js?v=${BUILD}" defer></script>
 <script src="dist/core.js?v=${BUILD}" defer></script>
 <script>
 (function(){
@@ -554,14 +568,16 @@ try{
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   updateAppShell();
   const css = buildCss();
-  const { coreBundle, studyBundle } = buildBundles();
+  const { coreBundle, studyBundle, nlpBundle } = buildBundles();
 
   const cssGz = zlib.gzipSync(css).length;
+  const nlpGz = zlib.gzipSync(nlpBundle).length;
   const coreGz = zlib.gzipSync(coreBundle).length;
   const studyGz = zlib.gzipSync(studyBundle).length;
 
   console.log(`Built ${VERSION} (${BUILD}):`);
   console.log(`  app/dist/v10.css:  ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/nlp.js:   ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
   console.log(`  app/dist/core.js:  ${coreBundle.length} bytes (${coreGz} bytes gz) + core.js.map`);
   console.log(`  app/dist/study.js: ${studyBundle.length} bytes (${studyGz} bytes gz) + study.js.map`);
 }

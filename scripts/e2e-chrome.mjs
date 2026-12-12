@@ -190,9 +190,28 @@ try {
     await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
   }
 
-  // Navigate to #home Claude/Notion Launchpad & verify greeting + Tab ghost fill + submit
+  // Navigate to #home Claude/Notion Launchpad & verify greeting + Offline Micro-NLU + Step 2 + Disambiguation
   await cdp.evalJs('location.hash = "#home"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-greeting]")?.textContent?.includes("Sam"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-greeting]")?.textContent?.includes("Sam") && window.__LANDSCAPE_NLP__)'));
+  // 1) Bare duration disambiguation check ("Phy hw 50min")
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="omnibar-input"]');
+    inp.value = 'Phy hw 50min';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(!document.querySelector("[data-testid=omni-disambig]")?.hidden && document.querySelector("[data-testid=omni-disambig-later]"))'));
+  // 2) Relative date + Step 2 review & Save ("Phy lab report two days later 45m")
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="omnibar-input"]');
+    inp.value = 'Phy lab report two days later 45m';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=omni-ai-badge]") && document.querySelector("[data-testid=omni-disambig]")?.hidden)'));
+  await cdp.evalJs('document.querySelector("[data-testid=omnibar-next-step-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(!document.querySelector("[data-testid=omni-step2-panel]")?.hidden && document.querySelector("[data-testid=omni-s2-date]")?.value)'));
+  await cdp.evalJs('document.querySelector("[data-testid=omni-s2-save]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(!document.querySelector("[data-testid=omni-after-commit]")?.hidden)'));
+  // 3) Direct 1-click capture note
   await cdp.evalJs(`(() => {
     const inp = document.querySelector('[data-testid="omnibar-input"]');
     if (!inp) return;

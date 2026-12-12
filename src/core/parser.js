@@ -54,21 +54,6 @@ export function guessSubjectId(text, subjects) {
   return hits.length === 1 ? hits[0].id : '';
 }
 
-const SUBJECT_ALIASES = {
-  phy: ['phy', 'phys', 'physics', '物理'],
-  chem: ['chem', 'chemistry', '化学'],
-  bio: ['bio', 'biology', '生物'],
-  math: ['math', 'maths', 'calc', 'calculus', 'alg', 'algebra', 'geom', 'geometry', '数学'],
-  eng: ['eng', 'english', 'lit', 'ela', '英语', '英文'],
-  hist: ['hist', 'history', 'apush', '历史'],
-  geo: ['geo', 'geog', 'geography', '地理'],
-  econ: ['econ', 'economics', '经济'],
-  cs: ['cs', 'comp', 'compsci', 'coding', '信息', '计算机'],
-  chi: ['chi', 'chinese', 'cn', '语文', '中文'],
-  art: ['art', 'studio', '美术', '艺术'],
-  mus: ['mus', 'music', '音乐']
-};
-
 /**
  * Parse natural shorthand such as "Phy ws3 tmw 40m !! #exam" or "明天物理作业40分钟".
  * @param {string} rawText
@@ -83,10 +68,15 @@ export function parseQuickLine(rawText, deps = {}) {
   const badges = [];
   let subjectId = '';
   let dueDate = '';
+  let duePhrase = '';
+  let timeStr = '';
+  let timePhrase = '';
   let estMinutes = 0;
   let priority = '';
   let hwPriority = '';
   let category = '';
+  let ambiguity = null;
+  const baseDay = u.today();
 
   const strip = (re) => {
     let matched = null;
@@ -109,134 +99,75 @@ export function parseQuickLine(rawText, deps = {}) {
     badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
   }
 
-  // 2. Priority markers
-  const prioMatch = strip(/(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$)/i);
-  if (prioMatch) {
-    const rawTok = prioMatch[1].toLowerCase();
-    const rawP = rawTok === '!low' ? 'low' : (rawTok === '!' ? 'i' : 'high');
-    priority = normalizePriority(rawP, 'todo');
-    hwPriority = normalizePriority(rawP, 'homework');
-    badges.push({
-      kind: 'priority',
-      value: rawTok === '!' ? 'important' : priority,
-      label: rawTok === '!'
-        ? (zh ? '重要' : 'Important')
-        : priority === 'high'
-          ? (zh ? '高优先级' : 'High priority')
-          : (zh ? '低优先级' : 'Low priority')
-    });
-  }
+  const nlp = globalThis.__LANDSCAPE_NLP__;
+  if (nlp?.parseTemporal) {
+    const temp = nlp.parseTemporal(rest, { baseDay, now: deps.now, zh, disambigChoice: deps.disambigChoice });
+    rest = temp.rest;
+    dueDate = temp.dueDate;
+    duePhrase = temp.duePhrase;
+    timeStr = temp.timeStr;
+    timePhrase = temp.timePhrase;
+    estMinutes = temp.estMinutes;
+    priority = temp.priority;
+    hwPriority = temp.hwPriority;
+    ambiguity = temp.ambiguity || null;
 
-  // 3. Duration (handles space-less Chinese and ASCII durations)
-  let durNum = 0;
-  let durIsHour = false;
-  rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(小时|分钟|分)(?=\s|$|[^\x00-\x7f])/, (full, pre, n, unit) => {
-    if (!durNum) {
-      durNum = parseFloat(n);
-      durIsHour = unit === '小时';
-      return `${pre} `;
+    if (priority) {
+      badges.push({
+        kind: 'priority',
+        value: hwPriority === 'i' ? 'important' : priority,
+        label: hwPriority === 'i'
+          ? (zh ? '重要' : 'Important')
+          : priority === 'high'
+            ? (zh ? '高优先级' : 'High priority')
+            : (zh ? '低优先级' : 'Low priority')
+      });
     }
-    return full;
-  });
-  if (!durNum) {
-    rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?=\s|$|[^\x00-\x7f])/i, (full, pre, n, unit) => {
-      if (!durNum) {
-        durNum = parseFloat(n);
-        durIsHour = /^h/i.test(unit);
-        return `${pre} `;
-      }
-      return full;
-    });
-  }
-  if (!isNaN(durNum) && durNum > 0) {
-    estMinutes = Math.max(5, Math.min(480, Math.round(durNum * (durIsHour ? 60 : 1))));
-    badges.push({
-      kind: 'estMinutes',
-      value: estMinutes,
-      label: estMinutes >= 60 && estMinutes % 60 === 0
-        ? `${estMinutes / 60}${zh ? ' 小时' : 'h'}`
-        : `${estMinutes}${zh ? ' 分钟' : 'm'}`
-    });
-  }
-
-  // 4. Due date
-  const baseDay = u.today();
-  const isoMatch = strip(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/);
-  if (isoMatch && (!u.isValidDateKey || u.isValidDateKey(isoMatch[1]))) {
-    dueDate = isoMatch[1];
-  }
-  if (!dueDate) {
-    const plusMatch = strip(/(?:^|\s)\+(\d{1,3})d?(?=\s|$)/i);
-    if (plusMatch) dueDate = u.addDays(baseDay, Math.min(365, parseInt(plusMatch[1], 10)));
-  }
-  if (!dueDate) {
-    const zhRel = strip(/(今天|今日|今晚|明天|明日|后天|下周一|周末)/);
-    if (zhRel) {
-      const k = zhRel[1];
-      const curDow = u.mondayIndex ? u.mondayIndex(baseDay) : 0;
-      const off = (k === '今天' || k === '今日' || k === '今晚') ? 0
-        : k === '后天' ? 2
-        : k === '下周一' ? ((0 - curDow + 7) % 7 || 7)
-        : k === '周末' ? ((5 - curDow + 7) % 7 || 7)
-        : 1;
-      dueDate = u.addDays(baseDay, off);
+    if (estMinutes > 0) {
+      badges.push({
+        kind: 'estMinutes',
+        value: estMinutes,
+        label: estMinutes >= 60 && estMinutes % 60 === 0
+          ? `${estMinutes / 60}${zh ? ' 小时' : 'h'}`
+          : `${estMinutes}${zh ? ' 分钟' : 'm'}`
+      });
     }
-  }
-  if (!dueDate) {
-    const relMatch = strip(/(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow)(?=\s|$)/i);
-    if (relMatch) {
-      const k = relMatch[1].toLowerCase();
-      dueDate = u.addDays(baseDay, (k === 'today' || k === 'tod' || k === 'tonight') ? 0 : 1);
+    if (dueDate) {
+      const dDiff = u.diffDays(baseDay, dueDate);
+      const sameYear = dueDate.slice(0, 4) === baseDay.slice(0, 4);
+      const shortFmt = !sameYear && u.formatDate
+        ? u.formatDate(dueDate, zh ? 'zh' : 'en', { day: 'numeric', month: 'short', year: 'numeric' })
+        : (u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate);
+      const dueLabel = dDiff === 0 ? (zh ? '今天' : 'Today')
+        : dDiff === 1 ? (zh ? '明天' : 'Tomorrow')
+        : (zh && dDiff === 2) ? '后天'
+        : shortFmt;
+      badges.push({ kind: 'dueDate', value: dueDate, label: dueLabel });
     }
-  }
-  if (!dueDate) {
-    const wkndMatch = strip(/(?:^|\s)(wknd|weekend)(?=\s|$)/i);
-    if (wkndMatch) {
-      const curDow = u.mondayIndex(baseDay);
-      dueDate = u.addDays(baseDay, (5 - curDow + 7) % 7 || 7);
+    if (timeStr) {
+      badges.push({ kind: 'time', value: timeStr, label: timeStr });
     }
-  }
-  if (!dueDate) {
-    const wdMatch = strip(/(?:^|\s)(?:(next)\s+)?(mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)(?=\s|$)/i);
-    if (wdMatch) {
-      const wdMap = { mon: 0, monday: 0, tue: 1, tues: 1, tuesday: 1, wed: 2, wednesday: 2, thu: 3, thur: 3, thurs: 3, thursday: 3, fri: 4, friday: 4, sat: 5, saturday: 5, sun: 6, sunday: 6 };
-      const targetDow = wdMap[wdMatch[2].toLowerCase()];
-      const curDow = u.mondayIndex(baseDay);
-      let delta = (targetDow - curDow + 7) % 7;
-      if (delta === 0 || wdMatch[1]) delta += 7;
-      dueDate = u.addDays(baseDay, delta);
+  } else {
+    // Minimal safety fallback if dist/nlp.js has not registered yet
+    const pm = strip(/(?:^|\s)(!!|!high|!urgent|!low|!)(?=\s|$)/i);
+    if (pm) {
+      const k = pm[1].toLowerCase();
+      const rp = k === '!low' ? 'low' : (k === '!' ? 'i' : 'high');
+      priority = normalizePriority(rp, 'todo');
+      hwPriority = normalizePriority(rp, 'homework');
     }
-  }
-  if (dueDate) {
-    const dDiff = u.diffDays(baseDay, dueDate);
-    const shortFmt = u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
-    const dueLabel = dDiff === 0 ? (zh ? '今天' : 'Today')
-      : dDiff === 1 ? (zh ? '明天' : 'Tomorrow')
-      : dDiff === 2 ? (zh ? '后天' : shortFmt)
-      : shortFmt;
-    badges.push({ kind: 'dueDate', value: dueDate, label: dueLabel });
+    const dm = strip(/(?:^|\s)(\d+)\s*(h|hr|m|min|小时|分钟)(?=\s|$)/i);
+    if (dm) estMinutes = Math.max(5, Math.min(480, Math.round(parseFloat(dm[1]) * (/^(?:h|小时)/i.test(dm[2]) ? 60 : 1))));
+    const tm = strip(/(?:^|\s)(\d{4}-\d{2}-\d{2}|today|tmw|今天|明天)(?=\s|$)/i);
+    if (tm) {
+      const v = tm[1].toLowerCase();
+      dueDate = /^\d{4}-/.test(v) ? v : u.addDays(baseDay, (v === 'tmw' || v === '明天') ? 1 : 0);
+    }
   }
 
   // 5. Subject guess
   const subjects = store?.activeSubjects ? store.activeSubjects() : [];
-  subjectId = guessSubjectId(raw, subjects);
-  if (!subjectId && subjects.length) {
-    const lowerRest = ` ${rest.toLowerCase()} `;
-    for (const terms of Object.values(SUBJECT_ALIASES)) {
-      const matched = terms.some((term) => (/[\u4e00-\u9fff]/.test(term)
-        ? lowerRest.includes(term)
-        : new RegExp(`[^a-z0-9]${term}[^a-z0-9]`).test(lowerRest)));
-      if (!matched) continue;
-      const cand = subjects.filter((s) => {
-        const hay = `${s.name || ''} ${s.nameZh || ''} ${s.code || ''}`.toLowerCase();
-        return terms.some((t) => hay.includes(t));
-      });
-      if (cand.length === 1) {
-        subjectId = cand[0].id;
-        break;
-      }
-    }
-  }
+  subjectId = nlp?.resolveSubject ? nlp.resolveSubject(raw, rest, store) : guessSubjectId(raw, subjects);
   if (subjectId && store?.subjectById) {
     const subObj = store.subjectById(subjectId);
     if (subObj) {
@@ -251,10 +182,14 @@ export function parseQuickLine(rawText, deps = {}) {
     title: cleaned || raw,
     subjectId,
     dueDate,
+    duePhrase,
+    timeStr,
+    timePhrase,
     estMinutes,
     category,
     priority,
     hwPriority,
+    ambiguity,
     badges
   };
 }

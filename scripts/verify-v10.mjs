@@ -299,6 +299,7 @@ globalThis.U = U;
 globalThis.CALC = CALC;
 globalThis.SCICALC = SC;
 globalThis.SHSIDGPA = GPA;
+await import('../src/nlp-entry.js');
 globalThis.location = { origin: 'http://127.0.0.1:4199', pathname: '/', href: 'http://127.0.0.1:4199/' };
 globalThis.SYNC = {
   state: () => ({ status: 'idle', code: '', deviceCount: 0 }),
@@ -686,9 +687,11 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.255-landscape';
+  const BUILD = '2026-12-12.256-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
+  const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
+  assert.equal(/https?:\/\/|\bfetch\s*\(/i.test(nlpStr), false, 'dist/nlp.js must be 100% offline with zero external URLs or fetch()');
 
   // Pixel Christmas Isolation Gate: zero Nerd/Mio or Liquid Glass files
   assert.equal(fs.existsSync(path.join(ROOT, 'src/core/mio-audio.js')), false, 'Xmas must not contain mio-audio.js');
@@ -699,7 +702,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   assert.ok(fs.existsSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css')), 'Xmas must include 06-pixel-xmas.css');
 
   // Source Map v3 validation
-  for (const mapRel of ['app/dist/core.js.map', 'app/dist/study.js.map']) {
+  for (const mapRel of ['app/dist/nlp.js.map', 'app/dist/core.js.map', 'app/dist/study.js.map']) {
     const mapJson = JSON.parse(fs.readFileSync(path.join(ROOT, mapRel), 'utf8'));
     assert.equal(mapJson.version, 3, `${mapRel} must be Source Map v3`);
     assert.ok(Array.isArray(mapJson.sources) && mapJson.sources.length > 0, `${mapRel} missing sources`);
@@ -1799,6 +1802,167 @@ test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus l
   resetKairiosEggState();
   const aboutFresh = renderKairiosAboutCard();
   assert.equal(aboutFresh.querySelector('[data-testid="kairios-big-k"]').hidden, false);
+});
+
+// 22. Gate L: Offline Bilingual Temporal DB, Free-Order Parser, Disambiguation & Micro-NLU v1 AI
+test('Gate L: Offline Micro-NLU AI, relative EN+ZH dates, free clause order, duration disambiguation & Step 2 flow', () => {
+  Store.wipe();
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const chem = Store.addSubject({ name: 'Chemistry', code: 'Chem', color: '#10b981' }).subject;
+  const bio = Store.addSubject({ name: 'Biology', code: 'Bio', color: '#22c55e' }).subject;
+
+  const fixedNow = new Date(2026, 11, 12, 10, 0, 0); // Sat Dec 12 2026 10:00:00
+  const baseDay = '2026-12-12';
+  const mockU = { ...U, today: () => baseDay };
+  const nlp = globalThis.__LANDSCAPE_NLP__;
+  assert.ok(nlp && nlp.parseTemporal && nlp.analyzeOmnibar, 'Offline __LANDSCAPE_NLP__ engine missing');
+
+  // 1) Relative EN + ZH temporal & duration DB coverage
+  const tempCases = [
+    ['Phy lab two days later', { dueDate: '2026-12-14' }],
+    ['Review notes in 3 days', { dueDate: '2026-12-15' }],
+    ['Essay due day after tomorrow', { dueDate: '2026-12-14' }],
+    ['CS project next week', { dueDate: '2026-12-14' }],
+    ['Two weeks later physics midterm', { dueDate: '2026-12-26' }],
+    ['Prep presentation in a fortnight', { dueDate: '2026-12-26' }],
+    ['Renew pass next month', { dueDate: '2027-01-01' }],
+    ['Plan summer internship next year', { dueDate: '2027-01-01' }],
+    ['Portfolio review one year later', { dueDate: '2027-12-12' }],
+    ['Budget check end of month', { dueDate: '2026-12-31' }],
+    ['Archive notes end of year', { dueDate: '2026-12-31' }],
+    ['Math contest March 15th', { dueDate: '2027-03-15' }],
+    ['Winter camp Dec 25, 2027', { dueDate: '2027-12-25' }],
+    ['Advisor sync at 3:30pm', { timeStr: '15:30' }],
+    ['Wake bell half past 7', { timeStr: '07:30' }],
+    ['Bio reading half an hour today', { dueDate: '2026-12-12', estMinutes: 30 }],
+    ['Calc drill an hour and a half tomorrow', { dueDate: '2026-12-13', estMinutes: 90 }],
+    ['两天后交生物报告', { dueDate: '2026-12-14' }],
+    ['三天之后英语测验', { dueDate: '2026-12-15' }],
+    ['大后天体育测试', { dueDate: '2026-12-15' }],
+    ['下周三化学实验', { dueDate: '2026-12-16' }],
+    ['下个月续费', { dueDate: '2027-01-01' }],
+    ['月底提交总结', { dueDate: '2026-12-31' }],
+    ['明年申请实习', { dueDate: '2027-01-01' }],
+    ['后年毕业规划', { dueDate: '2028-01-01' }],
+    ['明年3月15日交材料', { dueDate: '2027-03-15' }],
+    ['下午3点半开会', { timeStr: '15:30' }],
+    ['明天阅读半小时', { dueDate: '2026-12-13', estMinutes: 30 }],
+    ['周末一个半小时模拟考试', { dueDate: '2026-12-19', estMinutes: 90 }]
+  ];
+  for (const [text, expect] of tempCases) {
+    const res = nlp.parseTemporal(text, { baseDay, now: fixedNow });
+    if (expect.dueDate) assert.equal(res.dueDate, expect.dueDate, `Date mismatch for "${text}": got ${res.dueDate}`);
+    if (expect.timeStr) assert.equal(res.timeStr, expect.timeStr, `Time mismatch for "${text}": got ${res.timeStr}`);
+    if (expect.estMinutes !== undefined) assert.equal(res.estMinutes, expect.estMinutes, `Duration mismatch for "${text}": got ${res.estMinutes}`);
+  }
+
+  // 2) Arbitrary clause order invariance
+  const ordA = parseQuickLine('45m two days later Phy lab', { store: Store, u: mockU, now: fixedNow, zh: false });
+  const ordB = parseQuickLine('two days later Phy lab 45m', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(ordA.dueDate, '2026-12-14');
+  assert.equal(ordA.estMinutes, 45);
+  assert.equal(ordA.subjectId, phy.id);
+  assert.equal(ordA.ambiguity, null);
+  assert.equal(ordB.dueDate, ordA.dueDate);
+  assert.equal(ordB.estMinutes, ordA.estMinutes);
+  assert.equal(ordB.subjectId, ordA.subjectId);
+
+  const zhOrdA = parseQuickLine('明天 40分钟 物理练习3', { store: Store, u: mockU, now: fixedNow, zh: true });
+  const zhOrdB = parseQuickLine('物理练习3 40分钟 明天', { store: Store, u: mockU, now: fixedNow, zh: true });
+  assert.equal(zhOrdA.dueDate, '2026-12-13');
+  assert.equal(zhOrdA.estMinutes, 40);
+  assert.equal(zhOrdA.subjectId, phy.id);
+  assert.equal(zhOrdB.dueDate, zhOrdA.dueDate);
+  assert.equal(zhOrdB.estMinutes, zhOrdA.estMinutes);
+
+  // 3) Logical Duration vs Time-Offset deduction + Disambiguation
+  const cLaterEn = classifyOmnibarInput('50 min later check oven', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(cLaterEn.timeStr, '10:50');
+  assert.equal(cLaterEn.estMinutes, 0);
+  assert.equal(cLaterEn.target, 'alarm');
+  assert.equal(cLaterEn.ambiguity, null);
+
+  const cIn50 = classifyOmnibarInput('in 50 mins call advisor', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(cIn50.timeStr, '10:50');
+  assert.equal(cIn50.estMinutes, 0);
+  assert.equal(cIn50.ambiguity, null);
+
+  const cLaterZh = classifyOmnibarInput('50分钟后收衣服', { store: Store, u: mockU, now: fixedNow, zh: true });
+  assert.equal(cLaterZh.timeStr, '10:50');
+  assert.equal(cLaterZh.estMinutes, 0);
+  assert.equal(cLaterZh.target, 'alarm');
+  assert.equal(cLaterZh.ambiguity, null);
+
+  const cExplicitDur = classifyOmnibarInput('Phy hw for 50min', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(cExplicitDur.estMinutes, 50);
+  assert.equal(cExplicitDur.ambiguity, null, 'Explicit "for 50min" must deduce duration cleanly without ambiguity');
+
+  const cAmbig = classifyOmnibarInput('Phy hw 50min', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.ok(cAmbig.ambiguity && cAmbig.ambiguity.kind === 'duration_or_later', 'Bare "50min" with no date/cue must flag ambiguity');
+  assert.equal(cAmbig.ambiguity.resolvedLaterTime, '10:50');
+  assert.equal(cAmbig.estMinutes, 50);
+
+  // 4) Offline AI neural intent + tag categorization on natural unseen utterances
+  const aiHw = classifyOmnibarInput('Finish physics pendulum lab report two days later 45m', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(aiHw.target, 'homework');
+  assert.ok(aiHw.tags.includes('lab'), `Expected AI tag #lab, got ${aiHw.tags}`);
+
+  const aiTodo = classifyOmnibarInput('Plan summer internship next year', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(aiTodo.target, 'todo');
+  assert.equal(aiTodo.dueDate, '2027-01-01');
+  assert.ok(aiTodo.badges.some((b) => b.includes('2027')), `Next year badge must display 2027: ${aiTodo.badges}`);
+
+  const aiNote = classifyOmnibarInput('Remember Snell law relates sin theta1 and sin theta2', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(aiNote.target, 'note');
+  assert.ok(aiNote.tags.includes('formula') || aiNote.tags.includes('idea'));
+
+  const aiEvt = classifyOmnibarInput('Robotics club showcase next Friday at 4pm', { store: Store, u: mockU, now: fixedNow, zh: false });
+  assert.equal(aiEvt.target, 'event');
+  assert.equal(aiEvt.timeStr, '16:00');
+
+  const aiZh = classifyOmnibarInput('下周五下午3点半化学测验复习 1.5小时 很急', { store: Store, u: mockU, now: fixedNow, zh: true });
+  assert.equal(aiZh.target, 'homework');
+  assert.equal(aiZh.subjectId, chem.id);
+  assert.equal(aiZh.timeStr, '15:30');
+  assert.equal(aiZh.estMinutes, 90);
+  assert.equal(aiZh.priority, 'ui');
+  assert.ok(aiZh.tags.includes('quiz') || aiZh.tags.includes('review'));
+
+  // 5) Home Launchpad Step 2 & Disambiguation DOM interactions
+  const homeEl = renderHomeView({});
+  const inp = homeEl.querySelector('[data-testid="omnibar-input"]');
+  const nextBtn = homeEl.querySelector('[data-testid="omnibar-next-step-btn"]');
+  const disambigEl = homeEl.querySelector('[data-testid="omni-disambig"]');
+  const s2Panel = homeEl.querySelector('[data-testid="omni-step2-panel"]');
+  assert.ok(inp && nextBtn && disambigEl && s2Panel, 'Home Omnibar missing Next/Disambig/Step2 controls');
+
+  // Test bare "Phy hw 50min" interactive disambiguation
+  inp.value = 'Phy hw 50min';
+  inp.dispatchEvent({ type: 'input', target: inp });
+  assert.equal(disambigEl.hidden, false, 'Ambiguous bare duration must show disambiguation prompt');
+  const laterBtn = homeEl.querySelector('[data-testid="omni-disambig-later"]');
+  laterBtn.click();
+  assert.ok(homeEl.querySelector('[data-testid="omni-cat-time"]'), 'Choosing Later must display time tag');
+  homeEl.querySelector('[data-testid="omni-disambig-duration"]').click();
+  assert.ok(homeEl.querySelector('[data-testid="omni-cat-duration"]'), 'Choosing Duration must display duration tag');
+
+  // Test two-step flow on "Bio reading two days later 45m"
+  inp.value = 'Bio reading two days later 45m';
+  inp.dispatchEvent({ type: 'input', target: inp });
+  assert.equal(disambigEl.hidden, true, 'Input with explicit due date must not show bare-duration ambiguity');
+  assert.ok(homeEl.querySelector('[data-testid="omni-ai-badge"]'), 'Live AI badge missing in preview');
+  nextBtn.click();
+  assert.equal(s2Panel.hidden, false, 'Clicking Next must reveal Step 2 review panel');
+  const s2Est = homeEl.querySelector('[data-testid="omni-s2-est"]');
+  assert.equal(s2Est?.value, '45', 'Step 2 estimate must pre-fill from parsed duration');
+  const s2Subj = homeEl.querySelector('[data-testid="omni-s2-subject"]');
+  assert.equal(s2Subj?.value, bio.id, 'Step 2 subject must pre-fill Biology');
+
+  const beforeHwCount = Store.all('homework').length;
+  homeEl.querySelector('[data-testid="omni-s2-save"]').click();
+  assert.equal(Store.all('homework').length, beforeHwCount + 1, 'Step 2 Save must commit item to Store');
+  const afterBar = homeEl.querySelector('[data-testid="omni-after-commit"]');
+  assert.equal(afterBar?.hidden, false, 'Post-commit next-step bar must appear after Save');
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

@@ -917,4 +917,7 @@
   .kairios-k-btn[hidden] { display: none; }
   .kairios-k-svg { width: min(260px, 78vw); height: auto; display: block; image-rendering: pixelated; }
   .kairios-shard { position: fixed; left: 0; top: 0; width: 6px; height: 6px; pointer-events: none; z-index: 9999; will-change: transform, opacity; }
+  .omni-step2 { border-top: 2px solid var(--px-edge); padding-top: 10px; }
+  .omni-step2[hidden] { display: none; }
+  .omni-tag { display: inline-flex; align-items: center; gap: 4px; }
 }

@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.255-landscape';
+const APP_BUILD = '2026-12-12.256-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -4324,6 +4324,17 @@ omni_todo: 'Task',
 omni_note: 'Note',
 omni_alarm: 'Alarm',
 omni_event: 'Event',
+omni_next_step: 'Next ->',
+omni_back: '<- Edit text',
+omni_review_title: 'Step 2 · Review & Next Action',
+omni_ai_local: 'Local AI',
+omni_save_focus: 'Save & Focus',
+omni_save_open: 'Save & Open',
+omni_step_hint: 'Enter saves now · Shift+Enter or Next reviews tags',
+omni_tags_label: 'Tags',
+omni_disambig_q: 'Do you mean "{phrase}" as duration for your {item}, or {mins}m later ({time})?',
+omni_disambig_dur: '{mins}m duration',
+omni_disambig_later: 'Later ({time})',
 valley_almanac: 'Valley Almanac',
 valley_enable_btn: 'Enable Study Valley',
 valley_disabled_msg: 'Study Valley is currently hidden. Enable it anytime to see companions and homestead vitality.',
@@ -4617,6 +4628,17 @@ omni_todo: '待办',
 omni_note: '笔记',
 omni_alarm: '闹钟',
 omni_event: '日程',
+omni_next_step: '下一步 ->',
+omni_back: '<- 返回修改',
+omni_review_title: '第二步 · 确认标签与后续动作',
+omni_ai_local: '本地AI',
+omni_save_focus: '保存并专注',
+omni_save_open: '保存并打开',
+omni_step_hint: 'Enter 直接写入 · Shift+Enter 或“下一步”核对标签',
+omni_tags_label: '智能标签',
+omni_disambig_q: '你说的“{phrase}”是指这个{item}的预计耗时，还是 {mins} 分钟后 ({time})？',
+omni_disambig_dur: '预计耗时 {mins}m',
+omni_disambig_later: '{mins} 分钟后 ({time})',
 valley_almanac: '山谷年鉴',
 valley_enable_btn: '开启学习谷',
 valley_disabled_msg: '学习谷目前已隐藏，随时点击即可重新开启村庄与伙伴陪伴。',
@@ -6299,20 +6321,6 @@ return new RegExp(`[^a-z0-9]${esc}[^a-z0-9]`).test(t);
 }));
 return hits.length === 1 ? hits[0].id : '';
 }
-const SUBJECT_ALIASES = {
-phy: ['phy', 'phys', 'physics', '物理'],
-chem: ['chem', 'chemistry', '化学'],
-bio: ['bio', 'biology', '生物'],
-math: ['math', 'maths', 'calc', 'calculus', 'alg', 'algebra', 'geom', 'geometry', '数学'],
-eng: ['eng', 'english', 'lit', 'ela', '英语', '英文'],
-hist: ['hist', 'history', 'apush', '历史'],
-geo: ['geo', 'geog', 'geography', '地理'],
-econ: ['econ', 'economics', '经济'],
-cs: ['cs', 'comp', 'compsci', 'coding', '信息', '计算机'],
-chi: ['chi', 'chinese', 'cn', '语文', '中文'],
-art: ['art', 'studio', '美术', '艺术'],
-mus: ['mus', 'music', '音乐']
-};
 function parseQuickLine(rawText, deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
@@ -6322,10 +6330,15 @@ let rest = raw;
 const badges = [];
 let subjectId = '';
 let dueDate = '';
+let duePhrase = '';
+let timeStr = '';
+let timePhrase = '';
 let estMinutes = 0;
 let priority = '';
 let hwPriority = '';
 let category = '';
+let ambiguity = null;
+const baseDay = u.today();
 const strip = (re) => {
 let matched = null;
 rest = rest.replace(re, (...args) => {
@@ -6344,44 +6357,30 @@ if (catMatch) {
 category = catMap[catMatch[1].toLowerCase()] || 'homework';
 badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
 }
-const prioMatch = strip(/(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$)/i);
-if (prioMatch) {
-const rawTok = prioMatch[1].toLowerCase();
-const rawP = rawTok === '!low' ? 'low' : (rawTok === '!' ? 'i' : 'high');
-priority = normalizePriority(rawP, 'todo');
-hwPriority = normalizePriority(rawP, 'homework');
+const nlp = globalThis.__LANDSCAPE_NLP__;
+if (nlp?.parseTemporal) {
+const temp = nlp.parseTemporal(rest, { baseDay, now: deps.now, zh, disambigChoice: deps.disambigChoice });
+rest = temp.rest;
+dueDate = temp.dueDate;
+duePhrase = temp.duePhrase;
+timeStr = temp.timeStr;
+timePhrase = temp.timePhrase;
+estMinutes = temp.estMinutes;
+priority = temp.priority;
+hwPriority = temp.hwPriority;
+ambiguity = temp.ambiguity || null;
+if (priority) {
 badges.push({
 kind: 'priority',
-value: rawTok === '!' ? 'important' : priority,
-label: rawTok === '!'
+value: hwPriority === 'i' ? 'important' : priority,
+label: hwPriority === 'i'
 ? (zh ? '重要' : 'Important')
 : priority === 'high'
 ? (zh ? '高优先级' : 'High priority')
 : (zh ? '低优先级' : 'Low priority')
 });
 }
-let durNum = 0;
-let durIsHour = false;
-rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(小时|分钟|分)(?=\s|$|[^\x00-\x7f])/, (full, pre, n, unit) => {
-if (!durNum) {
-durNum = parseFloat(n);
-durIsHour = unit === '小时';
-return `${pre} `;
-}
-return full;
-});
-if (!durNum) {
-rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?=\s|$|[^\x00-\x7f])/i, (full, pre, n, unit) => {
-if (!durNum) {
-durNum = parseFloat(n);
-durIsHour = /^h/i.test(unit);
-return `${pre} `;
-}
-return full;
-});
-}
-if (!isNaN(durNum) && durNum > 0) {
-estMinutes = Math.max(5, Math.min(480, Math.round(durNum * (durIsHour ? 60 : 1))));
+if (estMinutes > 0) {
 badges.push({
 kind: 'estMinutes',
 value: estMinutes,
@@ -6390,81 +6389,39 @@ label: estMinutes >= 60 && estMinutes % 60 === 0
 : `${estMinutes}${zh ? ' 分钟' : 'm'}`
 });
 }
-const baseDay = u.today();
-const isoMatch = strip(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/);
-if (isoMatch && (!u.isValidDateKey || u.isValidDateKey(isoMatch[1]))) {
-dueDate = isoMatch[1];
-}
-if (!dueDate) {
-const plusMatch = strip(/(?:^|\s)\+(\d{1,3})d?(?=\s|$)/i);
-if (plusMatch) dueDate = u.addDays(baseDay, Math.min(365, parseInt(plusMatch[1], 10)));
-}
-if (!dueDate) {
-const zhRel = strip(/(今天|今日|今晚|明天|明日|后天|下周一|周末)/);
-if (zhRel) {
-const k = zhRel[1];
-const curDow = u.mondayIndex ? u.mondayIndex(baseDay) : 0;
-const off = (k === '今天' || k === '今日' || k === '今晚') ? 0
-: k === '后天' ? 2
-: k === '下周一' ? ((0 - curDow + 7) % 7 || 7)
-: k === '周末' ? ((5 - curDow + 7) % 7 || 7)
-: 1;
-dueDate = u.addDays(baseDay, off);
-}
-}
-if (!dueDate) {
-const relMatch = strip(/(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow)(?=\s|$)/i);
-if (relMatch) {
-const k = relMatch[1].toLowerCase();
-dueDate = u.addDays(baseDay, (k === 'today' || k === 'tod' || k === 'tonight') ? 0 : 1);
-}
-}
-if (!dueDate) {
-const wkndMatch = strip(/(?:^|\s)(wknd|weekend)(?=\s|$)/i);
-if (wkndMatch) {
-const curDow = u.mondayIndex(baseDay);
-dueDate = u.addDays(baseDay, (5 - curDow + 7) % 7 || 7);
-}
-}
-if (!dueDate) {
-const wdMatch = strip(/(?:^|\s)(?:(next)\s+)?(mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)(?=\s|$)/i);
-if (wdMatch) {
-const wdMap = { mon: 0, monday: 0, tue: 1, tues: 1, tuesday: 1, wed: 2, wednesday: 2, thu: 3, thur: 3, thurs: 3, thursday: 3, fri: 4, friday: 4, sat: 5, saturday: 5, sun: 6, sunday: 6 };
-const targetDow = wdMap[wdMatch[2].toLowerCase()];
-const curDow = u.mondayIndex(baseDay);
-let delta = (targetDow - curDow + 7) % 7;
-if (delta === 0 || wdMatch[1]) delta += 7;
-dueDate = u.addDays(baseDay, delta);
-}
-}
 if (dueDate) {
 const dDiff = u.diffDays(baseDay, dueDate);
-const shortFmt = u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
+const sameYear = dueDate.slice(0, 4) === baseDay.slice(0, 4);
+const shortFmt = !sameYear && u.formatDate
+? u.formatDate(dueDate, zh ? 'zh' : 'en', { day: 'numeric', month: 'short', year: 'numeric' })
+: (u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate);
 const dueLabel = dDiff === 0 ? (zh ? '今天' : 'Today')
 : dDiff === 1 ? (zh ? '明天' : 'Tomorrow')
-: dDiff === 2 ? (zh ? '后天' : shortFmt)
+: (zh && dDiff === 2) ? '后天'
 : shortFmt;
 badges.push({ kind: 'dueDate', value: dueDate, label: dueLabel });
 }
+if (timeStr) {
+badges.push({ kind: 'time', value: timeStr, label: timeStr });
+}
+} else {
+const pm = strip(/(?:^|\s)(!!|!high|!urgent|!low|!)(?=\s|$)/i);
+if (pm) {
+const k = pm[1].toLowerCase();
+const rp = k === '!low' ? 'low' : (k === '!' ? 'i' : 'high');
+priority = normalizePriority(rp, 'todo');
+hwPriority = normalizePriority(rp, 'homework');
+}
+const dm = strip(/(?:^|\s)(\d+)\s*(h|hr|m|min|小时|分钟)(?=\s|$)/i);
+if (dm) estMinutes = Math.max(5, Math.min(480, Math.round(parseFloat(dm[1]) * (/^(?:h|小时)/i.test(dm[2]) ? 60 : 1))));
+const tm = strip(/(?:^|\s)(\d{4}-\d{2}-\d{2}|today|tmw|今天|明天)(?=\s|$)/i);
+if (tm) {
+const v = tm[1].toLowerCase();
+dueDate = /^\d{4}-/.test(v) ? v : u.addDays(baseDay, (v === 'tmw' || v === '明天') ? 1 : 0);
+}
+}
 const subjects = store?.activeSubjects ? store.activeSubjects() : [];
-subjectId = guessSubjectId(raw, subjects);
-if (!subjectId && subjects.length) {
-const lowerRest = ` ${rest.toLowerCase()} `;
-for (const terms of Object.values(SUBJECT_ALIASES)) {
-const matched = terms.some((term) => (/[\u4e00-\u9fff]/.test(term)
-? lowerRest.includes(term)
-: new RegExp(`[^a-z0-9]${term}[^a-z0-9]`).test(lowerRest)));
-if (!matched) continue;
-const cand = subjects.filter((s) => {
-const hay = `${s.name || ''} ${s.nameZh || ''} ${s.code || ''}`.toLowerCase();
-return terms.some((t) => hay.includes(t));
-});
-if (cand.length === 1) {
-subjectId = cand[0].id;
-break;
-}
-}
-}
+subjectId = nlp?.resolveSubject ? nlp.resolveSubject(raw, rest, store) : guessSubjectId(raw, subjects);
 if (subjectId && store?.subjectById) {
 const subObj = store.subjectById(subjectId);
 if (subObj) {
@@ -6478,10 +6435,14 @@ raw,
 title: cleaned || raw,
 subjectId,
 dueDate,
+duePhrase,
+timeStr,
+timePhrase,
 estMinutes,
 category,
 priority,
 hwPriority,
+ambiguity,
 badges
 };
 }
@@ -10632,99 +10593,51 @@ function classifyOmnibarInput(rawText, deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
 const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
+const nlp = globalThis.__LANDSCAPE_NLP__;
+if (nlp?.analyzeOmnibar) {
+return nlp.analyzeOmnibar(rawText, {
+store,
+u,
+zh,
+now: deps.now,
+disambigChoice: deps.disambigChoice || ''
+});
+}
 const text = String(rawText || '').trim();
 if (!text) {
-return {
-target: 'homework',
-explicit: false,
-cleanTitle: '',
-body: '',
-subjectId: '',
-subjectName: '',
-dueDate: '',
-estMinutes: 0,
-priority: 'normal',
-category: 'homework',
-tags: [],
-timeStr: '',
-badges: []
-};
+return { target: 'homework', explicit: false, cleanTitle: '', body: '', subjectId: '', subjectName: '', dueDate: '', duePhrase: '', estMinutes: 0, priority: 'normal', category: 'homework', tags: [], aiTags: [], timeStr: '', timePhrase: '', confidence: 1, aiSource: 'empty', modelName: 'Noema', ambiguity: null, categorizedTags: [], badges: [] };
 }
 let explicit = false;
 let target = '';
 let work = text;
-const prefixMap = [
-[/^(?:note|formula)\s*:\s*/i, 'note'],
-[/^(?:笔记|公式)\s*[:：]\s*/, 'note'],
+const pfx = [
+[/^(?:note|formula|笔记|公式)\s*[:：]\s*/i, 'note'],
 [/^#{1,3}\s+/, 'note'],
-[/^(?:alarm|bell|remind)\s*[:：]?\s+/i, 'alarm'],
-[/^(?:闹钟|提醒)\s*[:：]?\s*/, 'alarm'],
-[/^(?:event)\s*[:：]\s*/i, 'event'],
-[/^(?:日程)\s*[:：]\s*/, 'event'],
-[/^(?:hw|homework)\s*[:：]\s*/i, 'homework'],
-[/^(?:作业)\s*[:：]\s*/, 'homework'],
-[/^(?:todo|task)\s*[:：]\s*/i, 'todo'],
-[/^(?:待办)\s*[:：]\s*/, 'todo']
+[/^(?:alarm|bell|remind|闹钟|提醒)\s*[:：]?\s+/i, 'alarm'],
+[/^(?:event|日程)\s*[:：]\s*/i, 'event'],
+[/^(?:hw|homework|作业)\s*[:：]\s*/i, 'homework'],
+[/^(?:todo|task|待办)\s*[:：]\s*/i, 'todo']
 ];
-for (const [re, tgt] of prefixMap) {
+for (const [re, tgt] of pfx) {
 const m = work.match(re);
-if (m) {
-explicit = true;
-target = tgt;
-if (!/^#{1,3}\s+/.test(m[0])) work = work.slice(m[0].length).trim();
-break;
+if (m) { explicit = true; target = tgt; if (!/^#/.test(m[0])) work = work.slice(m[0].length).trim(); break; }
 }
-}
-const { timeStr, rest: textNoTime } = extractTimeToken(work);
-const parsed = parseQuickLine(work, { store, u });
+const { timeStr, rest: noTime } = extractTimeToken(work);
+const parsed = parseQuickLine(work, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
 const parsedTags = Array.from(work.matchAll(/#([a-zA-Z0-9_\u4e00-\u9fff-]+)/g)).map((m) => m[1].toLowerCase());
 if (!target) {
-const hasExam = parsed.category === 'exam' || /\b(icta|quiz|exam|test)\b|测验|考试/i.test(work);
-const hasStudyCues = Boolean(
-hasExam ||
-parsed.dueDate ||
-parsed.estMinutes ||
-Boolean(parsed.priority && parsed.priority !== 'normal') ||
-parsed.subjectId ||
-parsedTags.length ||
-/\b(ws\d*|worksheet|lab|essay|ch\d+)\b/i.test(work)
-);
-if (timeStr && !hasStudyCues) {
-target = 'alarm';
-} else if (work.includes('\n') || work.length > 48 || /[`*]/.test(work)) {
-if (!hasExam && !parsed.dueDate && !parsed.estMinutes) target = 'note';
+const cues = Boolean(parsed.category === 'exam' || parsed.dueDate || parsed.estMinutes || parsed.subjectId || parsedTags.length || /\b(quiz|exam|ws\d*|lab)\b|测验|考试/i.test(work));
+target = timeStr && !cues ? 'alarm' : ((work.includes('\n') || work.length > 48) && !cues ? 'note' : (cues ? 'homework' : 'todo'));
 }
-if (!target) {
-target = hasStudyCues ? 'homework' : 'todo';
-}
-}
-const cleanTitle = (target === 'alarm' ? (textNoTime.replace(/^[-—:\s]+/, '').trim() || (zh ? '学习提醒' : 'Study Bell')) : (parsed.title || work || text)).trim();
+const cleanTitle = (target === 'alarm' ? (noTime.replace(/^[-—:\s]+/, '').trim() || (zh ? '学习提醒' : 'Study Bell')) : (parsed.title || work || text)).trim();
 const subjectName = parsed.subjectId && store?.subjectName ? store.subjectName(parsed.subjectId) : '';
-const badges = [];
-if (subjectName) badges.push(subjectName);
-if (timeStr) badges.push(timeStr);
-if (parsed.dueDate) badges.push(parsed.dueDate);
-if (parsed.estMinutes) badges.push(`${parsed.estMinutes}m`);
-if (parsed.hwPriority === 'ui' || parsed.priority === 'high') badges.push('!!');
-if (parsed.category === 'exam') badges.push(zh ? '测验/ICTA' : 'EXAM/ICTA');
-for (const tg of parsedTags) {
-if (!badges.includes(`#${tg}`)) badges.push(`#${tg}`);
-}
+const badges = [subjectName, timeStr, parsed.dueDate, parsed.estMinutes ? `${parsed.estMinutes}m` : ''].filter(Boolean);
 return {
-target,
-explicit,
-cleanTitle,
-body: target === 'note' ? work : '',
-parsed,
-subjectId: parsed.subjectId || '',
-subjectName,
-dueDate: parsed.dueDate || '',
-estMinutes: parsed.estMinutes || 0,
-priority: parsed.hwPriority || parsed.priority || 'normal',
-category: parsed.category || 'homework',
-tags: parsedTags,
-timeStr,
-badges
+target, explicit, cleanTitle, body: target === 'note' ? work : '', parsed,
+subjectId: parsed.subjectId || '', subjectName, dueDate: parsed.dueDate || '', duePhrase: parsed.duePhrase || '',
+estMinutes: parsed.estMinutes || 0, priority: parsed.hwPriority || parsed.priority || 'normal', category: parsed.category || 'homework',
+tags: parsedTags, aiTags: [], timeStr, timePhrase: parsed.timePhrase || '',
+confidence: 0.72, aiSource: explicit ? 'explicit' : 'heuristic', modelName: 'Fallback', ambiguity: parsed.ambiguity || null, categorizedTags: [], badges
 };
 }
 function computeOmnibarGhost(rawText, deps = {}) {
@@ -10746,6 +10659,8 @@ const s = `${subFull} — key takeaways`;
 return { full: `${raw}${s}`, suffix: s };
 }
 if (/^#ic$/i.test(raw.trim())) return { full: `${raw}ta tmw`, suffix: 'ta tmw' };
+if (/two days\s*$/i.test(raw)) return { full: `${raw.replace(/\s+$/, '')} later`, suffix: raw.endsWith(' ') ? 'later' : ' later' };
+if (/next y$/i.test(raw)) return { full: `${raw}ear`, suffix: 'ear' };
 const trimmedLeft = raw.replace(/^\s+/, '');
 if (trimmedLeft.length >= 2 && !/\s/.test(trimmedLeft)) {
 const low = trimmedLeft.toLowerCase();
@@ -10759,82 +10674,89 @@ return { full: `${raw}${suffix}`, suffix };
 }
 return { full: raw, suffix: '' };
 }
+function commitStructuredOmnibarEntry(draft, deps = {}) {
+const store = deps.store || getStore();
+const u = deps.u || getU();
+const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
+if (!store) return { ok: false, reason: 'no_store' };
+const target = OMNIBAR_TARGETS.includes(draft?.target) ? draft.target : 'homework';
+const title = String(draft?.title || '').trim();
+const rawBody = String(draft?.body || title || '').trim();
+if (!title && !rawBody) return { ok: false, reason: 'empty' };
+const subjectId = draft?.subjectId || '';
+const dueDate = draft?.dueDate || '';
+const timeStr = draft?.timeStr || '';
+const estMinutes = Math.max(5, Math.min(480, Number(draft?.estMinutes) || Number(store.settings?.()?.defaultEstimate) || 30));
+const priority = draft?.priority || 'normal';
+const category = draft?.category || 'homework';
+const tags = Array.isArray(draft?.tags) ? draft.tags : [];
+const now = Date.now();
+const iso = new Date(now).toISOString();
+const rand = Math.random().toString(36).slice(2, 6);
+const id = `om_${now.toString(36)}_${rand}`;
+let outId = '';
+let outTitle = title;
+let outDue = dueDate;
+let outTime = timeStr;
+let outEst = estMinutes;
+let ok = true;
+if (target === 'alarm') {
+outTitle = title || (zh ? '学习提醒' : 'Study Bell');
+const res = saveCustomAlarm({ time: timeStr || '08:00', label: outTitle, subjectId, days: [], enabled: true }, { store });
+ok = Boolean(res);
+outId = res?.id || '';
+outTime = res?.time || timeStr || '08:00';
+outEst = 0;
+} else if (target === 'note') {
+outTitle = title.split('\n')[0].slice(0, 100) || (zh ? '无题笔记' : 'Untitled Note');
+outId = `fn_${now.toString(36)}_${rand}`;
+store.add('folio_note', { id: outId, title: outTitle, body: rawBody, subjectId: subjectId ? `ps_${subjectId}` : '', tags, starred: false, created: now, updated: now });
+outDue = ''; outTime = ''; outEst = 0;
+} else if (target === 'event') {
+outId = `ev_${id}`;
+outDue = dueDate || u?.today?.() || '';
+store.add('events', { id: outId, title: outTitle || (zh ? '日程' : 'Event'), date: outDue, time: timeStr, repeat: 'none', created: iso });
+outEst = 0;
+} else if (target === 'todo') {
+outId = `td_${id}`;
+const todoPri = (priority === 'ui' || priority === 'i' || priority === 'high') ? 'high' : (priority === 'low' ? 'low' : 'normal');
+store.add('todos', { id: outId, title: outTitle, subjectId, dueDate, estMinutes, priority: todoPri, done: false, created: iso });
+} else {
+outId = `hw_${id}`;
+store.add('homework', { id: outId, title: outTitle, subjectId, dueDate, estMinutes, priority: priority === 'high' ? 'ui' : priority, category, tags, status: 'todo', created: iso });
+}
+return {
+ok, target, id: outId, title: outTitle, subjectId, dueDate: outDue, timeStr: outTime, estMinutes: outEst, tags,
+navigateTo: target === 'note' ? 'notes' : ((target === 'alarm' || target === 'event') ? 'today' : 'tasks')
+};
+}
 function commitOmnibarEntry(rawText, overrideTarget = '', deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
 const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
 if (!store) return { ok: false, reason: 'no_store' };
-const cls = classifyOmnibarInput(rawText, { store, u, zh });
+const cls = classifyOmnibarInput(rawText, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
 if (!cls.cleanTitle && !String(rawText || '').trim()) return { ok: false, reason: 'empty' };
 const target = OMNIBAR_TARGETS.includes(overrideTarget) ? overrideTarget : cls.target;
-const now = Date.now();
-const iso = new Date(now).toISOString();
-const id = `om_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-if (target === 'alarm') {
-const res = saveCustomAlarm({
-time: cls.timeStr || '08:00',
-label: cls.cleanTitle,
-subjectId: cls.subjectId,
-days: [],
-enabled: true
-}, { store });
-return { ok: Boolean(res), target: 'alarm', id: res?.id || '', title: cls.cleanTitle, timeStr: res?.time || '08:00', navigateTo: 'today' };
-}
-if (target === 'note') {
-const titleLine = cls.cleanTitle.split('\n')[0].slice(0, 100) || (zh ? '无题笔记' : 'Untitled Note');
-store.add('folio_note', {
-id: `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-title: titleLine,
-body: cls.body || String(rawText || '').trim(),
-subjectId: cls.subjectId ? `ps_${cls.subjectId}` : '',
-tags: cls.tags,
-starred: false,
-created: now,
-updated: now
-});
-return { ok: true, target: 'note', id, title: titleLine, navigateTo: 'notes' };
-}
-if (target === 'event') {
-store.add('events', {
-id: `ev_${id}`,
+const dismissed = new Set(Array.isArray(deps.dismissedTags) ? deps.dismissedTags : []);
+const finalTags = (cls.tags || []).filter((tg) => !dismissed.has(tg));
+return commitStructuredOmnibarEntry({
+target,
 title: cls.cleanTitle,
-date: cls.dueDate || u?.today?.() || '',
-time: cls.timeStr || '',
-repeat: 'none',
-created: iso
-});
-return { ok: true, target: 'event', id: `ev_${id}`, title: cls.cleanTitle, navigateTo: 'today' };
-}
-if (target === 'todo') {
-store.add('todos', {
-id: `td_${id}`,
-title: cls.cleanTitle,
+body: target === 'note' ? (cls.body || String(rawText || '').trim()) : '',
 subjectId: cls.subjectId,
-dueDate: cls.dueDate || '',
-estMinutes: cls.estMinutes || Number(store.settings?.()?.defaultEstimate) || 30,
-priority: cls.priority === 'ui' ? 'high' : cls.priority,
-done: false,
-created: iso
-});
-return { ok: true, target: 'todo', id: `td_${id}`, title: cls.cleanTitle, navigateTo: 'tasks' };
-}
-store.add('homework', {
-id: `hw_${id}`,
-title: cls.cleanTitle,
-subjectId: cls.subjectId,
-dueDate: cls.dueDate || '',
-estMinutes: cls.estMinutes || Number(store.settings?.()?.defaultEstimate) || 30,
-priority: cls.priority || 'normal',
-category: cls.category || 'homework',
-tags: cls.tags,
-status: 'todo',
-created: iso
-});
-return { ok: true, target: 'homework', id: `hw_${id}`, title: cls.cleanTitle, navigateTo: 'tasks' };
+dueDate: cls.dueDate,
+timeStr: cls.timeStr,
+estMinutes: cls.estMinutes,
+priority: cls.priority,
+category: cls.category,
+tags: finalTags
+}, { store, u, zh });
 }
 Object.defineProperty(__exp, "getPoeticGreeting", { enumerable: true, get: () => getPoeticGreeting });
 Object.defineProperty(__exp, "classifyOmnibarInput", { enumerable: true, get: () => classifyOmnibarInput });
 Object.defineProperty(__exp, "computeOmnibarGhost", { enumerable: true, get: () => computeOmnibarGhost });
+Object.defineProperty(__exp, "commitStructuredOmnibarEntry", { enumerable: true, get: () => commitStructuredOmnibarEntry });
 Object.defineProperty(__exp, "commitOmnibarEntry", { enumerable: true, get: () => commitOmnibarEntry });
 Object.defineProperty(__exp, "OMNIBAR_TARGETS", { enumerable: true, get: () => OMNIBAR_TARGETS });
 Object.defineProperty(__exp, "WILDCARD_GREETINGS", { enumerable: true, get: () => WILDCARD_GREETINGS });
@@ -10845,16 +10767,24 @@ const { clear, el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
+const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
 const { showToast } = __req("ui/toast.js");
 const { openAlarmPanel } = __req("ui/alarm-ui.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
 const { flyCapsuleToTarget, mountModularTagShelf } = __req("ui/tag-drag.js");
-const { playSuccessChime } = __req("core/audio.js");
-const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } = __req("core/omnibar.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } = __req("core/omnibar.js");
 function renderHomeView(ctx = {}) {
 const store = getStore();
 const u = getU();
+const zh = isZh();
 const name = store?.settings?.()?.displayName || '';
 let overrideTarget = '';
+let disambigChoice = '';
+let lastAmbigPhrase = '';
+const dismissedAiTags = new Set();
+let step2Open = false;
+let lastCommit = null;
 const root = el('div', { className: 'home-launchpad', 'data-testid': 'home-launchpad' });
 const greetingEl = el('h2', {
 className: 'home-greeting',
@@ -10863,11 +10793,7 @@ text: getPoeticGreeting(name)
 });
 const ghostTyped = el('span', { className: 'omni-ghost__typed' });
 const ghostSuffix = el('span', { className: 'omni-ghost__suffix' });
-const ghostEl = el('div', {
-className: 'omni-ghost',
-'data-testid': 'omnibar-ghost',
-'aria-hidden': 'true'
-}, ghostTyped, ghostSuffix);
+const ghostEl = el('div', { className: 'omni-ghost', 'data-testid': 'omnibar-ghost', 'aria-hidden': 'true' }, ghostTyped, ghostSuffix);
 const inp = el('input', {
 type: 'text',
 className: 'input omni-input',
@@ -10875,6 +10801,13 @@ className: 'input omni-input',
 placeholder: '',
 'aria-label': t('home_ph'),
 autocomplete: 'off'
+});
+const nextStepBtn = el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'omnibar-next-step-btn',
+text: t('omni_next_step'),
+disabled: true
 });
 const submitBtn = el('button', {
 type: 'button',
@@ -10885,37 +10818,86 @@ text: t('add')
 const sideSelect = el('select', {
 className: 'select omni-side-select',
 'data-testid': 'omni-side-selector',
-'aria-label': isZh() ? '模式' : 'Mode'
+'aria-label': zh ? '模式' : 'Mode'
 },
-el('option', { value: '', text: isZh() ? '自动' : 'Auto' }),
+el('option', { value: '', text: zh ? '自动' : 'Auto' }),
 ...OMNIBAR_TARGETS.map((tgt) => el('option', { value: tgt, text: t(`omni_${tgt}`) }))
 );
-sideSelect.addEventListener('change', () => {
-overrideTarget = sideSelect.value;
-syncBar();
-inp.focus();
-});
+const disambigBox = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-disambig' });
+disambigBox.hidden = true;
 const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
 const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
-const statusEl = el('div', { className: 'cmdk__meta', text: t('home_tab_hint') });
+const statusEl = el('div', { className: 'cmdk__meta', text: t('omni_step_hint') });
+const step2Panel = el('div', { className: 'stack omni-step2', 'data-testid': 'omni-step2-panel' });
+step2Panel.hidden = true;
+const afterCommitEl = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-after-commit' });
+afterCommitEl.hidden = true;
 let lastGhost = { full: '', suffix: '' };
 let syncBar = () => {};
 const tagShelf = mountModularTagShelf({
 store,
-zh: isZh(),
+zh,
 input: inp,
 onChange: () => syncBar(),
 testId: 'home-omni-tokens'
 });
+const finishCommitEffects = (res, srcRect) => {
+getSync()?.now?.();
+lastCommit = res;
+inp.value = '';
+overrideTarget = '';
+disambigChoice = '';
+lastAmbigPhrase = '';
+dismissedAiTags.clear();
+step2Open = false;
+step2Panel.hidden = true;
+syncBar();
+const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
+const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
+const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
+.find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
+const destEl = alarmBtn || navMatch || null;
+if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
+playSuccessChime();
+showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && ctx.navigate ? {
+label: zh ? '查看' : 'Open',
+onClick: () => ctx.navigate(res.navigateTo)
+} : undefined);
+statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+};
 syncBar = () => {
 const val = inp.value;
-const cls = classifyOmnibarInput(val, { store, u });
+if (!val.trim()) {
+disambigChoice = '';
+lastAmbigPhrase = '';
+dismissedAiTags.clear();
+step2Open = false;
+step2Panel.hidden = true;
+}
+const cls = classifyOmnibarInput(val, { store, u, zh, disambigChoice });
+if (cls.ambiguity) {
+if (cls.ambiguity.rawPhrase !== lastAmbigPhrase) lastAmbigPhrase = cls.ambiguity.rawPhrase;
+} else if (disambigChoice && !val.includes(lastAmbigPhrase)) {
+disambigChoice = '';
+lastAmbigPhrase = '';
+}
 const activeTarget = overrideTarget || cls.target;
 lastGhost = computeOmnibarGhost(val, { store });
 sideSelect.value = overrideTarget;
 ghostTyped.textContent = val;
 ghostSuffix.textContent = lastGhost.suffix || (val ? '' : lastGhost.full);
+nextStepBtn.disabled = !val.trim();
 tagShelf.syncActive(val);
+const nlp = globalThis.__LANDSCAPE_NLP__;
+if (nlp?.renderDisambig) {
+nlp.renderDisambig(disambigBox, {
+el, clear, t, activeTarget, cls, disambigChoice,
+onChoose: (choice) => { disambigChoice = choice; playUiTick(); syncBar(); }
+});
+} else {
+clear(disambigBox);
+disambigBox.hidden = true;
+}
 clear(targetRow);
 for (const tgt of OMNIBAR_TARGETS) {
 targetRow.appendChild(el('button', {
@@ -10930,34 +10912,68 @@ inp.focus();
 }
 }));
 }
+if (nlp?.renderPreview) {
+nlp.renderPreview(previewRow, {
+el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags,
+hasText: Boolean(val.trim()),
+onToggleAiTag: (v) => { if (dismissedAiTags.has(v)) dismissedAiTags.delete(v); else dismissedAiTags.add(v); syncBar(); }
+});
+} else {
 clear(previewRow);
-if (val.trim()) {
-for (const b of cls.badges) {
-previewRow.appendChild(el('span', { className: 'chip', text: b }));
+if (val.trim()) for (const b of cls.badges) previewRow.appendChild(el('span', { className: 'chip', text: b }));
 }
+if (step2Open && val.trim() && nlp?.renderStep2) {
+nlp.renderStep2(step2Panel, {
+el, clear, t, zh, storeRef: store, dateUtil: u,
+categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITIES,
+catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget,
+rawInput: val, dismissedAiTags,
+onOverrideTarget: (tgt) => { overrideTarget = tgt; sideSelect.value = tgt; },
+onBack: () => { step2Open = false; step2Panel.hidden = true; inp.focus(); },
+onCommit: (draft, andGo) => {
+const srcRect = inp.getBoundingClientRect?.() || null;
+const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
+if (!res?.ok) return;
+finishCommitEffects(res, srcRect);
+if (!andGo) return;
+if (res.target === 'homework' || res.target === 'todo') {
+startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
+} else if (res.target === 'alarm') openAlarmPanel();
+else if (res.navigateTo) ctx.navigate?.(res.navigateTo);
+}
+});
+} else {
+clear(step2Panel);
+step2Panel.hidden = true;
+}
+if (nlp?.renderAfterCommit) {
+nlp.renderAfterCommit(afterCommitEl, {
+el, clear, t, zh, createPixelIcon, lastCommit,
+onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
+onOpenAlarm: () => openAlarmPanel(),
+onNavigate: (v) => ctx.navigate?.(v)
+});
 }
 };
+sideSelect.addEventListener('change', () => {
+overrideTarget = sideSelect.value;
+syncBar();
+inp.focus();
+});
+nextStepBtn.addEventListener('click', () => {
+if (!inp.value.trim()) return;
+step2Open = true;
+playUiTick();
+syncBar();
+});
 const handleSubmit = () => {
 if (!inp.value.trim()) return;
 const srcRect = inp.getBoundingClientRect?.() || null;
-const res = commitOmnibarEntry(inp.value, overrideTarget, { store, u });
+const res = commitOmnibarEntry(inp.value, overrideTarget, {
+store, u, zh, disambigChoice, dismissedTags: Array.from(dismissedAiTags)
+});
 if (!res?.ok) return;
-getSync()?.now?.();
-inp.value = '';
-overrideTarget = '';
-syncBar();
-const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
-const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
-const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
-.find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
-const destEl = alarmBtn || navMatch || null;
-if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
-playSuccessChime();
-showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && ctx.navigate ? {
-label: isZh() ? '查看' : 'Open',
-onClick: () => ctx.navigate(res.navigateTo)
-} : undefined);
-statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+finishCommitEffects(res, srcRect);
 };
 inp.addEventListener('input', syncBar);
 inp.addEventListener('keydown', (e) => {
@@ -10969,21 +10985,23 @@ syncBar();
 e.preventDefault();
 inp.value = lastGhost.full;
 syncBar();
-} else if (e.key === 'Enter') {
+} else if (e.key === 'Enter' && e.shiftKey) {
+e.preventDefault();
+if (inp.value.trim()) { step2Open = true; syncBar(); }
+} else if (e.key === 'Enter' && !e.isComposing) {
 e.preventDefault();
 handleSubmit();
 }
 });
 submitBtn.addEventListener('click', handleSubmit);
 const omniCard = el('div', 'card card--pad stack home-omni',
-el('div', 'row home-omni__row',
-sideSelect,
-el('div', 'omni-stack', ghostEl, inp),
-submitBtn
-),
+el('div', 'row home-omni__row', sideSelect, el('div', 'omni-stack', ghostEl, inp), nextStepBtn, submitBtn),
+disambigBox,
 tagShelf.el,
 previewRow,
-el('div', 'row row--between row--wrap', targetRow, statusEl)
+step2Panel,
+el('div', 'row row--between row--wrap', targetRow, statusEl),
+afterCommitEl
 );
 const navBar = el('div', 'row row--center row--wrap',
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
