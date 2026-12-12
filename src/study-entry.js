@@ -11,6 +11,7 @@ import { computeValleyState } from './core/valley-state.js';
 import { renderStudyFeature } from './features/study/study-hub.js';
 import { renderValleyView } from './features/valley/valley-view.js';
 import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
+import { renderTimetableView } from './features/timetable/timetable-view.js';
 import { destroyStudyValley } from './ui/study-valley.js';
 import { maybeLaunchOnboarding, startOnboarding } from './ui/onboarding.js';
 import { renderKairiosAboutCard } from './ui/kairios-egg.js';
@@ -42,6 +43,7 @@ try {
 registerChunk('study', {
   renderStudy: renderStudyFeature,
   renderValley: renderValleyView,
+  renderTimetable: renderTimetableView,
   renderSettings: renderSettingsView,
   openSubjectsManager,
   destroyValley: destroyStudyValley,

@@ -18,6 +18,7 @@ const global = globalThis;
   var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
   var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
   var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
+  var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
   /* Written verbatim when the main blob cannot be parsed, so a corrupt
      read can never be the last time the data exists. */
   var LS_RESCUE = 'samsplanner.rescue.v1';
@@ -2004,9 +2005,11 @@ const global = globalThis;
         global.localStorage.removeItem(LS_INSTANT_NOTES);
         global.localStorage.removeItem(LS_USAGE_LOG);
         global.localStorage.removeItem(LS_USAGE_OUTBOX);
+        global.localStorage.removeItem(LS_CRASH_SEAL);
       }
     } catch (_) {}
     if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
+    if (typeof global.__LANDSCAPE_CLEAR_SEALS__ === 'function') global.__LANDSCAPE_CLEAR_SEALS__();
     var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
     if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
     saveNow();

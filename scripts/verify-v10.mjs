@@ -51,6 +51,11 @@ import {
   configureUsageTransport, flushUsageOutbox, getUsageDayRecord,
   getUsageTransportMode, recordUsageHeartbeat, resetUsageLog, resolveEffortHorizon
 } from '../src/core/usage-log.js';
+import {
+  clearCrashSeals, formatDiagnosticSeal, getCrashSeals, recordCrashSeal, scrubMsg
+} from '../src/core/crash-seal.js';
+import { packageRelease } from './release-packager.mjs';
+import { symbolicateSeal } from './symbolicate-seal.mjs';
 import { renderMathLabStudio } from '../src/features/study/math-studio.js';
 import { SCICALC } from '../src/engines/scicalc.js';
 import { renderPrivacyCard } from '../src/ui/privacy-charter.js';
@@ -734,7 +739,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.261-landscape';
+  const BUILD = '2026-12-12.262-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2445,6 +2450,81 @@ await asyncTest('Gate O: Dual-mode UsageLogService (local+server), Today vs Toni
 
   noteDesk.querySelector('[data-testid="note-desk-close"]').click();
   mockDoc.body.querySelector('[data-testid="note-guard-discard"]').click();
+});
+
+// 26. Gate P: Production Release Packager, Crash Seal, Source-Map Shield & Offline Symbolicator
+await asyncTest('Gate P: Crash Seal ring buffer + PII scrub, release-packager 0-leak SRI & 2-hop VLQ symbolication', async () => {
+  // 1) Crash Seal runtime ring buffer (max 15, PII scrub, Store.wipe clears)
+  Store.wipe();
+  clearCrashSeals();
+  const scrubbed = scrubMsg('Failed /Users/alice/private.txt?token=secret123');
+  assert.equal(scrubbed.includes('/Users/alice'), false, 'scrubMsg must redact home directory');
+  assert.equal(scrubbed.includes('secret123'), false, 'scrubMsg must strip query string');
+
+  for (let i = 0; i < 18; i++) {
+    recordCrashSeal(new Error(`Boom #${i} https://host/x?k=9`), { route: '#tasks', type: 'test' });
+  }
+  const seals = getCrashSeals();
+  assert.equal(seals.length, 15, 'Crash Seal ring buffer must cap at 15 entries');
+  const parsedSeal = JSON.parse(formatDiagnosticSeal());
+  assert.equal(parsedSeal.entries.length, 5, 'Diagnostic seal copy format includes latest 5 entries');
+  Store.wipe();
+  assert.equal(getCrashSeals().length, 0, 'Store.wipe must clear sp.v10.crash_seal.v1');
+
+  // 2) Production Release Packager (0 .map, 0 sourceMappingURL, numeric IDs, SRI sha384)
+  const relReport = await packageRelease({ skipZip: true });
+  assert.ok(relReport.relSizes['dist/core.js'].gz < relReport.devSizes['dist/core.js'].gz, 'Release core.js gz must shrink cleanly vs Dev');
+  assert.ok(relReport.moduleCount >= 35, 'Numeric module-id table missing modules');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release-out/private-symbols/module-id-map.json')), 'Missing private module-id-map.json');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release-out/private-symbols/core.min.map')), 'Missing private core.min.map');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release-out/private-symbols/core.dev.map')), 'Missing private core.dev.map');
+
+  // 3) Two-Hop Offline Symbolicator resolves mangled line 1 coordinate in release core.js -> src/
+  const minCore = fs.readFileSync(path.join(ROOT, 'release-out/app/dist/core.js'), 'utf8');
+  const sampleCol = Math.min(4000, Math.floor(minCore.length / 2));
+  const symRes = symbolicateSeal({
+    app: 'Landscape',
+    build: relReport.build,
+    entries: [{ file: 'core.js', line: 1, col: sampleCol }]
+  }, path.join(ROOT, 'release-out/private-symbols'));
+  assert.equal(symRes.resolved[0].resolved.ok, true, `Symbolicator failed: ${JSON.stringify(symRes)}`);
+  assert.ok(symRes.resolved[0].resolved.source.startsWith('src/'), `Expected resolved src/ file, got ${symRes.resolved[0].resolved.source}`);
+
+  // 4) server.js Production Source-Map Shield (404 on *.map in LANDSCAPE_RELEASE=1)
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-rel-srv-'));
+  const relSrv = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData, LANDSCAPE_APP_DIR: 'release-out/app', LANDSCAPE_RELEASE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const url = await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('rel server timeout')), 5000);
+      let out = '';
+      relSrv.stdout.on('data', (c) => {
+        out += c.toString();
+        const m = out.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+        if (m) { clearTimeout(to); resolve(m[1]); }
+      });
+    });
+    const mRes = await fetch(`${url}/dist/core.js.map`);
+    assert.equal(mRes.status, 404, 'Release server must return 404 for core.js.map');
+    const missRes = await fetch(`${url}/dist/missing.js.map`);
+    assert.equal(missRes.status, 404, 'Missing .map must return 404 rather than HTML fallback');
+    const idxRes = await fetch(`${url}/`);
+    assert.equal(idxRes.status, 200);
+    const idxHtml = await idxRes.text();
+    assert.ok(idxHtml.includes('integrity="sha384-'), 'Served release index.html missing SRI integrity');
+  } finally {
+    relSrv.kill('SIGTERM');
+    await new Promise((r) => relSrv.once('exit', r));
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+
+  // 5) Workflow split-publishing safety check
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/release-landscape.yml'), 'utf8');
+  assert.ok(wf.includes('release-out/app') && wf.includes('SHA256SUMS.txt'), 'Release workflow missing release-out/app or SHA256SUMS');
+  const ghRelIdx = wf.indexOf('softprops/action-gh-release');
+  assert.ok(ghRelIdx > 0 && !wf.slice(ghRelIdx).includes('private-symbols'), 'Public GitHub Release step must NEVER attach private-symbols');
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

@@ -3863,6 +3863,7 @@ const { startOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { getSoundPref, playUiTick, setSoundPref } = __req("core/audio.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
+const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -4218,7 +4219,37 @@ onGlobalRefresh?.();
 }
 })
 )
+),
+(() => {
+const seals = getCrashSeals();
+const labelBase = isZh() ? '复制诊断封签' : 'Copy Diagnostic Seal';
+return el('div', 'kv-row',
+el('span', { text: isZh() ? `本地诊断记录: ${seals.length} 条` : `Diagnostic seal entries: ${seals.length}` }),
+el('div', 'row row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+'data-testid': 'copy-diagnostic-seal-btn',
+text: seals.length ? `${labelBase} (${seals.length})` : labelBase,
+onClick: async () => {
+const payload = formatDiagnosticSeal();
+try {
+await globalThis.navigator?.clipboard?.writeText?.(payload);
+showToast(isZh() ? '已复制诊断封签' : 'Diagnostic seal copied', 'ok');
+} catch (_) {
+showToast(payload.slice(0, 120), 'ok');
+}
+}
+}),
+seals.length ? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost',
+text: isZh() ? '清空' : 'Clear',
+onClick: () => { clearCrashSeals(); onGlobalRefresh?.(); }
+}) : null
 )
+);
+})()
 )
 ));
 const studyChunk = getChunk('study');
@@ -5727,6 +5758,259 @@ return root;
 }
 Object.defineProperty(__exp, "renderValleyView", { enumerable: true, get: () => renderValleyView });
 });
+__def("features/timetable/timetable-view.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getTimetableImport, getU } = __req("core/env.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
+const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+function findLesson(day, periodId, weekView) {
+const store = getStore();
+const rows = store.all('timetable').filter((e) => !e._del && e.day === day && e.periodId === periodId);
+const wUpper = String(weekView || 'A').toUpperCase();
+return rows.find((e) => String(e.week || 'all').toUpperCase() === wUpper)
+|| rows.find((e) => String(e.week || 'all').toUpperCase() === 'ALL')
+|| null;
+}
+function openCellDialog(day, period, weekView, onSaved) {
+const store = getStore();
+const existing = findLesson(day, period.id, weekView);
+const subjects = store.activeSubjects();
+const dowName = (isZh() ? DOW_ZH : DOW_EN)[day] || '';
+const subjSel = el('select', 'select',
+el('option', { value: '', text: t('unfiled') }),
+...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+subjSel.value = existing?.subjectId || '';
+const roomInp = el('input', { type: 'text', className: 'input', value: existing?.room || '' });
+const teacherInp = el('input', { type: 'text', className: 'input', value: existing?.teacher || '' });
+const weekSel = el('select', 'select',
+el('option', { value: 'all', text: t('tt_both') }),
+el('option', { value: 'A', text: t('tt_week_a') }),
+el('option', { value: 'B', text: t('tt_week_b') })
+);
+weekSel.value = existing?.week || 'all';
+const body = el('div', 'formgrid',
+el('label', 'field field--wide', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
+el('label', 'field', el('span', { className: 'field__label', text: t('tt_room') }), roomInp),
+el('label', 'field', el('span', { className: 'field__label', text: t('tt_teacher') }), teacherInp),
+el('label', 'field field--wide', el('span', { className: 'field__label', text: t('tt_week_scope') }), weekSel)
+);
+const actions = [];
+if (existing) {
+actions.push({
+label: t('tt_clear'),
+kind: 'danger',
+apart: true,
+onClick: () => {
+store.remove('timetable', existing.id);
+showToast(t('toast_deleted'), 'ok');
+onSaved();
+}
+});
+}
+actions.push({ label: t('cancel') });
+actions.push({
+label: t('save'),
+kind: 'primary',
+submit: true,
+onClick: () => {
+if (!subjSel.value) {
+showToast(t('tt_subj_req'), 'warn');
+return false;
+}
+const patch = {
+day,
+periodId: period.id,
+subjectId: subjSel.value,
+room: roomInp.value.trim(),
+teacher: teacherInp.value.trim(),
+week: weekSel.value || 'all'
+};
+if (existing) store.patch('timetable', existing.id, patch);
+else store.add('timetable', patch);
+showToast(t('toast_saved'), 'ok');
+onSaved();
+return true;
+}
+});
+openDialog({
+title: `${dowName} · P${period.index || ''} (${period.start || ''}–${period.end || ''})`,
+body,
+size: 'sm',
+actions
+});
+}
+function openPeriodEditor(onSaved) {
+const store = getStore();
+const listEl = el('div', 'stack');
+const draw = () => {
+clear(listEl);
+const cur = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+for (const p of cur) {
+const startInp = el('input', { type: 'time', className: 'input', value: p.start || '08:00' });
+const endInp = el('input', { type: 'time', className: 'input', value: p.end || '08:40' });
+startInp.addEventListener('change', () => store.patch('periods', p.id, { start: startInp.value }));
+endInp.addEventListener('change', () => store.patch('periods', p.id, { end: endInp.value }));
+const delBtn = cur.length > 1
+? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--danger',
+'aria-label': t('delete'),
+text: '✕',
+onClick: () => {
+store.remove('periods', p.id);
+draw();
+}
+})
+: null;
+listEl.appendChild(el('div', 'row',
+el('strong', { text: `P${p.index}` }),
+startInp,
+el('span', { text: '–' }),
+endInp,
+delBtn
+));
+}
+};
+draw();
+openDialog({
+title: t('tt_periods'),
+body: el('div', 'stack', listEl, el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+text: `+ ${isZh() ? '新增节次' : 'Add period'}`,
+onClick: () => {
+const curList = store.all('periods');
+const nextIdx = (curList.length ? Math.max(...curList.map((x) => x.index || 0)) : 0) + 1;
+store.add('periods', { index: nextIdx, label: `P${nextIdx}`, start: '16:00', end: '16:40' });
+draw();
+}
+})),
+size: 'sm',
+actions: [{ label: t('done'), kind: 'primary', onClick: () => onSaved() }]
+});
+}
+function renderTimetableView() {
+const store = getStore();
+const u = getU();
+const today = u.today();
+let weekView = store.weekFor(today);
+if (weekView !== 'A' && weekView !== 'B') weekView = 'A';
+const root = el('div', 'stack');
+const rerender = () => {
+clear(root);
+const periods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+const daysCount = store.settings().showWeekends ? 7 : 5;
+const dowHeaders = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
+const actualWeek = store.weekFor(today);
+const wkSeg = el('div', { className: 'seg', role: 'tablist' },
+el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(weekView === 'A'),
+className: `seg__btn${weekView === 'A' ? ' is-active' : ''}`,
+text: t('tt_week_a'),
+onClick: () => { weekView = 'A'; rerender(); }
+}),
+el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(weekView === 'B'),
+className: `seg__btn${weekView === 'B' ? ' is-active' : ''}`,
+text: t('tt_week_b'),
+onClick: () => { weekView = 'B'; rerender(); }
+})
+);
+const setActualBtn = actualWeek !== weekView
+? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: t('tt_set_week'),
+onClick: () => {
+store.setRotationWeek(weekView, today);
+showToast(t('toast_saved'), 'ok');
+rerender();
+}
+})
+: null;
+const toolbar = el('div', 'row row--between row--wrap',
+el('div', 'row row--wrap', wkSeg, setActualBtn),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+'data-testid': 'tt-import-btn',
+onClick: async () => {
+await ensureStudyLoaded();
+const imp = getTimetableImport();
+if (imp?.open) imp.open(rerender);
+}
+}, icon('upload', 15), el('span', { text: t('tt_import') })),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost',
+text: t('tt_periods'),
+onClick: () => openPeriodEditor(rerender)
+})
+)
+);
+const headRow = el('tr', null,
+el('th', { text: '' }),
+...dowHeaders.map((d) => el('th', { text: d }))
+);
+const bodyRows = periods.map((p) => {
+const cells = [];
+for (let d = 0; d < daysCount; d++) {
+const entry = findLesson(d, p.id, weekView);
+const sName = entry ? store.subjectName(entry.subjectId) : '';
+const sCol = entry?.subjectId ? store.subjectColor(entry.subjectId) : '';
+cells.push(el('td', null,
+el('button', {
+type: 'button',
+className: 'tt-cell',
+style: sCol ? { borderLeftWidth: '3px', borderLeftColor: sCol } : undefined,
+onClick: () => openCellDialog(d, p, weekView, rerender)
+},
+sName
+? [
+el('div', { style: { fontWeight: '650', fontSize: '12.5px' }, text: sName }),
+entry.room ? el('div', { className: 'cmdk__meta', text: entry.room }) : null,
+entry.teacher ? el('div', { className: 'cmdk__meta', style: { fontSize: '10.5px' }, text: entry.teacher }) : null
+]
+: el('div', { className: 'cmdk__meta', text: '+' }))
+));
+}
+return el('tr', null,
+el('th', null,
+el('div', { style: { fontWeight: '700', fontSize: '12px' }, text: `P${p.index}` }),
+el('div', { className: 'mono cmdk__meta', style: { fontSize: '10.5px' }, text: p.start || '' })
+),
+...cells
+);
+});
+root.appendChild(toolbar);
+const gridCard = el('div', 'card card--pad tt-grid-wrap',
+el('table', 'tt-table', el('thead', null, headRow), el('tbody', null, ...bodyRows))
+);
+mountNpcPerchLazy(gridCard, {
+character: 'milo',
+slot: 'timetable',
+withValleyState: true,
+withMiloScarf: true
+});
+root.appendChild(gridCard);
+};
+rerender();
+return root;
+}
+Object.defineProperty(__exp, "renderTimetableView", { enumerable: true, get: () => renderTimetableView });
+});
 __def("ui/lang-gateway.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
 const { setLang } = __req("core/i18n.js");
@@ -7099,7 +7383,7 @@ const sections = zh
 [
 '第一条 · 数据的保存位置',
 [
-['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟、使用时间记录与你的称呼——均仅保存在当前设备。'],
+['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟、使用时间记录、本地崩溃诊断记录与你的称呼——均仅保存在当前设备。'],
 ['(b) 防中断备份副本：', '应用会在同一台设备上自动保留几份恢复副本，防止保存过程被意外中断时丢失记录。'],
 ['(c) 无账号与无追踪：', '本应用不设注册登录，不含统计分析、广告或任何后台使用情况上报。']
 ]
@@ -7133,7 +7417,7 @@ const sections = zh
 [
 'SECTION 1. WHERE YOUR DATA IS STORED',
 [
-['(a) On This Device Only:', 'Everything typed or recorded—tasks, homework, grades, class schedule, notes, instant notes, alarms, usage times, and display name—is saved only on this device.'],
+['(a) On This Device Only:', 'Everything typed or recorded—tasks, homework, grades, class schedule, notes, instant notes, alarms, usage times, diagnostic crash logs, and display name—is saved only on this device.'],
 ['(b) Crash Safety Copies:', 'The app keeps automatic backup copies on this same device to recover your records if a save is interrupted.'],
 ['(c) No Accounts or Tracking:', 'No sign-up, no analytics, no ads, and no background usage reports exist in this app.']
 ]
@@ -11281,6 +11565,7 @@ const { computeValleyState } = __req("core/valley-state.js");
 const { renderStudyFeature } = __req("features/study/study-hub.js");
 const { renderValleyView } = __req("features/valley/valley-view.js");
 const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
+const { renderTimetableView } = __req("features/timetable/timetable-view.js");
 const { destroyStudyValley } = __req("ui/study-valley.js");
 const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
 const { renderKairiosAboutCard } = __req("ui/kairios-egg.js");
@@ -11309,6 +11594,7 @@ globalThis.Store.setSettings({ gpaModel: cleanModel });
 registerChunk('study', {
 renderStudy: renderStudyFeature,
 renderValley: renderValleyView,
+renderTimetable: renderTimetableView,
 renderSettings: renderSettingsView,
 openSubjectsManager,
 destroyValley: destroyStudyValley,

@@ -15,6 +15,7 @@ import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
 import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
+import { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } from './core/crash-seal.js';
 import { ensureNotesDeskLoaded, scheduleIdlePreload } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
@@ -25,7 +26,7 @@ import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mo
 import { renderHomeView } from './features/home/home-view.js';
 import { renderTodayView, resetTodayState } from './features/today/today-view.js';
 import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
-import { renderTimetableView } from './features/timetable/timetable-view.js';
+import { renderTimetableShellView } from './features/timetable/timetable-shell.js';
 import { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } from './features/notes/notes-view.js';
 import { renderValleyShellView } from './features/valley/valley-shell.js';
 import { renderStudyShellView } from './features/study/study-view.js';
@@ -382,29 +383,49 @@ function renderCurrentView() {
   };
 
   let viewEl;
-  if (route.view === 'home') {
-    viewEl = renderHomeView(ctx);
-  } else if (route.view === 'today') {
-    viewEl = renderTodayView(ctx);
-  } else if (route.view === 'tasks') {
-    viewEl = renderTasksView(ctx);
-  } else if (route.view === 'timetable') {
-    viewEl = renderTimetableView();
-  } else if (route.view === 'notes') {
-    viewEl = renderFastNotesList(() => {
-      setNotesModePref('galaxy');
-      renderShell();
-    });
-  } else if (route.view === 'valley') {
-    viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
-  } else if (route.view === 'study') {
-    viewEl = renderStudyShellView(ctx);
-  } else if (route.view === 'settings') {
-    viewEl = renderSettingsShellView(() => {
-      renderShell();
-    }, ctx);
-  } else {
-    viewEl = renderHomeView(ctx);
+  try {
+    if (route.view === 'home') {
+      viewEl = renderHomeView(ctx);
+    } else if (route.view === 'today') {
+      viewEl = renderTodayView(ctx);
+    } else if (route.view === 'tasks') {
+      viewEl = renderTasksView(ctx);
+    } else if (route.view === 'timetable') {
+      viewEl = renderTimetableShellView(ctx);
+    } else if (route.view === 'notes') {
+      viewEl = renderFastNotesList(() => {
+        setNotesModePref('galaxy');
+        renderShell();
+      });
+    } else if (route.view === 'valley') {
+      viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
+    } else if (route.view === 'study') {
+      viewEl = renderStudyShellView(ctx);
+    } else if (route.view === 'settings') {
+      viewEl = renderSettingsShellView(() => {
+        renderShell();
+      }, ctx);
+    } else {
+      viewEl = renderHomeView(ctx);
+    }
+  } catch (err) {
+    recordCrashSeal(err, { route: route.view, type: 'view_render' });
+    viewEl = el('div', { className: 'card card--pad stack', 'data-testid': 'crash-recovery-card' },
+      el('div', { className: 'card__title', text: isZh() ? '页面渲染出现异常' : 'View could not render' }),
+      el('p', { className: 'cmdk__meta', text: isZh() ? '本地数据安全无恙。可重新加载视图或复制诊断封签用于排查。' : 'Your local records remain safe. Reload the view or copy the local diagnostic seal.' }),
+      el('div', { className: 'row row--wrap' },
+        el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '重新加载视图' : 'Reload View', onClick: () => renderShell() }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: isZh() ? '复制诊断封签' : 'Copy Crash Seal',
+          onClick: () => {
+            try { globalThis.navigator?.clipboard?.writeText?.(formatDiagnosticSeal()); } catch (_) {}
+            showToast(t('toast_saved'), 'ok');
+          }
+        })
+      )
+    );
   }
 
   inner.appendChild(viewEl);
@@ -452,6 +473,7 @@ function boot() {
     try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
   }
   store.init();
+  initCrashSeal();
   recordUsageHeartbeat();
   startUsageTracker();
   initLang();

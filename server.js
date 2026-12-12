@@ -51,7 +51,8 @@ function parseReqUrl(rawUrl) {
   return { pathname: u.pathname || '/', query: query };
 }
 var ROOT = __dirname;
-var APP_DIR = path.join(ROOT, 'app');
+var APP_DIR = process.env.LANDSCAPE_APP_DIR ? path.resolve(process.env.LANDSCAPE_APP_DIR) : path.join(ROOT, 'app');
+var RELEASE_MODE = process.env.LANDSCAPE_RELEASE === '1' || process.env.NODE_ENV === 'production';
 var DATA_DIR = process.env.DATA_DIR || path.join(ROOT, '.data');
 var ROOM_DIR = path.join(DATA_DIR, 'rooms');
 var FILES_DIR = path.join(DATA_DIR, 'files');
@@ -801,6 +802,9 @@ function serveStatic(req, res, pathname) {
   if (/^\/(?:js\/(?:public-beta|search-beta|timetable-beta|glass|pdftext)\.js|css\/public-beta\.css)/.test(rel)) {
     return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
   }
+  if (RELEASE_MODE && /\.map$/i.test(rel)) {
+    return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+  }
 
   /* Serve the V10.0.0 2-asset production shell (app/index.html) directly for /
      and /index.html. Also keep ?raw=1 supported cleanly. */
@@ -815,7 +819,7 @@ function serveStatic(req, res, pathname) {
   fs.stat(target, function (err, st) {
     if (err || !st.isFile()) {
       /* Unknown path: fall back to the app shell so a deep link still works. */
-      if (/\.(js|css|png|svg|json|webmanifest|ico|woff2?|bin|wasm)$/i.test(rel)) {
+      if (/\.(js|css|map|png|svg|json|webmanifest|ico|woff2?|bin|wasm)$/i.test(rel)) {
         return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
       }
       target = path.join(APP_DIR, 'index.html');

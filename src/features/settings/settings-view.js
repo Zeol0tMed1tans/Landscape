@@ -15,6 +15,7 @@ import { startOnboardingLazy } from '../../ui/onboarding-shell.js';
 import { getSoundPref, playUiTick, setSoundPref } from '../../core/audio.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
+import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -398,7 +399,37 @@ export function renderSettingsView(onGlobalRefresh) {
             }
           })
         )
-      )
+      ),
+      (() => {
+        const seals = getCrashSeals();
+        const labelBase = isZh() ? '复制诊断封签' : 'Copy Diagnostic Seal';
+        return el('div', 'kv-row',
+          el('span', { text: isZh() ? `本地诊断记录: ${seals.length} 条` : `Diagnostic seal entries: ${seals.length}` }),
+          el('div', 'row row--wrap',
+            el('button', {
+              type: 'button',
+              className: 'btn btn--sm',
+              'data-testid': 'copy-diagnostic-seal-btn',
+              text: seals.length ? `${labelBase} (${seals.length})` : labelBase,
+              onClick: async () => {
+                const payload = formatDiagnosticSeal();
+                try {
+                  await globalThis.navigator?.clipboard?.writeText?.(payload);
+                  showToast(isZh() ? '已复制诊断封签' : 'Diagnostic seal copied', 'ok');
+                } catch (_) {
+                  showToast(payload.slice(0, 120), 'ok');
+                }
+              }
+            }),
+            seals.length ? el('button', {
+              type: 'button',
+              className: 'btn btn--sm btn--ghost',
+              text: isZh() ? '清空' : 'Clear',
+              onClick: () => { clearCrashSeals(); onGlobalRefresh?.(); }
+            }) : null
+          )
+        );
+      })()
     )
   ));
 

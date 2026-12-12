@@ -22,8 +22,10 @@ if (!CHROME_BIN) {
   process.exit(1);
 }
 
-const pkgBuild = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/version.json'), 'utf8')).build;
+const targetAppDir = process.env.LANDSCAPE_APP_DIR ? path.resolve(ROOT, process.env.LANDSCAPE_APP_DIR) : path.join(ROOT, 'app');
+const pkgBuild = JSON.parse(fs.readFileSync(path.join(targetAppDir, 'version.json'), 'utf8')).build;
 const expectedBuild = process.env.EXPECT_BUILD || pkgBuild;
+const isReleaseRun = process.env.LANDSCAPE_RELEASE === '1';
 
 class CdpClient {
   constructor(wsUrl) {
@@ -109,6 +111,7 @@ let cdp = null;
 
 try {
   // 1. Start isolated S-Planner server
+  // When LANDSCAPE_RELEASE=1 verify *.map returns 404 and SRI integrity is present on core script
   const baseUrl = await new Promise((resolve, reject) => {
     const to = setTimeout(() => reject(new Error('server.js boot timeout')), 6000);
     let out = '';
@@ -179,6 +182,13 @@ try {
   });
   await cdp.send('Page.navigate', { url: `${baseUrl}/?u=${Date.now()}` });
   await waitFor(() => cdp.evalJs('Boolean(window.__spBooted && document.getElementById("view-root")?.children.length > 0)'));
+
+  if (isReleaseRun) {
+    const mapRes = await fetch(`${baseUrl}/dist/core.js.map`);
+    assert.equal(mapRes.status, 404, `Release server must return 404 for core.js.map, got ${mapRes.status}`);
+    const sriCheck = await cdp.evalJs('({ css: document.querySelector("link[href*=\\"dist/v10.css\\"]")?.integrity || "", js: document.querySelector("script[src*=\\"dist/core.js\\"]")?.integrity || "" })');
+    assert.ok(sriCheck.css.startsWith('sha384-') && sriCheck.js.startsWith('sha384-'), `Release index.html missing sha384 SRI: ${JSON.stringify(sriCheck)}`);
+  }
 
   // Walk through Step -1 Identity Gateway -> Step 0 Language Gateway -> Skip Quest -> #home Launchpad
   const hasIdGw = await cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))');

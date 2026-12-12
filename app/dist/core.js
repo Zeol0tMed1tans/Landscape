@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.261-landscape';
+const APP_BUILD = '2026-12-12.262-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -572,6 +572,7 @@ var LS_SNAP = 'samsplanner.snapshots.v1';
 var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
 var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
+var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
 var LS_RESCUE = 'samsplanner.rescue.v1';
 var LS_SAFE_A = 'samsplanner.safety.a.v1';
 var LS_SAFE_B = 'samsplanner.safety.b.v1';
@@ -2116,9 +2117,11 @@ if (global.localStorage) {
 global.localStorage.removeItem(LS_INSTANT_NOTES);
 global.localStorage.removeItem(LS_USAGE_LOG);
 global.localStorage.removeItem(LS_USAGE_OUTBOX);
+global.localStorage.removeItem(LS_CRASH_SEAL);
 }
 } catch (_) {}
 if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
+if (typeof global.__LANDSCAPE_CLEAR_SEALS__ === 'function') global.__LANDSCAPE_CLEAR_SEALS__();
 var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
 if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
 saveNow();
@@ -5878,6 +5881,104 @@ Object.defineProperty(__exp, "reloadUsageLogCache", { enumerable: true, get: () 
 Object.defineProperty(__exp, "startUsageTracker", { enumerable: true, get: () => startUsageTracker });
 Object.defineProperty(__exp, "LS_USAGE_LOG", { enumerable: true, get: () => LS_USAGE_LOG });
 Object.defineProperty(__exp, "LS_USAGE_OUTBOX", { enumerable: true, get: () => LS_USAGE_OUTBOX });
+});
+__def("core/crash-seal.js", function(__req, __exp) {
+const { APP_BUILD } = __req("engines/build.js");
+const LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
+const MAX_SEALS = 15;
+let installed = false;
+function scrubMsg(raw) {
+return String(raw || 'Error')
+.replace(/https?:\/\/[^\s?)]+\?[^\s)]+/g, (urlStr) => `${urlStr.split('?')[0]}?...`)
+.replace(/\/(?:Users|home)\/[^/\s:)?]+/g, '/~')
+.replace(/(\.[a-z0-9]{1,6})\?[^\s)]+/gi, '$1?...')
+.slice(0, 160);
+}
+function parseErrLoc(err, evt) {
+let file = '';
+let line = 0;
+let col = 0;
+if (evt && evt.filename) {
+file = String(evt.filename).split(/[/?#]/).filter(Boolean).pop() || '';
+line = Number(evt.lineno) || 0;
+col = Number(evt.colno) || 0;
+}
+if ((!file || !line) && err && err.stack) {
+const m = String(err.stack).match(/([A-Za-z0-9_.-]+\.(?:js|mjs|html)):(\d+):(\d+)/);
+if (m) {
+file = m[1];
+line = Number(m[2]) || 0;
+col = Number(m[3]) || 0;
+}
+}
+return { file, line, col };
+}
+function loadSealsSafe() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_CRASH_SEAL);
+const parsed = raw ? JSON.parse(raw) : [];
+return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x === 'object') : [];
+} catch (_) {
+return [];
+}
+}
+function saveSealsSafe(list) {
+try {
+const trimmed = list.slice(-MAX_SEALS);
+if (!trimmed.length) globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL);
+else globalThis.localStorage?.setItem?.(LS_CRASH_SEAL, JSON.stringify(trimmed));
+} catch (_) {}
+}
+function recordCrashSeal(err, extra = {}) {
+const loc = parseErrLoc(err, extra.evt);
+const rawHash = String(globalThis.location?.hash || '#home').split('?')[0];
+const entry = {
+build: APP_BUILD,
+ts: new Date().toISOString(),
+route: String(extra.route || rawHash || '#home'),
+file: loc.file,
+line: loc.line,
+col: loc.col,
+type: String(extra.type || (err && err.name) || 'error'),
+msg: scrubMsg(err?.message || extra.message || String(err || 'Unknown error'))
+};
+const next = loadSealsSafe();
+next.push(entry);
+saveSealsSafe(next);
+return entry;
+}
+function getCrashSeals() {
+return loadSealsSafe();
+}
+function formatDiagnosticSeal() {
+return JSON.stringify({
+app: 'Landscape',
+build: APP_BUILD,
+entries: loadSealsSafe().slice(-5)
+}, null, 2);
+}
+function clearCrashSeals() {
+try { globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL); } catch (_) {}
+}
+function initCrashSeal() {
+if (installed || typeof globalThis.addEventListener !== 'function') return;
+installed = true;
+globalThis.addEventListener('error', (evt) => {
+recordCrashSeal(evt?.error || null, { evt, type: 'error', message: evt?.message });
+});
+globalThis.addEventListener('unhandledrejection', (evt) => {
+recordCrashSeal(evt?.reason || null, { type: 'rejection', message: evt?.reason?.message || evt?.reason });
+});
+}
+globalThis.__LANDSCAPE_CLEAR_SEALS__ = clearCrashSeals;
+Object.defineProperty(__exp, "scrubMsg", { enumerable: true, get: () => scrubMsg });
+Object.defineProperty(__exp, "parseErrLoc", { enumerable: true, get: () => parseErrLoc });
+Object.defineProperty(__exp, "recordCrashSeal", { enumerable: true, get: () => recordCrashSeal });
+Object.defineProperty(__exp, "getCrashSeals", { enumerable: true, get: () => getCrashSeals });
+Object.defineProperty(__exp, "formatDiagnosticSeal", { enumerable: true, get: () => formatDiagnosticSeal });
+Object.defineProperty(__exp, "clearCrashSeals", { enumerable: true, get: () => clearCrashSeals });
+Object.defineProperty(__exp, "initCrashSeal", { enumerable: true, get: () => initCrashSeal });
+Object.defineProperty(__exp, "LS_CRASH_SEAL", { enumerable: true, get: () => LS_CRASH_SEAL });
 });
 __def("ui/toast.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
@@ -10082,258 +10183,30 @@ return root;
 Object.defineProperty(__exp, "resetTasksViewState", { enumerable: true, get: () => resetTasksViewState });
 Object.defineProperty(__exp, "renderTasksView", { enumerable: true, get: () => renderTasksView });
 });
-__def("features/timetable/timetable-view.js", function(__req, __exp) {
+__def("features/timetable/timetable-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getTimetableImport, getU } = __req("core/env.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { openDialog } = __req("ui/dialog.js");
-const { showToast } = __req("ui/toast.js");
-const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
-const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-function findLesson(day, periodId, weekView) {
-const store = getStore();
-const rows = store.all('timetable').filter((e) => !e._del && e.day === day && e.periodId === periodId);
-const wUpper = String(weekView || 'A').toUpperCase();
-return rows.find((e) => String(e.week || 'all').toUpperCase() === wUpper)
-|| rows.find((e) => String(e.week || 'all').toUpperCase() === 'ALL')
-|| null;
-}
-function openCellDialog(day, period, weekView, onSaved) {
-const store = getStore();
-const existing = findLesson(day, period.id, weekView);
-const subjects = store.activeSubjects();
-const dowName = (isZh() ? DOW_ZH : DOW_EN)[day] || '';
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
-subjSel.value = existing?.subjectId || '';
-const roomInp = el('input', { type: 'text', className: 'input', value: existing?.room || '' });
-const teacherInp = el('input', { type: 'text', className: 'input', value: existing?.teacher || '' });
-const weekSel = el('select', 'select',
-el('option', { value: 'all', text: t('tt_both') }),
-el('option', { value: 'A', text: t('tt_week_a') }),
-el('option', { value: 'B', text: t('tt_week_b') })
-);
-weekSel.value = existing?.week || 'all';
-const body = el('div', 'formgrid',
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-el('label', 'field', el('span', { className: 'field__label', text: t('tt_room') }), roomInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('tt_teacher') }), teacherInp),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('tt_week_scope') }), weekSel)
-);
-const actions = [];
-if (existing) {
-actions.push({
-label: t('tt_clear'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-store.remove('timetable', existing.id);
-showToast(t('toast_deleted'), 'ok');
-onSaved();
-}
-});
-}
-actions.push({ label: t('cancel') });
-actions.push({
-label: t('save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-if (!subjSel.value) {
-showToast(t('tt_subj_req'), 'warn');
-return false;
-}
-const patch = {
-day,
-periodId: period.id,
-subjectId: subjSel.value,
-room: roomInp.value.trim(),
-teacher: teacherInp.value.trim(),
-week: weekSel.value || 'all'
-};
-if (existing) store.patch('timetable', existing.id, patch);
-else store.add('timetable', patch);
-showToast(t('toast_saved'), 'ok');
-onSaved();
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+function renderTimetableShellView(ctx = {}) {
+const wrap = el('div', 'stack');
+const mount = () => {
+clear(wrap);
+const fn = getChunk('study')?.renderTimetable;
+if (typeof fn === 'function') {
+wrap.appendChild(fn());
 return true;
 }
-});
-openDialog({
-title: `${dowName} · P${period.index || ''} (${period.start || ''}–${period.end || ''})`,
-body,
-size: 'sm',
-actions
-});
-}
-function openPeriodEditor(onSaved) {
-const store = getStore();
-const listEl = el('div', 'stack');
-const draw = () => {
-clear(listEl);
-const cur = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
-for (const p of cur) {
-const startInp = el('input', { type: 'time', className: 'input', value: p.start || '08:00' });
-const endInp = el('input', { type: 'time', className: 'input', value: p.end || '08:40' });
-startInp.addEventListener('change', () => store.patch('periods', p.id, { start: startInp.value }));
-endInp.addEventListener('change', () => store.patch('periods', p.id, { end: endInp.value }));
-const delBtn = cur.length > 1
-? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--danger',
-'aria-label': t('delete'),
-text: '✕',
-onClick: () => {
-store.remove('periods', p.id);
-draw();
-}
-})
-: null;
-listEl.appendChild(el('div', 'row',
-el('strong', { text: `P${p.index}` }),
-startInp,
-el('span', { text: '–' }),
-endInp,
-delBtn
-));
-}
+return false;
 };
-draw();
-openDialog({
-title: t('tt_periods'),
-body: el('div', 'stack', listEl, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-text: `+ ${isZh() ? '新增节次' : 'Add period'}`,
-onClick: () => {
-const curList = store.all('periods');
-const nextIdx = (curList.length ? Math.max(...curList.map((x) => x.index || 0)) : 0) + 1;
-store.add('periods', { index: nextIdx, label: `P${nextIdx}`, start: '16:00', end: '16:40' });
-draw();
-}
-})),
-size: 'sm',
-actions: [{ label: t('done'), kind: 'primary', onClick: () => onSaved() }]
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Timetable…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx.scope?.signal?.aborted) mount();
 });
 }
-function renderTimetableView() {
-const store = getStore();
-const u = getU();
-const today = u.today();
-let weekView = store.weekFor(today);
-if (weekView !== 'A' && weekView !== 'B') weekView = 'A';
-const root = el('div', 'stack');
-const rerender = () => {
-clear(root);
-const periods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
-const daysCount = store.settings().showWeekends ? 7 : 5;
-const dowHeaders = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
-const actualWeek = store.weekFor(today);
-const wkSeg = el('div', { className: 'seg', role: 'tablist' },
-el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(weekView === 'A'),
-className: `seg__btn${weekView === 'A' ? ' is-active' : ''}`,
-text: t('tt_week_a'),
-onClick: () => { weekView = 'A'; rerender(); }
-}),
-el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(weekView === 'B'),
-className: `seg__btn${weekView === 'B' ? ' is-active' : ''}`,
-text: t('tt_week_b'),
-onClick: () => { weekView = 'B'; rerender(); }
-})
-);
-const setActualBtn = actualWeek !== weekView
-? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: t('tt_set_week'),
-onClick: () => {
-store.setRotationWeek(weekView, today);
-showToast(t('toast_saved'), 'ok');
-rerender();
+return wrap;
 }
-})
-: null;
-const toolbar = el('div', 'row row--between row--wrap',
-el('div', 'row row--wrap', wkSeg, setActualBtn),
-el('div', 'row',
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'tt-import-btn',
-onClick: async () => {
-await ensureStudyLoaded();
-const imp = getTimetableImport();
-if (imp?.open) imp.open(rerender);
-}
-}, icon('upload', 15), el('span', { text: t('tt_import') })),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--ghost',
-text: t('tt_periods'),
-onClick: () => openPeriodEditor(rerender)
-})
-)
-);
-const headRow = el('tr', null,
-el('th', { text: '' }),
-...dowHeaders.map((d) => el('th', { text: d }))
-);
-const bodyRows = periods.map((p) => {
-const cells = [];
-for (let d = 0; d < daysCount; d++) {
-const entry = findLesson(d, p.id, weekView);
-const sName = entry ? store.subjectName(entry.subjectId) : '';
-const sCol = entry?.subjectId ? store.subjectColor(entry.subjectId) : '';
-cells.push(el('td', null,
-el('button', {
-type: 'button',
-className: 'tt-cell',
-style: sCol ? { borderLeftWidth: '3px', borderLeftColor: sCol } : undefined,
-onClick: () => openCellDialog(d, p, weekView, rerender)
-},
-sName
-? [
-el('div', { style: { fontWeight: '650', fontSize: '12.5px' }, text: sName }),
-entry.room ? el('div', { className: 'cmdk__meta', text: entry.room }) : null,
-entry.teacher ? el('div', { className: 'cmdk__meta', style: { fontSize: '10.5px' }, text: entry.teacher }) : null
-]
-: el('div', { className: 'cmdk__meta', text: '+' }))
-));
-}
-return el('tr', null,
-el('th', null,
-el('div', { style: { fontWeight: '700', fontSize: '12px' }, text: `P${p.index}` }),
-el('div', { className: 'mono cmdk__meta', style: { fontSize: '10.5px' }, text: p.start || '' })
-),
-...cells
-);
-});
-root.appendChild(toolbar);
-const gridCard = el('div', 'card card--pad tt-grid-wrap',
-el('table', 'tt-table', el('thead', null, headRow), el('tbody', null, ...bodyRows))
-);
-mountNpcPerchLazy(gridCard, {
-character: 'milo',
-slot: 'timetable',
-withValleyState: true,
-withMiloScarf: true
-});
-root.appendChild(gridCard);
-};
-rerender();
-return root;
-}
-Object.defineProperty(__exp, "renderTimetableView", { enumerable: true, get: () => renderTimetableView });
+Object.defineProperty(__exp, "renderTimetableShellView", { enumerable: true, get: () => renderTimetableShellView });
 });
 __def("features/valley/valley-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -10434,6 +10307,7 @@ const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js")
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
 const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
+const { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } = __req("core/crash-seal.js");
 const { ensureNotesDeskLoaded, scheduleIdlePreload } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
@@ -10444,7 +10318,7 @@ const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mou
 const { renderHomeView } = __req("features/home/home-view.js");
 const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
 const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
-const { renderTimetableView } = __req("features/timetable/timetable-view.js");
+const { renderTimetableShellView } = __req("features/timetable/timetable-shell.js");
 const { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } = __req("features/notes/notes-view.js");
 const { renderValleyShellView } = __req("features/valley/valley-shell.js");
 const { renderStudyShellView } = __req("features/study/study-view.js");
@@ -10756,6 +10630,7 @@ scope: activeScope,
 navigate: (v, sub) => navigate(v, sub)
 };
 let viewEl;
+try {
 if (route.view === 'home') {
 viewEl = renderHomeView(ctx);
 } else if (route.view === 'today') {
@@ -10763,7 +10638,7 @@ viewEl = renderTodayView(ctx);
 } else if (route.view === 'tasks') {
 viewEl = renderTasksView(ctx);
 } else if (route.view === 'timetable') {
-viewEl = renderTimetableView();
+viewEl = renderTimetableShellView(ctx);
 } else if (route.view === 'notes') {
 viewEl = renderFastNotesList(() => {
 setNotesModePref('galaxy');
@@ -10779,6 +10654,25 @@ renderShell();
 }, ctx);
 } else {
 viewEl = renderHomeView(ctx);
+}
+} catch (err) {
+recordCrashSeal(err, { route: route.view, type: 'view_render' });
+viewEl = el('div', { className: 'card card--pad stack', 'data-testid': 'crash-recovery-card' },
+el('div', { className: 'card__title', text: isZh() ? '页面渲染出现异常' : 'View could not render' }),
+el('p', { className: 'cmdk__meta', text: isZh() ? '本地数据安全无恙。可重新加载视图或复制诊断封签用于排查。' : 'Your local records remain safe. Reload the view or copy the local diagnostic seal.' }),
+el('div', { className: 'row row--wrap' },
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '重新加载视图' : 'Reload View', onClick: () => renderShell() }),
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+text: isZh() ? '复制诊断封签' : 'Copy Crash Seal',
+onClick: () => {
+try { globalThis.navigator?.clipboard?.writeText?.(formatDiagnosticSeal()); } catch (_) {}
+showToast(t('toast_saved'), 'ok');
+}
+})
+)
+);
 }
 inner.appendChild(viewEl);
 root.appendChild(inner);
@@ -10821,6 +10715,7 @@ if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'm
 try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
 }
 store.init();
+initCrashSeal();
 recordUsageHeartbeat();
 startUsageTracker();
 initLang();
