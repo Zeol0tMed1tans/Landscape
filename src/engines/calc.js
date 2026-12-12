@@ -1,4 +1,4 @@
-/* S-Planner — grading engine
+/* Landscape — grading engine
  *
  * Letter scale (school standard). Bands are inclusive of the lower bound and
  * exclusive of the upper bound, so every 0.5 boundary resolves upward:

@@ -8,7 +8,6 @@ import { isZh, t } from '../core/i18n.js';
 import { getSeasonalPref } from '../core/theme.js';
 
 export { createPixelLandscapeMark };
-export const createPixelBookQuill = createPixelLandscapeMark;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

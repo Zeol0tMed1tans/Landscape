@@ -1,5 +1,5 @@
 /**
- * @fileoverview S-Planner V10.0.0 ("Calm Academic Flow") Core Entry Point.
+ * @fileoverview Landscape ("Pixel Academic Flow") Core Entry Point.
  * Zero innerHTML, AbortController per-view lifecycle, collection-scoped sync refresh,
  * 5-pillar Thumb-Zone IA, and backward compatibility with Store/SYNC/FolioHost/TimetableImport.
  */
@@ -16,10 +16,10 @@ import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
 import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } from './core/crash-seal.js';
-import { ensureNotesDeskLoaded, scheduleIdlePreload } from './core/loader.js';
+import { ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
-import { openCommandPalette } from './ui/command-palette.js';
+import { closePixelPopovers, initPixelControls } from './ui/pixel-controls.js';
 import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
 import { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } from './ui/alarm-stub.js';
 import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } from './ui/ambient-bridge.js';
@@ -27,7 +27,7 @@ import { renderHomeView } from './features/home/home-view.js';
 import { renderTodayView, resetTodayState } from './features/today/today-view.js';
 import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
 import { renderTimetableShellView } from './features/timetable/timetable-shell.js';
-import { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } from './features/notes/notes-view.js';
+import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } from './features/notes/notes-shell.js';
 import { renderValleyShellView } from './features/valley/valley-shell.js';
 import { renderStudyShellView } from './features/study/study-view.js';
 import { openSubjectsManagerLazy, renderSettingsShellView } from './features/settings/settings-shell.js';
@@ -84,6 +84,17 @@ function installCompatibilityGlobals() {
     startFocusTask
   };
   globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
+}
+
+function openCommandPaletteLazy(navFn) {
+  const study = getChunk('study');
+  if (study?.openCommandPalette) {
+    study.openCommandPalette(navFn);
+    return;
+  }
+  ensureStudyLoaded().then((ok) => {
+    if (ok) getChunk('study')?.openCommandPalette?.(navFn);
+  });
 }
 
 function setDrawer(open) {
@@ -291,7 +302,7 @@ function renderTopbar() {
     className: 'iconbtn iconbtn--bordered',
     'aria-label': t('search'),
     title: '⌘K',
-    onClick: () => openCommandPalette((v, sub) => navigate(v, sub))
+    onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
   }, icon('search', 16));
 
   const snowOn = getSnowPref();
@@ -360,7 +371,7 @@ function renderCurrentView() {
       root.appendChild(folioStageEl);
     }
     folioStageEl.inert = false;
-    activateGalaxyStage(folioStageEl);
+    activateGalaxyStageShell(folioStageEl);
     return;
   }
 
@@ -393,10 +404,10 @@ function renderCurrentView() {
     } else if (route.view === 'timetable') {
       viewEl = renderTimetableShellView(ctx);
     } else if (route.view === 'notes') {
-      viewEl = renderFastNotesList(() => {
+      viewEl = renderFastNotesListShell(() => {
         setNotesModePref('galaxy');
         renderShell();
-      });
+      }, ctx);
     } else if (route.view === 'valley') {
       viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
     } else if (route.view === 'study') {
@@ -433,6 +444,7 @@ function renderCurrentView() {
 }
 
 function renderShell() {
+  closePixelPopovers();
   renderSidebar();
   renderTopbar();
   renderTabbar();
@@ -473,6 +485,11 @@ function boot() {
     try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
   }
   store.init();
+  try {
+    const prevLogins = Number(globalThis.localStorage?.getItem?.('landscape.login_count.v1') || '0') || 0;
+    globalThis.localStorage?.setItem?.('landscape.login_count.v1', String(prevLogins + 1));
+  } catch (_) {}
+  initPixelControls();
   initCrashSeal();
   recordUsageHeartbeat();
   startUsageTracker();
@@ -609,7 +626,7 @@ function boot() {
     } else if (evt?.type === 'reload') {
       resetTodayState();
       resetTasksViewState();
-      resetNotesFilterState();
+      resetNotesFilterStateLazy();
       renderShell();
     } else if (evt?.type === 'settings') {
       setLang(store.settings().lang || 'en');
@@ -655,7 +672,7 @@ function boot() {
   globalThis.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      openCommandPalette((v, sub) => navigate(v, sub));
+      openCommandPaletteLazy((v, sub) => navigate(v, sub));
     }
   });
 

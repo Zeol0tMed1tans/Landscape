@@ -351,6 +351,53 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   padding:6px 8px;background:#fff8e6;color:#2e1608;
   border:2px solid #59260d;font-family:var(--font-body);font-size:12.5px;outline:none;
 }
+select::picker-icon{display:none}
+.nv-field select,.sheet select{
+  appearance:none;-webkit-appearance:none;padding-right:26px;cursor:pointer;
+  background-color:#fff8e6;color:#2e1608;border:2px solid #59260d;
+  background-repeat:no-repeat;background-position:right 7px center;background-size:10px 6px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%2359260d' d='M0 0h10v2H0zM2 2h6v2H2zM4 4h2v2H4z'/%3E%3C/svg%3E");
+}
+.nv-field input[type="date"]{
+  padding-right:26px;cursor:pointer;
+  background-repeat:no-repeat;background-position:right 6px center;background-size:13px 13px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' shape-rendering='crispEdges'%3E%3Cpath fill='%2359260d' d='M2 2h2v1h6V2h2v1h2v10H0V3h2V2zm0 4v5h10V6H2z'/%3E%3C/svg%3E");
+}
+.nv-field input[type="date"]::-webkit-calendar-picker-indicator{display:none;-webkit-appearance:none;opacity:0;width:0}
+input[type="number"]::-webkit-inner-spin-button,input[type="number"]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input[type="number"]{-moz-appearance:textfield;appearance:textfield}
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
+::selection{background:#f0b86d;color:#2e1608}
+*{scrollbar-width:thin;scrollbar-color:#d9954c #4d240b}
+*::-webkit-scrollbar{width:9px;height:9px}
+*::-webkit-scrollbar-track{background:#4d240b}
+*::-webkit-scrollbar-thumb{background:#d9954c;border:1px solid #2b1204}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #ffd166;outline-offset:1px}
+.sv-tip{
+  position:fixed;z-index:99;pointer-events:none;max-width:240px;padding:4px 8px;
+  background:#5c2d11;color:#fff5dc;border:2px solid #ffd166;
+  box-shadow:inset 1px 1px 0 #ffdf9e,3px 3px 0 #1c0b02;
+  font-family:var(--font-body);font-size:11px;line-height:1.3;
+}
+.sv-menu,.sv-datepop{
+  position:fixed;z-index:95;display:flex;flex-direction:column;gap:2px;padding:4px;
+  max-height:min(240px,45vh);overflow-y:auto;
+  background:#fae0ae;color:#2e1608;border:2px solid #301506;
+  box-shadow:inset 2px 2px 0 #fff5d8,inset -2px -2px 0 #c99144,4px 4px 0 #1c0b02;
+}
+.sv-tip[hidden],.sv-menu[hidden],.sv-datepop[hidden]{display:none}
+.sv-menu__opt{
+  display:flex;align-items:center;gap:6px;width:100%;padding:5px 8px;text-align:left;
+  background:transparent;border:1px solid transparent;color:#2e1608;
+  font-family:var(--font-body);font-size:12px;cursor:pointer;
+}
+.sv-menu__opt:hover,.sv-menu__opt.is-active{background:#8a481d;color:#fff6de;border-color:#301506}
+.sv-cal__head{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px}
+.sv-cal__grid{display:grid;grid-template-columns:repeat(7,26px);gap:2px}
+.sv-cal__wd{text-align:center;font-family:var(--font-hud);font-size:8.5px;color:#633111;padding:2px 0}
+.sv-cal__day{height:24px;border:1px solid #c99144;background:#fff7e3;color:#2e1608;font-family:var(--font-hud);font-size:9px;cursor:pointer;padding:0}
+.sv-cal__day:hover{border-color:#301506;background:#ffd166}
+.sv-cal__day.is-sel{background:#8a481d;color:#fff6de;border-color:#301506}
 .nv-field input{font-family:var(--font-note);-webkit-font-smoothing:antialiased;user-select:text}
 .nv-main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .nv-tabs{display:flex;gap:6px;padding:7px 12px;border-bottom:2px solid #59260d;background:#8f4e22}
@@ -437,7 +484,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 
 <header class="topbar">
   <div class="topbar__group">
-    <div class="brand wood-panel" id="brand" title="Back to Village Center">
+    <div class="brand wood-panel" id="brand" data-tip="Back to Village Center">
       <canvas class="brand__ico" id="brandIco" width="20" height="20"></canvas>
       <div><b>Fairhaven Village</b><small id="brandSub">God-View Overview</small></div>
     </div>
@@ -456,8 +503,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
       <kbd>/</kbd>
       <div class="results wood-panel" id="results" role="listbox"></div>
     </div>
-    <button class="btn" id="btnCatalog" type="button" title="Pixel House Architecture Guide">Houses</button>
-    <button class="btn" id="btnSideToggle" type="button" title="Toggle Noticeboard">Board</button>
+    <button class="btn" id="btnCatalog" type="button" data-tip="Pixel House Architecture Guide">Houses</button>
+    <button class="btn" id="btnSideToggle" type="button" data-tip="Toggle Noticeboard">Board</button>
   </div>
 </header>
 
@@ -512,10 +559,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   <button class="btn" id="gqSubjects" type="button">Districts</button>
   <button class="btn on" id="gqBlur" type="button" aria-pressed="true"><span class="gq-blur-dot"></span><span id="gqBlurLabel">Petals: On</span></button>
   <div class="zoom-mini">
-    <button class="btn" id="btnZoomIn" type="button" title="Zoom in">+</button>
-    <button class="btn" id="btnZoomOut" type="button" title="Zoom out">−</button>
-    <button class="btn" id="btnReset" type="button" title="Center camera">⌖</button>
-    <button class="btn" id="btnFull" type="button" title="Toggle Full-Screen Village">Full</button>
+    <button class="btn" id="btnZoomIn" type="button" data-tip="Zoom in">+</button>
+    <button class="btn" id="btnZoomOut" type="button" data-tip="Zoom out">−</button>
+    <button class="btn" id="btnReset" type="button" data-tip="Center camera">⌖</button>
+    <button class="btn" id="btnFull" type="button" data-tip="Toggle Full-Screen Village">Full</button>
   </div>
 </div>
 
@@ -527,7 +574,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn" id="nvPin" type="button">★ Star</button>
-      <button class="btn" id="nvPopout" type="button" title="Open in Window">Pop Out</button>
+      <button class="btn" id="nvPopout" type="button" data-tip="Open in Window">Pop Out</button>
       <button class="btn" id="nvExport" type="button">Export</button>
       <button class="btn danger" id="nvDelete" type="button">Delete</button>
       <button class="btn primary" id="nvSave" type="button">Save &amp; Done</button>
@@ -564,16 +611,16 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
         <button class="btn" id="nvTabCards" type="button">Flashcards (<span id="nvCardCount">0</span>)</button>
       </div>
       <div class="nv-fmtbar" id="nvFmtBar" role="toolbar" aria-label="Formatting">
-        <button type="button" data-nv-fmt="bold" title="Bold (Ctrl/Cmd+B)">B</button>
-        <button type="button" data-nv-fmt="italic" title="Italic (Ctrl/Cmd+I)">I</button>
-        <button type="button" data-nv-fmt="strike" title="Strikethrough">S</button>
-        <button type="button" data-nv-fmt="heading" title="Heading">H2</button>
-        <button type="button" data-nv-fmt="ul" title="Bullet List">• List</button>
-        <button type="button" data-nv-fmt="ol" title="Numbered List">1. List</button>
-        <button type="button" data-nv-fmt="check" title="Checklist">[ ]</button>
-        <button type="button" data-nv-fmt="quote" title="Quote">&gt; Quote</button>
-        <button type="button" data-nv-fmt="code" title="Code">&lt;/&gt;</button>
-        <button type="button" data-nv-fmt="link" title="Link">Link</button>
+        <button type="button" data-nv-fmt="bold" data-tip="Bold (Ctrl/Cmd+B)">B</button>
+        <button type="button" data-nv-fmt="italic" data-tip="Italic (Ctrl/Cmd+I)">I</button>
+        <button type="button" data-nv-fmt="strike" data-tip="Strikethrough">S</button>
+        <button type="button" data-nv-fmt="heading" data-tip="Heading">H2</button>
+        <button type="button" data-nv-fmt="ul" data-tip="Bullet List">• List</button>
+        <button type="button" data-nv-fmt="ol" data-tip="Numbered List">1. List</button>
+        <button type="button" data-nv-fmt="check" data-tip="Checklist">[ ]</button>
+        <button type="button" data-nv-fmt="quote" data-tip="Quote">&gt; Quote</button>
+        <button type="button" data-nv-fmt="code" data-tip="Code">&lt;/&gt;</button>
+        <button type="button" data-nv-fmt="link" data-tip="Link">Link</button>
       </div>
       <div class="nv-editor-wrap" id="nvEditorWrap">
         <div class="nv-calc-mirror" id="nvCalcMirror" aria-hidden="true"><span class="nv-calc-mirror__pre" id="nvCalcPre"></span><span class="nv-calc-ghost" id="nvCalcGhost"></span></div>
@@ -732,7 +779,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     });
     return {
       version: 1,
-      galaxyName: String(src.galaxyName || 'S-Planner Notes'),
+      galaxyName: String(src.galaxyName || 'Landscape Notes'),
       systems,
       notes,
       subjectVitality: src.subjectVitality && typeof src.subjectVitality === 'object' ? src.subjectVitality : {},
@@ -2773,6 +2820,140 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     state.tick++;
     renderFrame();
   }, 165);
+
+  /* Custom Stardew Pixel Controls: zero OS tooltips, selects, or date popups */
+  (function initStardewControls() {
+    const svTip = document.createElement('div');
+    svTip.id = 'svTip';
+    svTip.className = 'sv-tip';
+    svTip.setAttribute('role', 'tooltip');
+    svTip.hidden = true;
+    document.body.appendChild(svTip);
+
+    const svMenu = document.createElement('div');
+    svMenu.id = 'svMenu';
+    svMenu.className = 'sv-menu';
+    svMenu.setAttribute('role', 'listbox');
+    svMenu.hidden = true;
+    document.body.appendChild(svMenu);
+
+    const svDatePop = document.createElement('div');
+    svDatePop.id = 'svDatePop';
+    svDatePop.className = 'sv-datepop';
+    svDatePop.hidden = true;
+    document.body.appendChild(svDatePop);
+
+    let tipT = 0, activeSel = null, activeDate = null, lastSelAt = 0, lastDateAt = 0;
+    const hideTip = () => { if (tipT) { clearTimeout(tipT); tipT = 0; } svTip.hidden = true; };
+    const placePop = (pop, r, minW = 0) => {
+      const vw = innerWidth, vh = innerHeight, pr = pop.getBoundingClientRect();
+      const w = Math.max(minW, Math.round(pr.width || 160)), h = Math.round(pr.height || 100);
+      let top = r.bottom + 4;
+      if (top + h > vh - 6 && r.top - h - 4 >= 6) top = r.top - h - 4;
+      const left = clamp(Math.round(r.left), 6, Math.max(6, vw - w - 6));
+      pop.style.left = left + 'px';
+      pop.style.top = Math.max(6, Math.min(vh - h - 6, Math.round(top))) + 'px';
+    };
+
+    const closeMenu = (rf) => {
+      if (svMenu.hidden) return;
+      const s = activeSel;
+      svMenu.hidden = true;
+      svMenu.textContent = '';
+      activeSel = null;
+      if (rf && s) s.focus();
+    };
+    const closeDate = (rf) => {
+      if (svDatePop.hidden) return;
+      const d = activeDate;
+      svDatePop.hidden = true;
+      svDatePop.textContent = '';
+      activeDate = null;
+      if (rf && d) d.focus();
+    };
+    const openMenu = (sel) => {
+      closeDate(false); hideTip();
+      if (activeSel === sel && !svMenu.hidden) { closeMenu(false); return; }
+      svMenu.textContent = '';
+      activeSel = sel;
+      for (const opt of Array.from(sel.querySelectorAll('option'))) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sv-menu__opt' + (opt.value === sel.value ? ' is-active' : '');
+        b.textContent = (opt.value === sel.value ? '> ' : '  ') + (opt.textContent || opt.value);
+        b.addEventListener('mousedown', (ev) => ev.preventDefault());
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          sel.value = opt.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          closeMenu(true);
+        });
+        svMenu.appendChild(b);
+      }
+      const r = sel.getBoundingClientRect();
+      svMenu.style.minWidth = Math.max(150, Math.round(r.width)) + 'px';
+      svMenu.hidden = false;
+      placePop(svMenu, r, Math.max(150, Math.round(r.width)));
+    };
+    const openDate = (inp) => {
+      closeMenu(false); hideTip();
+      const now = new Date();
+      const cur = /^\d{4}-\d{2}-\d{2}$/.test(inp.value) ? inp.value : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      let y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)) - 1;
+      activeDate = inp;
+      const draw = () => {
+        svDatePop.textContent = '';
+        const hdr = document.createElement('div'); hdr.className = 'sv-cal__head';
+        const mkB = (lbl, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.style.minHeight = '22px'; b.style.padding = '2px 6px'; b.textContent = lbl; b.onclick = fn; return b; };
+        const ttl = document.createElement('span'); ttl.style.fontFamily = 'var(--font-hud)'; ttl.style.fontSize = '9.5px'; ttl.textContent = `${y}-${String(m + 1).padStart(2, '0')}`;
+        hdr.append(mkB('<', () => { m--; if (m < 0) { m = 11; y--; } draw(); }), ttl, mkB('>', () => { m++; if (m > 11) { m = 0; y++; } draw(); }));
+        const g = document.createElement('div'); g.className = 'sv-cal__grid';
+        for (const w of ['M', 'T', 'W', 'T', 'F', 'S', 'S']) { const s = document.createElement('span'); s.className = 'sv-cal__wd'; s.textContent = w; g.appendChild(s); }
+        const lead = (new Date(y, m, 1).getDay() + 6) % 7, dim = new Date(y, m + 1, 0).getDate();
+        for (let i = 0; i < lead; i++) g.appendChild(document.createElement('span'));
+        for (let d = 1; d <= dim; d++) {
+          const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'sv-cal__day' + (k === inp.value ? ' is-sel' : ''); btn.textContent = String(d);
+          btn.onclick = () => { inp.value = k; inp.dispatchEvent(new Event('change', { bubbles: true })); closeDate(true); };
+          g.appendChild(btn);
+        }
+        const clr = mkB('Clear', () => { inp.value = ''; inp.dispatchEvent(new Event('change', { bubbles: true })); closeDate(true); });
+        clr.style.marginTop = '4px';
+        svDatePop.append(hdr, g, clr);
+      };
+      draw();
+      svDatePop.hidden = false;
+      placePop(svDatePop, inp.getBoundingClientRect(), 196);
+    };
+
+    document.addEventListener('pointerover', (e) => {
+      const host = e.target?.closest?.('[data-tip],[title]');
+      if (!host) { hideTip(); return; }
+      const nat = host.getAttribute('title');
+      if (nat !== null) { host.removeAttribute('title'); if (nat.trim()) host.setAttribute('data-tip', nat.trim()); }
+      const txt = (host.getAttribute('data-tip') || '').trim();
+      if (!txt) { hideTip(); return; }
+      clearTimeout(tipT);
+      tipT = setTimeout(() => { svTip.textContent = txt; svTip.hidden = false; placePop(svTip, host.getBoundingClientRect()); }, 140);
+    });
+    document.addEventListener('pointerout', (e) => { if (!e.relatedTarget?.closest?.('[data-tip],[title]')) hideTip(); });
+    document.addEventListener('mousedown', (e) => {
+      hideTip();
+      if (!svMenu.hidden && !svMenu.contains(e.target) && e.target !== activeSel) closeMenu(false);
+      if (!svDatePop.hidden && !svDatePop.contains(e.target) && e.target !== activeDate) closeDate(false);
+      if (e.target?.tagName === 'SELECT') { e.preventDefault(); e.target.focus(); lastSelAt = Date.now(); openMenu(e.target); }
+      else if (e.target?.tagName === 'INPUT' && e.target.type === 'date') { e.preventDefault(); e.target.focus(); lastDateAt = Date.now(); openDate(e.target); }
+    }, true);
+    document.addEventListener('click', (e) => {
+      if (e.target?.tagName === 'SELECT') { e.preventDefault(); if (Date.now() - lastSelAt > 300) openMenu(e.target); }
+      else if (e.target?.tagName === 'INPUT' && e.target.type === 'date') { e.preventDefault(); if (Date.now() - lastDateAt > 300) openDate(e.target); }
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && (!svMenu.hidden || !svDatePop.hidden)) {
+        e.preventDefault(); e.stopPropagation(); closeMenu(true); closeDate(true);
+      }
+    }, true);
+  })();
 
   syncHUD();
   renderFrame();

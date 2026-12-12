@@ -11,7 +11,9 @@ import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
 import { parseHash, shouldRefreshView } from '../src/core/router.js';
 import { ICON_DEFS } from '../src/ui/icons.js';
-import { patchKeyedList } from '../src/ui/dom.js';
+import { clear, el, patchKeyedList } from '../src/ui/dom.js';
+import { initPixelControls, openPixelSelectMenu, closePixelPopovers } from '../src/ui/pixel-controls.js';
+import { openPixelDatePicker, openPixelTimePicker, closePixelPickers } from '../src/ui/pixel-pickers.js';
 import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setPixel, setSeasonal, setSnow } from '../src/core/theme.js';
 import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
 import { destroyPixelSnow, getPixelSnowState, initPixelSnow } from '../src/ui/pixel-snow.js';
@@ -40,8 +42,6 @@ import { destroyNpcPerches, getNpcPerchState, mountNpcPerch, mountSeasonalTrace 
 import { destroyLanguageGateway, getLanguageGatewayState, openLanguageGateway, triggerDragonFlight } from '../src/ui/lang-gateway.js';
 import { extractRoom, extractTeacher, parsePages, parseText } from '../src/features/timetable/layout-parser.js';
 import { commitTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
-import { el } from '../src/ui/dom.js';
-import { isZh } from '../src/core/i18n.js';
 import { openDialog } from '../src/ui/dialog.js';
 import { registerChunk, getChunk } from '../src/core/chunks.js';
 import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
@@ -60,8 +60,8 @@ import { renderMathLabStudio } from '../src/features/study/math-studio.js';
 import { SCICALC } from '../src/engines/scicalc.js';
 import { renderPrivacyCard } from '../src/ui/privacy-charter.js';
 import { setLang } from '../src/core/i18n.js';
+import { isZh } from '../src/core/i18n.js';
 import { renderMarkdownDom } from '../src/notes-desk/markdown-dom.js';
-import { clear } from '../src/ui/dom.js';
 import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
 import { stripAndTrackLines } from './build-v10.mjs';
 
@@ -739,7 +739,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.264-landscape';
+  const BUILD = '2026-12-12.266-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -971,7 +971,7 @@ await asyncTest('Audit Bill H1/H2/L1/H4/U1/U2/U3/H3 behavior gates pass cleanly'
     import('../src/features/study/recall-studio.js'),
     import('../src/features/study/focus-studio.js'),
     import('../src/features/study/utilities-studio.js'),
-    import('../src/features/tasks/task-ui.js'),
+    import('../src/features/tasks/task-editor.js'),
     import('../src/features/timetable/timetable-view.js'),
     import('../src/ui/command-palette.js'),
     import('../src/ui/dialog.js')
@@ -1812,7 +1812,7 @@ test('Gate J: Identity Gateway morphs <7s -> black shadow "?" >=7s, Omnibar clas
   assert.ok(valleyEl.querySelector('[data-testid="valley-open-village-btn"]'), 'Valley view missing valley-open-village-btn');
 });
 
-// 21. Gate K: Shared Web Audio Engine, Clean S-Planner Header, Quest Bonus & Settings Big K Easter Egg
+// 21. Gate K: Shared Web Audio Engine, Clean Landscape Header, Quest Bonus & Settings Big K Easter Egg
 test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus lush trees & Kairios Big K 1->2->gossip->20 explode', () => {
   Store.wipe();
   localStorage.removeItem('sp.v10.quest_bonus');
@@ -2744,6 +2744,128 @@ await asyncTest('Gate R: Alleda IP banners, NOTICE/robots/tdmrep opt-outs, X-Rob
     await new Promise((r) => rSrv.once('exit', r));
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
+});
+
+// 26. Gate S: Custom 16-bit Pixel Controls, Quick-Capture 1st-vs-2nd Login Show Hint, Legacy Branding Purge & Budgets
+await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gating, Zero Legacy S-Planner & Debt Budgets', async () => {
+  const { renderMarkdownDom: _rmd } = await import('../src/notes-desk/markdown-dom.js');
+  assert.ok(typeof _rmd === 'function');
+
+  // 1) Quick-Capture formula open on 1st login / fresh user, collapsed on 2nd+ login behind Show Hint
+  Store.wipe();
+  localStorage.removeItem('sp.v10.quickcap_learned');
+  localStorage.removeItem('landscape.login_count.v1');
+  const qcFirst = renderQuickCapture();
+  assert.equal(qcFirst.querySelector('[data-testid="quickcap-formula"]')?.hidden, false, 'New user formula must open initially');
+  assert.ok(qcFirst.querySelector('[data-testid="quickcap-guide-toggle"]')?.textContent?.includes('Hide Hint'));
+
+  localStorage.setItem('landscape.login_count.v1', '2');
+  const qcSecond = renderQuickCapture();
+  const f2 = qcSecond.querySelector('[data-testid="quickcap-formula"]');
+  const g2 = qcSecond.querySelector('[data-testid="quickcap-guide-toggle"]');
+  assert.equal(f2?.hidden, true, '2nd login formula must start collapsed behind Show Hint');
+  assert.ok(g2?.textContent?.includes('Show Hint'), `2nd login toggle must read Show Hint, got: ${g2?.textContent}`);
+  g2.click();
+  assert.equal(f2?.hidden, false, 'Clicking Show Hint must pop out formula card');
+  assert.ok(g2?.textContent?.includes('Hide Hint'), 'Toggle must switch to Hide Hint when open');
+
+  // 2) dom.js el() converts title -> data-tip and emits zero native title attributes
+  const tipBtn = el('button', { type: 'button', title: 'Instant Note (Auto-saved)', text: 'Note' });
+  assert.equal(tipBtn.getAttribute('title'), null, 'el() must strip native title attribute');
+  assert.equal(tipBtn.getAttribute('data-tip'), 'Instant Note (Auto-saved)');
+
+  // 3) Pixel Tooltip runtime mounts #px-tooltip & migrates any legacy [title] attribute on hover
+  initPixelControls();
+  const strayBtn = el('button', { type: 'button', text: 'Stray' });
+  strayBtn.setAttribute('title', 'Legacy Hover Tip');
+  strayBtn.getBoundingClientRect = () => ({ left: 100, top: 100, right: 160, bottom: 130, width: 60, height: 30 });
+  mockDoc.body.appendChild(strayBtn);
+  mockDoc.dispatchEvent({ type: 'pointerover', target: strayBtn });
+  await new Promise((r) => setTimeout(r, 175));
+  const pxTip = mockDoc.getElementById('px-tooltip');
+  assert.ok(pxTip && pxTip.hidden === false && pxTip.textContent === 'Legacy Hover Tip', 'Pixel tooltip must render migrated title text');
+  assert.equal(strayBtn.getAttribute('title'), null, 'Hovered legacy element must drop native title attribute');
+  mockDoc.body.removeChild(strayBtn);
+
+  // 4) Custom Pixel Select Menu updates backing <select>.value, fires change & closes on Escape
+  const sel = el('select', 'select',
+    el('option', { value: 'homework', text: 'Homework' }),
+    el('option', { value: 'todo', text: 'Task' })
+  );
+  sel.value = 'homework';
+  sel.getBoundingClientRect = () => ({ left: 40, top: 80, right: 160, bottom: 118, width: 120, height: 38 });
+  mockDoc.body.appendChild(sel);
+  let changeHits = 0;
+  sel.addEventListener('change', () => { changeHits++; });
+  assert.equal(openPixelSelectMenu(sel), true);
+  const pxMenu = mockDoc.getElementById('px-select-menu');
+  assert.ok(pxMenu && pxMenu.hidden === false, '#px-select-menu must open');
+  const todoOpt = pxMenu.querySelector('[data-value="todo"]');
+  assert.ok(todoOpt, '#px-select-menu missing todo option');
+  todoOpt.click();
+  assert.equal(sel.value, 'todo', 'Selecting pixel option must update <select>.value');
+  assert.equal(changeHits, 1, 'Selecting pixel option must dispatch change event');
+  assert.equal(pxMenu.hidden, true, '#px-select-menu must close after selection');
+  assert.equal(openPixelSelectMenu(sel), true);
+  globalThis.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(pxMenu.hidden, true, 'Escape must close #px-select-menu');
+  closePixelPopovers();
+  mockDoc.body.removeChild(sel);
+
+  // 5) Custom Pixel Date & Time Pickers render grids & commit formatted values
+  const dateInp = el('input', { type: 'date', value: '2026-12-12' });
+  dateInp.getBoundingClientRect = () => ({ left: 20, top: 50, right: 160, bottom: 88, width: 140, height: 38 });
+  mockDoc.body.appendChild(dateInp);
+  let dateChanges = 0;
+  dateInp.addEventListener('change', () => { dateChanges++; });
+  openPixelDatePicker(dateInp);
+  const datePop = mockDoc.querySelector('[data-testid="px-date-picker"]');
+  assert.ok(datePop && datePop.hidden === false);
+  const pickDay = datePop.querySelector('[data-date="2026-12-15"]');
+  assert.ok(pickDay, 'Date picker missing day cell 2026-12-15');
+  pickDay.click();
+  assert.equal(dateInp.value, '2026-12-15');
+  assert.equal(dateChanges, 1);
+  assert.equal(datePop.hidden, true);
+  mockDoc.body.removeChild(dateInp);
+
+  const timeInp = el('input', { type: 'time', value: '08:00' });
+  timeInp.getBoundingClientRect = () => ({ left: 20, top: 50, right: 140, bottom: 88, width: 120, height: 38 });
+  mockDoc.body.appendChild(timeInp);
+  openPixelTimePicker(timeInp);
+  const timePop = mockDoc.querySelector('[data-testid="px-time-picker"]');
+  assert.ok(timePop && timePop.hidden === false);
+  timePop.querySelector('[data-hour="19"]')?.click();
+  timePop.querySelector('[data-min="30"]')?.click();
+  assert.equal(timeInp.value, '19:30');
+  closePixelPickers(false);
+  mockDoc.body.removeChild(timeInp);
+
+  // 6) galaxy.html zero native title= & includes Stardew custom menu/tip
+  const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.equal(/\stitle="/.test(gHtml), false, 'galaxy.html must have zero native title attributes');
+  assert.ok(gHtml.includes("svTip") && gHtml.includes("svMenu") && gHtml.includes("svDatePop"), 'galaxy.html must include Stardew pixel controls');
+
+  // 7) Zero legacy S-Planner / Liquid Glass / 10.1.10-neo branding across app sources & metadata
+  const legacyRe = /s-planner|sams[\s_-]?planner|samsplanner|10\.1\.10-neo|liquid glass/i;
+  const checkFiles = [
+    'package.json', 'server.js', 'app/manifest.webmanifest',
+    'app/sw.js', 'app/version.json', 'app/folio/galaxy.html', 'desktop-tauri/README.md'
+  ];
+  const walkSrc = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    return e.isDirectory() ? walkSrc(p) : e.name.endsWith('.js') ? [path.relative(ROOT, p)] : [];
+  });
+  for (const rel of [...checkFiles, ...walkSrc(path.join(ROOT, 'src'))]) {
+    const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(legacyRe.test(txt), false, `Found legacy branding in ${rel}`);
+  }
+
+  // 8) Technical debt ceilings
+  const cssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  const coreGzBytes = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(cssBytes < 48 * 1024, `app/dist/v10.css must stay < 48KB, got ${cssBytes}`);
+  assert.ok(coreGzBytes < 97 * 1024, `app/dist/core.js gz must stay < 97KB, got ${coreGzBytes}`);
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

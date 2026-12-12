@@ -61,14 +61,14 @@ export function updateAlarmBadge() {
     badge.hidden = true;
     badge.textContent = '';
     btn.classList.remove('is-alarm-hot');
-    btn.title = t('alarm_title');
+    btn.setAttribute('data-tip', t('alarm_title'));
     return;
   }
   const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
   badge.hidden = !showQuick;
   badge.textContent = showQuick ? formatCountdownBadge(next) : '';
   btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
-  btn.title = `${next.time} · ${next.shortTitle || next.title}`;
+  btn.setAttribute('data-tip', `${next.time} · ${next.shortTitle || next.title}`);
 }
 
 export function createTopbarAlarmButton() {
@@ -93,9 +93,8 @@ export function createTopbarAlarmButton() {
   }, createPixelIcon('alarm', 16), badge);
 }
 
-export function initAlarmEngine(options = {}) {
+export function initAlarmEngine() {
   destroyAlarmEngine();
-  onGlobalRefresh = options.onRefresh || null;
   initAudioUnlock();
 
   const tick = () => {
@@ -128,8 +127,4 @@ export function destroyAlarmEngine() {
   try {
     getChunk('study')?.closeRingingAlarm?.();
   } catch (_) {}
-}
-
-export function triggerAlarmGlobalRefresh() {
-  onGlobalRefresh?.();
 }

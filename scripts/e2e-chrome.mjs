@@ -110,7 +110,7 @@ let chromeProc = null;
 let cdp = null;
 
 try {
-  // 1. Start isolated S-Planner server
+  // 1. Start isolated Landscape server
   // When LANDSCAPE_RELEASE=1 verify *.map returns 404 and SRI integrity is present on core script
   const baseUrl = await new Promise((resolve, reject) => {
     const to = setTimeout(() => reject(new Error('server.js boot timeout')), 6000);
@@ -245,6 +245,29 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(!window.__spPreReload && window.__spBooted && document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
   assert.equal(await cdp.evalJs('document.querySelector("[data-testid=instant-note-title]")?.value'), 'Live Pad', 'Hovering Instant Note must restore across reload');
   await waitFor(() => cdp.evalJs('Boolean(window.__LANDSCAPE_NLP__)'));
+
+  // 0) Custom 16-bit Pixel Tooltip & Custom Pixel Dropdown on #home (Zero Apple Overrides)
+  const tipAttrOk = await cdp.evalJs(`(() => {
+    const b = document.querySelector('[data-testid="omni-instant-note-btn"]');
+    return Boolean(b && b.getAttribute('title') === null && b.getAttribute('data-tip'));
+  })()`);
+  assert.equal(tipAttrOk, true, 'Instant Note button must use data-tip and zero native title');
+  await cdp.evalJs(`document.querySelector('[data-testid="omni-instant-note-btn"]')?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+  await waitFor(() => cdp.evalJs('Boolean(document.getElementById("px-tooltip") && !document.getElementById("px-tooltip").hidden)'));
+  const tipSnap = await cdp.evalJs('({ txt: document.getElementById("px-tooltip").textContent, rad: getComputedStyle(document.getElementById("px-tooltip")).borderRadius })');
+  assert.ok(tipSnap.txt.includes('Instant Note') && tipSnap.rad === '0px', `Custom Pixel Tooltip failed: ${JSON.stringify(tipSnap)}`);
+
+  await cdp.evalJs('document.querySelector("[data-testid=omni-side-selector]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.getElementById("px-select-menu") && !document.getElementById("px-select-menu").hidden)'));
+  const menuRad = await cdp.evalJs('getComputedStyle(document.getElementById("px-select-menu")).borderRadius');
+  assert.equal(menuRad, '0px', '#px-select-menu must have 0px pixel corners');
+  await cdp.evalJs('document.querySelector("#px-select-menu [data-value=\\"todo\\"]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=omni-side-selector]")?.value === "todo" && document.getElementById("px-select-menu").hidden'));
+  await cdp.evalJs('document.querySelector("[data-testid=omni-side-selector]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(!document.getElementById("px-select-menu").hidden)'));
+  await cdp.evalJs('document.querySelector("#px-select-menu [data-value=\\"\\"]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=omni-side-selector]")?.value === "" && document.getElementById("px-select-menu").hidden'));
+
   // 1) Bare duration disambiguation check ("Phy hw 50min")
   await cdp.evalJs(`(() => {
     const inp = document.querySelector('[data-testid="omnibar-input"]');
@@ -261,6 +284,12 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=omni-ai-badge]") && document.querySelector("[data-testid=omni-disambig]")?.hidden)'));
   await cdp.evalJs('document.querySelector("[data-testid=omnibar-next-step-btn]")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(!document.querySelector("[data-testid=omni-step2-panel]")?.hidden && document.querySelector("[data-testid=omni-s2-date]")?.value)'));
+  await cdp.evalJs('document.querySelector("[data-testid=omni-s2-date]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=px-date-picker]") && !document.querySelector("[data-testid=px-date-picker]").hidden)'), 8000);
+  const dateRad = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=px-date-picker]")).borderRadius');
+  assert.equal(dateRad, '0px', 'Pixel Date Picker must have 0px corners');
+  await cdp.evalJs('document.querySelector("[data-testid=px-date-picker] .px-cal__day")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=px-date-picker]")?.hidden && /^\\d{4}-\\d{2}-\\d{2}$/.test(document.querySelector("[data-testid=omni-s2-date]")?.value || "")'));
   await cdp.evalJs('document.querySelector("[data-testid=omni-s2-save]")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(!document.querySelector("[data-testid=omni-after-commit]")?.hidden)'));
   // 3) Direct 1-click capture note
@@ -387,15 +416,14 @@ try {
   await cdp.evalJs('document.querySelector(".dlg__foot button")?.click()');
   await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=alarm-panel]")'));
 
-  // WorkBuddy Edition invariants
-  if (/-WB$/.test(bootSnap.ver)) {
-    const wbOk = await cdp.evalJs('Boolean(window.SYNC?.RELAY_QUERY?.["https://splanner-lumen.apps.workbuddy.host"] && Array.isArray(window.SYNC?.KNOWN_RELAYS) && window.SYNC.KNOWN_RELAYS.length > 0)');
-    assert.equal(wbOk, true, 'WorkBuddy build missing SYNC.RELAY_QUERY / KNOWN_RELAYS');
-  }
-
-  // 3a. Quick-Capture -> Persistence Across Reload -> Focus Dock -> Completion
+  // 3a. 2nd-Login Quick-Capture Collapsed Behind Show Hint + Quick-Capture -> Persistence -> Focus Dock -> Completion
   await cdp.evalJs('location.hash = "#tasks"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
+  const hintCollapsedOk = await cdp.evalJs('({ hidden: Boolean(document.querySelector("[data-testid=quickcap-formula]")?.hidden), btn: document.querySelector("[data-testid=quickcap-guide-toggle]")?.textContent || "" })');
+  assert.equal(hintCollapsedOk.hidden, true, '2nd-login Quick-Capture formula must start collapsed');
+  assert.ok(hintCollapsedOk.btn.includes('Show Hint'), `2nd-login toggle must read Show Hint, got: ${hintCollapsedOk.btn}`);
+  await cdp.evalJs('document.querySelector("[data-testid=quickcap-guide-toggle]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=quickcap-formula]")?.hidden === false && (document.querySelector("[data-testid=quickcap-guide-toggle]")?.textContent || "").includes("Hide Hint")'));
   await cdp.evalJs(`(() => {
     const inp = document.querySelector('.quickcap input');
     inp.value = 'Calc review tmw 30m !! #exam';

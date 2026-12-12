@@ -62,11 +62,6 @@
     --fs-xl: 1.375rem;
     --fs-2xl: 1.75rem;
 
-    --radius-sm: 0px;
-    --radius-md: 0px;
-    --radius-lg: 0px;
-    --radius-pill: 0px;
-
     --pad-card: 16px;
     --pad-page: 22px;
     --gap-stack: 14px;
@@ -74,6 +69,18 @@
     --sidebar-w: 232px;
     --topbar-h: 56px;
     --tabbar-h: 62px;
+
+    color-scheme: light;
+    --px-panel: var(--surface);
+    --px-panel-2: var(--surface-2);
+    --px-edge: var(--border-strong);
+    --px-hi: rgba(255, 255, 255, 0.12);
+    --px-lo: rgba(0, 0, 0, 0.36);
+    --px-drop: #000000;
+    --px-sidebar: var(--surface);
+    --px-topbar: var(--surface);
+    --px-bevel: inset 2px 2px 0 var(--px-hi), inset -2px -2px 0 var(--px-lo), 4px 4px 0 var(--px-drop);
+    --px-bevel-sm: inset 2px 2px 0 var(--px-hi), inset -2px -2px 0 var(--px-lo), 2px 2px 0 var(--px-drop);
 
     /* Calm Frosted Slate Daylight */
     --bg: #f3f5f8;
@@ -85,9 +92,6 @@
     --text-faint: #6e7685;
     --border: rgba(15, 23, 42, 0.10);
     --border-strong: rgba(15, 23, 42, 0.20);
-    --topbar-bg: rgba(243, 245, 248, 0.84);
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --shadow-md: 0 10px 28px -8px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(15, 23, 42, 0.04);
 
     /* Default Accent: Slate */
     --accent: #475569;
@@ -104,6 +108,7 @@
   }
 
   html[data-theme="dark"] {
+    color-scheme: dark;
     --bg: #16181d;
     --surface: #1e2128;
     --surface-2: #262a33;
@@ -113,9 +118,6 @@
     --text-faint: #7c8494;
     --border: rgba(236, 242, 255, 0.09);
     --border-strong: rgba(236, 242, 255, 0.18);
-    --topbar-bg: rgba(22, 24, 29, 0.84);
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
-    --shadow-md: 0 14px 36px -8px rgba(0, 0, 0, 0.50);
 
     --accent: #94a3b8;
     --accent-ink: #e2e8f0;
@@ -131,6 +133,7 @@
   }
 
   html[data-theme="oled"] {
+    color-scheme: dark;
     --bg: #000000;
     --surface: #121211;
     --surface-2: #1c1c1a;
@@ -140,9 +143,6 @@
     --text-faint: #7d7c75;
     --border: rgba(255, 255, 252, 0.10);
     --border-strong: rgba(255, 255, 252, 0.22);
-    --topbar-bg: rgba(0, 0, 0, 0.88);
-    --shadow-sm: none;
-    --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.8);
 
     --accent: #f5b82e;
     --accent-ink: #fcd34d;

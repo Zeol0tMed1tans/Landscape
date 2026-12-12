@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.264-landscape';
+const APP_BUILD = '2026-12-12.266-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -43,6 +43,9 @@ Object.assign(node.style, v);
 } else if (k.startsWith('on') && typeof v === 'function') {
 const evt = k.slice(2).toLowerCase();
 node.addEventListener(evt, v, attrs.signal ? { signal: attrs.signal } : undefined);
+} else if (k === 'title') {
+const tip = String(v).trim();
+if (tip) node.setAttribute('data-tip', tip);
 } else if (k === 'signal') {
 } else if (k in node && typeof v === 'boolean') {
 node[k] = v;
@@ -114,7 +117,6 @@ if (ref !== node) container.insertBefore(node, ref);
 }
 }
 Object.defineProperty(__exp, "el", { enumerable: true, get: () => el });
-Object.defineProperty(__exp, "appendChildren", { enumerable: true, get: () => appendChildren });
 Object.defineProperty(__exp, "clear", { enumerable: true, get: () => clear });
 Object.defineProperty(__exp, "patchKeyedList", { enumerable: true, get: () => patchKeyedList });
 });
@@ -172,12 +174,10 @@ settings: [
 ],
 star: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z' }]],
 starFilled: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z', fill: 'currentColor' }]],
-trash: [['path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13' }]],
 edit: [
 ['path', { d: 'M4 20h4l10-10-4-4L4 16z' }],
 ['path', { d: 'M14 6l4 4' }]
 ],
-chevronDown: [['path', { d: 'M6 9l6 6 6-6' }]],
 chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
 chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
 calc: [
@@ -204,8 +204,6 @@ grid: [
 ['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
 ],
 command: [['path', { d: 'M7 9a2 2 0 110-4 2 2 0 012 2v10a2 2 0 11-2-2h10a2 2 0 11-2 2V7a2 2 0 112 2H7z' }]],
-arrowLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
-arrowRight: [['path', { d: 'M9 5l7 7-7 7' }]],
 upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
 download: [['path', { d: 'M12 4v11M7 10l5 5 5-5M4 20h16' }]],
 eye: [
@@ -568,20 +566,20 @@ Object.defineProperty(__exp, "U", { enumerable: true, get: () => U });
 __def("engines/store.js", function(__req, __exp) {
 const { U } = __req("engines/util.js");
 const global = globalThis;
-var LS_KEY = 'samsplanner.data.v1';
-var LS_META = 'samsplanner.meta.v1';
-var LS_SNAP = 'samsplanner.snapshots.v1';
+var LS_KEY = 'landscape.data.v1';
+var LS_META = 'landscape.meta.v1';
+var LS_SNAP = 'landscape.snapshots.v1';
 var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
 var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
 var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
-var LS_RESCUE = 'samsplanner.rescue.v1';
-var LS_SAFE_A = 'samsplanner.safety.a.v1';
-var LS_SAFE_B = 'samsplanner.safety.b.v1';
+var LS_RESCUE = 'landscape.rescue.v1';
+var LS_SAFE_A = 'landscape.safety.a.v1';
+var LS_SAFE_B = 'landscape.safety.b.v1';
 var lastSafetyWrite = 0;
-var LS_LASTBUILD = 'samsplanner.lastBuild.v1';
+var LS_LASTBUILD = 'landscape.lastBuild.v1';
 var SCHEMA = 1;
-var APP_ID = 'sams-planner';
+var APP_ID = 'landscape';
 var COLLECTIONS = [
 'subjects', 'periods', 'timetable', 'homework', 'todos', 'events',
 'studySessions', 'flashcards', 'notes', 'attendance', 'countdowns',
@@ -758,7 +756,7 @@ revCounter = Number(meta.rev) || 0;
 function looksLikeOldName(name) {
 var n = String(name || '').trim();
 if (!n) return true;
-if (/^(sam|sams? planner|s-planner)$/i.test(n)) return true;
+if (/^(landscape|device|this device)$/i.test(n)) return true;
 if (/^sam['\u2019]s?\s/i.test(n)) return true;
 return false;
 }
@@ -1078,7 +1076,7 @@ try {
 var raw = localStorage.getItem(key);
 if (!raw) return;
 var env = JSON.parse(raw);
-if (!env || env.app !== APP_ID || env.kind !== 'sams-planner-safety' ||
+if (!env || env.app !== APP_ID || env.kind !== 'landscape-safety' ||
 !env.data || typeof env.data !== 'object' || Array.isArray(env.data)) return;
 out.push({ day: env.at && !isNaN(new Date(env.at)) ? global.U.toKey(new Date(env.at)) : String(env.at || '').slice(0, 10), at: env.at || '',
 reason: env.reason || 'safety', build: env.build || '', slot: key, data: env.data });
@@ -1096,7 +1094,7 @@ var existing = readSafetyBackups();
 if (!dataHasUserRecords(data) && existing.some(function (s) { return dataHasUserRecords(s.data); })) return null;
 var slot = existing.length && existing[0].slot === LS_SAFE_A ? LS_SAFE_B : LS_SAFE_A;
 var env = {
-app: APP_ID, kind: 'sams-planner-safety', schema: SCHEMA,
+app: APP_ID, kind: 'landscape-safety', schema: SCHEMA,
 at: new Date(now).toISOString(), build: String(global.APP_BUILD || ''),
 reason: reason || 'autosave', data: global.U.deepClone(data)
 };
@@ -1269,6 +1267,7 @@ try { fn(evt); } catch (e) { console.error(e); }
 const Store = {};
 Store.COLLECTIONS = COLLECTIONS;
 Store.APP_ID = APP_ID;
+Store.STORAGE_KEY = LS_KEY;
 Store.normalizeSettings = normalizeSettings;
 Store.SCHEMA = SCHEMA;
 Store.lastMigration = function () {
@@ -1400,7 +1399,7 @@ loadState.status = '';
 loadState.bytes = 0;
 };
 Store.storageStatus = function () {
-var k = 'samsplanner.probe.v1';
+var k = 'landscape.probe.v1';
 try {
 var ls = global.localStorage;
 ls.setItem(k, '1');
@@ -1941,7 +1940,7 @@ Store.exportEnvelope = function () {
 return {
 app: APP_ID,
 schema: SCHEMA,
-kind: 'sams-planner-backup',
+kind: 'landscape-backup',
 exportedAt: new Date().toISOString(),
 device: meta.deviceName,
 deviceId: meta.deviceId,
@@ -1964,7 +1963,7 @@ return JSON.stringify(Store.exportEnvelope(), null, 2);
 };
 Store.validate = function (obj) {
 if (!obj || typeof obj !== 'object') return false;
-if (obj.app !== APP_ID && obj.kind !== 'sams-planner-backup') return false;
+if (obj.app !== APP_ID && obj.kind !== 'landscape-backup' && !(obj.schema === SCHEMA && Array.isArray(obj.data && obj.data.subjects))) return false;
 if (!obj.data || typeof obj.data !== 'object') return false;
 return true;
 };
@@ -2122,6 +2121,8 @@ global.localStorage.removeItem(LS_USAGE_OUTBOX);
 global.localStorage.removeItem(LS_CRASH_SEAL);
 global.localStorage.removeItem('sp.v10.quest_bonus');
 global.localStorage.removeItem('sp.v10.valley_salt');
+global.localStorage.removeItem('sp.v10.quickcap_learned');
+global.localStorage.removeItem('landscape.login_count.v1');
 }
 } catch (_) {}
 if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
@@ -2567,7 +2568,7 @@ __def("engines/sync.js", function(__req, __exp) {
 const { Store } = __req("engines/store.js");
 const { U } = __req("engines/util.js");
 const global = globalThis;
-var LS_CFG = 'samsplanner.cloudcfg.v1';
+var LS_CFG = 'landscape.cloudcfg.v1';
 var POLL_ACTIVE = 500;
 var POLL_IDLE = 5000;
 var BATCH = 200;
@@ -3147,7 +3148,7 @@ try { if (Store.dirty().length) cycle('sweep'); } catch (e) {  }
 startSweeperGlobal = startSweeper;
 if (cfg) { launchBurst(); startSweeper(); }
 if (cfg && cfg.mode === 'relay' && activeCode()) {
-var reconcileKey = 'samsplanner.reconcile.pullFirst.v1.' + activeCode();
+var reconcileKey = 'landscape.reconcile.pullFirst.v1.' + activeCode();
 var reconciled = false;
 try { reconciled = localStorage.getItem(reconcileKey) === '1'; } catch (e) {}
 if (!reconciled) setTimeout(function () {
@@ -3395,7 +3396,7 @@ return fetch(base + '/api/sync/health', opts)
 .then(function (r) {
 if (!r.ok) return { base: base, reason: 'status', status: r.status };
 return r.json().then(function (j) {
-return (j && j.ok && j.app === 'S-Planner relay')
+return (j && j.ok && (j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
 ? { base: base, reason: 'ok' }
 : { base: base, reason: 'not-relay' };
 }, function () { return { base: base, reason: 'not-relay' }; });
@@ -3679,10 +3680,7 @@ search: 'Search',
 all: 'All',
 today: 'Today',
 tomorrow: 'Tomorrow',
-someday: 'No date',
 overdue: 'Overdue',
-minutes_short: 'm',
-hours_short: 'h',
 cmd_placeholder: 'Jump to tasks, notes, subjects, or studios…',
 cmd_empty: 'No matching results.',
 cmd_hint: 'Type to search or press Esc to close',
@@ -3714,14 +3712,14 @@ forgive_moved: 'Moved {n} item(s) smoothly.',
 top3_title: "Tonight's Top 3",
 top3_title_today: "Today's Top 3",
 see_all_tasks: 'See all ({n})',
-week_strip_title: 'This Week',
 month_toggle: 'Month view',
 hide_month: 'Hide month',
 add_event: '+ Event',
 digest_title: 'Weekly Effort',
 digest_val: '{mins}m focused · {done} completed',
 quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
-qc_magic_btn: 'Magic Shorthand',
+qc_show_hint: 'Show Hint',
+qc_hide_hint: 'Hide Hint',
 qc_try_example: 'Try Example',
 quick_todo: 'To-Do',
 quick_hw: 'Homework',
@@ -3735,7 +3733,6 @@ task_tab_forecast: 'Forecast',
 task_tab_matrix: 'Matrix',
 task_empty: 'Nothing here — enjoy the breathing room.',
 task_defer: 'Tomorrow',
-task_split: 'Split 25m piece',
 task_new: 'New task',
 task_title_req: 'Please enter a title.',
 title_label: 'Title',
@@ -3755,7 +3752,6 @@ pri_u: 'Urgent',
 pri_high: 'High priority',
 pri_normal: 'Normal',
 pri_low: 'Low priority',
-forecast_cap: 'Daily cap',
 forecast_due: 'Due date',
 forecast_spread: 'Spread pacing',
 forecast_busiest: 'Busiest day',
@@ -3944,7 +3940,6 @@ nav_home: 'Home',
 nav_valley: 'Valley',
 home_sub: 'Type anything — task, exam, note, or alarm (Tab to complete)',
 home_ph: 'Ask or capture anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
-home_tab_hint: 'Press Tab to autocomplete · Enter to capture',
 set_display_name: 'Your Name',
 omni_homework: 'Homework',
 omni_todo: 'Task',
@@ -3994,10 +3989,7 @@ search: '搜索',
 all: '全部',
 today: '今天',
 tomorrow: '明天',
-someday: '无日期',
 overdue: '已逾期',
-minutes_short: '分钟',
-hours_short: '小时',
 cmd_placeholder: '快速跳转任务、笔记、科目或研习工具…',
 cmd_empty: '没有匹配结果。',
 cmd_hint: '输入关键词搜索，按 Esc 关闭',
@@ -4029,14 +4021,14 @@ forgive_moved: '已重新安排 {n} 项任务。',
 top3_title: '今晚优先 Top 3',
 top3_title_today: '今日优先 Top 3',
 see_all_tasks: '查看全部 ({n})',
-week_strip_title: '本周日程',
 month_toggle: '月视图',
 hide_month: '收起月视图',
 add_event: '+ 日程',
 digest_title: '本周专注统计',
 digest_val: '专注 {mins} 分钟 · 完成 {done} 项',
 quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
-qc_magic_btn: '魔法简写提示',
+qc_show_hint: '显示提示',
+qc_hide_hint: '隐藏提示',
 qc_try_example: '填入示例',
 quick_todo: '待办',
 quick_hw: '作业',
@@ -4050,7 +4042,6 @@ task_tab_forecast: '工作量预测',
 task_tab_matrix: '四象限',
 task_empty: '暂无任务，保持好节奏。',
 task_defer: '明天再做',
-task_split: '拆出 25 分钟小步',
 task_new: '新建任务',
 task_title_req: '请输入任务名称。',
 title_label: '标题',
@@ -4070,7 +4061,6 @@ pri_u: '紧急',
 pri_high: '高优先级',
 pri_normal: '普通',
 pri_low: '低优先级',
-forecast_cap: '每日上限',
 forecast_due: '按截止日',
 forecast_spread: '均匀分摊',
 forecast_busiest: '最忙一天',
@@ -4259,7 +4249,6 @@ nav_home: '主页',
 nav_valley: '学习谷',
 home_sub: '输入任何内容 —— 作业、测验、笔记或闹钟（Tab 补全）',
 home_ph: '记录任何想法…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
-home_tab_hint: '按 Tab 智能补全 · Enter 立即写入',
 set_display_name: '你的称呼',
 omni_homework: '作业',
 omni_todo: '待办',
@@ -6184,6 +6173,300 @@ Object.defineProperty(__exp, "setOnDialogsClosed", { enumerable: true, get: () =
 Object.defineProperty(__exp, "openDialog", { enumerable: true, get: () => openDialog });
 Object.defineProperty(__exp, "confirmDialog", { enumerable: true, get: () => confirmDialog });
 });
+__def("ui/pixel-controls.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { playUiTick } = __req("core/audio.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+let initialized = false;
+let tipEl = null;
+let tipTimer = 0;
+let tipTarget = null;
+let menuEl = null;
+let activeSel = null;
+let menuOpts = [];
+let activeIdx = -1;
+let lastMouseEl = null;
+let lastMouseAt = 0;
+let typeBuf = '';
+let typeResetTimer = 0;
+function fireEvt(target, type) {
+if (!target?.dispatchEvent) return;
+target.dispatchEvent(typeof Event === 'function' ? new Event(type, { bubbles: true }) : { type, bubbles: true });
+}
+function findTipHost(start) {
+let cur = start;
+while (cur && cur.nodeType === 1) {
+if (cur.hasAttribute?.('data-tip') || cur.hasAttribute?.('title')) return cur;
+cur = cur.parentNode;
+}
+return null;
+}
+function readTipText(host) {
+if (!host) return '';
+const nat = host.getAttribute?.('title');
+if (nat !== null && nat !== undefined) {
+host.removeAttribute('title');
+if (String(nat).trim() && !host.hasAttribute('data-tip')) host.setAttribute('data-tip', String(nat).trim());
+}
+return String(host.getAttribute?.('data-tip') || '').trim();
+}
+function ensurePop(id, cls, role) {
+let node = document.getElementById(id);
+if (!node) {
+node = el('div', { id, className: cls, role, 'data-testid': id, hidden: true });
+document.body?.appendChild?.(node);
+}
+return node;
+}
+function hidePixelTooltip() {
+if (tipTimer) { clearTimeout(tipTimer); tipTimer = 0; }
+tipTarget = null;
+if (tipEl) tipEl.hidden = true;
+}
+function placePop(pop, rect, minW = 0, gap = 6, center = false) {
+const vw = globalThis.innerWidth || 1024;
+const vh = globalThis.innerHeight || 768;
+const pr = pop.getBoundingClientRect?.() || { width: 160, height: 120 };
+const pw = Math.max(minW, Math.round(pr.width || 160));
+const ph = Math.round(pr.height || 120);
+let top = Math.round((rect?.bottom || 0) + gap);
+let pos = 'bottom';
+if (top + ph > vh - 8 && (rect?.top || 0) - ph - gap >= 8) {
+top = Math.round((rect?.top || 0) - ph - gap);
+pos = 'top';
+} else {
+top = Math.max(8, Math.min(vh - ph - 8, top));
+}
+const rawLeft = center ? (rect?.left || 0) + ((rect?.width || 0) - pw) * 0.5 : (rect?.left || 8);
+pop.style.left = `${Math.max(8, Math.min(vw - pw - 8, Math.round(rawLeft)))}px`;
+pop.style.top = `${top}px`;
+pop.setAttribute?.('data-pos', pos);
+}
+function showTooltipFor(host) {
+const text = readTipText(host);
+if (!text) return hidePixelTooltip();
+tipEl = ensurePop('px-tooltip', 'px-tip', 'tooltip');
+tipTarget = host;
+tipEl.textContent = text;
+tipEl.hidden = false;
+placePop(tipEl, host.getBoundingClientRect?.(), 0, 6, true);
+}
+const isCustomSelect = (n) => Boolean(n && n.tagName === 'SELECT' && !n.multiple && (!n.size || Number(n.size) <= 1) && !n.disabled);
+function isCustomPickerInput(n) {
+if (!n || n.tagName !== 'INPUT' || n.disabled || n.readOnly) return '';
+const tp = String(n.getAttribute?.('type') || n.type || '').toLowerCase();
+return tp === 'date' || tp === 'time' ? tp : '';
+}
+function listSelectItems(sel) {
+const items = [];
+const walk = (parent) => {
+for (const ch of Array.from(parent?.children || [])) {
+if (ch.tagName === 'OPTGROUP') {
+const lbl = ch.getAttribute?.('label') || ch.label || '';
+if (lbl) items.push({ kind: 'group', label: lbl });
+walk(ch);
+} else if (ch.tagName === 'OPTION') {
+const attrVal = ch.getAttribute?.('value');
+const val = ch.value ? String(ch.value) : (attrVal !== null && attrVal !== undefined ? String(attrVal) : String(ch.textContent ?? ''));
+items.push({ kind: 'opt', value: val, label: String(ch.textContent || val), disabled: Boolean(ch.disabled) });
+}
+}
+};
+walk(sel);
+return items;
+}
+function setActiveOption(idx) {
+if (!menuOpts.length) return;
+activeIdx = Math.max(0, Math.min(menuOpts.length - 1, idx));
+menuOpts.forEach((e, i) => e.btn.classList.toggle('is-active', i === activeIdx));
+menuOpts[activeIdx]?.btn?.scrollIntoView?.({ block: 'nearest' });
+}
+function closeSelectMenu(restoreFocus = false) {
+if (!menuEl || menuEl.hidden) return;
+const prev = activeSel;
+menuEl.hidden = true;
+clear(menuEl);
+menuOpts = [];
+activeIdx = -1;
+activeSel = null;
+if (restoreFocus && prev && prev.isConnected !== false) {
+try { prev.focus({ preventScroll: true }); } catch (_) {}
+}
+}
+function commitSelectOption(idx) {
+const entry = menuOpts[idx];
+const sel = activeSel;
+if (!entry || entry.disabled || !sel) return;
+const changed = String(sel.value) !== String(entry.value);
+sel.value = entry.value;
+closeSelectMenu(true);
+if (changed) {
+fireEvt(sel, 'input');
+fireEvt(sel, 'change');
+}
+playUiTick();
+}
+function openPixelSelectMenu(sel) {
+if (!isCustomSelect(sel)) return false;
+getChunk('study')?.closePixelPickers?.();
+hidePixelTooltip();
+if (activeSel === sel && menuEl && !menuEl.hidden) {
+closeSelectMenu(false);
+return false;
+}
+menuEl = ensurePop('px-select-menu', 'px-menu', 'listbox');
+clear(menuEl);
+menuOpts = [];
+activeSel = sel;
+const curVal = String(sel.value ?? '');
+let selIndex = -1;
+for (const item of listSelectItems(sel)) {
+if (item.kind === 'group') {
+menuEl.appendChild(el('div', { className: 'px-menu__group', text: item.label }));
+continue;
+}
+const idx = menuOpts.length;
+const isSel = curVal === item.value && selIndex < 0;
+if (isSel) selIndex = idx;
+const btn = el('button', {
+type: 'button',
+role: 'option',
+className: `px-menu__opt${isSel ? ' is-selected is-active' : ''}`,
+'aria-selected': String(isSel),
+'data-value': item.value,
+disabled: item.disabled,
+onMousedown: (e) => { e.preventDefault(); },
+onClick: (e) => { e.preventDefault(); e.stopPropagation(); commitSelectOption(idx); }
+}, el('span', { className: 'px-menu__mark', text: '>' }), el('span', { className: 'px-menu__label', text: item.label }));
+menuOpts.push({ value: item.value, label: item.label, disabled: item.disabled, btn });
+menuEl.appendChild(btn);
+}
+if (!menuOpts.length) { closeSelectMenu(false); return false; }
+setActiveOption(selIndex >= 0 ? selIndex : Math.max(0, menuOpts.findIndex((o) => !o.disabled)));
+const rect = sel.getBoundingClientRect?.() || { left: 16, top: 64, bottom: 100, width: 140 };
+const minW = Math.max(152, Math.round(rect.width || 152));
+menuEl.style.minWidth = `${minW}px`;
+menuEl.hidden = false;
+placePop(menuEl, rect, minW, 4, false);
+menuOpts[activeIdx]?.btn?.scrollIntoView?.({ block: 'nearest' });
+return true;
+}
+function openPickerLazy(inp, kind) {
+closeSelectMenu(false);
+hidePixelTooltip();
+const fnName = kind === 'time' ? 'openPixelTimePicker' : 'openPixelDatePicker';
+const fn = getChunk('study')?.[fnName];
+if (fn) return fn(inp);
+ensureStudyLoaded().then((ok) => {
+if (ok && inp.isConnected !== false) getChunk('study')?.[fnName]?.(inp);
+});
+}
+function isPixelPopoverOpen() {
+return Boolean((menuEl && !menuEl.hidden) || getChunk('study')?.isPixelPickerOpen?.());
+}
+function closePixelPopovers() {
+hidePixelTooltip();
+closeSelectMenu(false);
+getChunk('study')?.closePixelPickers?.();
+}
+function initPixelControls() {
+if (initialized || typeof document === 'undefined') return;
+initialized = true;
+document.addEventListener('pointerover', (e) => {
+const host = findTipHost(e.target);
+if (!host) return hidePixelTooltip();
+if (tipTarget === host && tipEl && !tipEl.hidden) return;
+if (tipTimer) clearTimeout(tipTimer);
+tipTimer = setTimeout(() => { tipTimer = 0; if (host.isConnected !== false) showTooltipFor(host); }, 150);
+});
+document.addEventListener('pointerout', (e) => {
+if (tipTarget && findTipHost(e.relatedTarget) !== tipTarget) hidePixelTooltip();
+});
+document.addEventListener('focusin', (e) => {
+const host = findTipHost(e.target);
+let vis = false;
+try { vis = Boolean(host?.matches?.(':focus-visible')); } catch (_) {}
+if (host && vis && readTipText(host)) showTooltipFor(host);
+});
+document.addEventListener('focusout', hidePixelTooltip);
+const handleControlActivate = (target, fromClick, e) => {
+const selOk = isCustomSelect(target);
+const pickKind = selOk ? '' : isCustomPickerInput(target);
+if (!selOk && !pickKind) return;
+e.preventDefault();
+if (fromClick) {
+const dup = lastMouseEl === target && (Date.now() - lastMouseAt) < 320;
+lastMouseEl = null;
+if (dup) return;
+} else {
+try { target.focus?.({ preventScroll: true }); } catch (_) {}
+lastMouseEl = target;
+lastMouseAt = Date.now();
+}
+if (selOk) openPixelSelectMenu(target);
+else openPickerLazy(target, pickKind);
+};
+document.addEventListener('mousedown', (e) => {
+hidePixelTooltip();
+if (e.button && e.button !== 0) return;
+if (menuEl && !menuEl.hidden && !menuEl.contains?.(e.target) && e.target !== activeSel) closeSelectMenu(false);
+handleControlActivate(e.target, false, e);
+}, true);
+document.addEventListener('click', (e) => handleControlActivate(e.target, true, e), true);
+globalThis.addEventListener?.('keydown', (e) => {
+if (menuEl && !menuEl.hidden) {
+if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); return closeSelectMenu(true); }
+if (e.key === 'Tab') return closeSelectMenu(false);
+if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+let next = e.key === 'Home' ? 0 : e.key === 'End' ? menuOpts.length - 1 : activeIdx + step;
+for (let k = 0; k < menuOpts.length; k++) {
+const i = (next + menuOpts.length) % menuOpts.length;
+if (!menuOpts[i].disabled) { setActiveOption(i); break; }
+next += step || 1;
+}
+return;
+}
+if (e.key === 'Enter' || e.key === ' ') {
+e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+return commitSelectOption(activeIdx);
+}
+if (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+typeBuf += e.key.toLowerCase();
+if (typeResetTimer) clearTimeout(typeResetTimer);
+typeResetTimer = setTimeout(() => { typeBuf = ''; }, 550);
+const hit = menuOpts.findIndex((o) => !o.disabled && o.label.trim().toLowerCase().startsWith(typeBuf));
+if (hit >= 0) setActiveOption(hit);
+return;
+}
+}
+const ae = document.activeElement;
+if (isCustomSelect(ae) && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+openPixelSelectMenu(ae);
+return;
+}
+const aePick = isCustomPickerInput(ae);
+if (aePick && (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4')) {
+e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+openPickerLazy(ae, aePick);
+}
+}, true);
+document.addEventListener('scroll', (e) => {
+hidePixelTooltip();
+if (menuEl && !menuEl.hidden && !menuEl.contains?.(e.target)) closeSelectMenu(false);
+}, true);
+globalThis.addEventListener?.('resize', closePixelPopovers);
+globalThis.addEventListener?.('blur', closePixelPopovers);
+}
+Object.defineProperty(__exp, "hidePixelTooltip", { enumerable: true, get: () => hidePixelTooltip });
+Object.defineProperty(__exp, "openPixelSelectMenu", { enumerable: true, get: () => openPixelSelectMenu });
+Object.defineProperty(__exp, "isPixelPopoverOpen", { enumerable: true, get: () => isPixelPopoverOpen });
+Object.defineProperty(__exp, "closePixelPopovers", { enumerable: true, get: () => closePixelPopovers });
+Object.defineProperty(__exp, "initPixelControls", { enumerable: true, get: () => initPixelControls });
+});
 __def("core/parser.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
@@ -6974,1076 +7257,6 @@ Object.defineProperty(__exp, "completeFocusSession", { enumerable: true, get: ()
 Object.defineProperty(__exp, "startFocusTask", { enumerable: true, get: () => startFocusTask });
 Object.defineProperty(__exp, "getFocusState", { enumerable: true, get: () => getFocusState });
 });
-__def("ui/tag-drag.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const DUE_STRIP_RE = /(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow|wknd|weekend|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday|今天|今日|今晚|明天|明日|后天|下周一|周末)(?=\s|$)/gi;
-const EST_STRIP_RE = /(?:^|\s)(\d+\s*(?:m|h|min|mins|hr|hrs|分钟|小时))(?=\s|$)/gi;
-const PRI_STRIP_RE = /(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$)/gi;
-const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function' ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
-const caf = (id) => (typeof globalThis.cancelAnimationFrame === 'function' ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
-const prefersReducedMotion = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-function buildModularTagSpecs(store, zh) {
-const activeSubs = (store?.activeSubjects?.() || []).slice(0, 6);
-const subjTokens = activeSubs.length
-? activeSubs.map((s) => {
-const code = String(s.code || '').trim();
-const rawName = String(store?.subjectName?.(s.id) || s.name || '').trim();
-const shortTok = code && code.length <= 10 ? code : (rawName.split(/\s+/)[0] || rawName).slice(0, 12);
-return { token: shortTok, group: 'subj', icon: 'book' };
-})
-: (zh ? ['物理', '数学', '生物', '化学', '英语', '历史'] : ['Phy', 'Math', 'Bio', 'Chem', 'Eng', 'Hist']).map(
-(token) => ({ token, group: 'subj', icon: 'book' })
-);
-const dueTokens = (zh ? ['今天', '明天', '后天', '下周一', '周末'] : ['today', 'tmw', 'fri', 'mon', 'wknd']).map(
-(token) => ({ token, group: 'due', icon: 'calendar' })
-);
-const estTokens = (zh ? ['15分钟', '30分钟', '45分钟', '1小时', '2小时'] : ['15m', '30m', '45m', '1h', '2h']).map(
-(token) => ({ token, group: 'est', icon: 'hourglass' })
-);
-const priTokens = ['!', '!!'].map((token) => ({ token, group: 'priority', icon: 'flame' }));
-const kindTokens = (zh ? ['#考试', '#测验', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#lab', '#essay', '#reading']).map(
-(token) => ({ token, group: 'tag', icon: 'tag' })
-);
-return [...subjTokens, ...dueTokens, ...estTokens, ...priTokens, ...kindTokens];
-}
-function splitWords(text) {
-return String(text || '').trim().split(/\s+/).filter(Boolean);
-}
-function insertModularToken(currentText, tok, group, dropFraction = null) {
-let text = String(currentText || '').trim();
-const hasExact = splitWords(text).some((w) => w.toLowerCase() === tok.toLowerCase());
-if (typeof dropFraction === 'number' && Number.isFinite(dropFraction)) {
-if (group === 'due') text = text.replace(DUE_STRIP_RE, ' ');
-else if (group === 'est') text = text.replace(EST_STRIP_RE, ' ');
-else if (group === 'priority') text = text.replace(PRI_STRIP_RE, ' ');
-const words = splitWords(text).filter((w) => w.toLowerCase() !== tok.toLowerCase());
-const clamped = Math.max(0, Math.min(1, dropFraction));
-const idx = Math.max(0, Math.min(words.length, Math.round(clamped * words.length)));
-words.splice(idx, 0, tok);
-return words.join(' ');
-}
-if (group === 'priority') {
-text = text.replace(PRI_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-if (!hasExact) text = text ? `${text} ${tok}` : tok;
-return text;
-}
-if (group === 'due') {
-text = text.replace(DUE_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-return hasExact ? text : (text ? `${text} ${tok}` : tok);
-}
-if (group === 'est') {
-text = text.replace(EST_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-return hasExact ? text : (text ? `${text} ${tok}` : tok);
-}
-if (group === 'tag') {
-const words = splitWords(text);
-return hasExact
-? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
-: (text ? `${text} ${tok}` : tok);
-}
-const words = splitWords(text);
-return hasExact
-? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
-: (text ? `${tok} ${text}` : tok);
-}
-function isRectHit(rect, x, y, padY = 16, padX = 8) {
-if (!rect || (!rect.width && !rect.height)) return false;
-return x >= rect.left - padX && x <= rect.right + padX && y >= rect.top - padY && y <= rect.bottom + padY;
-}
-function removeNodeSafe(node) {
-try {
-if (node && node.parentNode) node.parentNode.removeChild(node);
-} catch (_) {}
-}
-function finishGhostSpring(ghost, toRect, absorb = false) {
-const reduced = prefersReducedMotion();
-if (!ghost || reduced || typeof ghost.animate !== 'function' || !toRect) {
-removeNodeSafe(ghost);
-return;
-}
-const cur = ghost.style.transform || 'translate3d(0px, 0px, 0px)';
-const tx = absorb ? `${Math.round(toRect.x)}px` : `${Math.round(toRect.left)}px`;
-const ty = absorb ? `${Math.round(toRect.y)}px` : `${Math.round(toRect.top)}px`;
-const endTf = `translate3d(${tx}, ${ty}, 0) scale(${absorb ? 0.86 : 1})`;
-const anim = ghost.animate(
-absorb
-? [{ transform: cur, opacity: 1 }, { transform: endTf, opacity: 0 }]
-: [{ transform: cur, opacity: 0.95 }, { transform: endTf, opacity: 0.7 }],
-{
-duration: absorb ? 140 : 180,
-easing: absorb ? 'cubic-bezier(0.2, 0.9, 0.3, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)',
-fill: 'forwards'
-}
-);
-const done = () => removeNodeSafe(ghost);
-if (anim && anim.finished && typeof anim.finished.then === 'function') {
-anim.finished.then(done, done);
-} else {
-setTimeout(done, absorb ? 150 : 190);
-}
-}
-function mountModularTagShelf(opts) {
-const { store, zh, input, onChange, testId = 'quickcap-tokens' } = opts || {};
-const specs = buildModularTagSpecs(store, Boolean(zh));
-const tokensEl = el('div', { className: 'quickcap__tokens', 'data-testid': testId });
-const entries = [];
-for (const spec of specs) {
-let suppressClick = false;
-const btn = el('button', {
-type: 'button',
-className: 'chip quickcap__tok',
-'data-tok': spec.token,
-'data-group': spec.group,
-'aria-pressed': 'false',
-onClick: () => {
-if (suppressClick) {
-suppressClick = false;
-return;
-}
-input.value = insertModularToken(input.value, spec.token, spec.group, null);
-input.focus?.();
-onChange?.();
-}
-}, createPixelIcon(spec.icon, 11), el('span', { text: spec.token }));
-btn.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-let lastX = startX;
-let lastY = startY;
-let dragging = false;
-let rafId = 0;
-let ghost = null;
-const originRect = btn.getBoundingClientRect?.();
-const applyFrame = () => {
-rafId = 0;
-if (!ghost) return;
-const gx = Math.round(lastX - (originRect?.width || 44) * 0.5);
-const gy = Math.round(lastY - 14);
-ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(1.06)`;
-const over = isRectHit(input.getBoundingClientRect?.(), lastX, lastY, 16, 8);
-input.classList?.toggle?.('is-drop-target', over);
-};
-const onMove = (ev) => {
-lastX = Number(ev.clientX) || 0;
-lastY = Number(ev.clientY) || 0;
-if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
-dragging = true;
-btn.classList?.add('is-dragging');
-ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-createPixelIcon(spec.icon, 11),
-el('span', { text: spec.token })
-);
-document.body?.appendChild?.(ghost);
-applyFrame();
-}
-if (dragging && !rafId) rafId = raf(applyFrame);
-};
-const cleanup = () => {
-if (rafId) caf(rafId);
-rafId = 0;
-document.removeEventListener('pointermove', onMove);
-document.removeEventListener('pointerup', onUp);
-document.removeEventListener('pointercancel', onCancel);
-btn.classList?.remove('is-dragging');
-input.classList?.remove?.('is-drop-target');
-};
-const onUp = (ev) => {
-const upX = Number(ev.clientX) || lastX;
-const upY = Number(ev.clientY) || lastY;
-const wasDragging = dragging;
-const activeGhost = ghost;
-ghost = null;
-cleanup();
-if (!wasDragging) return;
-suppressClick = true;
-setTimeout(() => { suppressClick = false; }, 0);
-const rect = input.getBoundingClientRect?.();
-if (isRectHit(rect, upX, upY, 16, 8)) {
-const frac = Math.max(0, Math.min(1, (upX - rect.left) / Math.max(1, rect.width)));
-input.value = insertModularToken(input.value, spec.token, spec.group, frac);
-input.focus?.();
-onChange?.();
-finishGhostSpring(activeGhost, { x: upX - 18, y: upY - 12 }, true);
-} else {
-finishGhostSpring(activeGhost, originRect, false);
-}
-};
-const onCancel = () => {
-const activeGhost = ghost;
-ghost = null;
-cleanup();
-removeNodeSafe(activeGhost);
-};
-document.addEventListener('pointermove', onMove);
-document.addEventListener('pointerup', onUp);
-document.addEventListener('pointercancel', onCancel);
-});
-entries.push({ token: spec.token, btn });
-tokensEl.appendChild(btn);
-}
-const syncActive = (val) => {
-const wordSet = new Set(splitWords(val).map((w) => w.toLowerCase()));
-for (const item of entries) {
-const hit = wordSet.has(item.token.toLowerCase());
-item.btn.classList.toggle('is-active', hit);
-item.btn.setAttribute('aria-pressed', String(hit));
-}
-};
-return { el: tokensEl, syncActive };
-}
-function bindPreviewDragToList(previewEl, opts = {}) {
-const { getSummary, getDropZone, onCommit } = opts;
-if (!previewEl) return;
-previewEl.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-const summary = String(getSummary?.() || '').trim();
-if (!summary) return;
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-let lastX = startX;
-let lastY = startY;
-let dragging = false;
-let rafId = 0;
-let ghost = null;
-const originRect = previewEl.getBoundingClientRect?.();
-const frame = () => {
-rafId = 0;
-if (!ghost) return;
-ghost.style.transform = `translate3d(${Math.round(lastX - 60)}px, ${Math.round(lastY - 14)}px, 0) scale(1.04)`;
-const dz = getDropZone?.();
-dz?.classList?.toggle?.('is-drop-target', isRectHit(dz?.getBoundingClientRect?.(), lastX, lastY, 18, 12));
-};
-const stopListeners = () => {
-if (rafId) caf(rafId);
-rafId = 0;
-document.removeEventListener('pointermove', onMove);
-document.removeEventListener('pointerup', onUp);
-document.removeEventListener('pointercancel', onCancel);
-getDropZone?.()?.classList?.remove?.('is-drop-target');
-};
-const onMove = (ev) => {
-lastX = Number(ev.clientX) || 0;
-lastY = Number(ev.clientY) || 0;
-if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
-dragging = true;
-ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-el('span', { text: summary.slice(0, 44) })
-);
-document.body?.appendChild?.(ghost);
-frame();
-}
-if (dragging && !rafId) rafId = raf(frame);
-};
-const onUp = (ev) => {
-const upX = Number(ev.clientX) || lastX;
-const upY = Number(ev.clientY) || lastY;
-const dz = getDropZone?.();
-const dropRect = dz?.getBoundingClientRect?.();
-const srcRect = ghost?.getBoundingClientRect?.() || originRect;
-const activeGhost = ghost;
-const didDrag = dragging;
-ghost = null;
-stopListeners();
-if (!didDrag) return;
-removeNodeSafe(activeGhost);
-if (isRectHit(dropRect, upX, upY, 18, 12)) {
-onCommit?.({ srcRect });
-}
-};
-const onCancel = () => {
-const activeGhost = ghost;
-ghost = null;
-stopListeners();
-removeNodeSafe(activeGhost);
-};
-document.addEventListener('pointermove', onMove);
-document.addEventListener('pointerup', onUp);
-document.addEventListener('pointercancel', onCancel);
-});
-}
-function pulseNavLanding(destEl) {
-if (!destEl?.classList) return;
-destEl.classList.add('is-fly-landed');
-setTimeout(() => destEl.classList?.remove?.('is-fly-landed'), 420);
-}
-function flyCapsuleToTarget(srcRect, destEl, label) {
-if (!srcRect || !destEl || prefersReducedMotion()) return;
-const destRect = destEl.getBoundingClientRect?.();
-if (!destRect || (!destRect.width && !destRect.height)) return;
-pulseNavLanding(destEl);
-if (typeof destEl.animate === 'function') {
-destEl.animate(
-[
-{ opacity: 0, transform: 'translate3d(0, -10px, 0)' },
-{ opacity: 1, transform: 'translate3d(0, 0, 0)' }
-],
-{ duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-);
-}
-if (!document.body?.appendChild) return;
-const pill = el('div', { className: 'tag-fly-pill', 'aria-hidden': 'true' },
-el('span', { text: String(label || '').slice(0, 48) })
-);
-document.body.appendChild(pill);
-if (typeof pill.animate !== 'function') {
-removeNodeSafe(pill);
-return;
-}
-const fromX = Math.round(srcRect.left);
-const fromY = Math.round(srcRect.top);
-const toX = Math.round(destRect.left + Math.min(24, destRect.width * 0.25));
-const toY = Math.round(destRect.top + Math.max(4, (destRect.height - 24) * 0.5));
-const anim = pill.animate(
-[
-{ transform: `translate3d(${fromX}px, ${fromY}px, 0) scale(1)`, opacity: 0.96 },
-{ transform: `translate3d(${toX}px, ${toY}px, 0) scale(0.92)`, opacity: 0 }
-],
-{ duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
-);
-const cleanup = () => removeNodeSafe(pill);
-if (anim && anim.finished && typeof anim.finished.then === 'function') {
-anim.finished.then(cleanup, cleanup);
-} else {
-setTimeout(cleanup, 320);
-}
-}
-Object.defineProperty(__exp, "buildModularTagSpecs", { enumerable: true, get: () => buildModularTagSpecs });
-Object.defineProperty(__exp, "insertModularToken", { enumerable: true, get: () => insertModularToken });
-Object.defineProperty(__exp, "mountModularTagShelf", { enumerable: true, get: () => mountModularTagShelf });
-Object.defineProperty(__exp, "bindPreviewDragToList", { enumerable: true, get: () => bindPreviewDragToList });
-Object.defineProperty(__exp, "pulseNavLanding", { enumerable: true, get: () => pulseNavLanding });
-Object.defineProperty(__exp, "flyCapsuleToTarget", { enumerable: true, get: () => flyCapsuleToTarget });
-});
-__def("features/tasks/task-ui.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority, parseQuickLine } = __req("core/parser.js");
-const { createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
-const { showToast } = __req("ui/toast.js");
-const { openDialog } = __req("ui/dialog.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
-const { playSuccessChime, playUiTick } = __req("core/audio.js");
-const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
-function priLabel(p) {
-return t(`pri_${p}`) || p;
-}
-function renderQuickCapture(opts = {}) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
-const inp = el('input', {
-type: 'text',
-className: 'input',
-placeholder: t('quick_ph'),
-'aria-label': t('quick_ph'),
-enterkeyhint: 'done'
-});
-const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
-badgesEl.style.display = 'none';
-const hwBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'homework'),
-className: 'seg__btn is-active',
-text: t('quick_hw'),
-onClick: () => {
-kind = 'homework';
-hwBtn.classList.add('is-active');
-tdBtn.classList.remove('is-active');
-hwBtn.setAttribute('aria-selected', 'true');
-tdBtn.setAttribute('aria-selected', 'false');
-}
-});
-const tdBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'todo'),
-className: 'seg__btn',
-text: t('quick_todo'),
-onClick: () => {
-kind = 'todo';
-tdBtn.classList.add('is-active');
-hwBtn.classList.remove('is-active');
-tdBtn.setAttribute('aria-selected', 'true');
-hwBtn.setAttribute('aria-selected', 'false');
-}
-});
-if (kind === 'todo') {
-hwBtn.classList.remove('is-active');
-tdBtn.classList.add('is-active');
-}
-let tagShelf = null;
-const updatePreview = () => {
-clear(badgesEl);
-const val = inp.value;
-tagShelf?.syncActive(val);
-if (!val.trim()) {
-badgesEl.style.display = 'none';
-return;
-}
-const parsed = parseQuickLine(val, { store, u, zh });
-badgesEl.style.display = 'flex';
-badgesEl.appendChild(el('span', {
-className: 'quickcap__saving',
-text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
-}));
-for (const b of parsed.badges) {
-const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
-badgesEl.appendChild(el('span', { className: cls, text: b.label }));
-}
-};
-tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
-const tokensEl = tagShelf.el;
-let learned = false;
-try { learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1'; } catch (_) {}
-let showFormula = !learned;
-const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
-const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
-el('div', 'quickcap__eq',
-el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
-),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft quickcap__try',
-'data-testid': 'quickcap-try-example',
-onClick: () => {
-inp.value = sampleText;
-inp.focus();
-updatePreview();
-}
-}, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
-);
-formulaCard.hidden = !showFormula;
-const guideToggleBtn = el('button', {
-type: 'button',
-className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
-'data-testid': 'quickcap-guide-toggle',
-'aria-expanded': String(showFormula),
-onClick: () => {
-showFormula = !showFormula;
-formulaCard.hidden = !showFormula;
-guideToggleBtn.classList.toggle('is-active', showFormula);
-guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
-}
-}, createPixelIcon('sparkle', 11), el('span', { text: t('qc_magic_btn') }));
-const submit = (overrideRect) => {
-const raw = inp.value.trim();
-if (!raw) {
-showToast(t('task_title_req'), 'warn');
-inp.focus();
-return;
-}
-const parsed = parseQuickLine(raw, { store, u, zh });
-const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
-const summary = parsed.badges.length
-? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
-: parsed.title;
-const added = createTaskFromParsed(parsed, kind, {}, { store, u });
-if (added) {
-try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
-inp.value = '';
-updatePreview();
-playUiTick();
-showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
-opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
-}
-};
-bindPreviewDragToList(badgesEl, {
-getSummary: () => inp.value.trim(),
-getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
-onCommit: (meta) => submit(meta?.srcRect)
-});
-inp.addEventListener('input', updatePreview);
-inp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' && !e.isComposing) {
-e.preventDefault();
-submit();
-}
-});
-const addBtn = el('button', {
-type: 'button',
-className: 'btn btn--primary btn--sm',
-onClick: () => submit()
-}, icon('plus', 15), el('span', { text: t('add') }));
-const row = el('div', 'quickcap__row', inp, addBtn);
-const top = el('div', 'row row--between row--wrap',
-el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
-el('div', 'row',
-guideToggleBtn,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `+ ${t('task_new')}`,
-onClick: () => openTaskEditor(null, opts.onCreated)
-})
-)
-);
-return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
-}
-function renderTaskRow(task, opts = {}) {
-const store = getStore();
-const u = getU();
-const today = u.today();
-const tomorrow = u.addDays(today, 1);
-const checkBtn = el('button', {
-type: 'button',
-role: 'checkbox',
-'aria-checked': String(Boolean(task.done)),
-className: `taskrow__check${task.done ? ' is-done' : ''}`,
-'aria-label': task.done ? t('undo') : t('done'),
-onClick: (e) => {
-e.stopPropagation();
-const nextDone = !task.done;
-const undo = setTaskDone(task, nextDone, { store });
-if (nextDone) {
-globalThis.__notifyStudyValley?.('task_done');
-playSuccessChime();
-}
-opts.onMutate?.();
-showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}, icon('check', 13));
-const metaParts = [];
-if (task.subjectId) {
-const sName = store.subjectName(task.subjectId);
-const sCol = store.subjectColor(task.subjectId);
-if (sName) {
-metaParts.push(el('span', 'taskrow__subj',
-el('span', { className: 'taskrow__dot', style: { background: sCol } }),
-el('span', { text: sName })
-));
-}
-}
-if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
-metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
-}
-if (task.dueDate) {
-const diff = u.diffDays(today, task.dueDate);
-let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
-let cls = '';
-if (diff < 0 && !task.done) {
-label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
-cls = 'chip chip--danger';
-} else if (diff === 0) {
-label = t('today');
-cls = 'chip';
-} else if (diff === 1) {
-label = t('tomorrow');
-}
-metaParts.push(el('span', { className: cls || undefined, text: label }));
-}
-if (task.estMinutes) {
-metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
-}
-if (task.hwPriority === 'ui' && !task.done) {
-metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
-}
-const actions = [];
-if (!task.done) {
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--focus',
-'aria-label': `${t('focus_btn')}: ${task.title}`,
-onClick: (e) => {
-e.stopPropagation();
-startFocusTask({
-id: task.id,
-kind: task.kind,
-title: task.title,
-subjectId: task.subjectId,
-estMinutes: task.estMinutes,
-withBreath: true
-});
-}
-}, icon('play', 12), el('span', { text: t('focus_btn') })));
-if (opts.showDefer !== false && task.dueDate !== tomorrow) {
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('task_defer'),
-onClick: (e) => {
-e.stopPropagation();
-const undo = deferTask(task, tomorrow, { store });
-opts.onMutate?.();
-showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}));
-}
-}
-return el('div', {
-className: `taskrow${task.done ? ' is-done' : ''}`,
-'data-task-key': `${task.kind}:${task.id}`,
-role: 'button',
-tabIndex: 0,
-onKeydown: (e) => {
-if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-e.preventDefault();
-openTaskEditor(task, opts.onMutate);
-}
-},
-onClick: () => openTaskEditor(task, opts.onMutate)
-},
-checkBtn,
-el('div', 'taskrow__body',
-el('div', { className: 'taskrow__title', text: task.title }),
-el('div', 'taskrow__meta', metaParts)
-),
-el('div', 'taskrow__actions', actions));
-}
-function openTaskEditor(existingTask, onSaved) {
-const store = getStore();
-const u = getU();
-const isNew = !existingTask;
-let kind = existingTask?.kind || 'homework';
-const raw = existingTask?.raw || {};
-const titleInp = el('input', {
-type: 'text',
-className: 'input',
-autofocus: true,
-value: raw.title || ''
-});
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
-subjSel.value = raw.subjectId || '';
-const dueInp = el('input', {
-type: 'date',
-className: 'input',
-value: raw.dueDate || u.today()
-});
-const estInp = el('input', {
-type: 'number',
-className: 'input',
-min: 5,
-max: 480,
-step: 5,
-value: raw.estMinutes || store.settings().defaultEstimate || 30
-});
-const catSel = el('select', 'select',
-...CATEGORIES.map((c) => el('option', { value: c, text: catLabel(c) }))
-);
-catSel.value = raw.category || 'homework';
-const priSel = el('select', 'select');
-const refreshPriOptions = (selected) => {
-clear(priSel);
-const list = kind === 'todo' ? TODO_PRIORITIES : HW_PRIORITIES;
-for (const p of list) {
-priSel.appendChild(el('option', { value: p, text: priLabel(p) }));
-}
-priSel.value = normalizePriority(selected, kind);
-};
-refreshPriOptions(raw.priority || 'normal');
-const descArea = el('textarea', {
-className: 'textarea',
-value: raw.desc || ''
-});
-const grid = el('div', 'formgrid',
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dueInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('est_label') }), estInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('pri_label') }), priSel),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('notes_body') }), descArea)
-);
-const catField = el('label', 'field field--wide', el('span', { className: 'field__label', text: t('cat_label') }), catSel);
-catField.hidden = (kind !== 'homework');
-grid.insertBefore(catField, descArea.parentElement);
-if (isNew) {
-const hwKindBtn = el('button', { type: 'button', role: 'tab', 'aria-selected': 'true', className: 'seg__btn is-active', text: t('quick_hw') });
-const tdKindBtn = el('button', { type: 'button', role: 'tab', 'aria-selected': 'false', className: 'seg__btn', text: t('quick_todo') });
-hwKindBtn.addEventListener('click', () => {
-kind = 'homework';
-hwKindBtn.classList.add('is-active');
-tdKindBtn.classList.remove('is-active');
-hwKindBtn.setAttribute('aria-selected', 'true');
-tdKindBtn.setAttribute('aria-selected', 'false');
-catField.hidden = false;
-refreshPriOptions(priSel.value);
-});
-tdKindBtn.addEventListener('click', () => {
-kind = 'todo';
-tdKindBtn.classList.add('is-active');
-hwKindBtn.classList.remove('is-active');
-tdKindBtn.setAttribute('aria-selected', 'true');
-hwKindBtn.setAttribute('aria-selected', 'false');
-catField.hidden = true;
-refreshPriOptions(priSel.value);
-});
-grid.prepend(el('div', 'field field--wide', el('div', { className: 'seg', role: 'tablist' }, hwKindBtn, tdKindBtn)));
-}
-let scoreValInp = null;
-let scoreMaxInp = null;
-if (!isNew && kind === 'homework' && raw.status === 'done') {
-scoreValInp = el('input', { type: 'text', className: 'input', placeholder: 'e.g. 95 or A', value: raw.score?.letter || raw.score?.value || '' });
-scoreMaxInp = el('input', { type: 'number', className: 'input', placeholder: '100', value: raw.score?.max ?? 100 });
-grid.appendChild(el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '分数 / 等第' : 'Score / Letter' }), scoreValInp));
-grid.appendChild(el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '满分' : 'Max points' }), scoreMaxInp));
-}
-const actions = [];
-if (!isNew) {
-actions.push({
-label: t('delete'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-const col = kind === 'todo' ? 'todos' : 'homework';
-const copy = { ...raw };
-store.remove(col, existingTask.id);
-onSaved?.();
-showToast(t('toast_deleted'), 'ok', {
-label: t('undo'),
-onClick: () => {
-store.add(col, copy);
-onSaved?.();
-}
-});
-}
-});
-}
-actions.push({ label: t('cancel') });
-actions.push({
-label: t('save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-const cleanTitle = titleInp.value.trim();
-if (!cleanTitle) {
-showToast(t('task_title_req'), 'warn');
-titleInp.focus();
-return false;
-}
-const patch = {
-title: cleanTitle,
-subjectId: subjSel.value || '',
-dueDate: dueInp.value || '',
-estMinutes: Math.max(5, Math.min(480, Number(estInp.value) || 30)),
-priority: normalizePriority(priSel.value, kind),
-desc: descArea.value.trim()
-};
-if (kind === 'homework') {
-patch.category = catSel.value || 'homework';
-if (scoreValInp) {
-const sv = scoreValInp.value.trim();
-if (!sv) {
-patch.score = null;
-} else if (/^[a-f][+-]?$/i.test(sv)) {
-patch.score = { kind: 'letter', letter: sv.toUpperCase() };
-} else {
-const num = Number(sv);
-const mx = Number(scoreMaxInp?.value) || 100;
-if (isFinite(num)) patch.score = { kind: 'points', value: num, max: mx };
-}
-}
-}
-const col = kind === 'todo' ? 'todos' : 'homework';
-if (isNew) {
-store.add(col, kind === 'todo'
-? { ...patch, done: false, createdAt: new Date().toISOString() }
-: { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], status: 'todo', createdAt: new Date().toISOString() }
-);
-} else {
-store.patch(col, existingTask.id, patch);
-}
-showToast(t('toast_saved'), 'ok');
-onSaved?.();
-return true;
-}
-});
-openDialog({
-title: isNew ? t('task_new') : (raw.title || t('edit')),
-body: grid,
-size: 'md',
-actions
-});
-}
-Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
-Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
-Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
-});
-__def("features/notes/notes-view.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getFolioHost, getStore, getSync } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureFolioLoaded, ensureNotesDeskLoaded } = __req("core/loader.js");
-const { openDialog } = __req("ui/dialog.js");
-const { showToast } = __req("ui/toast.js");
-const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
-const LS_NOTES_MODE = 'sp_notes_mode';
-let filterQ = '';
-let filterSubject = 'all';
-function getNotesModePref() {
-try {
-const saved = localStorage.getItem(LS_NOTES_MODE);
-if (saved === 'list' || saved === 'galaxy') return saved;
-} catch (_) {}
-try {
-if (globalThis.matchMedia?.('(max-width: 760px)').matches) return 'list';
-} catch (_) {}
-return 'galaxy';
-}
-function setNotesModePref(mode) {
-const next = mode === 'list' ? 'list' : 'galaxy';
-try { localStorage.setItem(LS_NOTES_MODE, next); } catch (_) {}
-if (next === 'list') {
-const fh = getFolioHost();
-if (fh?.pause) fh.pause();
-}
-return next;
-}
-function resolveSubjectMeta(sid) {
-if (!sid) return null;
-const store = getStore();
-const raw = String(sid);
-if (raw.startsWith('ps_')) {
-const pid = raw.slice(3);
-const sub = store.subjectById(pid);
-if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor(pid) };
-}
-const fSub = store.get('folio_subject', raw);
-if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
-const direct = store.subjectById(raw);
-if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor(direct.id) };
-return null;
-}
-function resetNotesFilterState() {
-filterQ = '';
-filterSubject = 'all';
-}
-function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
-const isNew = !existing;
-const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existing?.title || '', placeholder: t('title_label') });
-const bodyArea = el('textarea', { className: 'textarea', value: existing?.body || '', placeholder: t('notes_body') });
-openDialog({
-title: isNew ? t('notes_new') : (existing.title || t('nav_notes')),
-body: el('div', 'formgrid', titleInp, bodyArea),
-size: 'md',
-actions: [
-{ label: t('cancel') },
-{
-label: t('save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-const title = titleInp.value.trim();
-const bodyTxt = bodyArea.value;
-if (!title && !bodyTxt.trim()) return false;
-const now = Date.now();
-if (isNew) store.add('folio_note', { id: `fn_${now.toString(36)}`, title: title || 'Untitled', body: bodyTxt, subjectId: defaultSubjectId || '', tags: [], starred: false, created: now, updated: now });
-else store.put('folio_note', { ...existing, title: title || existing.title, body: bodyTxt, updated: now });
-onSaved?.();
-return true;
-}
-}
-]
-});
-}
-function openWithNotesDesk(opts, fallbackArgs) {
-const loaded = getChunk('notes');
-if (loaded?.openOfficialEditor) {
-loaded.openOfficialEditor(opts);
-return;
-}
-ensureNotesDeskLoaded().then((ok) => {
-const desk = ok ? getChunk('notes') : null;
-if (desk?.openOfficialEditor) desk.openOfficialEditor(opts);
-else openNoteFallback(...fallbackArgs);
-});
-}
-function openNoteModalById(noteId, onSaved) {
-const store = getStore();
-const existing = store?.get?.('folio_note', noteId);
-if (!existing || existing._del) return false;
-openWithNotesDesk({ existing, onSaved }, [store, existing, '', onSaved]);
-return true;
-}
-function renderFastNotesList(onToggleGalaxy) {
-const store = getStore();
-ensureNotesDeskLoaded();
-const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
-const chipsSlot = el('div', 'chips chips--scroll');
-const listSlot = el('div', 'notes-list');
-const subTitle = el('div', { className: 'cmdk__meta' });
-const openNoteModal = (existing) => {
-const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
-const refreshList = () => { drawChips(); drawCards(); };
-openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refreshList }, [store, existing, defaultSubjectId, refreshList]);
-};
-function drawChips() {
-clear(chipsSlot);
-const notes = store.all('folio_note').filter((n) => n && !n._del);
-subTitle.textContent = isZh() ? `${notes.length} 篇笔记 · 极速列表` : `${notes.length} notes · Fast List`;
-const mk = (key, label) => el('button', {
-type: 'button',
-className: `chip${filterSubject === key ? ' is-active' : ''}`,
-text: label,
-onClick: () => { filterSubject = key; drawChips(); drawCards(); }
-});
-chipsSlot.appendChild(mk('all', `${t('all')} (${notes.length})`));
-const starredCount = notes.filter((n) => n.starred).length;
-if (starredCount) chipsSlot.appendChild(mk('starred', `★ ${t('notes_starred')} (${starredCount})`));
-for (const s of store.activeSubjects()) {
-const sid = `ps_${s.id}`;
-const cnt = notes.filter((n) => n.subjectId === sid || n.subjectId === s.id).length;
-if (cnt) chipsSlot.appendChild(mk(sid, `${store.subjectName(s.id)} (${cnt})`));
-}
-}
-function drawCards() {
-clear(listSlot);
-const q = filterQ.trim().toLowerCase();
-const notes = store.all('folio_note')
-.filter((n) => n && !n._del)
-.slice()
-.sort((a, b) => {
-if (Boolean(a.starred) !== Boolean(b.starred)) return a.starred ? -1 : 1;
-return (b.updated || 0) - (a.updated || 0);
-})
-.filter((n) => {
-if (filterSubject === 'starred' && !n.starred) return false;
-if (filterSubject !== 'all' && filterSubject !== 'starred') {
-if (n.subjectId !== filterSubject && `ps_${n.subjectId}` !== filterSubject) return false;
-}
-if (!q) return true;
-const sm = resolveSubjectMeta(n.subjectId);
-return `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')} ${sm ? sm.name : ''}`.toLowerCase().includes(q);
-});
-if (!notes.length) {
-listSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: t('notes_empty') })));
-return;
-}
-for (const n of notes) {
-const sm = resolveSubjectMeta(n.subjectId);
-const excerpt = String(n.body || '').replace(/\s+/g, ' ').trim();
-const starBtn = el('button', {
-type: 'button',
-className: 'iconbtn',
-'aria-label': t('notes_starred'),
-onClick: (e) => {
-e.stopPropagation();
-store.put('folio_note', { ...n, starred: !n.starred, updated: Date.now() });
-getSync()?.now?.();
-drawChips();
-drawCards();
-}
-}, icon(n.starred ? 'starFilled' : 'star', 16));
-const popBtn = el('button', {
-type: 'button',
-className: 'iconbtn',
-'data-testid': 'note-card-popout',
-'aria-label': t('note_popout'),
-title: t('note_popout'),
-onClick: (e) => {
-e.stopPropagation();
-ensureNotesDeskLoaded().then((ok) => {
-if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
-});
-}
-}, createPixelIcon('popout', 13));
-listSlot.appendChild(el('div', {
-className: 'note-card',
-role: 'button',
-tabIndex: 0,
-onClick: () => openNoteModal(n),
-onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteModal(n); } }
-},
-el('div', 'row row--between',
-el('div', 'row',
-sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color } }) : null,
-el('strong', { className: 'truncate', text: n.title || 'Untitled' })
-),
-el('div', 'row', popBtn, starBtn)
-),
-excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
-el('div', 'row row--between',
-sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
-n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
-)));
-}
-}
-const searchInp = el('input', {
-type: 'search',
-className: 'input',
-value: filterQ,
-placeholder: t('notes_search_ph'),
-'aria-label': t('notes_search_ph')
-});
-searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
-const headerCard = el('div', 'card card--pad stack',
-el('div', 'row row--between row--wrap',
-el('div', null, el('strong', { text: t('notes_fast_list') }), subTitle),
-el('div', 'row',
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('notes_new'), onClick: () => openNoteModal(null) }),
-el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
-)
-),
-searchInp,
-chipsSlot
-);
-if (store.all('folio_note').filter((n) => n && !n._del).length === 0) {
-mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
-} else {
-mountSeasonalTraceLazy(headerCard);
-}
-root.appendChild(headerCard);
-root.appendChild(listSlot);
-drawChips();
-drawCards();
-return root;
-}
-async function activateGalaxyStage(folioStage) {
-await ensureFolioLoaded();
-const fh = getFolioHost();
-if (!fh?.mount) return;
-if (!folioStage.querySelector('#folio-host')) {
-const mounted = fh.mount();
-if (mounted) folioStage.appendChild(mounted);
-}
-folioStage.classList.remove('folio-stage--hidden');
-folioStage.setAttribute('aria-hidden', 'false');
-folioStage.inert = false;
-fh.syncTheme?.();
-fh.syncRail?.();
-fh.resume?.();
-}
-Object.defineProperty(__exp, "activateGalaxyStage", { enumerable: true, get: () => activateGalaxyStage });
-Object.defineProperty(__exp, "getNotesModePref", { enumerable: true, get: () => getNotesModePref });
-Object.defineProperty(__exp, "setNotesModePref", { enumerable: true, get: () => setNotesModePref });
-Object.defineProperty(__exp, "resetNotesFilterState", { enumerable: true, get: () => resetNotesFilterState });
-Object.defineProperty(__exp, "openNoteModalById", { enumerable: true, get: () => openNoteModalById });
-Object.defineProperty(__exp, "renderFastNotesList", { enumerable: true, get: () => renderFastNotesList });
-});
 __def("core/alarms.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
@@ -8578,14 +7791,14 @@ if (!next) {
 badge.hidden = true;
 badge.textContent = '';
 btn.classList.remove('is-alarm-hot');
-btn.title = t('alarm_title');
+btn.setAttribute('data-tip', t('alarm_title'));
 return;
 }
 const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
 badge.hidden = !showQuick;
 badge.textContent = showQuick ? formatCountdownBadge(next) : '';
 btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
-btn.title = `${next.time} · ${next.shortTitle || next.title}`;
+btn.setAttribute('data-tip', `${next.time} · ${next.shortTitle || next.title}`);
 }
 function createTopbarAlarmButton() {
 const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
@@ -8608,9 +7821,8 @@ title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_titl
 onClick: () => openAlarmPanelLazy()
 }, createPixelIcon('alarm', 16), badge);
 }
-function initAlarmEngine(options = {}) {
+function initAlarmEngine() {
 destroyAlarmEngine();
-onGlobalRefresh = options.onRefresh || null;
 initAudioUnlock();
 const tick = () => {
 updateAlarmBadge();
@@ -8641,139 +7853,354 @@ try {
 getChunk('study')?.closeRingingAlarm?.();
 } catch (_) {}
 }
-function triggerAlarmGlobalRefresh() {
-onGlobalRefresh?.();
-}
 Object.defineProperty(__exp, "openAlarmPanelLazy", { enumerable: true, get: () => openAlarmPanelLazy });
 Object.defineProperty(__exp, "showRingingAlarmLazy", { enumerable: true, get: () => showRingingAlarmLazy });
 Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
 Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
 Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
 Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
-Object.defineProperty(__exp, "triggerAlarmGlobalRefresh", { enumerable: true, get: () => triggerAlarmGlobalRefresh });
 });
-__def("ui/command-palette.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { t } = __req("core/i18n.js");
-const { getStore } = __req("core/env.js");
-const { openDialog } = __req("ui/dialog.js");
-const { openTaskEditor } = __req("features/tasks/task-ui.js");
-const { openNoteModalById } = __req("features/notes/notes-view.js");
-const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
-function openCommandPalette(navigate) {
-const store = getStore();
-const entries = [];
-const shortcuts = [
-[t('nav_home'), t('home_sub'), () => navigate('home')],
-[t('nav_today'), t('app_tag'), () => navigate('today')],
-[t('nav_tasks'), t('task_open'), () => navigate('tasks', 'list')],
-[t('task_tab_forecast'), t('nav_tasks'), () => navigate('tasks', 'forecast')],
-[t('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
-[t('nav_timetable'), t('tt_week_a') + ' / ' + t('tt_week_b'), () => navigate('timetable')],
-[t('nav_notes'), t('notes_fast_list'), () => navigate('notes')],
-[t('nav_valley'), t('valley_title'), () => navigate('valley')],
-[t('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
-[t('studio_records'), t('nav_study'), () => navigate('study', 'records')],
-[t('studio_math'), t('nav_study'), () => navigate('study', 'math')],
-[t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
-[t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
-[t('studio_utils'), t('nav_study'), () => navigate('study', 'utilities')],
-[t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
-[t('nav_settings'), t('set_sync'), () => navigate('settings')]
-];
-for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });
-for (const h of store.all('homework')) {
-if (!h || h._del || h.status === 'done') continue;
-entries.push({
-label: h.title,
-meta: t('quick_hw'),
-go: () => {
-navigate('tasks', 'list');
-openTaskEditor({ id: h.id, kind: 'homework', raw: h }, () => globalThis.App?.refresh?.());
+__def("ui/tag-drag.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const DUE_STRIP_RE = /(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow|wknd|weekend|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday|今天|今日|今晚|明天|明日|后天|下周一|周末)(?=\s|$)/gi;
+const EST_STRIP_RE = /(?:^|\s)(\d+\s*(?:m|h|min|mins|hr|hrs|分钟|小时))(?=\s|$)/gi;
+const PRI_STRIP_RE = /(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$)/gi;
+const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function' ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
+const caf = (id) => (typeof globalThis.cancelAnimationFrame === 'function' ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
+const prefersReducedMotion = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+function buildModularTagSpecs(store, zh) {
+const activeSubs = (store?.activeSubjects?.() || []).slice(0, 6);
+const subjTokens = activeSubs.length
+? activeSubs.map((s) => {
+const code = String(s.code || '').trim();
+const rawName = String(store?.subjectName?.(s.id) || s.name || '').trim();
+const shortTok = code && code.length <= 10 ? code : (rawName.split(/\s+/)[0] || rawName).slice(0, 12);
+return { token: shortTok, group: 'subj', icon: 'book' };
+})
+: (zh ? ['物理', '数学', '生物', '化学', '英语', '历史'] : ['Phy', 'Math', 'Bio', 'Chem', 'Eng', 'Hist']).map(
+(token) => ({ token, group: 'subj', icon: 'book' })
+);
+const dueTokens = (zh ? ['今天', '明天', '后天', '下周一', '周末'] : ['today', 'tmw', 'fri', 'mon', 'wknd']).map(
+(token) => ({ token, group: 'due', icon: 'calendar' })
+);
+const estTokens = (zh ? ['15分钟', '30分钟', '45分钟', '1小时', '2小时'] : ['15m', '30m', '45m', '1h', '2h']).map(
+(token) => ({ token, group: 'est', icon: 'hourglass' })
+);
+const priTokens = ['!', '!!'].map((token) => ({ token, group: 'priority', icon: 'flame' }));
+const kindTokens = (zh ? ['#考试', '#测验', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#lab', '#essay', '#reading']).map(
+(token) => ({ token, group: 'tag', icon: 'tag' })
+);
+return [...subjTokens, ...dueTokens, ...estTokens, ...priTokens, ...kindTokens];
 }
-});
+function splitWords(text) {
+return String(text || '').trim().split(/\s+/).filter(Boolean);
 }
-for (const td of store.all('todos')) {
-if (!td || td._del || td.done) continue;
-entries.push({
-label: td.title,
-meta: t('quick_todo'),
-go: () => {
-navigate('tasks', 'list');
-openTaskEditor({ id: td.id, kind: 'todo', raw: td }, () => globalThis.App?.refresh?.());
+function insertModularToken(currentText, tok, group, dropFraction = null) {
+let text = String(currentText || '').trim();
+const hasExact = splitWords(text).some((w) => w.toLowerCase() === tok.toLowerCase());
+if (typeof dropFraction === 'number' && Number.isFinite(dropFraction)) {
+if (group === 'due') text = text.replace(DUE_STRIP_RE, ' ');
+else if (group === 'est') text = text.replace(EST_STRIP_RE, ' ');
+else if (group === 'priority') text = text.replace(PRI_STRIP_RE, ' ');
+const words = splitWords(text).filter((w) => w.toLowerCase() !== tok.toLowerCase());
+const clamped = Math.max(0, Math.min(1, dropFraction));
+const idx = Math.max(0, Math.min(words.length, Math.round(clamped * words.length)));
+words.splice(idx, 0, tok);
+return words.join(' ');
 }
-});
+if (group === 'priority') {
+text = text.replace(PRI_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
+if (!hasExact) text = text ? `${text} ${tok}` : tok;
+return text;
 }
-for (const n of store.all('folio_note')) {
-if (!n || n._del) continue;
-entries.push({
-label: n.title || 'Note',
-meta: t('nav_notes'),
-go: () => {
-navigate('notes');
-openNoteModalById(n.id, () => globalThis.App?.refresh?.());
+if (group === 'due') {
+text = text.replace(DUE_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
+return hasExact ? text : (text ? `${text} ${tok}` : tok);
 }
-});
+if (group === 'est') {
+text = text.replace(EST_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
+return hasExact ? text : (text ? `${text} ${tok}` : tok);
 }
-let selectedIdx = 0;
-let filtered = entries.slice(0, 14);
-const inp = el('input', {
-type: 'search',
-className: 'input',
-autofocus: true,
-placeholder: t('cmd_placeholder'),
-'aria-label': t('search')
-});
-const listEl = el('div', 'stack');
-const hint = el('div', { className: 'cmdk__meta', text: t('cmd_hint') });
-const wrap = el('div', 'stack', inp, listEl, hint);
-let closeFn = () => {};
-const renderList = () => {
-clear(listEl);
-if (!filtered.length) {
-listEl.appendChild(el('div', { className: 'empty', text: t('cmd_empty') }));
+if (group === 'tag') {
+const words = splitWords(text);
+return hasExact
+? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
+: (text ? `${text} ${tok}` : tok);
+}
+const words = splitWords(text);
+return hasExact
+? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
+: (text ? `${tok} ${text}` : tok);
+}
+function isRectHit(rect, x, y, padY = 16, padX = 8) {
+if (!rect || (!rect.width && !rect.height)) return false;
+return x >= rect.left - padX && x <= rect.right + padX && y >= rect.top - padY && y <= rect.bottom + padY;
+}
+function removeNodeSafe(node) {
+try {
+if (node && node.parentNode) node.parentNode.removeChild(node);
+} catch (_) {}
+}
+function finishGhostSpring(ghost, toRect, absorb = false) {
+const reduced = prefersReducedMotion();
+if (!ghost || reduced || typeof ghost.animate !== 'function' || !toRect) {
+removeNodeSafe(ghost);
 return;
 }
-filtered.forEach((item, idx) => {
+const cur = ghost.style.transform || 'translate3d(0px, 0px, 0px)';
+const tx = absorb ? `${Math.round(toRect.x)}px` : `${Math.round(toRect.left)}px`;
+const ty = absorb ? `${Math.round(toRect.y)}px` : `${Math.round(toRect.top)}px`;
+const endTf = `translate3d(${tx}, ${ty}, 0) scale(${absorb ? 0.86 : 1})`;
+const anim = ghost.animate(
+absorb
+? [{ transform: cur, opacity: 1 }, { transform: endTf, opacity: 0 }]
+: [{ transform: cur, opacity: 0.95 }, { transform: endTf, opacity: 0.7 }],
+{
+duration: absorb ? 140 : 180,
+easing: absorb ? 'cubic-bezier(0.2, 0.9, 0.3, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)',
+fill: 'forwards'
+}
+);
+const done = () => removeNodeSafe(ghost);
+if (anim && anim.finished && typeof anim.finished.then === 'function') {
+anim.finished.then(done, done);
+} else {
+setTimeout(done, absorb ? 150 : 190);
+}
+}
+function mountModularTagShelf(opts) {
+const { store, zh, input, onChange, testId = 'quickcap-tokens' } = opts || {};
+const specs = buildModularTagSpecs(store, Boolean(zh));
+const tokensEl = el('div', { className: 'quickcap__tokens', 'data-testid': testId });
+const entries = [];
+for (const spec of specs) {
+let suppressClick = false;
 const btn = el('button', {
 type: 'button',
-className: `cmdk__item${idx === selectedIdx ? ' is-selected' : ''}`,
+className: 'chip quickcap__tok',
+'data-tok': spec.token,
+'data-group': spec.group,
+'aria-pressed': 'false',
 onClick: () => {
-closeFn();
-item.go();
+if (suppressClick) {
+suppressClick = false;
+return;
 }
-},
-el('span', { text: item.label }),
-el('span', { className: 'cmdk__meta', text: item.meta }));
-listEl.appendChild(btn);
-});
+input.value = insertModularToken(input.value, spec.token, spec.group, null);
+input.focus?.();
+onChange?.();
+}
+}, createPixelIcon(spec.icon, 11), el('span', { text: spec.token }));
+btn.addEventListener('pointerdown', (e) => {
+if (e.button && e.button !== 0) return;
+const startX = Number(e.clientX) || 0;
+const startY = Number(e.clientY) || 0;
+let lastX = startX;
+let lastY = startY;
+let dragging = false;
+let rafId = 0;
+let ghost = null;
+const originRect = btn.getBoundingClientRect?.();
+const applyFrame = () => {
+rafId = 0;
+if (!ghost) return;
+const gx = Math.round(lastX - (originRect?.width || 44) * 0.5);
+const gy = Math.round(lastY - 14);
+ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(1.06)`;
+const over = isRectHit(input.getBoundingClientRect?.(), lastX, lastY, 16, 8);
+input.classList?.toggle?.('is-drop-target', over);
 };
-inp.addEventListener('input', () => {
-const q = inp.value.trim().toLowerCase();
-filtered = (q ? entries.filter((e) => `${e.label} ${e.meta}`.toLowerCase().includes(q)) : entries).slice(0, 10);
-selectedIdx = 0;
-renderList();
-});
-inp.addEventListener('keydown', (e) => {
-if (e.key === 'ArrowDown') {
-e.preventDefault();
-selectedIdx = Math.min(filtered.length - 1, selectedIdx + 1);
-renderList();
-} else if (e.key === 'ArrowUp') {
-e.preventDefault();
-selectedIdx = Math.max(0, selectedIdx - 1);
-renderList();
-} else if (e.key === 'Enter' && filtered[selectedIdx]) {
-e.preventDefault();
-const target = filtered[selectedIdx];
-closeFn();
-target.go();
+const onMove = (ev) => {
+lastX = Number(ev.clientX) || 0;
+lastY = Number(ev.clientY) || 0;
+if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
+dragging = true;
+btn.classList?.add('is-dragging');
+ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
+createPixelIcon(spec.icon, 11),
+el('span', { text: spec.token })
+);
+document.body?.appendChild?.(ghost);
+applyFrame();
 }
-});
-renderList();
-closeFn = openDialog({ title: t('search'), body: wrap, size: 'md' });
+if (dragging && !rafId) rafId = raf(applyFrame);
+};
+const cleanup = () => {
+if (rafId) caf(rafId);
+rafId = 0;
+document.removeEventListener('pointermove', onMove);
+document.removeEventListener('pointerup', onUp);
+document.removeEventListener('pointercancel', onCancel);
+btn.classList?.remove('is-dragging');
+input.classList?.remove?.('is-drop-target');
+};
+const onUp = (ev) => {
+const upX = Number(ev.clientX) || lastX;
+const upY = Number(ev.clientY) || lastY;
+const wasDragging = dragging;
+const activeGhost = ghost;
+ghost = null;
+cleanup();
+if (!wasDragging) return;
+suppressClick = true;
+setTimeout(() => { suppressClick = false; }, 0);
+const rect = input.getBoundingClientRect?.();
+if (isRectHit(rect, upX, upY, 16, 8)) {
+const frac = Math.max(0, Math.min(1, (upX - rect.left) / Math.max(1, rect.width)));
+input.value = insertModularToken(input.value, spec.token, spec.group, frac);
+input.focus?.();
+onChange?.();
+finishGhostSpring(activeGhost, { x: upX - 18, y: upY - 12 }, true);
+} else {
+finishGhostSpring(activeGhost, originRect, false);
 }
-Object.defineProperty(__exp, "openCommandPalette", { enumerable: true, get: () => openCommandPalette });
+};
+const onCancel = () => {
+const activeGhost = ghost;
+ghost = null;
+cleanup();
+removeNodeSafe(activeGhost);
+};
+document.addEventListener('pointermove', onMove);
+document.addEventListener('pointerup', onUp);
+document.addEventListener('pointercancel', onCancel);
+});
+entries.push({ token: spec.token, btn });
+tokensEl.appendChild(btn);
+}
+const syncActive = (val) => {
+const wordSet = new Set(splitWords(val).map((w) => w.toLowerCase()));
+for (const item of entries) {
+const hit = wordSet.has(item.token.toLowerCase());
+item.btn.classList.toggle('is-active', hit);
+item.btn.setAttribute('aria-pressed', String(hit));
+}
+};
+return { el: tokensEl, syncActive };
+}
+function bindPreviewDragToList(previewEl, opts = {}) {
+const { getSummary, getDropZone, onCommit } = opts;
+if (!previewEl) return;
+previewEl.addEventListener('pointerdown', (e) => {
+if (e.button && e.button !== 0) return;
+const summary = String(getSummary?.() || '').trim();
+if (!summary) return;
+const startX = Number(e.clientX) || 0;
+const startY = Number(e.clientY) || 0;
+let lastX = startX;
+let lastY = startY;
+let dragging = false;
+let rafId = 0;
+let ghost = null;
+const originRect = previewEl.getBoundingClientRect?.();
+const frame = () => {
+rafId = 0;
+if (!ghost) return;
+ghost.style.transform = `translate3d(${Math.round(lastX - 60)}px, ${Math.round(lastY - 14)}px, 0) scale(1.04)`;
+const dz = getDropZone?.();
+dz?.classList?.toggle?.('is-drop-target', isRectHit(dz?.getBoundingClientRect?.(), lastX, lastY, 18, 12));
+};
+const stopListeners = () => {
+if (rafId) caf(rafId);
+rafId = 0;
+document.removeEventListener('pointermove', onMove);
+document.removeEventListener('pointerup', onUp);
+document.removeEventListener('pointercancel', onCancel);
+getDropZone?.()?.classList?.remove?.('is-drop-target');
+};
+const onMove = (ev) => {
+lastX = Number(ev.clientX) || 0;
+lastY = Number(ev.clientY) || 0;
+if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
+dragging = true;
+ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
+el('span', { text: summary.slice(0, 44) })
+);
+document.body?.appendChild?.(ghost);
+frame();
+}
+if (dragging && !rafId) rafId = raf(frame);
+};
+const onUp = (ev) => {
+const upX = Number(ev.clientX) || lastX;
+const upY = Number(ev.clientY) || lastY;
+const dz = getDropZone?.();
+const dropRect = dz?.getBoundingClientRect?.();
+const srcRect = ghost?.getBoundingClientRect?.() || originRect;
+const activeGhost = ghost;
+const didDrag = dragging;
+ghost = null;
+stopListeners();
+if (!didDrag) return;
+removeNodeSafe(activeGhost);
+if (isRectHit(dropRect, upX, upY, 18, 12)) {
+onCommit?.({ srcRect });
+}
+};
+const onCancel = () => {
+const activeGhost = ghost;
+ghost = null;
+stopListeners();
+removeNodeSafe(activeGhost);
+};
+document.addEventListener('pointermove', onMove);
+document.addEventListener('pointerup', onUp);
+document.addEventListener('pointercancel', onCancel);
+});
+}
+function pulseNavLanding(destEl) {
+if (!destEl?.classList) return;
+destEl.classList.add('is-fly-landed');
+setTimeout(() => destEl.classList?.remove?.('is-fly-landed'), 420);
+}
+function flyCapsuleToTarget(srcRect, destEl, label) {
+if (!srcRect || !destEl || prefersReducedMotion()) return;
+const destRect = destEl.getBoundingClientRect?.();
+if (!destRect || (!destRect.width && !destRect.height)) return;
+pulseNavLanding(destEl);
+if (typeof destEl.animate === 'function') {
+destEl.animate(
+[
+{ opacity: 0, transform: 'translate3d(0, -10px, 0)' },
+{ opacity: 1, transform: 'translate3d(0, 0, 0)' }
+],
+{ duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+);
+}
+if (!document.body?.appendChild) return;
+const pill = el('div', { className: 'tag-fly-pill', 'aria-hidden': 'true' },
+el('span', { text: String(label || '').slice(0, 48) })
+);
+document.body.appendChild(pill);
+if (typeof pill.animate !== 'function') {
+removeNodeSafe(pill);
+return;
+}
+const fromX = Math.round(srcRect.left);
+const fromY = Math.round(srcRect.top);
+const toX = Math.round(destRect.left + Math.min(24, destRect.width * 0.25));
+const toY = Math.round(destRect.top + Math.max(4, (destRect.height - 24) * 0.5));
+const anim = pill.animate(
+[
+{ transform: `translate3d(${fromX}px, ${fromY}px, 0) scale(1)`, opacity: 0.96 },
+{ transform: `translate3d(${toX}px, ${toY}px, 0) scale(0.92)`, opacity: 0 }
+],
+{ duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+);
+const cleanup = () => removeNodeSafe(pill);
+if (anim && anim.finished && typeof anim.finished.then === 'function') {
+anim.finished.then(cleanup, cleanup);
+} else {
+setTimeout(cleanup, 320);
+}
+}
+Object.defineProperty(__exp, "buildModularTagSpecs", { enumerable: true, get: () => buildModularTagSpecs });
+Object.defineProperty(__exp, "insertModularToken", { enumerable: true, get: () => insertModularToken });
+Object.defineProperty(__exp, "mountModularTagShelf", { enumerable: true, get: () => mountModularTagShelf });
+Object.defineProperty(__exp, "bindPreviewDragToList", { enumerable: true, get: () => bindPreviewDragToList });
+Object.defineProperty(__exp, "pulseNavLanding", { enumerable: true, get: () => pulseNavLanding });
+Object.defineProperty(__exp, "flyCapsuleToTarget", { enumerable: true, get: () => flyCapsuleToTarget });
 });
 __def("core/omnibar.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
@@ -9399,6 +8826,331 @@ return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
 });
+__def("features/tasks/task-ui.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { catLabel, parseQuickLine } = __req("core/parser.js");
+const { createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
+const { showToast } = __req("ui/toast.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
+function priLabel(p) {
+return t(`pri_${p}`) || p;
+}
+function renderQuickCapture(opts = {}) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
+const inp = el('input', {
+type: 'text',
+className: 'input',
+placeholder: t('quick_ph'),
+'aria-label': t('quick_ph'),
+enterkeyhint: 'done'
+});
+const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
+badgesEl.style.display = 'none';
+const hwBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'homework'),
+className: 'seg__btn is-active',
+text: t('quick_hw'),
+onClick: () => {
+kind = 'homework';
+hwBtn.classList.add('is-active');
+tdBtn.classList.remove('is-active');
+hwBtn.setAttribute('aria-selected', 'true');
+tdBtn.setAttribute('aria-selected', 'false');
+}
+});
+const tdBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'todo'),
+className: 'seg__btn',
+text: t('quick_todo'),
+onClick: () => {
+kind = 'todo';
+tdBtn.classList.add('is-active');
+hwBtn.classList.remove('is-active');
+tdBtn.setAttribute('aria-selected', 'true');
+hwBtn.setAttribute('aria-selected', 'false');
+}
+});
+if (kind === 'todo') {
+hwBtn.classList.remove('is-active');
+tdBtn.classList.add('is-active');
+}
+let tagShelf = null;
+const updatePreview = () => {
+clear(badgesEl);
+const val = inp.value;
+tagShelf?.syncActive(val);
+if (!val.trim()) {
+badgesEl.style.display = 'none';
+return;
+}
+const parsed = parseQuickLine(val, { store, u, zh });
+badgesEl.style.display = 'flex';
+badgesEl.appendChild(el('span', {
+className: 'quickcap__saving',
+text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
+}));
+for (const b of parsed.badges) {
+const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
+badgesEl.appendChild(el('span', { className: cls, text: b.label }));
+}
+};
+tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
+const tokensEl = tagShelf.el;
+let loginCount = 0;
+let learned = false;
+try {
+loginCount = Number(localStorage.getItem('landscape.login_count.v1') || '0') || 0;
+learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1';
+} catch (_) {}
+let showFormula = loginCount <= 1 && !learned;
+const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
+const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
+el('div', 'quickcap__eq',
+el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft quickcap__try',
+'data-testid': 'quickcap-try-example',
+onClick: () => {
+inp.value = sampleText;
+inp.focus();
+updatePreview();
+}
+}, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
+);
+formulaCard.hidden = !showFormula;
+const guideLabel = el('span', { text: showFormula ? t('qc_hide_hint') : t('qc_show_hint') });
+const guideToggleBtn = el('button', {
+type: 'button',
+className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
+'data-testid': 'quickcap-guide-toggle',
+'aria-expanded': String(showFormula),
+onClick: () => {
+showFormula = !showFormula;
+formulaCard.hidden = !showFormula;
+guideToggleBtn.classList.toggle('is-active', showFormula);
+guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
+guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
+playUiTick();
+}
+}, createPixelIcon('sparkle', 11), guideLabel);
+const submit = (overrideRect) => {
+const raw = inp.value.trim();
+if (!raw) {
+showToast(t('task_title_req'), 'warn');
+inp.focus();
+return;
+}
+const parsed = parseQuickLine(raw, { store, u, zh });
+const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
+const summary = parsed.badges.length
+? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
+: parsed.title;
+const added = createTaskFromParsed(parsed, kind, {}, { store, u });
+if (added) {
+try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
+inp.value = '';
+updatePreview();
+playUiTick();
+showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
+opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
+}
+};
+bindPreviewDragToList(badgesEl, {
+getSummary: () => inp.value.trim(),
+getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
+onCommit: (meta) => submit(meta?.srcRect)
+});
+inp.addEventListener('input', updatePreview);
+inp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter' && !e.isComposing) {
+e.preventDefault();
+submit();
+}
+});
+const addBtn = el('button', {
+type: 'button',
+className: 'btn btn--primary btn--sm',
+onClick: () => submit()
+}, icon('plus', 15), el('span', { text: t('add') }));
+const row = el('div', 'quickcap__row', inp, addBtn);
+const top = el('div', 'row row--between row--wrap',
+el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
+el('div', 'row',
+guideToggleBtn,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: `+ ${t('task_new')}`,
+onClick: () => openTaskEditor(null, opts.onCreated)
+})
+)
+);
+return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
+}
+function renderTaskRow(task, opts = {}) {
+const store = getStore();
+const u = getU();
+const today = u.today();
+const tomorrow = u.addDays(today, 1);
+const checkBtn = el('button', {
+type: 'button',
+role: 'checkbox',
+'aria-checked': String(Boolean(task.done)),
+className: `taskrow__check${task.done ? ' is-done' : ''}`,
+'aria-label': task.done ? t('undo') : t('done'),
+onClick: (e) => {
+e.stopPropagation();
+const nextDone = !task.done;
+const undo = setTaskDone(task, nextDone, { store });
+if (nextDone) {
+globalThis.__notifyStudyValley?.('task_done');
+playSuccessChime();
+}
+opts.onMutate?.();
+showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}, icon('check', 13));
+const metaParts = [];
+if (task.subjectId) {
+const sName = store.subjectName(task.subjectId);
+const sCol = store.subjectColor(task.subjectId);
+if (sName) {
+metaParts.push(el('span', 'taskrow__subj',
+el('span', { className: 'taskrow__dot', style: { background: sCol } }),
+el('span', { text: sName })
+));
+}
+}
+if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
+metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
+}
+if (task.dueDate) {
+const diff = u.diffDays(today, task.dueDate);
+let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
+let cls = '';
+if (diff < 0 && !task.done) {
+label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
+cls = 'chip chip--danger';
+} else if (diff === 0) {
+label = t('today');
+cls = 'chip';
+} else if (diff === 1) {
+label = t('tomorrow');
+}
+metaParts.push(el('span', { className: cls || undefined, text: label }));
+}
+if (task.estMinutes) {
+metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
+}
+if (task.hwPriority === 'ui' && !task.done) {
+metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
+}
+const actions = [];
+if (!task.done) {
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--focus',
+'aria-label': `${t('focus_btn')}: ${task.title}`,
+onClick: (e) => {
+e.stopPropagation();
+startFocusTask({
+id: task.id,
+kind: task.kind,
+title: task.title,
+subjectId: task.subjectId,
+estMinutes: task.estMinutes,
+withBreath: true
+});
+}
+}, icon('play', 12), el('span', { text: t('focus_btn') })));
+if (opts.showDefer !== false && task.dueDate !== tomorrow) {
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('task_defer'),
+onClick: (e) => {
+e.stopPropagation();
+const undo = deferTask(task, tomorrow, { store });
+opts.onMutate?.();
+showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}));
+}
+}
+return el('div', {
+className: `taskrow${task.done ? ' is-done' : ''}`,
+'data-task-key': `${task.kind}:${task.id}`,
+role: 'button',
+tabIndex: 0,
+onKeydown: (e) => {
+if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+e.preventDefault();
+openTaskEditor(task, opts.onMutate);
+}
+},
+onClick: () => openTaskEditor(task, opts.onMutate)
+},
+checkBtn,
+el('div', 'taskrow__body',
+el('div', { className: 'taskrow__title', text: task.title }),
+el('div', 'taskrow__meta', metaParts)
+),
+el('div', 'taskrow__actions', actions));
+}
+function openTaskEditor(existingTask, onSaved) {
+const study = getChunk('study');
+if (study?.openTaskEditor) {
+study.openTaskEditor(existingTask, onSaved);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openTaskEditor?.(existingTask, onSaved);
+});
+}
+Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
+Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
+Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
+});
 __def("features/today/today-view.js", function(__req, __exp) {
 const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
@@ -9406,9 +9158,10 @@ const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } = __req("core/tasks.js");
 const { resolveEffortHorizon } = __req("core/usage-log.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
 const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
 const { showToast } = __req("ui/toast.js");
-const { openDialog } = __req("ui/dialog.js");
 const { getNextUpcomingAlarm } = __req("core/alarms.js");
 const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
@@ -9593,68 +9346,14 @@ el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorr
 )
 );
 }
-function openEventDialog(dayKey, onSaved, existingEv = null) {
-const store = getStore();
-const isNew = !existingEv;
-const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existingEv?.title || '' });
-const dateInp = el('input', { type: 'date', className: 'input', value: existingEv?.date || dayKey });
-const timeInp = el('input', { type: 'time', className: 'input', value: existingEv?.time || '16:00' });
-const repSel = el('select', 'select',
-el('option', { value: 'none', text: t('repeat_none') }),
-el('option', { value: 'daily', text: t('repeat_daily') }),
-el('option', { value: 'weekly', text: t('repeat_weekly') }),
-el('option', { value: 'monthly', text: t('repeat_monthly') })
-);
-repSel.value = existingEv?.repeat || 'none';
-const actions = [];
-if (!isNew) {
-actions.push({
-label: t('delete'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-store.remove('events', existingEv.id);
-showToast(t('toast_deleted'), 'ok');
-onSaved();
+function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
+const study = getChunk('study');
+if (study?.openEventDialog) {
+study.openEventDialog(dayKey, onSaved, existingEv);
+return;
 }
-});
-}
-actions.push({ label: t('cancel') });
-actions.push({
-label: t('save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-if (!titleInp.value.trim()) {
-showToast(t('task_title_req'), 'warn');
-return false;
-}
-const patch = {
-title: titleInp.value.trim(),
-date: dateInp.value || dayKey,
-time: timeInp.value || '',
-repeat: repSel.value || 'none'
-};
-if (isNew) {
-store.add('events', { ...patch, createdAt: new Date().toISOString() });
-} else {
-store.patch('events', existingEv.id, patch);
-}
-showToast(t('toast_saved'), 'ok');
-onSaved();
-return true;
-}
-});
-openDialog({
-title: isNew ? t('add_event') : t('event_edit'),
-size: 'sm',
-body: el('div', 'formgrid',
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dateInp),
-el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '时间' : 'Time' }), timeInp),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('event_repeat') }), repSel)
-),
-actions
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openEventDialog?.(dayKey, onSaved, existingEv);
 });
 }
 function renderTodayView(ctx) {
@@ -9782,7 +9481,7 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
-onClick: () => openEventDialog(selectedDay, rerender, ev)
+onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
 }),
 el('button', {
 type: 'button',
@@ -9815,47 +9514,17 @@ el('div', 'weekstrip', ...weekDays),
 dayDetail
 );
 if (showMonth) {
-const mDate = u.fromKey(monthCursor);
-const yr = mDate.getFullYear();
-const mo = mDate.getMonth();
-const monFirst = store.settings().weekStartMonday !== false;
-const keys = u.monthMatrix(yr, mo, monFirst).flat();
-const navRow = el('div', 'row row--between',
-el('button', {
-type: 'button',
-className: 'iconbtn iconbtn--bordered',
-'aria-label': t('prev_month'),
-onClick: () => { monthCursor = u.toKey(new Date(yr, mo - 1, 1)); rerender(); }
-}, icon('chevronLeft', 16)),
-el('strong', { text: u.monthName(yr, mo, isZh() ? 'zh' : 'en') }),
-el('button', {
-type: 'button',
-className: 'iconbtn iconbtn--bordered',
-'aria-label': t('next_month'),
-onClick: () => { monthCursor = u.toKey(new Date(yr, mo + 1, 1)); rerender(); }
-}, icon('chevronRight', 16))
-);
-const grid = el('div', 'monthgrid',
-...keys.slice(0, 7).map((k) => el('div', {
-className: 'monthgrid__hdr',
-text: u.weekdayShort(k, isZh() ? 'zh' : 'en')
-})),
-...keys.map((key) => {
-const dt = u.fromKey(key);
-const inMonth = dt.getMonth() === mo;
-const hasTask = store.homeworkFor(key).length > 0 || todosForDay(key).length > 0;
-const hasEv = store.eventsFor(key).length > 0;
-return el('button', {
-type: 'button',
-className: `monthgrid__cell${inMonth ? '' : ' is-out'}${key === selectedDay ? ' is-selected' : ''}`,
-onClick: () => { selectedDay = key; rerender(); }
-},
-el('strong', { text: String(dt.getDate()) }),
-(hasTask || hasEv) ? el('span', 'weekstrip__dots', hasTask ? el('span', 'weekstrip__dot') : null, hasEv ? el('span', 'weekstrip__dot') : null) : null);
-})
-);
-calBody.appendChild(navRow);
-calBody.appendChild(grid);
+const renderDrawer = getChunk('study')?.renderMonthDrawer;
+if (renderDrawer) {
+calBody.appendChild(renderDrawer({
+monthCursor,
+selectedDay,
+onCursor: (next) => { monthCursor = next; rerender(); },
+onSelectDay: (k) => { selectedDay = k; rerender(); }
+}));
+} else {
+ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
+}
 }
 frag.appendChild(el('div', 'card',
 el('div', 'card__head',
@@ -9865,7 +9534,7 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs',
 text: t('add_event'),
-onClick: () => openEventDialog(selectedDay, rerender)
+onClick: () => openEventDialogLazy(selectedDay, rerender)
 }),
 el('button', {
 type: 'button',
@@ -9890,9 +9559,10 @@ const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
-const { normalizePriority } = __req("core/parser.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
 const { getUnifiedTasks } = __req("core/tasks.js");
-const { renderQuickCapture, renderTaskRow, openTaskEditor } = __req("features/tasks/task-ui.js");
+const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
 const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
 const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
 const viewState = {
@@ -9912,140 +9582,6 @@ viewState.search = '';
 viewState.wfCap = 90;
 viewState.wfMode = 'due';
 viewState.selectedDay = '';
-}
-function renderForecastPane() {
-const store = getStore();
-const u = getU();
-const today = u.today();
-const out = el('div', 'stack');
-const draw = () => {
-clear(out);
-const days = [];
-const byKey = {};
-for (let i = 0; i < 14; i++) {
-const k = u.addDays(today, i);
-const d = { key: k, idx: i, mins: 0, entries: [] };
-days.push(d);
-byKey[k] = d;
-}
-const open = getUnifiedTasks({ includeDone: false }, { store });
-for (const task of open) {
-if (!task.dueDate || !byKey[task.dueDate]) continue;
-const target = byKey[task.dueDate];
-const dur = Number(task.estMinutes) || 25;
-if (viewState.wfMode === 'spread' && target.idx > 0 && task.kind === 'homework') {
-const span = target.idx + 1;
-const per = Math.floor(dur / span);
-const rem = dur - per * span;
-for (let j = 0; j < span; j++) {
-const slice = per + (j < rem ? 1 : 0);
-if (slice <= 0) continue;
-days[j].mins += slice;
-days[j].entries.push({ ...task, slice });
-}
-} else {
-target.mins += dur;
-target.entries.push({ ...task, slice: dur });
-}
-}
-const maxBar = Math.max(viewState.wfCap, ...days.map((d) => d.mins), 60);
-const busiest = days.reduce((best, d) => (d.mins > best.mins ? d : best), days[0]);
-if (!viewState.selectedDay || !byKey[viewState.selectedDay]) viewState.selectedDay = busiest.key;
-const toolbar = el('div', 'row row--between row--wrap',
-el('div', { className: 'seg', role: 'tablist' }, ...[60, 90, 120, 180].map((m) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(viewState.wfCap === m),
-className: `seg__btn${viewState.wfCap === m ? ' is-active' : ''}`,
-text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
-onClick: () => { viewState.wfCap = m; draw(); }
-}))),
-el('div', { className: 'seg', role: 'tablist' }, ...[['due', t('forecast_due')], ['spread', t('forecast_spread')]].map(([mode, lbl]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(viewState.wfMode === mode),
-className: `seg__btn${viewState.wfMode === mode ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => { viewState.wfMode = mode; draw(); }
-})))
-);
-const bars = el('div', 'forecast-bars', ...days.map((d) => {
-const h = Math.max(4, Math.round((d.mins / maxBar) * 100));
-const over = d.mins > viewState.wfCap;
-return el('button', {
-type: 'button',
-className: 'forecast-col',
-onClick: () => { viewState.selectedDay = d.key; draw(); }
-},
-el('span', { className: 'mono cmdk__meta', text: d.mins ? `${d.mins}m` : '' }),
-el('div', 'forecast-track', el('div', { className: `forecast-fill${over ? ' is-over' : ''}`, style: { height: `${h}%` } })),
-el('span', { className: 'cmdk__meta', text: u.formatDateShort(d.key, isZh() ? 'zh' : 'en') }));
-}));
-const selDay = byKey[viewState.selectedDay] || days[0];
-const inspector = el('div', 'stack',
-el('div', 'row row--between',
-el('strong', { text: `${u.formatDateLong(selDay.key, isZh() ? 'zh' : 'en')} (${selDay.mins}m)` }),
-el('span', { className: 'chip', text: `${t('forecast_busiest')}: ${u.formatDateShort(busiest.key, isZh() ? 'zh' : 'en')} (${busiest.mins}m)` })
-),
-...(selDay.entries.length
-? selDay.entries.map((e) => el('div', 'kv-row', el('span', { text: e.title }), el('span', { className: 'mono', text: `${e.slice}m` })))
-: [el('div', { className: 'cmdk__meta', text: t('task_empty') })])
-);
-out.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', icon('chart', 17), el('span', { text: t('task_tab_forecast') }))),
-el('div', 'card__body', toolbar, bars, inspector)
-));
-};
-draw();
-return out;
-}
-function renderMatrixPane() {
-const store = getStore();
-const root = el('div', 'matrix-grid');
-const quads = [
-{ id: 'q1', tag: 'Q1', pri: 'ui', title: t('matrix_q1') },
-{ id: 'q2', tag: 'Q2', pri: 'i', title: t('matrix_q2') },
-{ id: 'q3', tag: 'Q3', pri: 'u', title: t('matrix_q3') },
-{ id: 'q4', tag: 'Q4', pri: 'normal', title: t('matrix_q4') }
-];
-const draw = () => {
-clear(root);
-const open = getUnifiedTasks({ includeDone: false }, { store });
-for (const q of quads) {
-const items = open.filter((task) => {
-if (q.id === 'q4') return task.hwPriority === 'normal' || task.hwPriority === 'low';
-return task.hwPriority === q.pri;
-});
-const qBox = el('div', 'quad',
-el('div', 'row row--between',
-el('strong', { text: q.title }),
-el('span', { className: 'chip', text: String(items.length) })
-),
-...(items.length ? items.map((task) => el('div', 'quad__item',
-el('button', {
-type: 'button',
-className: 'truncate',
-text: task.title,
-onClick: () => openTaskEditor(task, draw)
-}),
-el('div', 'row', ...quads.map((dest) => el('button', {
-type: 'button',
-className: `btn btn--xs${dest.id === q.id ? ' btn--soft' : ' btn--ghost'}`,
-disabled: dest.id === q.id,
-text: dest.tag,
-onClick: () => {
-const col = task.kind === 'todo' ? 'todos' : 'homework';
-store.patch(col, task.id, { priority: normalizePriority(dest.pri, task.kind) });
-draw();
-}
-})))
-)) : [el('span', { className: 'cmdk__meta', text: t('task_empty') })])
-);
-root.appendChild(qBox);
-}
-};
-draw();
-return root;
 }
 function renderTasksView(ctx = {}) {
 if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'list') {
@@ -10109,12 +9645,15 @@ return fresh;
 };
 const drawMode = () => {
 clear(modeSlot);
-if (viewState.tab === 'forecast') {
-modeSlot.appendChild(renderForecastPane());
-return;
+if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
+const study = getChunk('study');
+const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
+if (fn) {
+modeSlot.appendChild(fn(viewState));
+} else {
+modeSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: isZh() ? '正在加载…' : 'Loading…' })));
+ensureStudyLoaded().then((ok) => { if (ok) drawMode(); });
 }
-if (viewState.tab === 'matrix') {
-modeSlot.appendChild(renderMatrixPane());
 return;
 }
 const filterBtns = el('div', 'chips chips--scroll',
@@ -10212,6 +9751,62 @@ if (ok && !ctx.scope?.signal?.aborted) mount();
 return wrap;
 }
 Object.defineProperty(__exp, "renderTimetableShellView", { enumerable: true, get: () => renderTimetableShellView });
+});
+__def("features/notes/notes-shell.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { getChunk } = __req("core/chunks.js");
+const { getFolioHost } = __req("core/env.js");
+const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+const LS_NOTES_MODE = 'sp_notes_mode';
+function getNotesModePref() {
+try {
+const saved = localStorage.getItem(LS_NOTES_MODE);
+if (saved === 'list' || saved === 'galaxy') return saved;
+} catch (_) {}
+try {
+if (globalThis.matchMedia?.('(max-width: 760px)').matches) return 'list';
+} catch (_) {}
+return 'galaxy';
+}
+function setNotesModePref(mode) {
+const next = mode === 'list' ? 'list' : 'galaxy';
+try { localStorage.setItem(LS_NOTES_MODE, next); } catch (_) {}
+if (next === 'list') getFolioHost()?.pause?.();
+return next;
+}
+function resetNotesFilterStateLazy() {
+getChunk('study')?.resetNotesFilterState?.();
+}
+function renderFastNotesListShell(onToggleGalaxy, ctx = {}) {
+const wrap = el('div', 'stack');
+const mount = () => {
+clear(wrap);
+const fn = getChunk('study')?.renderFastNotesList;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(onToggleGalaxy));
+return true;
+}
+return false;
+};
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Notes…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx.scope?.signal?.aborted) mount();
+});
+}
+return wrap;
+}
+async function activateGalaxyStageShell(folioStage) {
+if (!isStudyLoaded() || !getChunk('study')?.activateGalaxyStage) {
+await ensureStudyLoaded();
+}
+return getChunk('study')?.activateGalaxyStage?.(folioStage);
+}
+Object.defineProperty(__exp, "activateGalaxyStageShell", { enumerable: true, get: () => activateGalaxyStageShell });
+Object.defineProperty(__exp, "getNotesModePref", { enumerable: true, get: () => getNotesModePref });
+Object.defineProperty(__exp, "setNotesModePref", { enumerable: true, get: () => setNotesModePref });
+Object.defineProperty(__exp, "resetNotesFilterStateLazy", { enumerable: true, get: () => resetNotesFilterStateLazy });
+Object.defineProperty(__exp, "renderFastNotesListShell", { enumerable: true, get: () => renderFastNotesListShell });
 });
 __def("features/valley/valley-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -10313,10 +9908,10 @@ const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
 const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
 const { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } = __req("core/crash-seal.js");
-const { ensureNotesDeskLoaded, scheduleIdlePreload } = __req("core/loader.js");
+const { ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
-const { openCommandPalette } = __req("ui/command-palette.js");
+const { closePixelPopovers, initPixelControls } = __req("ui/pixel-controls.js");
 const { restoreFocusSession, getFocusState, startFocusTask } = __req("ui/focus-dock.js");
 const { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } = __req("ui/alarm-stub.js");
 const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
@@ -10324,7 +9919,7 @@ const { renderHomeView } = __req("features/home/home-view.js");
 const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
 const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
 const { renderTimetableShellView } = __req("features/timetable/timetable-shell.js");
-const { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } = __req("features/notes/notes-view.js");
+const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } = __req("features/notes/notes-shell.js");
 const { renderValleyShellView } = __req("features/valley/valley-shell.js");
 const { renderStudyShellView } = __req("features/study/study-view.js");
 const { openSubjectsManagerLazy, renderSettingsShellView } = __req("features/settings/settings-shell.js");
@@ -10372,6 +9967,16 @@ refresh: () => renderCurrentView(),
 startFocusTask
 };
 globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
+}
+function openCommandPaletteLazy(navFn) {
+const study = getChunk('study');
+if (study?.openCommandPalette) {
+study.openCommandPalette(navFn);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openCommandPalette?.(navFn);
+});
 }
 function setDrawer(open) {
 drawerOpen = Boolean(open);
@@ -10558,7 +10163,7 @@ type: 'button',
 className: 'iconbtn iconbtn--bordered',
 'aria-label': t('search'),
 title: '⌘K',
-onClick: () => openCommandPalette((v, sub) => navigate(v, sub))
+onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
 }, icon('search', 16));
 const snowOn = getSnowPref();
 const snowBtn = el('button', {
@@ -10616,7 +10221,7 @@ folioStageEl = el('div', { id: 'folio-stage' });
 root.appendChild(folioStageEl);
 }
 folioStageEl.inert = false;
-activateGalaxyStage(folioStageEl);
+activateGalaxyStageShell(folioStageEl);
 return;
 }
 if (folioStageEl) {
@@ -10645,10 +10250,10 @@ viewEl = renderTasksView(ctx);
 } else if (route.view === 'timetable') {
 viewEl = renderTimetableShellView(ctx);
 } else if (route.view === 'notes') {
-viewEl = renderFastNotesList(() => {
+viewEl = renderFastNotesListShell(() => {
 setNotesModePref('galaxy');
 renderShell();
-});
+}, ctx);
 } else if (route.view === 'valley') {
 viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
 } else if (route.view === 'study') {
@@ -10683,6 +10288,7 @@ inner.appendChild(viewEl);
 root.appendChild(inner);
 }
 function renderShell() {
+closePixelPopovers();
 renderSidebar();
 renderTopbar();
 renderTabbar();
@@ -10720,6 +10326,11 @@ if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'm
 try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
 }
 store.init();
+try {
+const prevLogins = Number(globalThis.localStorage?.getItem?.('landscape.login_count.v1') || '0') || 0;
+globalThis.localStorage?.setItem?.('landscape.login_count.v1', String(prevLogins + 1));
+} catch (_) {}
+initPixelControls();
 initCrashSeal();
 recordUsageHeartbeat();
 startUsageTracker();
@@ -10840,7 +10451,7 @@ applyPendingRemote(evt.collections || null);
 } else if (evt?.type === 'reload') {
 resetTodayState();
 resetTasksViewState();
-resetNotesFilterState();
+resetNotesFilterStateLazy();
 renderShell();
 } else if (evt?.type === 'settings') {
 setLang(store.settings().lang || 'en');
@@ -10882,7 +10493,7 @@ renderShell();
 globalThis.addEventListener('keydown', (e) => {
 if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 e.preventDefault();
-openCommandPalette((v, sub) => navigate(v, sub));
+openCommandPaletteLazy((v, sub) => navigate(v, sub));
 }
 });
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {

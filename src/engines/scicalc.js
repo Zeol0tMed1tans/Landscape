@@ -1,4 +1,4 @@
-/* S-Planner — scientific math engine (fx-999 class)
+/* Landscape — scientific math engine (fx-999 class)
  *
  * A real tokenizer + recursive-descent parser + evaluator, not eval().
  * Supports: full operator precedence, implicit multiplication, postfix ! / % / ² / ³ / ⁻¹,

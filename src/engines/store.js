@@ -1,4 +1,4 @@
-/* S-Planner — local-first store
+/* Landscape — local-first store
  *
  * Every record carries sync metadata:
  *   _rev    Lamport-style revision (monotonic across devices)
@@ -12,26 +12,26 @@
  */
 import { U } from './util.js';
 const global = globalThis;
-  var LS_KEY = 'samsplanner.data.v1';
-  var LS_META = 'samsplanner.meta.v1';
-  var LS_SNAP = 'samsplanner.snapshots.v1';
+  var LS_KEY = 'landscape.data.v1';
+  var LS_META = 'landscape.meta.v1';
+  var LS_SNAP = 'landscape.snapshots.v1';
   var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
   var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
   var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
   var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
   /* Written verbatim when the main blob cannot be parsed, so a corrupt
      read can never be the last time the data exists. */
-  var LS_RESCUE = 'samsplanner.rescue.v1';
+  var LS_RESCUE = 'landscape.rescue.v1';
   /* Two independent, automatically readable last-known-good copies. They are
      deliberately outside the snapshot list: a damaged or truncated snapshot
      write must not take the only other usable copy down with it. */
-  var LS_SAFE_A = 'samsplanner.safety.a.v1';
-  var LS_SAFE_B = 'samsplanner.safety.b.v1';
+  var LS_SAFE_A = 'landscape.safety.a.v1';
+  var LS_SAFE_B = 'landscape.safety.b.v1';
   var lastSafetyWrite = 0;
   /* The build that last opened this browser. A change here is an upgrade. */
-  var LS_LASTBUILD = 'samsplanner.lastBuild.v1';
+  var LS_LASTBUILD = 'landscape.lastBuild.v1';
   var SCHEMA = 1;
-  var APP_ID = 'sams-planner';
+  var APP_ID = 'landscape';
 
   var COLLECTIONS = [
     'subjects', 'periods', 'timetable', 'homework', 'todos', 'events',
@@ -253,7 +253,7 @@ const global = globalThis;
   function looksLikeOldName(name) {
     var n = String(name || '').trim();
     if (!n) return true;
-    if (/^(sam|sams? planner|s-planner)$/i.test(n)) return true;
+    if (/^(landscape|device|this device)$/i.test(n)) return true;
     if (/^sam['\u2019]s?\s/i.test(n)) return true;
     return false;
   }
@@ -711,7 +711,7 @@ const global = globalThis;
         var raw = localStorage.getItem(key);
         if (!raw) return;
         var env = JSON.parse(raw);
-        if (!env || env.app !== APP_ID || env.kind !== 'sams-planner-safety' ||
+        if (!env || env.app !== APP_ID || env.kind !== 'landscape-safety' ||
             !env.data || typeof env.data !== 'object' || Array.isArray(env.data)) return;
         out.push({ day: env.at && !isNaN(new Date(env.at)) ? global.U.toKey(new Date(env.at)) : String(env.at || '').slice(0, 10), at: env.at || '',
           reason: env.reason || 'safety', build: env.build || '', slot: key, data: env.data });
@@ -732,7 +732,7 @@ const global = globalThis;
       if (!dataHasUserRecords(data) && existing.some(function (s) { return dataHasUserRecords(s.data); })) return null;
       var slot = existing.length && existing[0].slot === LS_SAFE_A ? LS_SAFE_B : LS_SAFE_A;
       var env = {
-        app: APP_ID, kind: 'sams-planner-safety', schema: SCHEMA,
+        app: APP_ID, kind: 'landscape-safety', schema: SCHEMA,
         at: new Date(now).toISOString(), build: String(global.APP_BUILD || ''),
         reason: reason || 'autosave', data: global.U.deepClone(data)
       };
@@ -967,6 +967,7 @@ const global = globalThis;
 
   Store.COLLECTIONS = COLLECTIONS;
   Store.APP_ID = APP_ID;
+  Store.STORAGE_KEY = LS_KEY;
   Store.normalizeSettings = normalizeSettings;
   Store.SCHEMA = SCHEMA;
 
@@ -1144,7 +1145,7 @@ const global = globalThis;
      (storage disabled, a blocking policy, some embedded WebViews). The app
      still runs in memory in the last two cases, so the user must be told. */
   Store.storageStatus = function () {
-    var k = 'samsplanner.probe.v1';
+    var k = 'landscape.probe.v1';
     try {
       var ls = global.localStorage;
       ls.setItem(k, '1');
@@ -1801,7 +1802,7 @@ const global = globalThis;
     return {
       app: APP_ID,
       schema: SCHEMA,
-      kind: 'sams-planner-backup',
+      kind: 'landscape-backup',
       exportedAt: new Date().toISOString(),
       device: meta.deviceName,
       deviceId: meta.deviceId,
@@ -1827,7 +1828,7 @@ const global = globalThis;
 
   Store.validate = function (obj) {
     if (!obj || typeof obj !== 'object') return false;
-    if (obj.app !== APP_ID && obj.kind !== 'sams-planner-backup') return false;
+    if (obj.app !== APP_ID && obj.kind !== 'landscape-backup' && !(obj.schema === SCHEMA && Array.isArray(obj.data && obj.data.subjects))) return false;
     if (!obj.data || typeof obj.data !== 'object') return false;
     return true;
   };
@@ -2008,6 +2009,8 @@ const global = globalThis;
         global.localStorage.removeItem(LS_CRASH_SEAL);
         global.localStorage.removeItem('sp.v10.quest_bonus');
         global.localStorage.removeItem('sp.v10.valley_salt');
+        global.localStorage.removeItem('sp.v10.quickcap_learned');
+        global.localStorage.removeItem('landscape.login_count.v1');
       }
     } catch (_) {}
     if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();

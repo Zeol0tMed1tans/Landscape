@@ -29,6 +29,9 @@ export function el(tag, attrs, ...children) {
       } else if (k.startsWith('on') && typeof v === 'function') {
         const evt = k.slice(2).toLowerCase();
         node.addEventListener(evt, v, attrs.signal ? { signal: attrs.signal } : undefined);
+      } else if (k === 'title') {
+        const tip = String(v).trim();
+        if (tip) node.setAttribute('data-tip', tip);
       } else if (k === 'signal') {
         // consumed above
       } else if (k in node && typeof v === 'boolean') {
@@ -44,7 +47,7 @@ export function el(tag, attrs, ...children) {
   return node;
 }
 
-export function appendChildren(parent, list) {
+function appendChildren(parent, list) {
   for (const ch of list) {
     if (ch === null || ch === undefined || ch === false) continue;
     if (Array.isArray(ch)) {

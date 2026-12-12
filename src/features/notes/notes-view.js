@@ -12,31 +12,12 @@ import { ensureFolioLoaded, ensureNotesDeskLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
+import { getNotesModePref, setNotesModePref } from './notes-shell.js';
 
-const LS_NOTES_MODE = 'sp_notes_mode';
+export { getNotesModePref, setNotesModePref };
+
 let filterQ = '';
 let filterSubject = 'all';
-
-export function getNotesModePref() {
-  try {
-    const saved = localStorage.getItem(LS_NOTES_MODE);
-    if (saved === 'list' || saved === 'galaxy') return saved;
-  } catch (_) {}
-  try {
-    if (globalThis.matchMedia?.('(max-width: 760px)').matches) return 'list';
-  } catch (_) {}
-  return 'galaxy';
-}
-
-export function setNotesModePref(mode) {
-  const next = mode === 'list' ? 'list' : 'galaxy';
-  try { localStorage.setItem(LS_NOTES_MODE, next); } catch (_) {}
-  if (next === 'list') {
-    const fh = getFolioHost();
-    if (fh?.pause) fh.pause();
-  }
-  return next;
-}
 
 function resolveSubjectMeta(sid) {
   if (!sid) return null;

@@ -1,9 +1,9 @@
 {
-  "name": "s-planner",
+  "name": "landscape",
   "private": true,
-  "version": "10.1.10-neo",
+  "version": "10.1.10-pixel",
   "author": "Sam Jiang",
-  "description": "Noema V10.1.10-NEO — Physical Liquid Glass optics (G2 squircle SDF, 3D Snell refraction, Cauchy dispersion, Schlick Fresnel) on the unified ES-module Noema architecture.",
+  "description": "Landscape — 16-bit Pixel Academic Flow on the unified ES-module Noema architecture.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

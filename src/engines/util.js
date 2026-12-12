@@ -1,4 +1,4 @@
-/* S-Planner — small utilities */
+/* Landscape — small utilities */
 const global = globalThis;
   export const U = {};
 

@@ -1,4 +1,4 @@
-/* S-Planner — sync engine
+/* Landscape — sync engine
  *
  * Local writes are never blocked by the network. Each edit is stamped with a
  * monotonic revision and queued; a background flusher uploads the queue and a
@@ -12,7 +12,7 @@
 import { Store } from './store.js';
 import { U } from './util.js';
 const global = globalThis;
-  var LS_CFG = 'samsplanner.cloudcfg.v1';
+  var LS_CFG = 'landscape.cloudcfg.v1';
 
   var POLL_ACTIVE = 500;
   var POLL_IDLE = 5000;
@@ -739,7 +739,7 @@ const global = globalThis;
        ONE pull-first reconciliation. It never bumps old revisions and is marked
        complete only after the full merge succeeds. */
     if (cfg && cfg.mode === 'relay' && activeCode()) {
-      var reconcileKey = 'samsplanner.reconcile.pullFirst.v1.' + activeCode();
+      var reconcileKey = 'landscape.reconcile.pullFirst.v1.' + activeCode();
       var reconciled = false;
       try { reconciled = localStorage.getItem(reconcileKey) === '1'; } catch (e) {}
       if (!reconciled) setTimeout(function () {
@@ -1070,7 +1070,7 @@ const global = globalThis;
       .then(function (r) {
         if (!r.ok) return { base: base, reason: 'status', status: r.status };
         return r.json().then(function (j) {
-          return (j && j.ok && j.app === 'S-Planner relay')
+          return (j && j.ok && (j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
             ? { base: base, reason: 'ok' }
             : { base: base, reason: 'not-relay' };
         }, function () { return { base: base, reason: 'not-relay' }; });

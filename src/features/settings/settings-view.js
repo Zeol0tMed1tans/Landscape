@@ -375,7 +375,7 @@ export function renderSettingsView(onGlobalRefresh) {
             type: 'button',
             className: 'btn btn--sm',
             text: t('set_export'),
-            onClick: () => getU().download(`s-planner-backup-${getU().today()}.json`, store.exportText(), 'application/json')
+            onClick: () => getU().download(`landscape-backup-${getU().today()}.json`, store.exportText(), 'application/json')
           }),
           el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
           el('button', {
@@ -392,7 +392,11 @@ export function renderSettingsView(onGlobalRefresh) {
               if (!ok) return;
               store.snapshot?.('pre-reset');
               store.wipe();
-              try { globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1'); } catch (_) {}
+              try {
+                globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1');
+                globalThis.localStorage?.removeItem?.('sp.v10.quickcap_learned');
+                globalThis.localStorage?.removeItem?.('landscape.login_count.v1');
+              } catch (_) {}
               getChunk('notes')?.resetInstantNotes?.();
               showToast(t('toast_deleted'), 'ok');
               onGlobalRefresh?.();

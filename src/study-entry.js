@@ -20,6 +20,12 @@ import { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } from './ui/npc-p
 import { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
 import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
 import { closeRingingAlarm, openAlarmPanel, showRingingAlarm, startPixelChime, stopPixelChime } from './ui/alarm-ui.js';
+import { closePixelPickers, isPixelPickerOpen, openPixelDatePicker, openPixelTimePicker } from './ui/pixel-pickers.js';
+import { openCommandPalette } from './ui/command-palette.js';
+import { openTaskEditor } from './features/tasks/task-editor.js';
+import { openEventDialog, renderMonthDrawer } from './features/today/today-extras.js';
+import { renderForecastPane, renderMatrixPane } from './features/tasks/tasks-extras.js';
+import { activateGalaxyStage, renderFastNotesList, resetNotesFilterState } from './features/notes/notes-view.js';
 import { openTimetableImport, commitTimetableImport } from './features/timetable/timetable-import-ui.js';
 import { readPdfDocument } from './features/timetable/pdf-engine.js';
 import { recognizeImageFile, recognizeCanvas, closeOcrWorker } from './features/timetable/ocr-engine.js';
@@ -65,7 +71,20 @@ registerChunk('study', {
   showRingingAlarm,
   closeRingingAlarm,
   startPixelChime,
-  stopPixelChime
+  stopPixelChime,
+  openPixelDatePicker,
+  openPixelTimePicker,
+  closePixelPickers,
+  isPixelPickerOpen,
+  openCommandPalette,
+  openTaskEditor,
+  openEventDialog,
+  renderMonthDrawer,
+  renderForecastPane,
+  renderMatrixPane,
+  renderFastNotesList,
+  activateGalaxyStage,
+  resetNotesFilterState
 });
 
 globalThis.TimetableImport = {

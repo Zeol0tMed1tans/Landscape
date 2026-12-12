@@ -1,4 +1,4 @@
-/* Sam's Planner — service worker.
+/* Landscape — service worker.
    Goal: the app shell loads instantly and works with no network, while every
    piece of *data* always goes straight to the network (never through the cache).
 
@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v10110-xmas-20261212264';
-var BUILD = '2026-12-12.264-landscape';
+var VERSION = 'ls-v10110-pixel-20261212266';
+var BUILD = '2026-12-12.266-landscape';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -75,7 +75,7 @@ function accessRequest(req) {
 function offlinePage() {
   return new Response('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>S-Planner</title>'
+    + '<title>Landscape</title>'
     + '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
     + 'background:#0f1220;color:#f4f6fb;font-family:system-ui,-apple-system,sans-serif}'
     + 'div{max-width:340px;text-align:center;padding:24px}'

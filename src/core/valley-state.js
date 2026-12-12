@@ -1,6 +1,6 @@
 /**
  * @fileoverview Pure Behavioral-Psychology World State Engine (`valley-state.js`).
- * Connects S-Planner's Timetable, Tasks, Overdue Forgiveness & Focus Timing
+ * Connects Landscape's Timetable, Tasks, Overdue Forgiveness & Focus Timing
  * to non-punitive named companions (Pip, Milo, Nori), landmarks (Clocktower,
  * 3-stage Study Hearth, Active-Subject Cottage), non-perishable Prosperity (0..4),
  * and per-subject Homestead Vitality across both #today and #notes.

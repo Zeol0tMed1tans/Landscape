@@ -1,4 +1,4 @@
-/* S-Planner — sync relay + static host.
+/* Landscape — sync relay + static host.
  *
  * One process, two jobs:
  *   1. serve the web app (app/**)
@@ -296,7 +296,7 @@ function platformOf(req) {
    replaced with the kind of machine. A name the user typed is left alone. */
 function cleanDeviceName(name, req) {
   var n = String(name || '').trim().slice(0, 60);
-  var bare = /^(sam|sams? planner|s-planner|device|this device)$/i.test(n);
+  var bare = /^(landscape|device|this device)$/i.test(n);
   var possessive = /^sam['\u2019]s?\s/i.test(n);
   if (!n || bare || possessive) {
     var kind = platformOf(req);
@@ -1245,7 +1245,7 @@ function handleApi(req, res, parsed) {
     rooms.forEach(function (r) { residentRows += r.log.length; });
     return sendJson(res, 200, {
       ok: true,
-      app: 'S-Planner relay',
+      app: 'Landscape relay',
       version: 3,
       uptimeSeconds: Math.round((Date.now() - STARTED) / 1000),
       rooms: rooms.size,
@@ -1284,7 +1284,7 @@ function handleApi(req, res, parsed) {
       deviceLimit: MAX_DEVICES,
       count: liveRows(roomR).length,
       created: reg.created,
-      server: 'S-Planner relay'
+      server: 'Landscape relay'
     }, CORS);
   }
 
@@ -1408,7 +1408,7 @@ function handleApi(req, res, parsed) {
         deviceLimit: MAX_DEVICES,
         deviceId: dev.device.id,
         created: dev.reg.created,
-        server: 'S-Planner relay'
+        server: 'Landscape relay'
       }, CORS);
     }).catch(function (e) { sendJson(res, 400, { ok: false, error: e.message }, CORS); });
   }
@@ -1565,10 +1565,10 @@ server.listen(PORT, HOST, function () {
   bootReady = true;
   while (pendingSignals.length) shutdown(pendingSignals.shift());
   var boundPort = (server.address() && server.address().port) || PORT;
-  console.log('[S-Planner] relay + app listening on http://' + HOST + ':' + boundPort);
-  console.log('[S-Planner] serving static files from ' + APP_DIR);
-  console.log('[S-Planner] room data directory ' + ROOM_DIR);
-  console.log('[S-Planner] capacity: ' + MAX_ROOMS + ' rooms, ' +
+  console.log('[Landscape] relay + app listening on http://' + HOST + ':' + boundPort);
+  console.log('[Landscape] serving static files from ' + APP_DIR);
+  console.log('[Landscape] room data directory ' + ROOM_DIR);
+  console.log('[Landscape] capacity: ' + MAX_ROOMS + ' rooms, ' +
     MAX_LIVE_ROWS + ' rows/room, ' + MAX_INFLIGHT + ' in flight, ' +
     MAX_DEVICES + ' devices/code');
   /* Pre-warm BOTH Brotli & Gzip compression caches for the critical shell and

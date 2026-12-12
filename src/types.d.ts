@@ -1,5 +1,5 @@
 /**
- * Static Type Contracts for Noema (S-Planner V10.1.10+)
+ * Static Type Contracts for Noema (Landscape Pixel Edition)
  * Consumed by IDEs/TypeScript (`jsconfig.json`) and checked statically by `scripts/typecheck.mjs`.
  */
 

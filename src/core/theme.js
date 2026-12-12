@@ -1,7 +1,7 @@
 /**
  * @fileoverview V10.1.10-XMAS 16-bit Pixel Christmas Theme Engine.
  * Provides 4 curated seasonal pixel palettes (Hearth / Evergreen / Gingerbread / Frostbite)
- * across OLED, Dark, and Light modes with zero blur, zero liquid glass, and zero !important.
+ * across OLED, Dark, and Light modes with zero blur and zero !important.
  */
 import { getFolioHost, getStore } from './env.js';
 

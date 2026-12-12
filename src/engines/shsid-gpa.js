@@ -1,4 +1,4 @@
-/* S-Planner — SHSID GPA estimate and interface.
+/* Landscape — SHSID GPA estimate and interface.
  *
  * Course availability is checked against local reference catalogs and public
  * SHSID department pages where possible. Numeric bands, credits and offsets

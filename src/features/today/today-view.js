@@ -10,9 +10,10 @@ import { isZh, t } from '../../core/i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } from '../../core/tasks.js';
 import { resolveEffortHorizon } from '../../core/usage-log.js';
+import { getChunk } from '../../core/chunks.js';
+import { ensureStudyLoaded } from '../../core/loader.js';
 import { renderQuickCapture, renderTaskRow } from '../tasks/task-ui.js';
 import { showToast } from '../../ui/toast.js';
-import { openDialog } from '../../ui/dialog.js';
 import { getNextUpcomingAlarm } from '../../core/alarms.js';
 import { openAlarmPanelLazy } from '../../ui/alarm-stub.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
@@ -212,70 +213,14 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
   );
 }
 
-function openEventDialog(dayKey, onSaved, existingEv = null) {
-  const store = getStore();
-  const isNew = !existingEv;
-  const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existingEv?.title || '' });
-  const dateInp = el('input', { type: 'date', className: 'input', value: existingEv?.date || dayKey });
-  const timeInp = el('input', { type: 'time', className: 'input', value: existingEv?.time || '16:00' });
-  const repSel = el('select', 'select',
-    el('option', { value: 'none', text: t('repeat_none') }),
-    el('option', { value: 'daily', text: t('repeat_daily') }),
-    el('option', { value: 'weekly', text: t('repeat_weekly') }),
-    el('option', { value: 'monthly', text: t('repeat_monthly') })
-  );
-  repSel.value = existingEv?.repeat || 'none';
-
-  const actions = [];
-  if (!isNew) {
-    actions.push({
-      label: t('delete'),
-      kind: 'danger',
-      apart: true,
-      onClick: () => {
-        store.remove('events', existingEv.id);
-        showToast(t('toast_deleted'), 'ok');
-        onSaved();
-      }
-    });
+function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
+  const study = getChunk('study');
+  if (study?.openEventDialog) {
+    study.openEventDialog(dayKey, onSaved, existingEv);
+    return;
   }
-  actions.push({ label: t('cancel') });
-  actions.push({
-    label: t('save'),
-    kind: 'primary',
-    submit: true,
-    onClick: () => {
-      if (!titleInp.value.trim()) {
-        showToast(t('task_title_req'), 'warn');
-        return false;
-      }
-      const patch = {
-        title: titleInp.value.trim(),
-        date: dateInp.value || dayKey,
-        time: timeInp.value || '',
-        repeat: repSel.value || 'none'
-      };
-      if (isNew) {
-        store.add('events', { ...patch, createdAt: new Date().toISOString() });
-      } else {
-        store.patch('events', existingEv.id, patch);
-      }
-      showToast(t('toast_saved'), 'ok');
-      onSaved();
-      return true;
-    }
-  });
-
-  openDialog({
-    title: isNew ? t('add_event') : t('event_edit'),
-    size: 'sm',
-    body: el('div', 'formgrid',
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-      el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dateInp),
-      el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '时间' : 'Time' }), timeInp),
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('event_repeat') }), repSel)
-    ),
-    actions
+  ensureStudyLoaded().then((ok) => {
+    if (ok) getChunk('study')?.openEventDialog?.(dayKey, onSaved, existingEv);
   });
 }
 
@@ -424,7 +369,7 @@ export function renderTodayView(ctx) {
           type: 'button',
           className: 'btn btn--xs btn--ghost',
           text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
-          onClick: () => openEventDialog(selectedDay, rerender, ev)
+          onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
         }),
         el('button', {
           type: 'button',
@@ -459,47 +404,17 @@ export function renderTodayView(ctx) {
     );
 
     if (showMonth) {
-      const mDate = u.fromKey(monthCursor);
-      const yr = mDate.getFullYear();
-      const mo = mDate.getMonth();
-      const monFirst = store.settings().weekStartMonday !== false;
-      const keys = u.monthMatrix(yr, mo, monFirst).flat();
-      const navRow = el('div', 'row row--between',
-        el('button', {
-          type: 'button',
-          className: 'iconbtn iconbtn--bordered',
-          'aria-label': t('prev_month'),
-          onClick: () => { monthCursor = u.toKey(new Date(yr, mo - 1, 1)); rerender(); }
-        }, icon('chevronLeft', 16)),
-        el('strong', { text: u.monthName(yr, mo, isZh() ? 'zh' : 'en') }),
-        el('button', {
-          type: 'button',
-          className: 'iconbtn iconbtn--bordered',
-          'aria-label': t('next_month'),
-          onClick: () => { monthCursor = u.toKey(new Date(yr, mo + 1, 1)); rerender(); }
-        }, icon('chevronRight', 16))
-      );
-      const grid = el('div', 'monthgrid',
-        ...keys.slice(0, 7).map((k) => el('div', {
-          className: 'monthgrid__hdr',
-          text: u.weekdayShort(k, isZh() ? 'zh' : 'en')
-        })),
-        ...keys.map((key) => {
-          const dt = u.fromKey(key);
-          const inMonth = dt.getMonth() === mo;
-          const hasTask = store.homeworkFor(key).length > 0 || todosForDay(key).length > 0;
-          const hasEv = store.eventsFor(key).length > 0;
-          return el('button', {
-            type: 'button',
-            className: `monthgrid__cell${inMonth ? '' : ' is-out'}${key === selectedDay ? ' is-selected' : ''}`,
-            onClick: () => { selectedDay = key; rerender(); }
-          },
-          el('strong', { text: String(dt.getDate()) }),
-          (hasTask || hasEv) ? el('span', 'weekstrip__dots', hasTask ? el('span', 'weekstrip__dot') : null, hasEv ? el('span', 'weekstrip__dot') : null) : null);
-        })
-      );
-      calBody.appendChild(navRow);
-      calBody.appendChild(grid);
+      const renderDrawer = getChunk('study')?.renderMonthDrawer;
+      if (renderDrawer) {
+        calBody.appendChild(renderDrawer({
+          monthCursor,
+          selectedDay,
+          onCursor: (next) => { monthCursor = next; rerender(); },
+          onSelectDay: (k) => { selectedDay = k; rerender(); }
+        }));
+      } else {
+        ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
+      }
     }
 
     frag.appendChild(el('div', 'card',
@@ -510,7 +425,7 @@ export function renderTodayView(ctx) {
             type: 'button',
             className: 'btn btn--xs',
             text: t('add_event'),
-            onClick: () => openEventDialog(selectedDay, rerender)
+            onClick: () => openEventDialogLazy(selectedDay, rerender)
           }),
           el('button', {
             type: 'button',

@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.264-landscape';
-export const SW_VERSION = 'sp-v10110-xmas-20261212264';
+export const BUILD = '2026-12-12.266-landscape';
+export const SW_VERSION = 'ls-v10110-pixel-20261212266';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -55,6 +55,11 @@ function minifyCss(css) {
     }
     if (ch === '"' || ch === "'") { inStr = ch; prevSpace = false; out += ch; continue; }
     if (/\s/.test(ch)) { prevSpace = true; continue; }
+    if (ch === ';' && out.length > 0) {
+      let j = i + 1;
+      while (j < noComments.length && /\s/.test(noComments[j])) j++;
+      if (noComments[j] === '}') continue;
+    }
     if (prevSpace && out.length > 0 && !/[{}:;,]/.test(out[out.length - 1]) && !/[{};,]/.test(ch)) {
       out += ' ';
     }
@@ -499,10 +504,10 @@ function updateAppShell() {
     version: VERSION,
     published: '2026-12-12',
     notes: [
-      'Noema V10.1.10-XMAS (Pixel Christmas Edition): replaces liquid glass with a cozy 16-bit pixel-art Christmas UI featuring offline Pixelify Sans & Silkscreen fonts, zero-blur stepped bevel chrome, interactive Pixel Santa + Christmas Tree diorama, and full Noema architecture.'
+      'Landscape V10.1.10-XMAS (16-Bit Pixel Edition): custom 16-bit pixel UI controls across tooltips, dropdowns, checkboxes, and pickers with zero OS overrides.'
     ],
     notesZh: [
-      'Noema V10.1.10-XMAS（像素圣诞特别版）：告别液态玻璃模糊，全面焕新为 16-bit 像素圣诞风格，内置离线 Pixelify Sans 与 Silkscreen 像素字体、零模糊像素立体边框、可互动像素圣诞老人与圣诞树微缩场景，并保留完整 Noema 架构。'
+      'Landscape V10.1.10-XMAS（16位像素版）：全自绘像素提示框、下拉菜单、复选框与日期时间选择器，告别系统原生弹窗。'
     ]
   }, null, 2) + '\n', 'utf8');
 

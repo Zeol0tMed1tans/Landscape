@@ -19,8 +19,6 @@
     flex-direction: column;
     gap: 6px;
     padding: 16px 12px 14px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
     z-index: 30;
     overflow-y: auto;
   }
@@ -36,8 +34,6 @@
     gap: 10px;
     height: var(--topbar-h);
     padding: 0 var(--pad-page);
-    background: var(--topbar-bg);
-    border-bottom: 1px solid var(--border);
     min-width: 0;
   }
 
@@ -89,42 +85,12 @@
     overflow: visible;
     width: 32px;
     height: 32px;
-    border-radius: 9px;
-    background: var(--accent);
     color: var(--on-accent);
     display: grid;
     place-items: center;
     font-weight: 800;
     font-size: 14px;
     flex: 0 0 auto;
-  }
-
-  .seasonal-hat {
-    position: absolute;
-    pointer-events: none;
-    line-height: 0;
-  }
-
-  .seasonal-hat__svg {
-    display: block;
-    image-rendering: pixelated;
-  }
-
-  .seasonal-stage {
-    display: flex;
-  }
-
-  .seasonal-santa {
-    position: relative;
-    display: grid;
-    place-items: center;
-    flex: 0 0 auto;
-    cursor: pointer;
-  }
-
-  .seasonal-santa svg {
-    display: block;
-    image-rendering: pixelated;
   }
 
   .seasonal-stage__text {
@@ -158,11 +124,6 @@
     letter-spacing: -0.02em;
   }
 
-  .brand__sub {
-    font-size: 11px;
-    color: var(--text-faint);
-  }
-
   .navlist {
     display: flex;
     flex-direction: column;
@@ -176,12 +137,10 @@
     gap: 11px;
     width: 100%;
     padding: 10px 12px;
-    border-radius: 10px;
     color: var(--text-dim);
     font-size: var(--fs-md);
     font-weight: 560;
     text-align: left;
-    transition: background-color 0.14s ease, color 0.14s ease;
   }
 
   .navitem:hover {
@@ -207,7 +166,6 @@
     flex: 0 0 auto;
     min-width: 20px;
     padding: 1px 6px;
-    border-radius: var(--radius-pill);
     background: var(--surface-2);
     color: var(--text-dim);
     font-size: 11px;
@@ -320,7 +278,7 @@
       z-index: 90;
       transform: translateX(-106%);
       transition: transform 0.22s ease;
-      box-shadow: var(--shadow-md);
+      box-shadow: var(--px-bevel);
     }
 
     .sidebar.is-open {
@@ -354,8 +312,6 @@
       z-index: 40;
       height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
       padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
-      background: var(--topbar-bg);
-      border-top: 1px solid var(--border);
     }
 
     .tabbar__btn {
@@ -365,11 +321,9 @@
       justify-content: center;
       gap: 3px;
       min-width: 0;
-      border-radius: var(--radius-sm);
       color: var(--text-faint);
       padding: 4px 2px;
       position: relative;
-      transition: color 0.14s ease, background-color 0.14s ease;
     }
 
     .tabbar__btn.is-active {

@@ -74,7 +74,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       bus.addEventListener('message', (ev) => {
         if (ev?.data?.type === 'note-updated' && storeRef?._mergeOtherTab) {
           try {
-            const raw = globalThis.localStorage?.getItem?.('samsplanner.data.v1');
+            const raw = globalThis.localStorage?.getItem?.(storeRef?.STORAGE_KEY || 'landscape.data.v1');
             if (raw) {
               storeRef._mergeOtherTab(raw);
               if (globalThis.document?.documentElement?.getAttribute?.('data-window-mode') !== 'note') {

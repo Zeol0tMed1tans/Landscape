@@ -57,12 +57,10 @@ export const ICON_DEFS = {
   ],
   star: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z' }]],
   starFilled: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z', fill: 'currentColor' }]],
-  trash: [['path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13' }]],
   edit: [
     ['path', { d: 'M4 20h4l10-10-4-4L4 16z' }],
     ['path', { d: 'M14 6l4 4' }]
   ],
-  chevronDown: [['path', { d: 'M6 9l6 6 6-6' }]],
   chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
   chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
   calc: [
@@ -89,8 +87,6 @@ export const ICON_DEFS = {
     ['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
   ],
   command: [['path', { d: 'M7 9a2 2 0 110-4 2 2 0 012 2v10a2 2 0 11-2-2h10a2 2 0 11-2 2V7a2 2 0 112 2H7z' }]],
-  arrowLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
-  arrowRight: [['path', { d: 'M9 5l7 7-7 7' }]],
   upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
   download: [['path', { d: 'M12 4v11M7 10l5 5 5-5M4 20h16' }]],
   eye: [

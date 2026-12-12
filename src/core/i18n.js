@@ -1,5 +1,5 @@
 /**
- * @fileoverview Clean bilingual EN / ZH dictionary for S-Planner V10.0.0.
+ * @fileoverview Clean bilingual EN / ZH dictionary for Landscape.
  */
 import { getStore } from './env.js';
 
@@ -26,10 +26,7 @@ export const DICT = {
     all: 'All',
     today: 'Today',
     tomorrow: 'Tomorrow',
-    someday: 'No date',
     overdue: 'Overdue',
-    minutes_short: 'm',
-    hours_short: 'h',
     cmd_placeholder: 'Jump to tasks, notes, subjects, or studios…',
     cmd_empty: 'No matching results.',
     cmd_hint: 'Type to search or press Esc to close',
@@ -63,7 +60,6 @@ export const DICT = {
     top3_title: "Tonight's Top 3",
     top3_title_today: "Today's Top 3",
     see_all_tasks: 'See all ({n})',
-    week_strip_title: 'This Week',
     month_toggle: 'Month view',
     hide_month: 'Hide month',
     add_event: '+ Event',
@@ -72,7 +68,8 @@ export const DICT = {
 
     /* Tasks Workspace */
     quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
-    qc_magic_btn: 'Magic Shorthand',
+    qc_show_hint: 'Show Hint',
+    qc_hide_hint: 'Hide Hint',
     qc_try_example: 'Try Example',
     quick_todo: 'To-Do',
     quick_hw: 'Homework',
@@ -86,7 +83,6 @@ export const DICT = {
     task_tab_matrix: 'Matrix',
     task_empty: 'Nothing here — enjoy the breathing room.',
     task_defer: 'Tomorrow',
-    task_split: 'Split 25m piece',
     task_new: 'New task',
     task_title_req: 'Please enter a title.',
     title_label: 'Title',
@@ -106,7 +102,6 @@ export const DICT = {
     pri_high: 'High priority',
     pri_normal: 'Normal',
     pri_low: 'Low priority',
-    forecast_cap: 'Daily cap',
     forecast_due: 'Due date',
     forecast_spread: 'Spread pacing',
     forecast_busiest: 'Busiest day',
@@ -305,7 +300,6 @@ export const DICT = {
     nav_valley: 'Valley',
     home_sub: 'Type anything — task, exam, note, or alarm (Tab to complete)',
     home_ph: 'Ask or capture anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
-    home_tab_hint: 'Press Tab to autocomplete · Enter to capture',
     set_display_name: 'Your Name',
     omni_homework: 'Homework',
     omni_todo: 'Task',
@@ -356,10 +350,7 @@ export const DICT = {
     all: '全部',
     today: '今天',
     tomorrow: '明天',
-    someday: '无日期',
     overdue: '已逾期',
-    minutes_short: '分钟',
-    hours_short: '小时',
     cmd_placeholder: '快速跳转任务、笔记、科目或研习工具…',
     cmd_empty: '没有匹配结果。',
     cmd_hint: '输入关键词搜索，按 Esc 关闭',
@@ -393,7 +384,6 @@ export const DICT = {
     top3_title: '今晚优先 Top 3',
     top3_title_today: '今日优先 Top 3',
     see_all_tasks: '查看全部 ({n})',
-    week_strip_title: '本周日程',
     month_toggle: '月视图',
     hide_month: '收起月视图',
     add_event: '+ 日程',
@@ -402,7 +392,8 @@ export const DICT = {
 
     /* Tasks Workspace */
     quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
-    qc_magic_btn: '魔法简写提示',
+    qc_show_hint: '显示提示',
+    qc_hide_hint: '隐藏提示',
     qc_try_example: '填入示例',
     quick_todo: '待办',
     quick_hw: '作业',
@@ -416,7 +407,6 @@ export const DICT = {
     task_tab_matrix: '四象限',
     task_empty: '暂无任务，保持好节奏。',
     task_defer: '明天再做',
-    task_split: '拆出 25 分钟小步',
     task_new: '新建任务',
     task_title_req: '请输入任务名称。',
     title_label: '标题',
@@ -436,7 +426,6 @@ export const DICT = {
     pri_high: '高优先级',
     pri_normal: '普通',
     pri_low: '低优先级',
-    forecast_cap: '每日上限',
     forecast_due: '按截止日',
     forecast_spread: '均匀分摊',
     forecast_busiest: '最忙一天',
@@ -635,7 +624,6 @@ export const DICT = {
     nav_valley: '学习谷',
     home_sub: '输入任何内容 —— 作业、测验、笔记或闹钟（Tab 补全）',
     home_ph: '记录任何想法…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
-    home_tab_hint: '按 Tab 智能补全 · Enter 立即写入',
     set_display_name: '你的称呼',
     omni_homework: '作业',
     omni_todo: '待办',
