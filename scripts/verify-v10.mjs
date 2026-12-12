@@ -2585,7 +2585,7 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 
-  // Valley Academic-Integrity Guard: reject unsealed boosts/forged sessions while preserving 100% of academic data
+  // Valley Dev Unrestricted bypass vs Hardened Enforcement
   Store.wipe();
   resetValleyIntegrityState();
   const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
@@ -2601,45 +2601,67 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
   });
   const baseSnap = baselineCounts();
 
-  // (a) Forged localStorage quest bonus
+  // (0) Unrestricted Dev Mode (IS_RELEASE_BUILD === false): manual edits & quests work with 0 restrictions
+  Store.setSettings({ valleyFloor: 4 });
   localStorage.setItem('sp.v10.quest_bonus', '1');
-  const forgedLs = computeValleyState(Store);
-  assert.equal(forgedLs.integrityReverted, true, 'Forged localStorage quest_bonus must trigger integrityReverted');
-  assert.equal(forgedLs.lushTrees, false, 'Forged localStorage quest_bonus must not unlock lushTrees');
-  assert.equal(forgedLs.prosperityTier, 0, 'Forged localStorage quest_bonus must clamp prosperityTier back to 0');
-  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after LS tamper');
+  const devFree = computeValleyState(Store);
+  assert.equal(devFree.integrityReverted, false, 'Dev build must remain unrestricted with 0 integrity resets');
+  assert.equal(devFree.prosperityTier, 4, 'Dev build must allow manual valleyFloor=4 freely');
+  assert.equal(devFree.lushTrees, true, 'Dev build must allow manual quest_bonus freely');
 
-  // (b) Forged settings.valleyFloor = 4 without valid seal + notice rendered in #valley
-  resetValleyIntegrityState();
-  Store.setSettings({ valleyFloor: 4, valleyQuestBonus: 3, valleyLushTrees: true });
-  const forgedSettings = computeValleyState(Store);
-  assert.equal(forgedSettings.integrityReverted, true, 'Unsealed valleyFloor=4 must trigger integrityReverted');
-  assert.equal(forgedSettings.prosperityTier, 0, 'Unsealed valleyFloor=4 must clamp back to earned floor 0');
-  assert.equal(forgedSettings.lushTrees, false);
-  const valNoticeEl = renderValleyView({});
-  assert.ok(valNoticeEl.querySelector('[data-testid="valley-integrity-notice"]'), '#valley must show academic integrity notice after revert');
-  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after settings tamper');
+  // Verify Cargo.toml & CI workflow configuration for Unrestricted Dev Build alongside Hardened Release
+  const cargoTxt = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
+  assert.ok(cargoTxt.includes('tauri = { version = "2", features = [] }'), 'Cargo.toml default tauri features must stay empty for release');
+  assert.ok(cargoTxt.includes('dev-unrestricted = ["tauri/devtools"]'), 'Cargo.toml missing opt-in dev-unrestricted devtools feature');
+  const devWfTxt = fs.readFileSync(path.join(ROOT, '.github/workflows/build-neo-windows.yml'), 'utf8');
+  assert.ok(devWfTxt.includes('npm ci') && devWfTxt.includes('build:mac:dev'), 'Dev macOS workflow must run npm ci and build:mac:dev');
 
-  // (c) Forged oversized + future studySessions rows contribute 0 and revert boost
-  resetValleyIntegrityState();
-  Store.add('studySessions', { id: 'ss_forged_big', subjectId: phy.id, minutes: 50000, date: U.today(), createdAt: new Date().toISOString() });
-  Store.add('studySessions', { id: 'ss_forged_future', subjectId: phy.id, minutes: 45, date: '2099-01-01', createdAt: new Date(Date.now() + 86400000).toISOString() });
-  const forgedSess = computeValleyState(Store);
-  assert.equal(forgedSess.integrityReverted, true, 'Forged studySessions must trigger integrityReverted');
-  assert.equal(forgedSess.prosperityTier, 0, 'Forged studySessions must contribute 0 to prosperityTier');
-  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after session tamper');
+  // Enable Release Integrity Guard for strict enforcement assertions (a)-(d)
+  globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = true;
+  try {
+    // (a) Forged localStorage quest bonus
+    Store.setSettings({ valleyFloor: 0, valleyQuestBonus: 0, valleyLushTrees: false, valleyIntegritySeal: '' });
+    localStorage.setItem('sp.v10.quest_bonus', '1');
+    const forgedLs = computeValleyState(Store);
+    assert.equal(forgedLs.integrityReverted, true, 'Forged localStorage quest_bonus must trigger integrityReverted');
+    assert.equal(forgedLs.lushTrees, false, 'Forged localStorage quest_bonus must not unlock lushTrees');
+    assert.equal(forgedLs.prosperityTier, 0, 'Forged localStorage quest_bonus must clamp prosperityTier back to 0');
+    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after LS tamper');
 
-  // (d) Clean store + legitimate claimQuestBonus mints valid seal and holds even after finishing another homework task
-  Store.remove('studySessions', 'ss_forged_big');
-  Store.remove('studySessions', 'ss_forged_future');
-  resetValleyIntegrityState();
-  const legit = claimQuestBonus(Store);
-  assert.ok(legit.prosperityTier >= 1 && legit.lushTrees === true, 'Legitimate claimQuestBonus must succeed');
-  Store.patch('homework', 'hw_safe_1', { status: 'done', completedAt: new Date().toISOString() });
-  const afterLegitTask = computeValleyState(Store);
-  assert.equal(afterLegitTask.integrityReverted, false, 'Genuine task completion must not trigger integrityReverted');
-  assert.equal(afterLegitTask.lushTrees, true);
-  assert.ok(afterLegitTask.prosperityTier >= 1);
+    // (b) Forged settings.valleyFloor = 4 without valid seal + notice rendered in #valley
+    resetValleyIntegrityState();
+    Store.setSettings({ valleyFloor: 4, valleyQuestBonus: 3, valleyLushTrees: true });
+    const forgedSettings = computeValleyState(Store);
+    assert.equal(forgedSettings.integrityReverted, true, 'Unsealed valleyFloor=4 must trigger integrityReverted');
+    assert.equal(forgedSettings.prosperityTier, 0, 'Unsealed valleyFloor=4 must clamp back to earned floor 0');
+    assert.equal(forgedSettings.lushTrees, false);
+    const valNoticeEl = renderValleyView({});
+    assert.ok(valNoticeEl.querySelector('[data-testid="valley-integrity-notice"]'), '#valley must show academic integrity notice after revert');
+    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after settings tamper');
+
+    // (c) Forged oversized + future studySessions rows contribute 0 and revert boost
+    resetValleyIntegrityState();
+    Store.add('studySessions', { id: 'ss_forged_big', subjectId: phy.id, minutes: 50000, date: U.today(), createdAt: new Date().toISOString() });
+    Store.add('studySessions', { id: 'ss_forged_future', subjectId: phy.id, minutes: 45, date: '2099-01-01', createdAt: new Date(Date.now() + 86400000).toISOString() });
+    const forgedSess = computeValleyState(Store);
+    assert.equal(forgedSess.integrityReverted, true, 'Forged studySessions must trigger integrityReverted');
+    assert.equal(forgedSess.prosperityTier, 0, 'Forged studySessions must contribute 0 to prosperityTier');
+    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after session tamper');
+
+    // (d) Clean store + legitimate claimQuestBonus mints valid seal and holds even after finishing another homework task
+    Store.remove('studySessions', 'ss_forged_big');
+    Store.remove('studySessions', 'ss_forged_future');
+    resetValleyIntegrityState();
+    const legit = claimQuestBonus(Store);
+    assert.ok(legit.prosperityTier >= 1 && legit.lushTrees === true, 'Legitimate claimQuestBonus must succeed');
+    Store.patch('homework', 'hw_safe_1', { status: 'done', completedAt: new Date().toISOString() });
+    const afterLegitTask = computeValleyState(Store);
+    assert.equal(afterLegitTask.integrityReverted, false, 'Genuine task completion must not trigger integrityReverted');
+    assert.equal(afterLegitTask.lushTrees, true);
+    assert.ok(afterLegitTask.prosperityTier >= 1);
+  } finally {
+    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = false;
+  }
 });
 
 // 28. Gate R: Alleda IP Notice, Machine-Readable AI Opt-Outs, Dense Base-54 Keys & Bounded Tail Decoy Chaff

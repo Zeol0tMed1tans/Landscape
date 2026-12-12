@@ -425,6 +425,9 @@ export async function packageRelease(opts = {}) {
   for (const rel of CHUNK_FILES) {
     chunkMap.set(rel, fs.readFileSync(path.join(REL_APP, rel), 'utf8'));
   }
+  const corePreTxt = chunkMap.get('dist/core.js');
+  assert.ok(corePreTxt.includes('const IS_RELEASE_BUILD = false;'), 'dist/core.js missing IS_RELEASE_BUILD = false flag');
+  chunkMap.set('dist/core.js', corePreTxt.replace('const IS_RELEASE_BUILD = false;', 'const IS_RELEASE_BUILD = true;'));
   const extraFilesMap = new Map([
     ['folio/folio-bundle.js', fs.readFileSync(path.join(REL_APP, 'folio/folio-bundle.js'), 'utf8')],
     ['folio/galaxy.html', fs.readFileSync(path.join(REL_APP, 'folio/galaxy.html'), 'utf8')]

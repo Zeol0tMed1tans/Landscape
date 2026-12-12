@@ -27,7 +27,7 @@ jobs:
           node-version: "22"
 
       - name: Install build tooling (esbuild)
-        run: npm install
+        run: npm ci
 
       - name: Stage 1 — Run Original Dev Build, Typecheck & Verify Gates
         run: |
@@ -83,6 +83,26 @@ jobs:
           name: private-maintainer-symbols
           path: private-symbols-*.tar.gz
           retention-days: 90
+
+      - name: Stage 4b — Build Unrestricted Dev .app, DMG & Dev Web Zip (DevTools + Readable app/)
+        run: |
+          npm --prefix desktop-tauri run build:mac:dev
+          rm -rf dmg-stage-dev dev-assets
+          mkdir -p dmg-stage-dev dev-assets
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Landscape.app" dmg-stage-dev/
+          ln -s /Applications dmg-stage-dev/Applications
+          VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
+          hdiutil create -volname "Landscape Dev" -srcfolder dmg-stage-dev -ov -format UDZO "dev-assets/Landscape_${VER}_Dev_AppleSilicon.dmg"
+          zip -rq "dev-assets/Landscape_${VER}_Dev_Web.zip" server.js package.json app src scripts
+          (cd dev-assets && shasum -a 256 Landscape_* > SHA256SUMS_DEV.txt)
+          ls -lh dev-assets
+
+      - name: Stage 5a-dev — Upload Unrestricted Dev Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Landscape-Dev-Unrestricted
+          path: dev-assets/*
+          retention-days: 30
 
       - name: Stage 5b — Publish Public GitHub Release (DMG + Web Release Zip + SHA256SUMS)
         if: startsWith(github.ref, 'refs/tags/') || inputs.create_release == true

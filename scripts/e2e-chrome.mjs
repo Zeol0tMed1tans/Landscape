@@ -196,6 +196,9 @@ try {
     assert.ok(sriCheck.css.startsWith('sha384-') && sriCheck.js.startsWith('sha384-'), `Release index.html missing sha384 SRI: ${JSON.stringify(sriCheck)}`);
     const cloakedCheck = await cdp.evalJs('({ chunks: window.__NOEMA_CHUNKS__ === undefined, mods: window.__V10_MODS === undefined, fac: window.__V10_FAC === undefined, frozen: Object.isFrozen(window.Store) && Object.isFrozen(window.SYNC) && Object.isFrozen(window.U) && Object.isFrozen(window.UI) && Object.isFrozen(window.App) })');
     assert.deepEqual(cloakedCheck, { chunks: true, mods: true, fac: true, frozen: true }, `Release cloaking / freezing check failed: ${JSON.stringify(cloakedCheck)}`);
+  } else {
+    const devUnfrozen = await cdp.evalJs('Object.isFrozen(window.Store) === false && Object.isFrozen(window.App) === false');
+    assert.equal(devUnfrozen, true, 'Unrestricted Dev build must keep Store and App unfrozen');
   }
 
   // Walk through Step -1 Identity Gateway -> Step 0 Language Gateway -> Skip Quest -> #home Launchpad

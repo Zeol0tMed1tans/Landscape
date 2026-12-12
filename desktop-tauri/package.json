@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --bundles app --target aarch64-apple-darwin",
-    "build:mac": "tauri build --bundles app --target aarch64-apple-darwin"
+    "build:mac": "tauri build --bundles app --target aarch64-apple-darwin",
+    "build:mac:dev": "tauri build --features dev-unrestricted --bundles app --target aarch64-apple-darwin"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0"

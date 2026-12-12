@@ -15,10 +15,12 @@ function __req(id) {
 __def("engines/build.js", function(__req, __exp) {
 const APP_BUILD = '2026-12-12.264-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
+const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
 Object.defineProperty(__exp, "APP_BUILD", { enumerable: true, get: () => APP_BUILD });
 Object.defineProperty(__exp, "APP_VERSION", { enumerable: true, get: () => APP_VERSION });
+Object.defineProperty(__exp, "IS_RELEASE_BUILD", { enumerable: true, get: () => IS_RELEASE_BUILD });
 });
 __def("ui/dom.js", function(__req, __exp) {
 function el(tag, attrs, ...children) {
@@ -10298,7 +10300,7 @@ Object.defineProperty(__exp, "renderSettingsShellView", { enumerable: true, get:
 Object.defineProperty(__exp, "openSubjectsManagerLazy", { enumerable: true, get: () => openSubjectsManagerLazy });
 });
 __def("main.js", function(__req, __exp) {
-const { APP_BUILD, APP_VERSION } = __req("engines/build.js");
+const { APP_BUILD, APP_VERSION, IS_RELEASE_BUILD } = __req("engines/build.js");
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { initLang, isZh, setLang, t, installLegacyI18nBridge } = __req("core/i18n.js");
@@ -10711,7 +10713,7 @@ function boot() {
 const store = getStore();
 const sync = getSync();
 installCompatibilityGlobals();
-if (globalThis.__TAURI_INTERNALS__) {
+if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
 document.documentElement.setAttribute('data-tauri', '1');
 const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
 if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
@@ -10746,10 +10748,12 @@ openSubjectsManager: () => openSubjectsManagerLazy(() => renderShell()),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
 const finishBoot = () => {
+if (IS_RELEASE_BUILD) {
 for (const key of ['Store', 'SYNC', 'U', 'UI', 'App']) {
 try {
 if (globalThis[key] && typeof globalThis[key] === 'object') Object.freeze(globalThis[key]);
 } catch (_) {}
+}
 }
 globalThis.__spBooted = true;
 if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
@@ -10881,7 +10885,7 @@ e.preventDefault();
 openCommandPalette((v, sub) => navigate(v, sub));
 }
 });
-if (globalThis.__TAURI_INTERNALS__) {
+if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
 globalThis.addEventListener?.('contextmenu', (e) => {
 if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {
 e.preventDefault();

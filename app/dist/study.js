@@ -2217,6 +2217,7 @@ Object.defineProperty(__exp, "SCICALC", { enumerable: true, get: () => SCICALC }
 __def("core/valley-state.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
+const { IS_RELEASE_BUILD } = __req("engines/build.js");
 
 const VALLEY_SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const LS_VALLEY_SEASON = 'sp.v10.valley_season';
@@ -2465,11 +2466,23 @@ if (b) b.overdueTasks++;
 }
 }
 }
+const enforceIntegrity = IS_RELEASE_BUILD || Boolean(globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__);
 let forgedSessions = 0;
 let clampedDayOverflow = false;
 const maxAllowedDay = dayKeyFromNow(now + FUTURE_SKEW_MS);
 const dayFocusTotals = {};
 for (const ss of sess) {
+if (!enforceIntegrity) {
+const mins = Math.max(0, Number(ss.minutes) || 0);
+const dk = String(ss.date || ss.createdAt || '').slice(0, 10);
+if (!dk || daysBetweenKeys(dk, today) <= 7) {
+focusMinsWeek += mins;
+const b = ensureSubj(ss.subjectId);
+if (b) b.focusMins += mins;
+}
+if (mins >= 10) doneLifetime++;
+continue;
+}
 const rawMins = Number(ss.minutes);
 if (!Number.isFinite(rawMins) || rawMins < 0 || rawMins > MAX_SESSION_MINS) {
 forgedSessions++;
@@ -2518,7 +2531,7 @@ let lsLush = false;
 try { lsLush = localStorage.getItem(LS_QUEST_BONUS) === '1'; } catch (_) {}
 const boostClaimed = rawQuestBonus > 0 || rawSavedFloor > earnedFloor || rawLush || lsLush;
 const sealValid = boostClaimed ? verifyValleySeal(st.valleyIntegritySeal, salt, st, doneLifetime) : false;
-const tamperDetected = (boostClaimed && !sealValid) || forgedSessions > 0 || clampedDayOverflow;
+const tamperDetected = enforceIntegrity && ((boostClaimed && !sealValid) || forgedSessions > 0 || clampedDayOverflow);
 let questBonus = rawQuestBonus;
 let savedFloor = rawSavedFloor;
 let lushTrees = Boolean(rawLush || rawQuestBonus > 0 || lsLush);
@@ -2544,7 +2557,7 @@ integrityRevertLatch
 && integrityRevertLatch.salt === salt
 && Math.abs(now - integrityRevertLatch.at) < 2000
 );
-const integrityReverted = Boolean(tamperDetected || latchedRevert);
+const integrityReverted = enforceIntegrity ? Boolean(tamperDetected || latchedRevert) : false;
 const lifetimeFloor = Math.min(4, Math.max(savedFloor, earnedFloor, questBonus));
 const prosperityTier = Math.min(4, Math.max(lifetimeFloor, rawTier));
 const subjectVitality = {};

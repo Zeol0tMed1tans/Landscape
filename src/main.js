@@ -3,7 +3,7 @@
  * Zero innerHTML, AbortController per-view lifecycle, collection-scoped sync refresh,
  * 5-pillar Thumb-Zone IA, and backward compatibility with Store/SYNC/FolioHost/TimetableImport.
  */
-import { APP_BUILD, APP_VERSION } from './engines/build.js';
+import { APP_BUILD, APP_VERSION, IS_RELEASE_BUILD } from './engines/build.js';
 import { clear, el } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { initLang, isZh, setLang, t, installLegacyI18nBridge } from './core/i18n.js';
@@ -466,7 +466,7 @@ function boot() {
   const sync = getSync();
 
   installCompatibilityGlobals();
-  if (globalThis.__TAURI_INTERNALS__) {
+  if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
     document.documentElement.setAttribute('data-tauri', '1');
     const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
     if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
@@ -503,10 +503,12 @@ function boot() {
   });
 
   const finishBoot = () => {
-    for (const key of ['Store', 'SYNC', 'U', 'UI', 'App']) {
-      try {
-        if (globalThis[key] && typeof globalThis[key] === 'object') Object.freeze(globalThis[key]);
-      } catch (_) {}
+    if (IS_RELEASE_BUILD) {
+      for (const key of ['Store', 'SYNC', 'U', 'UI', 'App']) {
+        try {
+          if (globalThis[key] && typeof globalThis[key] === 'object') Object.freeze(globalThis[key]);
+        } catch (_) {}
+      }
     }
     globalThis.__spBooted = true;
     if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
@@ -657,7 +659,7 @@ function boot() {
     }
   });
 
-  if (globalThis.__TAURI_INTERNALS__) {
+  if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
     globalThis.addEventListener?.('contextmenu', (e) => {
       if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {
         e.preventDefault();
