@@ -735,9 +735,13 @@ var MIME = {
 function send(res, status, body, headers) {
   var h = Object.assign({
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'same-origin',
+    'Referrer-Policy': RELEASE_MODE ? 'no-referrer' : 'same-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
   }, headers || {});
+  if (RELEASE_MODE) {
+    h['X-Frame-Options'] = 'SAMEORIGIN';
+    h['Cross-Origin-Opener-Policy'] = 'same-origin';
+  }
   res.writeHead(status, h);
   if (body === null || body === undefined) res.end();
   else res.end(body);
@@ -827,6 +831,12 @@ function serveStatic(req, res, pathname) {
         if (e2) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
         var enc0 = pickEncoding(req, '.html');
         var headers0 = { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding' };
+        if (RELEASE_MODE) {
+          headers0['X-Content-Type-Options'] = 'nosniff';
+          headers0['X-Frame-Options'] = 'SAMEORIGIN';
+          headers0['Referrer-Policy'] = 'no-referrer';
+          headers0['Cross-Origin-Opener-Policy'] = 'same-origin';
+        }
         var body0 = buf;
         if (enc0 && buf.length > 1024) {
           var z0 = compressed(target + '|fallback|' + buf.length + '|' + enc0, buf, enc0);
@@ -876,6 +886,12 @@ function serveStatic(req, res, pathname) {
         'ETag': etag,
         'Vary': 'Accept-Encoding'
       };
+      if (RELEASE_MODE) {
+        headers['X-Content-Type-Options'] = 'nosniff';
+        headers['X-Frame-Options'] = 'SAMEORIGIN';
+        headers['Referrer-Policy'] = 'no-referrer';
+        headers['Cross-Origin-Opener-Policy'] = 'same-origin';
+      }
       if (ext === '.html') {
         headers['Content-Security-Policy'] =
           "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; " +

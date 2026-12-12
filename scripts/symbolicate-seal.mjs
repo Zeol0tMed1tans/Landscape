@@ -81,9 +81,38 @@ function lookupMapPosition(mapJson, line1Based, col0Based) {
   };
 }
 
+export function loadSymbolTable(symbolsDir = DEFAULT_SYMS) {
+  const p = path.join(symbolsDir, 'module-id-map.json');
+  if (!fs.existsSync(p)) return null;
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return null; }
+}
+
+export function resolveMangledExport(modId, shortKey, symbolsDir = DEFAULT_SYMS) {
+  const tbl = loadSymbolTable(symbolsDir);
+  if (!tbl) return null;
+  const modExports = tbl.exports?.[String(modId)];
+  if (modExports && modExports[shortKey]) return modExports[shortKey];
+  if (tbl.chunkSlots && tbl.chunkSlots[shortKey]) return tbl.chunkSlots[shortKey];
+  return null;
+}
+
 export function resolveBundlePosition(fileBase, genLine, genCol = 0, symbolsDir = DEFAULT_SYMS) {
   const stem = String(fileBase || '').replace(/\.js$/, '');
   if (!stem) return { ok: false, error: 'missing file name' };
+
+  const symTbl = loadSymbolTable(symbolsDir);
+  const resolveSymbolMeta = (sourceRel, rawName) => {
+    const cleanSource = String(sourceRel || '').replace(/^\.\.\/\.\.\//, '');
+    const modRel = cleanSource.replace(/^src\//, '');
+    const modId = symTbl?.pathToId?.[modRel];
+    let restoredName = rawName || '';
+    if (rawName && symTbl) {
+      restoredName = (modId !== undefined && symTbl.exports?.[String(modId)]?.[rawName])
+        || symTbl.chunkSlots?.[rawName]
+        || rawName;
+    }
+    return { cleanSource, modId: modId !== undefined ? modId : null, restoredName };
+  };
 
   const minMapPath = path.join(symbolsDir, `${stem}.min.map`);
   const devMapPath = path.join(symbolsDir, `${stem}.dev.map`);
@@ -94,14 +123,16 @@ export function resolveBundlePosition(fileBase, genLine, genCol = 0, symbolsDir 
   if (!devPos) return { ok: false, error: `no Stage-2 mapping at ${fileBase}:${genLine}:${genCol}` };
 
   if (!fs.existsSync(devMapPath)) {
+    const meta = resolveSymbolMeta(devPos.source, devPos.name);
     return {
       ok: true,
       bundle: fileBase,
       generated: { line: Number(genLine), col: Number(genCol) || 0 },
       dev: { line: devPos.line, col: devPos.col },
-      source: devPos.source.replace(/^\.\.\/\.\.\//, ''),
+      source: meta.cleanSource,
+      modId: meta.modId,
       line: devPos.line,
-      name: devPos.name
+      name: meta.restoredName
     };
   }
 
@@ -110,14 +141,16 @@ export function resolveBundlePosition(fileBase, genLine, genCol = 0, symbolsDir 
   if (!srcPos) {
     return { ok: false, error: `no Stage-1 mapping at dev ${fileBase}:${devPos.line}` };
   }
+  const meta = resolveSymbolMeta(srcPos.source, devPos.name || srcPos.name || '');
   return {
     ok: true,
     bundle: fileBase,
     generated: { line: Number(genLine), col: Number(genCol) || 0 },
     dev: { line: devPos.line, col: devPos.col },
-    source: srcPos.source.replace(/^\.\.\/\.\.\//, ''),
+    source: meta.cleanSource,
+    modId: meta.modId,
     line: srcPos.line,
-    name: devPos.name || srcPos.name || ''
+    name: meta.restoredName
   };
 }
 

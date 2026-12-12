@@ -21,7 +21,7 @@ import { destroyOnboarding, getOnboardingState, openFinaleCelebration, shouldAut
 import { getRewardPacingState, recordPoke, requestSensoryReward, resetRewardPacing } from '../src/ui/reward-pacing.js';
 import { renderQuickCapture, renderTaskRow } from '../src/features/tasks/task-ui.js';
 import { showToast } from '../src/ui/toast.js';
-import { computeValleyState, formatValleyStatus, claimQuestBonus } from '../src/core/valley-state.js';
+import { computeValleyState, formatValleyStatus, claimQuestBonus, resetValleyIntegrityState } from '../src/core/valley-state.js';
 import { getSoundPref, setSoundPref, playAlarmChime, playSuccessChime, playKairiosBoom } from '../src/core/audio.js';
 import { renderKairiosAboutCard, resetKairiosEggState } from '../src/ui/kairios-egg.js';
 import { renderSettingsView } from '../src/features/settings/settings-view.js';
@@ -55,7 +55,7 @@ import {
   clearCrashSeals, formatDiagnosticSeal, getCrashSeals, recordCrashSeal, scrubMsg
 } from '../src/core/crash-seal.js';
 import { packageRelease } from './release-packager.mjs';
-import { symbolicateSeal } from './symbolicate-seal.mjs';
+import { loadSymbolTable, resolveMangledExport, symbolicateSeal } from './symbolicate-seal.mjs';
 import { renderMathLabStudio } from '../src/features/study/math-studio.js';
 import { SCICALC } from '../src/engines/scicalc.js';
 import { renderPrivacyCard } from '../src/ui/privacy-charter.js';
@@ -739,7 +739,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.262-landscape';
+  const BUILD = '2026-12-12.263-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2525,6 +2525,118 @@ await asyncTest('Gate P: Crash Seal ring buffer + PII scrub, release-packager 0-
   assert.ok(wf.includes('release-out/app') && wf.includes('SHA256SUMS.txt'), 'Release workflow missing release-out/app or SHA256SUMS');
   const ghRelIdx = wf.indexOf('softprops/action-gh-release');
   assert.ok(ghRelIdx > 0 && !wf.slice(ghRelIdx).includes('private-symbols'), 'Public GitHub Release step must NEVER attach private-symbols');
+});
+
+// 27. Gate Q: Red-Team Hardening Audit & Non-Destructive Fairhaven Valley Academic-Integrity Guard
+await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP headers & non-destructive Valley anti-cheat', async () => {
+  const symsDir = path.join(ROOT, 'release-out/private-symbols');
+  const modTbl = loadSymbolTable(symsDir);
+  assert.ok(modTbl && modTbl.seed && Object.keys(modTbl.idToPath || {}).length >= 35, 'module-id-map.json missing permuted IDs');
+  assert.ok(Object.keys(modTbl.exports || {}).length >= 20, 'module-id-map.json missing per-module export table');
+  assert.ok(modTbl.chunkSlots && Object.values(modTbl.chunkSlots).includes('computeValleyState'), 'module-id-map.json missing cloaked chunkSlots table');
+
+  // Resolve a mangled export name back via offline maintainer helper
+  const firstModId = Object.keys(modTbl.exports)[0];
+  const firstShort = Object.keys(modTbl.exports[firstModId])[0];
+  assert.equal(resolveMangledExport(firstModId, firstShort, symsDir), modTbl.exports[firstModId][firstShort]);
+
+  // Verify zero plaintext runtime bus tokens, internal slot names, CSS comments, or .map trailers in release-out/app/
+  for (const rel of ['dist/core.js', 'dist/study.js', 'dist/nlp.js', 'dist/notes-desk.js']) {
+    const txt = fs.readFileSync(path.join(ROOT, 'release-out/app', rel), 'utf8');
+    for (const forbidden of ['__V10_MODS', '__V10_FAC', '__NOEMA_CHUNKS__', 'computeValleyState', 'renderKairiosAboutCard', 'renderStudy', 'stopPixelChime', 'sourceMappingURL']) {
+      assert.equal(txt.includes(forbidden), false, `Release ${rel} leaked '${forbidden}'`);
+    }
+  }
+  const relCss = fs.readFileSync(path.join(ROOT, 'release-out/app/dist/v10.css'), 'utf8');
+  assert.equal(relCss.includes('/*'), false, 'Release dist/v10.css must contain zero CSS block comments');
+
+  const tauriCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'release-out/tauri-release.config.json'), 'utf8'));
+  const relCsp = tauriCfg?.app?.security?.csp || '';
+  assert.equal(/script-src[^;]*'unsafe-inline'/.test(relCsp), false, 'Tauri release CSP script-src must not allow unsafe-inline');
+  assert.ok(relCsp.includes("'sha256-"), 'Tauri release CSP missing sha256 hashes');
+
+  // Verify RELEASE_MODE defensive headers on HTTP response
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-rel-hdr-'));
+  const hdrSrv = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData, LANDSCAPE_APP_DIR: 'release-out/app', LANDSCAPE_RELEASE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const url = await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('hdr server timeout')), 5000);
+      let out = '';
+      hdrSrv.stdout.on('data', (c) => {
+        out += c.toString();
+        const m = out.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+        if (m) { clearTimeout(to); resolve(m[1]); }
+      });
+    });
+    const r = await fetch(`${url}/`);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin');
+  } finally {
+    hdrSrv.kill('SIGTERM');
+    await new Promise((r) => hdrSrv.once('exit', r));
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+
+  // Valley Academic-Integrity Guard: reject unsealed boosts/forged sessions while preserving 100% of academic data
+  Store.wipe();
+  resetValleyIntegrityState();
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  Store.add('homework', { id: 'hw_safe_1', title: 'Lab Sheet 1', subjectId: phy.id, status: 'todo', dueDate: U.today() });
+  Store.add('todos', { id: 'td_safe_1', title: 'Pack Notebook', done: false });
+  Store.add('notes', { id: 'nt_safe_1', title: 'Kinematics', body: 'v = u + at' });
+  Store.add('timetable', { id: 'tt_safe_1', day: 0, periodIndex: 1, start: '08:00', end: '08:40', subjectId: phy.id });
+  const baselineCounts = () => ({
+    hw: Store.all('homework').filter((x) => !x._del).length,
+    td: Store.all('todos').filter((x) => !x._del).length,
+    nt: Store.all('notes').filter((x) => !x._del).length,
+    tt: Store.all('timetable').filter((x) => !x._del).length
+  });
+  const baseSnap = baselineCounts();
+
+  // (a) Forged localStorage quest bonus
+  localStorage.setItem('sp.v10.quest_bonus', '1');
+  const forgedLs = computeValleyState(Store);
+  assert.equal(forgedLs.integrityReverted, true, 'Forged localStorage quest_bonus must trigger integrityReverted');
+  assert.equal(forgedLs.lushTrees, false, 'Forged localStorage quest_bonus must not unlock lushTrees');
+  assert.equal(forgedLs.prosperityTier, 0, 'Forged localStorage quest_bonus must clamp prosperityTier back to 0');
+  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after LS tamper');
+
+  // (b) Forged settings.valleyFloor = 4 without valid seal + notice rendered in #valley
+  resetValleyIntegrityState();
+  Store.setSettings({ valleyFloor: 4, valleyQuestBonus: 3, valleyLushTrees: true });
+  const forgedSettings = computeValleyState(Store);
+  assert.equal(forgedSettings.integrityReverted, true, 'Unsealed valleyFloor=4 must trigger integrityReverted');
+  assert.equal(forgedSettings.prosperityTier, 0, 'Unsealed valleyFloor=4 must clamp back to earned floor 0');
+  assert.equal(forgedSettings.lushTrees, false);
+  const valNoticeEl = renderValleyView({});
+  assert.ok(valNoticeEl.querySelector('[data-testid="valley-integrity-notice"]'), '#valley must show academic integrity notice after revert');
+  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after settings tamper');
+
+  // (c) Forged oversized + future studySessions rows contribute 0 and revert boost
+  resetValleyIntegrityState();
+  Store.add('studySessions', { id: 'ss_forged_big', subjectId: phy.id, minutes: 50000, date: U.today(), createdAt: new Date().toISOString() });
+  Store.add('studySessions', { id: 'ss_forged_future', subjectId: phy.id, minutes: 45, date: '2099-01-01', createdAt: new Date(Date.now() + 86400000).toISOString() });
+  const forgedSess = computeValleyState(Store);
+  assert.equal(forgedSess.integrityReverted, true, 'Forged studySessions must trigger integrityReverted');
+  assert.equal(forgedSess.prosperityTier, 0, 'Forged studySessions must contribute 0 to prosperityTier');
+  assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after session tamper');
+
+  // (d) Clean store + legitimate claimQuestBonus mints valid seal and holds even after finishing another homework task
+  Store.remove('studySessions', 'ss_forged_big');
+  Store.remove('studySessions', 'ss_forged_future');
+  resetValleyIntegrityState();
+  const legit = claimQuestBonus(Store);
+  assert.ok(legit.prosperityTier >= 1 && legit.lushTrees === true, 'Legitimate claimQuestBonus must succeed');
+  Store.patch('homework', 'hw_safe_1', { status: 'done', completedAt: new Date().toISOString() });
+  const afterLegitTask = computeValleyState(Store);
+  assert.equal(afterLegitTask.integrityReverted, false, 'Genuine task completion must not trigger integrityReverted');
+  assert.equal(afterLegitTask.lushTrees, true);
+  assert.ok(afterLegitTask.prosperityTier >= 1);
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

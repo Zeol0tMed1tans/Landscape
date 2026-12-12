@@ -66,6 +66,13 @@ export function renderValleyView(ctx = {}) {
       openVillageBtn
     ),
     el('div', { className: 'cmdk__meta', text: statusLine }),
+    vs.integrityReverted ? el('div', {
+      className: 'cmdk__meta',
+      'data-testid': 'valley-integrity-notice',
+      text: isZh()
+        ? '检测到未验证的山谷修改并已重置加成 — 小镇繁荣度仅反映真实学习积累。'
+        : 'Unverified Valley modification reset — village prosperity reflects genuine study effort.'
+    }) : null,
     el('div', 'row row--wrap',
       el('span', { className: 'chip is-active', 'data-testid': 'valley-clock-chip', text: `${t('valley_clock')}: ${ctLabel}` }),
       el('span', { className: 'chip', text: `${t('valley_hearth')}: ${vs.hearthStage}/3` }),

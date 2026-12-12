@@ -32,24 +32,114 @@ export function setValleySeasonOverride(mode) {
 }
 
 const LS_QUEST_BONUS = 'sp.v10.quest_bonus';
+const LS_VALLEY_SALT = 'sp.v10.valley_salt';
+const VALLEY_PEPPER = 'noema-v10-fairhaven-hearth-263';
+const MAX_SESSION_MINS = 180;
+const MAX_DAILY_FOCUS_MINS = 720;
+const FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+let integrityRevertLatch = null;
+
+export function resetValleyIntegrityState() {
+  integrityRevertLatch = null;
+}
+
+if (typeof globalThis !== 'undefined') {
+  globalThis.__LANDSCAPE_RESET_VALLEY__ = resetValleyIntegrityState;
+}
+
+function sealHash32(input) {
+  let h = 2166136261 >>> 0;
+  const s = `${VALLEY_PEPPER}|${String(input || '')}`;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function getValleySalt(store) {
+  try {
+    const devId = store?.deviceId?.() || getStore()?.deviceId?.();
+    if (devId) return String(devId);
+  } catch (_) {}
+  try {
+    const existing = localStorage.getItem(LS_VALLEY_SALT);
+    if (existing) return existing;
+    const generated = `vs_${sealHash32(`${Date.now()}:${Math.random()}`)}`;
+    localStorage.setItem(LS_VALLEY_SALT, generated);
+    return generated;
+  } catch (_) {}
+  return 'v10-local-salt';
+}
+
+function mintValleySeal(salt, payload) {
+  const qb = Math.max(0, Math.min(4, Number(payload.questBonus) || 0));
+  const vf = Math.max(0, Math.min(4, Number(payload.valleyFloor) || 0));
+  const lush = payload.lushTrees ? 1 : 0;
+  const done = Math.max(0, Math.floor(Number(payload.anchorDone) || 0));
+  const fc = Math.max(0, Math.floor(Number(payload.anchorFocusCount) || 0));
+  const body = `v1.${qb}.${vf}.${lush}.${done}.${fc}`;
+  return `${body}.${sealHash32(`${salt}|${body}`)}`;
+}
+
+function verifyValleySeal(sealStr, salt, st, currentDoneLifetime) {
+  if (typeof sealStr !== 'string') return false;
+  const parts = sealStr.split('.');
+  if (parts.length !== 7 || parts[0] !== 'v1') return false;
+  const qb = Number(parts[1]);
+  const vf = Number(parts[2]);
+  const lush = Number(parts[3]);
+  const anchorDone = Number(parts[4]);
+  const anchorFc = Number(parts[5]);
+  const tag = parts[6];
+  if (![qb, vf, lush, anchorDone, anchorFc].every((n) => Number.isInteger(n) && n >= 0)) return false;
+  if (!/^[0-9a-f]{8}$/.test(tag)) return false;
+  const body = `v1.${qb}.${vf}.${lush}.${anchorDone}.${anchorFc}`;
+  if (sealHash32(`${salt}|${body}`) !== tag) return false;
+  const rawQb = Number(st?.valleyQuestBonus) || 0;
+  const rawVf = Number(st?.valleyFloor) || 0;
+  const rawLush = Boolean(st?.valleyLushTrees) ? 1 : 0;
+  if (qb !== rawQb || vf !== rawVf || lush !== rawLush) return false;
+  if (anchorDone > currentDoneLifetime) return false;
+  return true;
+}
 
 /**
- * Claim the Starter Quest reward: grants +1 Prosperity Floor (up to Tier 4)
- * and permanently upgrades Valley & Fairhaven trees to lush lantern/blossom trees.
+ * Claim the Starter Quest reward: grants +1 Prosperity Floor (up to Tier 4),
+ * upgrades Valley & Fairhaven trees to lush lantern/blossom trees,
+ * and mints a keyed integrity seal bound to verified progress.
  * @param {any} [storeOverride]
  */
 export function claimQuestBonus(storeOverride) {
   const store = storeOverride || getStore();
-  const st = store?.settings?.() || {};
-  const nextBonus = Math.min(4, (Number(st.valleyQuestBonus) || 0) + 1);
-  const curFloor = Number(st.valleyFloor) || 0;
-  const nextFloor = Math.min(4, Math.max(curFloor + 1, nextBonus));
+  const prevState = computeValleyState(store);
+  const verifiedBonus = prevState.questBonus || 0;
+  const verifiedFloor = prevState.lifetimeFloor || 0;
+  const nextBonus = Math.min(4, verifiedBonus + 1);
+  const nextFloor = Math.min(4, Math.max(verifiedFloor + 1, nextBonus));
+  const sessList = (store?.all?.('studySessions') || []).filter((x) => x && !x._del);
+  const salt = getValleySalt(store);
+  const seal = mintValleySeal(salt, {
+    questBonus: nextBonus,
+    valleyFloor: nextFloor,
+    lushTrees: true,
+    anchorDone: prevState.doneLifetime || 0,
+    anchorFocusCount: sessList.length
+  });
+  integrityRevertLatch = null;
   try { localStorage.setItem(LS_QUEST_BONUS, '1'); } catch (_) {}
   try {
     store?.setSettings?.({
       valleyQuestBonus: nextBonus,
       valleyFloor: nextFloor,
-      valleyLushTrees: true
+      valleyLushTrees: true,
+      valleyIntegritySeal: seal
     });
   } catch (_) {}
   const world = computeValleyState(store);
@@ -214,29 +304,97 @@ export function computeValleyState(store, focusState = null, now = Date.now()) {
     }
   }
 
+  let forgedSessions = 0;
+  let clampedDayOverflow = false;
+  const maxAllowedDay = dayKeyFromNow(now + FUTURE_SKEW_MS);
+  const dayFocusTotals = {};
+
   for (const ss of sess) {
-    const mins = Math.max(0, Number(ss.minutes) || 0);
-    const dk = String(ss.date || ss.createdAt || '').slice(0, 10);
-    if (!dk || daysBetweenKeys(dk, today) <= 7) {
-      focusMinsWeek += mins;
-      const b = ensureSubj(ss.subjectId);
-      if (b) b.focusMins += mins;
+    const rawMins = Number(ss.minutes);
+    if (!Number.isFinite(rawMins) || rawMins < 0 || rawMins > MAX_SESSION_MINS) {
+      forgedSessions++;
+      continue;
     }
-    if (mins >= 10) doneLifetime++;
+    if (ss.createdAt) {
+      const ts = Date.parse(String(ss.createdAt));
+      if (!Number.isFinite(ts) || ts > now + FUTURE_SKEW_MS) {
+        forgedSessions++;
+        continue;
+      }
+    }
+    const rawDate = ss.date ? String(ss.date).slice(0, 10) : '';
+    const createdDay = ss.createdAt ? String(ss.createdAt).slice(0, 10) : '';
+    if (rawDate && (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || rawDate > maxAllowedDay)) {
+      forgedSessions++;
+      continue;
+    }
+    const dk = rawDate || (createdDay && /^\d{4}-\d{2}-\d{2}$/.test(createdDay) ? createdDay : '');
+    if (dk && dk > maxAllowedDay) {
+      forgedSessions++;
+      continue;
+    }
+    const bucketKey = dk || today;
+    const usedToday = dayFocusTotals[bucketKey] || 0;
+    const countedMins = Math.min(rawMins, Math.max(0, MAX_DAILY_FOCUS_MINS - usedToday));
+    if (rawMins > countedMins) clampedDayOverflow = true;
+    dayFocusTotals[bucketKey] = usedToday + countedMins;
+
+    if (!dk || daysBetweenKeys(dk, today) <= 7) {
+      focusMinsWeek += countedMins;
+      const b = ensureSubj(ss.subjectId);
+      if (b) b.focusMins += countedMins;
+    }
+    if (countedMins >= 10) doneLifetime++;
   }
 
   const effortMood = focusRunning ? 'focused' : (overdueTasks >= 2 ? 'busy' : 'calm');
 
-  // 4. Non-Perishable Prosperity Score & Protected Lifetime Floor (Tiers 0..4)
+  // 4. Non-Perishable Prosperity Score & Authenticated Lifetime Floor (Tiers 0..4)
   const rollingScore = doneRecent * 2 + Math.floor(focusMinsWeek / 20);
   const rawTier = rollingScore >= 24 ? 4 : rollingScore >= 14 ? 3 : rollingScore >= 6 ? 2 : rollingScore >= 1 ? 1 : 0;
   const st = store?.settings?.() || {};
-  const questBonus = Number(st.valleyQuestBonus) || 0;
+  const salt = getValleySalt(store);
+  const earnedFloor = doneLifetime >= 12 ? 2 : doneLifetime >= 4 ? 1 : 0;
+
+  const rawQuestBonus = Number(st.valleyQuestBonus) || 0;
+  const rawSavedFloor = Number(st.valleyFloor) || 0;
+  const rawLush = Boolean(st.valleyLushTrees);
   let lsLush = false;
   try { lsLush = localStorage.getItem(LS_QUEST_BONUS) === '1'; } catch (_) {}
-  const lushTrees = Boolean(st.valleyLushTrees || questBonus > 0 || lsLush);
-  const savedFloor = Number(st.valleyFloor) || 0;
-  const earnedFloor = doneLifetime >= 12 ? 2 : doneLifetime >= 4 ? 1 : 0;
+
+  const boostClaimed = rawQuestBonus > 0 || rawSavedFloor > earnedFloor || rawLush || lsLush;
+  const sealValid = boostClaimed ? verifyValleySeal(st.valleyIntegritySeal, salt, st, doneLifetime) : false;
+  const tamperDetected = (boostClaimed && !sealValid) || forgedSessions > 0 || clampedDayOverflow;
+
+  let questBonus = rawQuestBonus;
+  let savedFloor = rawSavedFloor;
+  let lushTrees = Boolean(rawLush || rawQuestBonus > 0 || lsLush);
+
+  if (tamperDetected) {
+    questBonus = 0;
+    savedFloor = earnedFloor;
+    lushTrees = false;
+    try { localStorage.removeItem(LS_QUEST_BONUS); } catch (_) {}
+    if (rawQuestBonus > 0 || rawSavedFloor > earnedFloor || rawLush || st.valleyIntegritySeal) {
+      try {
+        store?.setSettings?.({
+          valleyQuestBonus: 0,
+          valleyFloor: earnedFloor,
+          valleyLushTrees: false,
+          valleyIntegritySeal: ''
+        });
+      } catch (_) {}
+    }
+    integrityRevertLatch = { at: now, salt };
+  }
+
+  const latchedRevert = Boolean(
+    integrityRevertLatch
+    && integrityRevertLatch.salt === salt
+    && Math.abs(now - integrityRevertLatch.at) < 2000
+  );
+  const integrityReverted = Boolean(tamperDetected || latchedRevert);
+
   const lifetimeFloor = Math.min(4, Math.max(savedFloor, earnedFloor, questBonus));
   const prosperityTier = Math.min(4, Math.max(lifetimeFloor, rawTier));
 
@@ -296,6 +454,7 @@ export function computeValleyState(store, focusState = null, now = Date.now()) {
     lifetimeFloor,
     questBonus,
     lushTrees,
+    integrityReverted,
     rollingScore,
     openTasks,
     overdueTasks,

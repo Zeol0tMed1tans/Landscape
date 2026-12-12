@@ -2006,10 +2006,13 @@ const global = globalThis;
         global.localStorage.removeItem(LS_USAGE_LOG);
         global.localStorage.removeItem(LS_USAGE_OUTBOX);
         global.localStorage.removeItem(LS_CRASH_SEAL);
+        global.localStorage.removeItem('sp.v10.quest_bonus');
+        global.localStorage.removeItem('sp.v10.valley_salt');
       }
     } catch (_) {}
     if (typeof global.__LANDSCAPE_RESET_USAGE__ === 'function') global.__LANDSCAPE_RESET_USAGE__();
     if (typeof global.__LANDSCAPE_CLEAR_SEALS__ === 'function') global.__LANDSCAPE_CLEAR_SEALS__();
+    if (typeof global.__LANDSCAPE_RESET_VALLEY__ === 'function') global.__LANDSCAPE_RESET_VALLEY__();
     var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
     if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
     saveNow();

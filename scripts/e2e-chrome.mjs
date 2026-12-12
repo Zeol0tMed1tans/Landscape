@@ -186,8 +186,15 @@ try {
   if (isReleaseRun) {
     const mapRes = await fetch(`${baseUrl}/dist/core.js.map`);
     assert.equal(mapRes.status, 404, `Release server must return 404 for core.js.map, got ${mapRes.status}`);
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff', 'Release server missing X-Content-Type-Options: nosniff');
+    assert.equal(rootRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'Release server missing X-Frame-Options: SAMEORIGIN');
+    assert.equal(rootRes.headers.get('referrer-policy'), 'no-referrer', 'Release server missing Referrer-Policy: no-referrer');
+    assert.equal(rootRes.headers.get('cross-origin-opener-policy'), 'same-origin', 'Release server missing Cross-Origin-Opener-Policy: same-origin');
     const sriCheck = await cdp.evalJs('({ css: document.querySelector("link[href*=\\"dist/v10.css\\"]")?.integrity || "", js: document.querySelector("script[src*=\\"dist/core.js\\"]")?.integrity || "" })');
     assert.ok(sriCheck.css.startsWith('sha384-') && sriCheck.js.startsWith('sha384-'), `Release index.html missing sha384 SRI: ${JSON.stringify(sriCheck)}`);
+    const cloakedCheck = await cdp.evalJs('({ chunks: window.__NOEMA_CHUNKS__ === undefined, mods: window.__V10_MODS === undefined, fac: window.__V10_FAC === undefined, frozen: Object.isFrozen(window.Store) && Object.isFrozen(window.SYNC) && Object.isFrozen(window.U) && Object.isFrozen(window.UI) && Object.isFrozen(window.App) })');
+    assert.deepEqual(cloakedCheck, { chunks: true, mods: true, fac: true, frozen: true }, `Release cloaking / freezing check failed: ${JSON.stringify(cloakedCheck)}`);
   }
 
   // Walk through Step -1 Identity Gateway -> Step 0 Language Gateway -> Skip Quest -> #home Launchpad
@@ -207,11 +214,19 @@ try {
   // Navigate to #home Claude/Notion Launchpad & verify greeting + lazy chunks + Offline Micro-NLU + Instant Notes
   await cdp.evalJs('location.hash = "#home"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-greeting]")?.textContent?.includes("Sam") && window.__LANDSCAPE_NLP__)'));
-  assert.equal(await cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes)'), false, 'notes-desk chunk must be lazy on initial #home boot');
+  if (isReleaseRun) {
+    assert.equal(await cdp.evalJs('Boolean(document.querySelector("script[src*=\\"dist/notes-desk.js\\"]"))'), false, 'notes-desk.js must be lazy on initial #home boot');
+  } else {
+    assert.equal(await cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes)'), false, 'notes-desk chunk must be lazy on initial #home boot');
+  }
 
   // Instant Note from Omnibar -> lazy load -> clear typing font -> auto-save across reload
   await cdp.evalJs('document.querySelector("[data-testid=omni-instant-note-btn]")?.click()');
-  await waitFor(() => cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes && document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  if (isReleaseRun) {
+    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  } else {
+    await waitFor(() => cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes && document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  }
   const instFont = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=instant-note-body]")).fontFamily');
   assert.ok(instFont.includes('Atkinson Hyperlegible Next') && !instFont.includes('Pixel'), `Instant Note textarea must use clear note font, got: ${instFont}`);
   await cdp.evalJs(`(() => {

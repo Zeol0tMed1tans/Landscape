@@ -503,6 +503,11 @@ function boot() {
   });
 
   const finishBoot = () => {
+    for (const key of ['Store', 'SYNC', 'U', 'UI', 'App']) {
+      try {
+        if (globalThis[key] && typeof globalThis[key] === 'object') Object.freeze(globalThis[key]);
+      } catch (_) {}
+    }
     globalThis.__spBooted = true;
     if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
   };
@@ -651,6 +656,14 @@ function boot() {
       openCommandPalette((v, sub) => navigate(v, sub));
     }
   });
+
+  if (globalThis.__TAURI_INTERNALS__) {
+    globalThis.addEventListener?.('contextmenu', (e) => {
+      if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {
+        e.preventDefault();
+      }
+    });
+  }
 
   renderShell();
   const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell() });
