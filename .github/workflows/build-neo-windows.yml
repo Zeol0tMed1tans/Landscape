@@ -1,4 +1,4 @@
-name: Build Landscape Dev macOS DMG (Unrestricted)
+name: Build Landscape macOS DMG (User Release + Unrestricted Dev)
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  build-dev-unrestricted:
+  build-macos-artifacts:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -34,6 +34,9 @@ jobs:
           node scripts/typecheck.mjs
           node scripts/verify-v10.mjs
 
+      - name: Compile Hardened User Production Release
+        run: npm run build:release
+
       - name: Install Rust stable (Apple Silicon)
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -46,6 +49,43 @@ jobs:
 
       - name: Install Tauri CLI
         run: npm --prefix desktop-tauri install
+
+      - name: Build Hardened User Version (.app from release-out/app + SHA-256 CSP)
+        run: |
+          npx --prefix desktop-tauri tauri build \
+            --bundles app \
+            --target aarch64-apple-darwin \
+            --config "$(cat release-out/tauri-release.config.json)"
+
+      - name: Package User Release UDZO DMG & Regenerate SHA256SUMS.txt
+        run: |
+          rm -rf dmg-stage
+          mkdir -p dmg-stage release-assets
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Landscape.app" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
+          hdiutil create -volname "Landscape" -srcfolder dmg-stage -ov -format UDZO "release-assets/Landscape_${VER}_AppleSilicon.dmg"
+          (cd release-assets && rm -f SHA256SUMS.txt && shasum -a 256 Landscape_* > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Upload User Release Artifact (Hardened DMG + Web Zip + SHA256SUMS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Landscape-User-Release-AppleSilicon
+          path: release-assets/*
+          retention-days: 90
+
+      - name: Pack & Upload Private Maintainer Symbols Artifact Only
+        run: |
+          BUILD_TAG=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).build)")
+          tar -czf "private-symbols-${BUILD_TAG}.tar.gz" -C release-out private-symbols
+
+      - name: Upload Private Maintainer Symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-maintainer-symbols
+          path: private-symbols-*.tar.gz
+          retention-days: 90
 
       - name: Build Unrestricted Dev Apple Silicon .app bundle (readable app/ + devtools)
         run: npm --prefix desktop-tauri run build:mac:dev

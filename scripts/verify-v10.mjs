@@ -2614,7 +2614,14 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
   assert.ok(cargoTxt.includes('tauri = { version = "2", features = [] }'), 'Cargo.toml default tauri features must stay empty for release');
   assert.ok(cargoTxt.includes('dev-unrestricted = ["tauri/devtools"]'), 'Cargo.toml missing opt-in dev-unrestricted devtools feature');
   const devWfTxt = fs.readFileSync(path.join(ROOT, '.github/workflows/build-neo-windows.yml'), 'utf8');
-  assert.ok(devWfTxt.includes('npm ci') && devWfTxt.includes('build:mac:dev'), 'Dev macOS workflow must run npm ci and build:mac:dev');
+  assert.ok(
+    devWfTxt.includes('npm ci')
+    && devWfTxt.includes('npm run build:release')
+    && devWfTxt.includes('Landscape-User-Release-AppleSilicon')
+    && devWfTxt.includes('build:mac:dev')
+    && devWfTxt.includes('Landscape-Dev-Unrestricted-AppleSilicon'),
+    'Main CI workflow must run npm ci and build/upload both User Release and Unrestricted Dev artifacts'
+  );
 
   // Enable Release Integrity Guard for strict enforcement assertions (a)-(d)
   globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = true;

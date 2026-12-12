@@ -104,6 +104,13 @@ jobs:
           path: dev-assets/*
           retention-days: 30
 
+      - name: Stage 5a-user — Upload User Release Artifact (Hardened DMG + Web Zip + SHA256SUMS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Landscape-User-Release-AppleSilicon
+          path: release-assets/*
+          retention-days: 90
+
       - name: Stage 5b — Publish Public GitHub Release (DMG + Web Release Zip + SHA256SUMS)
         if: startsWith(github.ref, 'refs/tags/') || inputs.create_release == true
         uses: softprops/action-gh-release@v2
