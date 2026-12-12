@@ -15,6 +15,7 @@ const global = globalThis;
   var LS_KEY = 'samsplanner.data.v1';
   var LS_META = 'samsplanner.meta.v1';
   var LS_SNAP = 'samsplanner.snapshots.v1';
+  var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
   /* Written verbatim when the main blob cannot be parsed, so a corrupt
      read can never be the last time the data exists. */
   var LS_RESCUE = 'samsplanner.rescue.v1';
@@ -46,6 +47,52 @@ const global = globalThis;
      'recovered' (unreadable, but a snapshot brought it back). */
   var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '' };
 
+  function schoolYearFallback() {
+    var k = global.U && global.U.today ? String(global.U.today()) : '';
+    var d = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) : new Date();
+    if (isNaN(d.getTime())) d = new Date();
+    return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
+  }
+  function defaultCutoffDate() {
+    if (global.CALC && global.CALC.CUTOFF_DEFAULT) return global.CALC.CUTOFF_DEFAULT;
+    var y = schoolYearFallback();
+    return y <= 2026 ? '2026-10-08' : y + '-09-01';
+  }
+  function defaultRotationBaseDate() {
+    if (global.CALC && global.CALC.rotationBaseDefault) return global.CALC.rotationBaseDefault();
+    var y = schoolYearFallback();
+    var d = new Date(y, 8, 1);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+  function readInstantNotes() {
+    try {
+      var raw = global.localStorage ? global.localStorage.getItem(LS_INSTANT_NOTES) : '';
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter(function (item) { return item && typeof item === 'object' && typeof item.id === 'string'; })
+        : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function writeInstantNotes(list) {
+    try {
+      if (!global.localStorage) return;
+      if (Array.isArray(list) && list.length) {
+        global.localStorage.setItem(LS_INSTANT_NOTES, JSON.stringify(list));
+      } else {
+        global.localStorage.removeItem(LS_INSTANT_NOTES);
+      }
+      var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
+      var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
+      if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+    } catch (_) {}
+  }
+
   /* ------------------------------------------------------------------ */
   function defaultSettings() {
     return {
@@ -60,14 +107,14 @@ const global = globalThis;
       theme: 'dark',
       uiMode: 'auto',
       weekStartMonday: true,
-      cutoff: global.CALC ? global.CALC.CUTOFF_DEFAULT : '2026-10-08',
+      cutoff: defaultCutoffDate(),
       method: 'mean',
       examMethod: 'points',
       showWeighted: true,
       reminders: true,
       leadDays: 1,
       rotation: false,
-      rotationBase: global.CALC && global.CALC.rotationBaseDefault ? global.CALC.rotationBaseDefault() : '2026-08-31',
+      rotationBase: defaultRotationBaseDate(),
       showWeekends: true,
       defaultEstimate: 30,
       pomodoroFocus: 25,
@@ -1736,7 +1783,8 @@ const global = globalThis;
       device: meta.deviceName,
       deviceId: meta.deviceId,
       counts: countRecords(),
-      data: global.U.deepClone(data)
+      data: global.U.deepClone(data),
+      instantNotes: readInstantNotes()
     };
   };
 
@@ -1744,6 +1792,7 @@ const global = globalThis;
     var n = 0;
     eachRecord(function () { n++; });
     n += (Array.isArray(data._tombstones) ? data._tombstones.length : 0);
+    n += readInstantNotes().length;
     return n;
   }
   Store.countRecords = countRecords;
@@ -1815,6 +1864,7 @@ const global = globalThis;
       });
       markReplaced();
       saveNow();
+      if (Array.isArray(env.instantNotes)) writeInstantNotes(env.instantNotes);
       emit({ type: 'reload', reason: 'import' });
       return { ok: true, mode: mode, count: countRecords() };
     }
@@ -1881,6 +1931,16 @@ const global = globalThis;
 
     /* Preserve independently created subjects on import. Possible duplicates
        are reviewed explicitly in the subject manager; importing must not merge. */
+    if (Array.isArray(env.instantNotes) && env.instantNotes.length) {
+      var curInst = readInstantNotes();
+      var instMap = {};
+      curInst.forEach(function (r) { if (r && r.id) instMap[r.id] = r; });
+      env.instantNotes.forEach(function (r) {
+        if (!r || typeof r !== 'object' || typeof r.id !== 'string') return;
+        if (!instMap[r.id] || (r.updated || 0) > (instMap[r.id].updated || 0)) instMap[r.id] = r;
+      });
+      writeInstantNotes(Object.keys(instMap).map(function (k) { return instMap[k]; }));
+    }
     saveNow();
     emit({ type: 'reload', reason: 'merge' });
     return { ok: true, mode: mode, added: added, updated: updated, count: countRecords() };
@@ -1890,6 +1950,9 @@ const global = globalThis;
     data = emptyData();
     markReplaced();
     stamp(data.settings);
+    try { if (global.localStorage) global.localStorage.removeItem(LS_INSTANT_NOTES); } catch (_) {}
+    var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
+    if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
     saveNow();
     emit({ type: 'reload', reason: 'wipe' });
   };

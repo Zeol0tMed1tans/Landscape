@@ -62,6 +62,13 @@ function appendSeasonalKind(study, hostEl, kind) {
   else if (kind === 'santa') node = study.createPixelSantaWidget?.();
   if (!node) return;
   node.setAttribute?.('data-seasonal-mounted', kind);
+  if (kind === 'holly') {
+    const sub = hostEl.querySelector?.('#topbar-sub');
+    if (sub) {
+      hostEl.insertBefore(node, sub);
+      return;
+    }
+  }
   hostEl.appendChild(node);
 }
 

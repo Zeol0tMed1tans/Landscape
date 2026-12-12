@@ -19,12 +19,14 @@ function resolveRuntime(runtimeOverride) {
 
 function ensureInitialized(runtimeOverride) {
   const rt = resolveRuntime(runtimeOverride);
-  if (!instantMgr && rt.el) {
+  const isStandaloneNote = globalThis.document?.documentElement?.getAttribute?.('data-window-mode') === 'note';
+  if (!instantMgr && rt.el && !isStandaloneNote) {
     lastRuntime = rt;
     instantMgr = createInstantNotesManager(rt);
     globalThis.__LANDSCAPE_INSTANT_NOTES__ = instantMgr;
   }
   if (!officialCtrl && rt.el) {
+    lastRuntime = rt;
     officialCtrl = createOfficialNoteController(rt, instantMgr);
   }
 }
@@ -35,6 +37,9 @@ export const NOTES_DESK = {
     if (instantMgr) {
       try { instantMgr.destroy(); } catch (_) {}
       instantMgr = null;
+    }
+    if (officialCtrl) {
+      try { officialCtrl.destroy?.(); } catch (_) {}
       officialCtrl = null;
     }
     const rt = runtime || getChunk('core') || {};
@@ -70,6 +75,9 @@ export const NOTES_DESK = {
   },
   flushInstantNotes() {
     instantMgr?.flushAll?.();
+  },
+  resetInstantNotes() {
+    instantMgr?.resetAll?.();
   },
   getInstantState() {
     return instantMgr?.getState?.() || null;

@@ -124,7 +124,7 @@ function buildForgivenessBanner(overdueCount, onRefresh) {
     const res = rescheduleOverdue(targetDay, { store, u });
     onRefresh();
     if (res.count > 0) {
-      notifyStudyValleyEvent('forgiven');
+      globalThis.__notifyStudyValley?.('forgiven');
       showToast(t('forgive_moved', { n: res.count }), 'ok', {
         label: t('undo'),
         onClick: () => {

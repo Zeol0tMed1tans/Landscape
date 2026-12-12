@@ -12,7 +12,6 @@ import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
 import { initAudioUnlock, playAlarmChime } from '../core/audio.js';
 import {
-  checkDueAlarms,
   completeAlarmTask,
   deleteCustomAlarm,
   dismissAlarm,
@@ -21,6 +20,7 @@ import {
   getAllArmedAlarms,
   getNextUpcomingAlarm,
   saveCustomAlarm,
+  setAlarmPrefs,
   snoozeAlarm,
   toggleCustomAlarm,
   toggleSyncedAlarmMute
@@ -28,11 +28,8 @@ import {
 
 let chimeTimer = 0;
 let chimeStopAt = 0;
-let pollTimer = 0;
 let ringTimer = 0;
 let activeRingOverlay = null;
-let storeUnsub = null;
-let onGlobalRefresh = null;
 
 export function startPixelChime() {
   stopPixelChime();
@@ -496,61 +493,4 @@ export function updateAlarmBadge() {
   badge.textContent = showQuick ? formatCountdownBadge(next) : '';
   btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
   btn.title = `${next.time} · ${next.shortTitle || next.title}`;
-}
-
-export function createTopbarAlarmButton() {
-  const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
-  const next = getNextUpcomingAlarm(new Date());
-  const hot = Boolean(next && next.minsUntil <= 30);
-  if (next) {
-    const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
-    if (showQuick) {
-      badge.hidden = false;
-      badge.textContent = formatCountdownBadge(next);
-    }
-  }
-  return el('button', {
-    type: 'button',
-    id: 'alarm-btn',
-    'data-testid': 'alarm-btn',
-    className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
-    'aria-label': t('alarm_title'),
-    title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
-    onClick: () => openAlarmPanel()
-  }, createPixelIcon('alarm', 16), badge);
-}
-
-export function initAlarmEngine(options = {}) {
-  destroyAlarmEngine();
-  onGlobalRefresh = options.onRefresh || null;
-  initAudioUnlock();
-
-  const tick = () => {
-    updateAlarmBadge();
-    const due = checkDueAlarms(new Date());
-    if (due.length) {
-      showRingingAlarm(due[0]);
-    }
-  };
-
-  tick();
-  if (typeof globalThis.setInterval === 'function') {
-    pollTimer = setInterval(tick, 15000);
-  }
-  const store = getStore();
-  if (typeof store?.on === 'function') {
-    storeUnsub = store.on(() => updateAlarmBadge());
-  }
-}
-
-export function destroyAlarmEngine() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = 0;
-  }
-  if (typeof storeUnsub === 'function') {
-    try { storeUnsub(); } catch (_) {}
-    storeUnsub = null;
-  }
-  closeRingingAlarm();
 }

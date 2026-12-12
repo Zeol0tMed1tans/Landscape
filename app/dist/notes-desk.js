@@ -162,40 +162,42 @@ textarea.focus?.();
 dispatchInputEvent(textarea);
 }
 function appendInlineFormatted(parent, lineText, elFn) {
-const inlineRe = /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+const doc = globalThis.document;
+const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
+const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\))/g;
 let lastIdx = 0;
 let match;
 while ((match = inlineRe.exec(lineText)) !== null) {
 if (match.index > lastIdx) {
-parent.appendChild(document.createTextNode(lineText.slice(lastIdx, match.index)));
+const node = textNode(lineText.slice(lastIdx, match.index));
+if (typeof node !== 'string') parent.appendChild(node);
 }
 const tok = match[0];
-if (tok.startsWith('**') && tok.endsWith('**')) {
-parent.appendChild(elFn('strong', { text: tok.slice(2, -2) }));
-} else if (tok.startsWith('*') && tok.endsWith('*')) {
-parent.appendChild(elFn('em', { text: tok.slice(1, -1) }));
-} else if (tok.startsWith('~~') && tok.endsWith('~~')) {
-parent.appendChild(elFn('del', { text: tok.slice(2, -2) }));
-} else if (tok.startsWith('`') && tok.endsWith('`')) {
-parent.appendChild(elFn('code', { className: 'note-md__code', text: tok.slice(1, -1) }));
-} else {
-const linkM = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-if (linkM) {
+if (match[2] !== undefined) {
+parent.appendChild(elFn('strong', { text: match[2] }));
+} else if (match[3] !== undefined) {
+parent.appendChild(elFn('em', { text: match[3] }));
+} else if (match[4] !== undefined) {
+parent.appendChild(elFn('del', { text: match[4] }));
+} else if (match[5] !== undefined) {
+parent.appendChild(elFn('code', { className: 'note-md__code', text: match[5] }));
+} else if (match[6] !== undefined && match[7] !== undefined) {
 parent.appendChild(elFn('a', {
-href: linkM[2],
+href: match[7],
 target: '_blank',
 rel: 'noopener noreferrer',
 className: 'note-md__link',
-text: linkM[1]
+text: match[6]
 }));
 } else {
-parent.appendChild(document.createTextNode(tok));
-}
+const node = textNode(tok);
+if (typeof node !== 'string') parent.appendChild(node);
 }
 lastIdx = match.index + tok.length;
 }
 if (lastIdx < lineText.length) {
-parent.appendChild(document.createTextNode(lineText.slice(lastIdx)));
+const node = textNode(lineText.slice(lastIdx));
+if (typeof node !== 'string') parent.appendChild(node);
 }
 }
 function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
@@ -230,9 +232,14 @@ continue;
 }
 if (/^>\s?/.test(line)) {
 const bq = elFn('blockquote', { className: 'note-md__quote' });
-appendInlineFormatted(bq, line.replace(/^>\s?/, ''), elFn);
-containerEl.appendChild(bq);
+let firstLine = true;
+while (i < lines.length && /^>\s?/.test(lines[i])) {
+if (!firstLine) bq.appendChild(elFn('br'));
+appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn);
+firstLine = false;
 i++;
+}
+containerEl.appendChild(bq);
 continue;
 }
 if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(line) || /^\s*[-*]\s+/.test(line)) {
@@ -368,10 +375,20 @@ let parked = false;
 let officialOpen = false;
 let activeOfficialNoteId = null;
 let saveTimer = null;
+let needsFlush = false;
 let layerEl = null;
 let parkedPillEl = null;
 const padEls = new Map();
+const dirtyIds = new Set();
+const deletedIds = new Set();
 const ac = new AbortController();
+function markDirty(recId) {
+needsFlush = true;
+if (recId) {
+dirtyIds.add(recId);
+deletedIds.delete(recId);
+}
+}
 function loadStorageSafe() {
 try {
 const raw = globalThis.localStorage?.getItem?.(LS_INSTANT_NOTES);
@@ -389,9 +406,13 @@ if (saveTimer) {
 clearTimeout(saveTimer);
 saveTimer = null;
 }
+if (!needsFlush) return true;
 const payload = JSON.stringify(records);
 try {
 globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, payload);
+needsFlush = false;
+dirtyIds.clear();
+deletedIds.clear();
 return true;
 } catch (_) {
 for (let attempt = 0; attempt < 8; attempt++) {
@@ -403,6 +424,9 @@ const dropId = closed[0].id;
 records = records.filter((r) => r.id !== dropId);
 try {
 globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, JSON.stringify(records));
+needsFlush = false;
+dirtyIds.clear();
+deletedIds.clear();
 showToast?.(nt('instant_storage_warn', isZh?.()), 'warn');
 return true;
 } catch (__) {}
@@ -480,6 +504,7 @@ updated: now
 rec.linkedNoteId = noteId;
 rec.title = title;
 rec.updated = now;
+markDirty(rec.id);
 flushAll();
 storeRef.flush?.();
 syncRef?.now?.();
@@ -496,11 +521,15 @@ const rec = records.find((r) => r.id === recId);
 if (!rec) return;
 rec.open = false;
 rec.updated = Date.now();
+markDirty(rec.id);
 flushAll();
 renderAll();
 }
 function deleteFromHistory(recId) {
 records = records.filter((r) => r.id !== recId);
+dirtyIds.delete(recId);
+deletedIds.add(recId);
+needsFlush = true;
 flushAll();
 renderAll();
 }
@@ -545,10 +574,14 @@ onClick: () => {
 if (!item.open) {
 if (openList().length >= MAX_INSTANT_NOTES && rec) {
 rec.open = false;
+rec.updated = Date.now();
+markDirty(rec.id);
 }
 item.open = true;
+item.updated = Date.now();
 clampPadRect(item);
 bringToFront(item);
+markDirty(item.id);
 flushAll();
 } else {
 bringToFront(item);
@@ -603,6 +636,7 @@ titleInp.value = rec.title || '';
 titleInp.addEventListener('input', () => {
 rec.title = titleInp.value;
 rec.updated = Date.now();
+markDirty(rec.id);
 scheduleFlush();
 });
 titleInp.addEventListener('blur', () => flushAll());
@@ -662,6 +696,8 @@ globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
 globalThis.document?.removeEventListener('pointermove', onMove);
 globalThis.document?.removeEventListener('pointerup', stopDrag);
 globalThis.document?.removeEventListener('pointercancel', stopDrag);
+rec.updated = Date.now();
+markDirty(rec.id);
 flushAll();
 };
 globalThis.document?.addEventListener('pointermove', onMove);
@@ -677,6 +713,7 @@ textarea.value = rec.body || '';
 textarea.addEventListener('input', () => {
 rec.body = textarea.value;
 rec.updated = Date.now();
+markDirty(rec.id);
 scheduleFlush();
 });
 textarea.addEventListener('blur', () => flushAll());
@@ -716,6 +753,8 @@ globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
 globalThis.document?.removeEventListener('pointermove', onMove);
 globalThis.document?.removeEventListener('pointerup', stopResize);
 globalThis.document?.removeEventListener('pointercancel', stopResize);
+rec.updated = Date.now();
+markDirty(rec.id);
 flushAll();
 };
 globalThis.document?.addEventListener('pointermove', onMove);
@@ -772,7 +811,10 @@ layer.appendChild(node);
 }
 }
 function openNew() {
-if (parked && !officialOpen) parked = false;
+if (parked) {
+parked = false;
+renderAll();
+}
 const active = openList();
 if (active.length >= MAX_INSTANT_NOTES) {
 const highest = active.slice().sort((a, b) => (b.z || 0) - (a.z || 0))[0];
@@ -806,10 +848,8 @@ updated: now
 };
 clampPadRect(rec);
 records.push(rec);
+markDirty(rec.id);
 flushAll();
-if (parked) {
-parked = false;
-}
 renderAll();
 const createdPad = padEls.get(rec.id);
 createdPad?.querySelector?.('textarea')?.focus?.();
@@ -824,6 +864,8 @@ showToast?.(nt('instant_max5_warn', isZh?.()), 'warn');
 return false;
 }
 rec.open = true;
+rec.updated = Date.now();
+markDirty(rec.id);
 }
 parked = false;
 bringToFront(rec);
@@ -875,10 +917,56 @@ const safeFlushHandler = () => {
 globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
 flushAll();
 };
+const onStorage = (e) => {
+if (!e || e.key !== LS_INSTANT_NOTES) return;
+let incoming = [];
+try {
+if (e.newValue) {
+const parsed = JSON.parse(e.newValue);
+if (Array.isArray(parsed)) {
+incoming = parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
+}
+}
+} catch (_) {
+return;
+}
+const mergedMap = new Map();
+for (const item of incoming) {
+if (!deletedIds.has(item.id)) mergedMap.set(item.id, item);
+}
+if (needsFlush) {
+for (const localRec of records) {
+if (!dirtyIds.has(localRec.id)) continue;
+const ext = mergedMap.get(localRec.id);
+if (!ext || (localRec.updated || 0) >= (ext.updated || 0)) {
+mergedMap.set(localRec.id, localRec);
+}
+}
+}
+records = Array.from(mergedMap.values());
+for (const r of records) {
+if (r.z && r.z > topZ) topZ = r.z;
+}
+renderAll();
+};
+globalThis.addEventListener?.('storage', onStorage, { signal: ac.signal });
 globalThis.addEventListener?.('pagehide', safeFlushHandler, { signal: ac.signal });
 globalThis.document?.addEventListener?.('visibilitychange', () => {
 if (globalThis.document?.visibilityState === 'hidden') flushAll();
 }, { signal: ac.signal });
+function resetAll() {
+if (saveTimer) {
+clearTimeout(saveTimer);
+saveTimer = null;
+}
+records = [];
+parked = false;
+needsFlush = false;
+dirtyIds.clear();
+deletedIds.clear();
+try { globalThis.localStorage?.removeItem?.(LS_INSTANT_NOTES); } catch (_) {}
+renderAll();
+}
 function destroy() {
 flushAll();
 ac.abort();
@@ -890,6 +978,7 @@ return {
 openNew,
 openById,
 flushAll,
+resetAll,
 promoteToOfficial,
 closePad,
 deleteFromHistory,
@@ -927,7 +1016,7 @@ function setTauriWindowDirty(dirty) {
 try {
 const inv = globalThis.__TAURI_INTERNALS__?.invoke;
 if (typeof inv === 'function') {
-inv('set_window_dirty', { dirty: Boolean(dirty) }).catch(() => {});
+inv('set_window_dirty', { dirty: Boolean(dirty || globalThis.__V10_VILLAGE_NOTE_DIRTY__) }).catch(() => {});
 }
 } catch (_) {}
 }
@@ -940,6 +1029,13 @@ return;
 }
 } catch (_) {}
 try { globalThis.close?.(); } catch (_) {}
+setTimeout(() => {
+try {
+if (!globalThis.closed && globalThis.location) {
+globalThis.location.replace(`${globalThis.location.pathname}#notes`);
+}
+} catch (_) {}
+}, 80);
 }
 function resolveSubjectMetaSafe(storeRef, sid) {
 if (!sid || !storeRef) return null;
@@ -958,15 +1054,19 @@ return null;
 function createOfficialNoteController(runtime = {}, instantMgr = null) {
 const { el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, storeRef, syncRef, refresh } = runtime;
 let activeSession = null;
+let bus = null;
 try {
 if (typeof globalThis.BroadcastChannel === 'function') {
-const bus = new globalThis.BroadcastChannel('landscape_notes_bus');
+bus = new globalThis.BroadcastChannel('landscape_notes_bus');
 bus.addEventListener('message', (ev) => {
 if (ev?.data?.type === 'note-updated' && storeRef?._mergeOtherTab) {
 try {
 const raw = globalThis.localStorage?.getItem?.('samsplanner.data.v1');
 if (raw) {
 storeRef._mergeOtherTab(raw);
+if (globalThis.document?.documentElement?.getAttribute?.('data-window-mode') !== 'note') {
+syncRef?.now?.();
+}
 refresh?.();
 }
 } catch (_) {}
@@ -1041,7 +1141,7 @@ return;
 }
 closeGuardModal(
 () => {
-if (!activeSession?.save()) return false;
+if (!activeSession?.save()) return true;
 activeSession?.destroy(true);
 onProceed?.();
 return true;
@@ -1062,6 +1162,7 @@ activeSession.destroy(false);
 }
 const existing = opts.existing || (opts.noteId ? storeRef?.get?.('folio_note', opts.noteId) : null);
 if (opts.noteId && (!existing || existing._del) && !opts.allowEmpty) {
+instantMgr?.setOfficialEditorState?.(false, null);
 return null;
 }
 const isNew = !existing;
@@ -1234,6 +1335,9 @@ savedId = updatedObj.id;
 storeRef?.flush?.();
 syncRef?.now?.();
 broadcastNotesEvent({ type: 'note-updated', noteId: savedId });
+titleInp.value = resolvedTitle;
+if (popoutBtn) popoutBtn.hidden = false;
+if (delBtn) delBtn.hidden = false;
 cleanSnap = takeSnapshot();
 updateStatus();
 showToast?.(t?.('toast_saved') || 'Saved', 'ok');
@@ -1256,7 +1360,7 @@ return;
 }
 closeGuardModal(
 () => {
-if (!doSave()) return false;
+if (!doSave()) return true;
 destroySession(true);
 return true;
 },
@@ -1272,22 +1376,27 @@ className: 'btn btn--xs btn--soft',
 text: standalone ? (t?.('close') || 'Close') : `← ${t?.('nav_notes') || 'Notes'}`,
 onClick: requestClose
 });
-const popoutBtn = (!standalone && !isNew) ? el('button', {
+const popoutBtn = !standalone ? el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'note-desk-popout',
+hidden: !currentExisting,
 onClick: () => {
 if (isDirty() && !doSave()) return;
 const nid = currentExisting?.id || activeNoteId;
-if (nid) openNoteWindow(nid, titleInp.value.trim() || note.title);
+if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) {
+destroySession(true);
+}
 }
 }, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: t?.('note_popout') || 'Pop Out' })) : null;
-const delBtn = (!isNew && currentExisting) ? el('button', {
+const delBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--danger',
 'data-testid': 'note-desk-delete',
+hidden: !currentExisting,
 text: t?.('delete') || 'Delete',
 onClick: () => {
+if (!currentExisting) return;
 storeRef?.remove?.('folio_note', currentExisting.id);
 storeRef?.flush?.();
 syncRef?.now?.();
@@ -1296,7 +1405,7 @@ showToast?.(t?.('toast_deleted') || 'Deleted', 'ok');
 opts.onSaved?.(null);
 destroySession(true);
 }
-}) : null;
+});
 const saveBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
@@ -1327,6 +1436,7 @@ wrap.appendChild(mainArea);
 rootHost.appendChild(wrap);
 updateStatus();
 globalThis.addEventListener?.('keydown', (e) => {
+if (e.target?.closest?.('.instant-pad')) return;
 if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
 e.preventDefault();
 doSave();
@@ -1368,11 +1478,18 @@ showToast?.(nt('note_popup_blocked', isZh?.()), 'warn');
 openOfficialEditor({ noteId });
 return false;
 }
+function destroy() {
+try { activeSession?.destroy?.(false); } catch (_) {}
+activeSession = null;
+try { bus?.close?.(); } catch (_) {}
+bus = null;
+}
 return {
 openOfficialEditor,
 openNoteWindow,
 hasDirtyOfficialNote,
 requestCloseDirtyGuard,
+destroy,
 getActiveSession: () => activeSession
 };
 }
@@ -1391,12 +1508,14 @@ return runtimeOverride || lastRuntime || getChunk('core') || {};
 }
 function ensureInitialized(runtimeOverride) {
 const rt = resolveRuntime(runtimeOverride);
-if (!instantMgr && rt.el) {
+const isStandaloneNote = globalThis.document?.documentElement?.getAttribute?.('data-window-mode') === 'note';
+if (!instantMgr && rt.el && !isStandaloneNote) {
 lastRuntime = rt;
 instantMgr = createInstantNotesManager(rt);
 globalThis.__LANDSCAPE_INSTANT_NOTES__ = instantMgr;
 }
 if (!officialCtrl && rt.el) {
+lastRuntime = rt;
 officialCtrl = createOfficialNoteController(rt, instantMgr);
 }
 }
@@ -1406,6 +1525,9 @@ init(runtime) {
 if (instantMgr) {
 try { instantMgr.destroy(); } catch (_) {}
 instantMgr = null;
+}
+if (officialCtrl) {
+try { officialCtrl.destroy?.(); } catch (_) {}
 officialCtrl = null;
 }
 const rt = runtime || getChunk('core') || {};
@@ -1441,6 +1563,9 @@ officialCtrl.requestCloseDirtyGuard(onProceed);
 },
 flushInstantNotes() {
 instantMgr?.flushAll?.();
+},
+resetInstantNotes() {
+instantMgr?.resetAll?.();
 },
 getInstantState() {
 return instantMgr?.getState?.() || null;

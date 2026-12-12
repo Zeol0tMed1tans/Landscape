@@ -1553,8 +1553,8 @@ server.listen(PORT, HOST, function () {
   setTimeout(function () {
     [
       'index.html', 'dist/v10.css', 'dist/core.js', 'dist/study.js',
-      'js/build.js', 'folio/folio-bundle.js', 'folio/galaxy.html',
-      'folio/galaxy-engine.js', 'folio/andromeda-m31.bin'
+      'dist/nlp.js', 'dist/notes-desk.js', 'dist/notes-desk.css',
+      'js/build.js', 'folio/folio-bundle.js', 'folio/galaxy.html'
     ].forEach(function (relPath) {
       var p = path.join(APP_DIR, relPath);
       fs.stat(p, function (e1, st) {

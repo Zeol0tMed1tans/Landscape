@@ -1,8 +1,8 @@
 {
-  "name": "s-planner-neo-desktop",
+  "name": "landscape-desktop",
   "private": true,
   "version": "10.1.10",
-  "description": "Tauri v2 macOS Apple Silicon (WKWebView) desktop shell for S-Planner V10.1.10-NEO (Liquid Glass)",
+  "description": "Tauri v2 macOS Apple Silicon (WKWebView) desktop shell for Landscape",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --bundles app --target aarch64-apple-darwin",

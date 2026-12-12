@@ -28,6 +28,16 @@ globalThis.SHSIDGPA = SHSIDGPA;
 globalThis.SCICALC = SCICALC;
 globalThis.__SP_V10_STUDY__ = true;
 
+try {
+  const curModel = globalThis.Store?.settings?.()?.gpaModel;
+  if (curModel && SHSIDGPA?.sanitizeState) {
+    const cleanModel = SHSIDGPA.sanitizeState(curModel);
+    if (JSON.stringify(cleanModel) !== JSON.stringify(curModel)) {
+      globalThis.Store.setSettings({ gpaModel: cleanModel });
+    }
+  }
+} catch (_) {}
+
 registerChunk('study', {
   renderStudy: renderStudyFeature,
   renderValley: renderValleyView,

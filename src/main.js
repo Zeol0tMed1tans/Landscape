@@ -28,7 +28,7 @@ import { renderTimetableView } from './features/timetable/timetable-view.js';
 import { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } from './features/notes/notes-view.js';
 import { renderValleyShellView } from './features/valley/valley-shell.js';
 import { renderStudyShellView } from './features/study/study-view.js';
-import { renderSettingsView } from './features/settings/settings-view.js';
+import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
 
 const NAV_TABS = [
   ['home', 'home', 'nav_home'],
@@ -92,10 +92,37 @@ function setDrawer(open) {
   scrim?.classList.toggle('is-open', drawerOpen);
 }
 
-function navigate(view, sub = '', historyMode = 'push') {
+function hasAnyDirtyNote() {
+  return Boolean(getChunk('notes')?.hasDirtyOfficialNote?.() || globalThis.__V10_VILLAGE_NOTE_DIRTY__);
+}
+
+function guardDirtyNote(onProceed) {
   const desk = getChunk('notes');
   if (desk?.hasDirtyOfficialNote?.()) {
-    desk.requestCloseDirtyGuard(() => navigate(view, sub, historyMode));
+    desk.requestCloseDirtyGuard(onProceed);
+    return;
+  }
+  if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
+    confirmDialog({
+      title: isZh() ? '放弃未保存的笔记修改？' : 'Discard unsaved note changes?',
+      message: isZh() ? '你在小镇笔记编辑器中有未保存的内容。离开将丢失这些修改。' : 'You have unsaved edits in the Village note editor. Leaving will discard them.',
+      confirmLabel: isZh() ? '放弃修改' : 'Discard',
+      kind: 'danger'
+    }).then((ok) => {
+      if (!ok) return;
+      globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
+      try { globalThis.__TAURI_INTERNALS__?.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+      try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, '*'); } catch (_) {}
+      onProceed?.();
+    });
+    return;
+  }
+  onProceed?.();
+}
+
+function navigate(view, sub = '', historyMode = 'push') {
+  if (hasAnyDirtyNote()) {
+    guardDirtyNote(() => navigate(view, sub, historyMode));
     return;
   }
   const normalized = parseHash(formatHash(view, sub));
@@ -226,8 +253,10 @@ function renderTopbar() {
         id: 'notes-mode-btn',
         className: 'btn btn--xs btn--soft',
         onClick: () => {
-          setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
-          renderShell();
+          guardDirtyNote(() => {
+            setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
+            renderShell();
+          });
         }
       }, notesMode === 'list' ? createPixelIcon('village', 12) : null, el('span', {
         text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
@@ -274,6 +303,7 @@ function renderTopbar() {
     className: `iconbtn iconbtn--bordered${snowOn ? ' is-snow-on' : ''}`,
     onClick: () => {
       setSnow(!getSnowPref());
+      syncSnowLazy();
       renderTopbar();
       if (route.view === 'settings') renderCurrentView();
     }
@@ -292,12 +322,7 @@ function renderTopbar() {
     el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
   );
   if (getSeasonalPref()) {
-    const study = getChunk('study');
-    if (study?.createPixelHolly) {
-      const holly = study.createPixelHolly();
-      holly.setAttribute('data-seasonal-mounted', 'holly');
-      titlesEl.insertBefore(holly, titlesEl.lastChild);
-    }
+    mountSeasonalSlot(titlesEl, 'holly');
   }
   bar.appendChild(titlesEl);
 
@@ -343,6 +368,8 @@ function renderCurrentView() {
     folioStageEl.setAttribute('aria-hidden', 'true');
     folioStageEl.inert = true;
   }
+  getChunk('notes')?.setOfficialEditorState?.(false, null);
+  globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
   getFolioHost()?.pause?.();
 
   root.className = 'main';
@@ -421,6 +448,7 @@ function boot() {
     document.documentElement.setAttribute('data-tauri', '1');
     const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
     if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
+    try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
   }
   store.init();
   initLang();
@@ -445,6 +473,7 @@ function boot() {
     refresh: () => renderShell(),
     getFocusState,
     updateAlarmBadge,
+    openSubjectsManager: () => openSubjectsManager(() => renderShell()),
     ensureNotesDesk: ensureNotesDeskLoaded
   });
 
@@ -456,7 +485,7 @@ function boot() {
   globalThis.addEventListener?.('beforeunload', (e) => {
     const desk = getChunk('notes');
     desk?.flushInstantNotes?.();
-    if (desk?.hasDirtyOfficialNote?.()) {
+    if (hasAnyDirtyNote()) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -464,7 +493,7 @@ function boot() {
   globalThis.__onTauriCloseRequested = () => {
     const desk = getChunk('notes');
     desk?.flushInstantNotes?.();
-    desk?.requestCloseDirtyGuard?.(() => {
+    guardDirtyNote(() => {
       try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
     });
   };
@@ -475,6 +504,7 @@ function boot() {
     if (winParams.get('window') === 'note' && winParams.get('noteId')) {
       document.documentElement.setAttribute('data-window-mode', 'note');
       const noteId = winParams.get('noteId');
+      sync.init();
       ensureNotesDeskLoaded().then(() => {
         getChunk('notes')?.openOfficialEditor?.({
           noteId,
@@ -579,6 +609,11 @@ function boot() {
 
   globalThis.addEventListener('hashchange', () => {
     const next = parseHash(globalThis.location.hash);
+    if (hasAnyDirtyNote()) {
+      try { globalThis.history.replaceState(null, '', formatHash(route.view, route.sub)); } catch (_) {}
+      guardDirtyNote(() => navigate(next.view, next.sub, 'push'));
+      return;
+    }
     route.view = next.view;
     route.sub = next.sub;
     renderShell();

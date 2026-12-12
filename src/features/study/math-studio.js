@@ -2,7 +2,7 @@
  * @fileoverview Math Lab Studio — 6-col Scientific Calculator, Solver, Asymptote-Safe Grapher & Converters.
  */
 import { clear, el } from '../../ui/dom.js';
-import { isZh } from '../../core/i18n.js';
+import { isZh, t } from '../../core/i18n.js';
 import { getSciCalc } from '../../core/env.js';
 
 let mathTab = 'calc';
@@ -295,7 +295,12 @@ function renderConvertersPane() {
 
   const update = () => {
     clear(out);
-    const val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
+    let val = null;
+    try {
+      val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
+    } catch (_) {
+      val = null;
+    }
     if (val === null) {
       out.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
       return;

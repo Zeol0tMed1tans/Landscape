@@ -3059,7 +3059,7 @@ Object.defineProperty(__exp, "renderRecordsStudio", { enumerable: true, get: () 
 });
 __def("features/study/math-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
-const { isZh } = __req("core/i18n.js");
+const { isZh, t } = __req("core/i18n.js");
 const { getSciCalc } = __req("core/env.js");
 let mathTab = 'calc';
 let expr = '';
@@ -3321,7 +3321,12 @@ const baseSel = el('select', 'select', ...['DEC', 'HEX', 'BIN', 'OCT'].map((b) =
 const out = el('div', 'stack');
 const update = () => {
 clear(out);
-const val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
+let val = null;
+try {
+val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
+} catch (_) {
+val = null;
+}
 if (val === null) {
 out.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
 return;
@@ -6716,13 +6721,13 @@ const sections = zh
 [
 ['(a) 默认关闭：', '除非你在上方「同步与备份」中主动生成或输入配对码，否则没有任何数据会离开这台设备。'],
 ['(b) 开启后的透明说明：', '一旦配对成功，你的记录会按配对码发送到托管本应用的同步服务器，以便你的其他设备读取。任何持有同一配对码的人都能查看和修改该同步房间的内容。同步服务器上的记录未进行端到端加密。'],
-['(c) 停止与清除：', '你可随时点击上方「解除配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
+['(c) 停止与清除：', '你可随时点击上方「断开配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
 ]
 ],
 [
 '第四条 · 如何亲自验证',
 [
-['(1) 断开网络测试：', '关闭 Wi-Fi 或打开飞行模式。照常添加任务、使用快速输入栏、写笔记、导入课表并重新打开应用。所有功能仍会正常运行且数据完好保留。'],
+['(1) 断开网络测试：', '关闭 Wi-Fi 或打开飞行模式。照常添加任务、使用快速输入栏、写笔记、导入 PDF 或文本课表并重新打开应用。所有功能仍会正常运行且数据完好保留。'],
 ['(2) 查看实时网络请求：', '右键点击页面 ->「检查」->「Network（网络）」标签页。在未配对同步时输入任务与笔记，观察请求列表：不会有任何包含你文字内容的对外请求发出。'],
 ['(3) 导出并检查个人文件：', '点击上方「同步与备份」中的「导出 JSON」，即可下载并直接查看当前保存在本设备上的每一条明文记录。']
 ]
@@ -6756,7 +6761,7 @@ const sections = zh
 [
 'SECTION 4. HOW TO VERIFY THIS YOURSELF',
 [
-['(1) Turn Off Your Internet:', 'Switch off Wi-Fi or turn on Airplane Mode. Add tasks, type in the quick bar, write notes, import a schedule file, and reopen the app. Everything will still work and stay saved.'],
+['(1) Turn Off Your Internet:', 'Switch off Wi-Fi or turn on Airplane Mode. Add tasks, type in the quick bar, write notes, import a PDF or text schedule file, and reopen the app. Everything will still work and stay saved.'],
 ['(2) Watch Live Network Activity:', 'Right-click this page -> Inspect -> Network tab. While Sync is disconnected, type tasks and notes and watch the list: zero outgoing messages will be sent with your text.'],
 ['(3) Inspect Your Own File:', 'Click Export JSON in Sync & Backup above to download a plain readable file of every record currently stored on this device.']
 ]
@@ -7854,14 +7859,11 @@ const { isZh, t } = __req("core/i18n.js");
 const { getStore } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { initAudioUnlock, playAlarmChime } = __req("core/audio.js");
-const { checkDueAlarms, completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, saveCustomAlarm, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
+const { completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, saveCustomAlarm, setAlarmPrefs, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
 let chimeTimer = 0;
 let chimeStopAt = 0;
-let pollTimer = 0;
 let ringTimer = 0;
 let activeRingOverlay = null;
-let storeUnsub = null;
-let onGlobalRefresh = null;
 function startPixelChime() {
 stopPixelChime();
 const prefs = getAlarmPrefs();
@@ -8283,67 +8285,12 @@ badge.textContent = showQuick ? formatCountdownBadge(next) : '';
 btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
 btn.title = `${next.time} · ${next.shortTitle || next.title}`;
 }
-function createTopbarAlarmButton() {
-const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
-const next = getNextUpcomingAlarm(new Date());
-const hot = Boolean(next && next.minsUntil <= 30);
-if (next) {
-const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
-if (showQuick) {
-badge.hidden = false;
-badge.textContent = formatCountdownBadge(next);
-}
-}
-return el('button', {
-type: 'button',
-id: 'alarm-btn',
-'data-testid': 'alarm-btn',
-className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
-'aria-label': t('alarm_title'),
-title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
-onClick: () => openAlarmPanel()
-}, createPixelIcon('alarm', 16), badge);
-}
-function initAlarmEngine(options = {}) {
-destroyAlarmEngine();
-onGlobalRefresh = options.onRefresh || null;
-initAudioUnlock();
-const tick = () => {
-updateAlarmBadge();
-const due = checkDueAlarms(new Date());
-if (due.length) {
-showRingingAlarm(due[0]);
-}
-};
-tick();
-if (typeof globalThis.setInterval === 'function') {
-pollTimer = setInterval(tick, 15000);
-}
-const store = getStore();
-if (typeof store?.on === 'function') {
-storeUnsub = store.on(() => updateAlarmBadge());
-}
-}
-function destroyAlarmEngine() {
-if (pollTimer) {
-clearInterval(pollTimer);
-pollTimer = 0;
-}
-if (typeof storeUnsub === 'function') {
-try { storeUnsub(); } catch (_) {}
-storeUnsub = null;
-}
-closeRingingAlarm();
-}
 Object.defineProperty(__exp, "startPixelChime", { enumerable: true, get: () => startPixelChime });
 Object.defineProperty(__exp, "stopPixelChime", { enumerable: true, get: () => stopPixelChime });
 Object.defineProperty(__exp, "closeRingingAlarm", { enumerable: true, get: () => closeRingingAlarm });
 Object.defineProperty(__exp, "showRingingAlarm", { enumerable: true, get: () => showRingingAlarm });
 Object.defineProperty(__exp, "openAlarmPanel", { enumerable: true, get: () => openAlarmPanel });
 Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
-Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
-Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
-Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
 });
 __def("features/timetable/pdf-engine.js", function(__req, __exp) {
 const { withRelayUrl } = __req("core/env.js");
@@ -10953,6 +10900,15 @@ globalThis.CALC = CALC;
 globalThis.SHSIDGPA = SHSIDGPA;
 globalThis.SCICALC = SCICALC;
 globalThis.__SP_V10_STUDY__ = true;
+try {
+const curModel = globalThis.Store?.settings?.()?.gpaModel;
+if (curModel && SHSIDGPA?.sanitizeState) {
+const cleanModel = SHSIDGPA.sanitizeState(curModel);
+if (JSON.stringify(cleanModel) !== JSON.stringify(curModel)) {
+globalThis.Store.setSettings({ gpaModel: cleanModel });
+}
+}
+} catch (_) {}
 registerChunk('study', {
 renderStudy: renderStudyFeature,
 renderValley: renderValleyView,

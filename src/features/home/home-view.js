@@ -137,7 +137,7 @@ export function renderHomeView(ctx = {}) {
     step2Panel.hidden = true;
     syncBar();
     const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
-    const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
+    const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') : null;
     const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
       .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
     const destEl = alarmBtn || navMatch || null;

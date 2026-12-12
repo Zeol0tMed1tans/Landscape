@@ -1984,7 +1984,12 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     renderFlashcardsList(n);
     setNoteTab('write');
     state.nvCleanSnap = takeNvSnapshot();
+    emitNoteDirty(false);
     qs('#noteview').classList.add('show');
+  }
+
+  function emitNoteDirty(flag) {
+    postParent({ type: 'orbit-note-dirty', dirty: Boolean(flag) });
   }
 
   function takeNvSnapshot() {
@@ -1993,6 +1998,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
       sys: qs('#nvSubject').value,
       type: qs('#nvType').value,
       prog: qs('#nvProgress').value,
+      mastery: qs('#nvMastery') ? String(qs('#nvMastery').value) : '0',
       due: qs('#nvDue').value,
       tags: qs('#nvTags').value.trim(),
       body: qs('#nvEditor').value
@@ -2043,6 +2049,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     state.inNote = false;
     state.editingId = null;
     state.nvCleanSnap = null;
+    emitNoteDirty(false);
     qs('#noteview').classList.remove('show');
     postParent({ type: 'orbit-note', open: false, noteId: null });
     syncHUD();
@@ -2108,10 +2115,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     else if (act === 'quote') linePrefix('> ', 'Quote');
     else if (act === 'code') wrap(sel.includes('\n') ? '\n```\n' : '`', sel.includes('\n') ? '\n```\n' : '`', 'code');
     else if (act === 'link') { const t = sel || 'link'; ed.value = val.slice(0, st) + `[${t}](https://)` + val.slice(en); ed.focus(); }
+    emitNoteDirty(isNvDirty());
   }
 
   function renderMarkdownBasic(md) {
-    return escapeHtml(md)
+    const blocks = [];
+    const escaped = escapeHtml(md).replace(/\u0002/g, '').replace(/```([\s\S]*?)```/g, (_, code) => {
+      const idx = blocks.length;
+      blocks.push(`<pre><code>${code.replace(/^\n|\n$/g, '')}</code></pre>`);
+      return `\u0002CODEBLOCK_${idx}\u0002`;
+    });
+    return escaped
       .replace(/^### (.+)$/gm, '<h3>$1</h3>')
       .replace(/^## (.+)$/gm, '<h2>$1</h2>')
       .replace(/^# (.+)$/gm, '<h1>$1</h1>')
@@ -2120,13 +2134,13 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
       .replace(/^[-*] \[ \] (.+)$/gm, '<ul><li>[ ] $1</li></ul>')
       .replace(/^[-*] (.+)$/gm, '<ul><li>$1</li></ul>')
       .replace(/^\d+\. (.+)$/gm, '<ol><li>$1</li></ol>')
-      .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em>$1</em>')
       .replace(/~~([^~]+)~~/g, '<del>$1</del>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-      .replace(/\n/g, '<br>');
+      .replace(/\n/g, '<br>')
+      .replace(/\u0002CODEBLOCK_(\d+)\u0002/g, (_, idx) => blocks[Number(idx)] || '');
   }
 
   function setNoteTab(tab) {
@@ -2431,11 +2445,24 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   qs('#nvDelete').onclick = () => {
     if (!state.editingId) return;
     const idx = db.notes.findIndex((x) => x.id === state.editingId);
-    if (idx >= 0) db.notes.splice(idx, 1);
+    if (idx >= 0) {
+      const removed = db.notes.splice(idx, 1)[0];
+      if (!Array.isArray(db.trash)) db.trash = [];
+      if (removed) db.trash.push({ note: Object.assign({}, removed), deletedAt: Date.now() });
+    }
+    state.nvCleanSnap = null;
     saveDB(true);
     closeNoteEditor(false);
     showToast('House removed');
   };
+  ['#nvTitle', '#nvEditor', '#nvTags', '#nvDue', '#nvMastery'].forEach((sel) => {
+    const el = qs(sel);
+    if (el) el.addEventListener('input', () => emitNoteDirty(isNvDirty()));
+  });
+  ['#nvSubject', '#nvType', '#nvProgress', '#nvMastery', '#nvDue'].forEach((sel) => {
+    const el = qs(sel);
+    if (el) el.addEventListener('change', () => emitNoteDirty(isNvDirty()));
+  });
   qs('#nvExport').onclick = () => {
     const n = getNote(state.editingId);
     if (!n) return;
@@ -2514,6 +2541,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     if (msg.type === 'orbit-theme') setTheme(msg.theme);
     else if (msg.type === 'orbit-toggle-blur') toggleSnow();
     else if (msg.type === 'orbit-reset-view') goHome();
+    else if (msg.type === 'orbit-close-noteview-discard') {
+      state.nvCleanSnap = null;
+      closeNoteEditor(false);
+    }
   });
 
   function updateData(newDb) {

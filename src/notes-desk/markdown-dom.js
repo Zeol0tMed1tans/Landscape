@@ -98,40 +98,42 @@ export function applyMarkdownFormat(textarea, action) {
 }
 
 function appendInlineFormatted(parent, lineText, elFn) {
-  const inlineRe = /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  const doc = globalThis.document;
+  const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
+  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\))/g;
   let lastIdx = 0;
   let match;
   while ((match = inlineRe.exec(lineText)) !== null) {
     if (match.index > lastIdx) {
-      parent.appendChild(document.createTextNode(lineText.slice(lastIdx, match.index)));
+      const node = textNode(lineText.slice(lastIdx, match.index));
+      if (typeof node !== 'string') parent.appendChild(node);
     }
     const tok = match[0];
-    if (tok.startsWith('**') && tok.endsWith('**')) {
-      parent.appendChild(elFn('strong', { text: tok.slice(2, -2) }));
-    } else if (tok.startsWith('*') && tok.endsWith('*')) {
-      parent.appendChild(elFn('em', { text: tok.slice(1, -1) }));
-    } else if (tok.startsWith('~~') && tok.endsWith('~~')) {
-      parent.appendChild(elFn('del', { text: tok.slice(2, -2) }));
-    } else if (tok.startsWith('`') && tok.endsWith('`')) {
-      parent.appendChild(elFn('code', { className: 'note-md__code', text: tok.slice(1, -1) }));
+    if (match[2] !== undefined) {
+      parent.appendChild(elFn('strong', { text: match[2] }));
+    } else if (match[3] !== undefined) {
+      parent.appendChild(elFn('em', { text: match[3] }));
+    } else if (match[4] !== undefined) {
+      parent.appendChild(elFn('del', { text: match[4] }));
+    } else if (match[5] !== undefined) {
+      parent.appendChild(elFn('code', { className: 'note-md__code', text: match[5] }));
+    } else if (match[6] !== undefined && match[7] !== undefined) {
+      parent.appendChild(elFn('a', {
+        href: match[7],
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        className: 'note-md__link',
+        text: match[6]
+      }));
     } else {
-      const linkM = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-      if (linkM) {
-        parent.appendChild(elFn('a', {
-          href: linkM[2],
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          className: 'note-md__link',
-          text: linkM[1]
-        }));
-      } else {
-        parent.appendChild(document.createTextNode(tok));
-      }
+      const node = textNode(tok);
+      if (typeof node !== 'string') parent.appendChild(node);
     }
     lastIdx = match.index + tok.length;
   }
   if (lastIdx < lineText.length) {
-    parent.appendChild(document.createTextNode(lineText.slice(lastIdx)));
+    const node = textNode(lineText.slice(lastIdx));
+    if (typeof node !== 'string') parent.appendChild(node);
   }
 }
 
@@ -178,12 +180,17 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
       continue;
     }
 
-    // Blockquote
+    // Blockquote (group consecutive > lines)
     if (/^>\s?/.test(line)) {
       const bq = elFn('blockquote', { className: 'note-md__quote' });
-      appendInlineFormatted(bq, line.replace(/^>\s?/, ''), elFn);
+      let firstLine = true;
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        if (!firstLine) bq.appendChild(elFn('br'));
+        appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn);
+        firstLine = false;
+        i++;
+      }
       containerEl.appendChild(bq);
-      i++;
       continue;
     }
 

@@ -1534,8 +1534,18 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     var a = e.Folio, r = n.data || {};
                     if ("orbit-ready" === r.type && D(), "orbit-error" === r.type && O(r.message || ""), 
                     "orbit-modal" === r.type && e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-modal", "true") : e.document.body.removeAttribute("data-orbit-modal")), 
-                    "orbit-note" === r.type && (e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-note", "true") : e.document.body.removeAttribute("data-orbit-note"), 
-                    B()), e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState(!!r.open, r.noteId || null)), "orbit-popout-note" === r.type && (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow ? e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id) : (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.core && e.__NOEMA_CHUNKS__.core.ensureNotesDesk && e.__NOEMA_CHUNKS__.core.ensureNotesDesk().then(function(ok) { ok && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow && e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id); }))), "orbit-fullscreen" === r.type && e.document.body && e.document.body.classList.toggle("is-village-fullscreen", !!r.active), "orbit-save" === r.type && applyGalaxySave(r.db), "orbit-subject-edit" === r.type && a && a.requestSubjectEdit) {
+                    "orbit-note" === r.type && (e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-note", "true") : (e.document.body.removeAttribute("data-orbit-note"), e.__V10_VILLAGE_NOTE_DIRTY__ = !1), 
+                    B()), e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState(!!r.open, r.noteId || null)), "orbit-note-dirty" === r.type && (e.__V10_VILLAGE_NOTE_DIRTY__ = !!r.dirty, function() {
+                        try {
+                            var inv = e.__TAURI_INTERNALS__ && e.__TAURI_INTERNALS__.invoke;
+                            if ("function" == typeof inv) {
+                                var offDirty = !!(e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.hasDirtyOfficialNote && e.__NOEMA_CHUNKS__.notes.hasDirtyOfficialNote());
+                                inv("set_window_dirty", {
+                                    dirty: !!(r.dirty || offDirty)
+                                });
+                            }
+                        } catch (t) {}
+                    }()), "orbit-popout-note" === r.type && (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow ? e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id) : (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.core && e.__NOEMA_CHUNKS__.core.ensureNotesDesk && e.__NOEMA_CHUNKS__.core.ensureNotesDesk().then(function(ok) { ok && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow && e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id); }))), "orbit-fullscreen" === r.type && e.document.body && e.document.body.classList.toggle("is-village-fullscreen", !!r.active), "orbit-save" === r.type && applyGalaxySave(r.db), "orbit-subject-edit" === r.type && a && a.requestSubjectEdit) {
                         var o = a.subject(r.id);
                         o && a.requestSubjectEdit(o);
                     }
@@ -1547,12 +1557,11 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                         i.length && a.requestSubjectDeletion(i);
                     }
                     if ("orbit-open-list" === r.type) {
-                        var d = A.currentRoot || t, s = d && d.closest(".note-space"), l = s && s.querySelector(".ns-btn--list");
-                        l && l.click();
+                        var mb = e.document.getElementById("notes-mode-btn");
+                        mb ? mb.click() : e.App && e.App.go && e.App.go("notes");
                     }
                     if ("orbit-manage-subjects" === r.type) {
-                        var p = A.currentRoot || t, x = p && p.closest(".note-space"), h = x && x.querySelector('[data-testid="manage-subjects"]');
-                        h && h.click();
+                        e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.core && e.__NOEMA_CHUNKS__.core.openSubjectsManager ? e.__NOEMA_CHUNKS__.core.openSubjectsManager() : e.App && e.App.go && e.App.go("settings");
                     }
                     if ("orbit-duplicate-attachments" === r.type && function(n) {
                         var t = e.Folio, a = t && t.note(n.noteId);

@@ -193,6 +193,14 @@ html[data-window-mode="note"] #tabbar {
   padding: 0;
 }
 
+ul.note-md__list {
+  list-style: disc;
+}
+
+ol.note-md__list {
+  list-style: decimal;
+}
+
 .note-md__li {
   margin-bottom: 3px;
 }
@@ -406,6 +414,12 @@ html[data-window-mode="note"] #tabbar {
 body.is-dragging-instant-note #folio-stage iframe,
 body.is-dragging-instant-note #folio-host {
   pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  body[data-focus-open="1"] .instant-parked-pill {
+    bottom: 132px;
+  }
 }
 
 @media (max-width: 720px) {

@@ -31,91 +31,107 @@ export function stripStringsAndComments(src) {
 
   const canStartRegex = () => /[=(:,[!&|?{};~+\-*/^%<>]/.test(prevNonSpace) || prevNonSpace === '\n' || (prevNonSpace === 'W' && REGEX_KW.has(prevIdent));
 
-  while (i < n) {
-    const c = src[i];
-    const next = src[i + 1];
-
-    if (c === '/' && next === '/') {
-      i += 2;
-      while (i < n && src[i] !== '\n') i++;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      i += 2;
-      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
-        if (src[i] === '\n') out += '\n';
-        i++;
-      }
-      i += 2;
-      continue;
-    }
-    if (c === '\'' || c === '"') {
-      const q = c;
-      i++;
-      while (i < n && src[i] !== q) {
-        if (src[i] === '\\' && i + 1 < n) i += 2;
-        else { if (src[i] === '\n') out += '\n'; i++; }
-      }
-      i++;
-      out += '""';
-      prevNonSpace = '"';
-      continue;
-    }
-    if (c === '`') {
-      i++;
-      out += '""';
-      let depth = 0;
-      while (i < n) {
-        if (src[i] === '\\' && i + 1 < n) { i += 2; continue; }
-        if (src[i] === '$' && src[i + 1] === '{') {
-          depth++;
-          i += 2;
-          out += ' ';
-          while (i < n && depth > 0) {
-            if (src[i] === '{') depth++;
-            else if (src[i] === '}') depth--;
-            if (src[i] === '\n') out += '\n';
-            i++;
-          }
-          continue;
-        }
-        if (src[i] === '`') { i++; break; }
-        if (src[i] === '\n') out += '\n';
-        i++;
-      }
-      prevNonSpace = '"';
-      continue;
-    }
-    if (c === '/' && canStartRegex()) {
-      i++;
-      let inClass = false;
-      while (i < n) {
-        if (src[i] === '\\' && i + 1 < n) { i += 2; continue; }
-        if (src[i] === '[') inClass = true;
-        else if (src[i] === ']') inClass = false;
-        else if (src[i] === '/' && !inClass) { i++; break; }
-        if (src[i] === '\n') break;
-        i++;
-      }
-      while (i < n && /[a-z]/i.test(src[i])) i++;
-      out += '/_/';
-      prevNonSpace = '/';
-      continue;
-    }
-
-    out += c;
-    if (/[A-Za-z0-9_$]/.test(c)) {
-      prevIdent = prevNonSpace === 'W' ? prevIdent + c : c;
-      prevNonSpace = 'W';
-    } else if (!/\s/.test(c)) {
-      prevIdent = '';
-      prevNonSpace = c;
-    } else if (c === '\n' && !/[.,([{]/.test(prevNonSpace)) {
-      prevIdent = '';
-      prevNonSpace = '\n';
-    }
+  function scanTemplate() {
     i++;
+    out += '""';
+    while (i < n) {
+      if (src[i] === '\\' && i + 1 < n) { i += 2; continue; }
+      if (src[i] === '$' && src[i + 1] === '{') {
+        i += 2;
+        out += ' ';
+        prevNonSpace = '{';
+        prevIdent = '';
+        scanCode(1);
+        out += ' ';
+        continue;
+      }
+      if (src[i] === '`') { i++; break; }
+      if (src[i] === '\n') out += '\n';
+      i++;
+    }
+    prevNonSpace = '"';
+    prevIdent = '';
   }
+
+  function scanCode(braceDepth) {
+    while (i < n && braceDepth > 0) {
+      const c = src[i];
+      const next = src[i + 1];
+
+      if (c === '/' && next === '/') {
+        i += 2;
+        while (i < n && src[i] !== '\n') i++;
+        continue;
+      }
+      if (c === '/' && next === '*') {
+        i += 2;
+        while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+          if (src[i] === '\n') out += '\n';
+          i++;
+        }
+        i += 2;
+        continue;
+      }
+      if (c === '\'' || c === '"') {
+        const q = c;
+        i++;
+        while (i < n && src[i] !== q) {
+          if (src[i] === '\\' && i + 1 < n) i += 2;
+          else { if (src[i] === '\n') out += '\n'; i++; }
+        }
+        i++;
+        out += '""';
+        prevNonSpace = '"';
+        continue;
+      }
+      if (c === '`') {
+        scanTemplate();
+        continue;
+      }
+      if (c === '/' && canStartRegex()) {
+        i++;
+        let inClass = false;
+        while (i < n) {
+          if (src[i] === '\\' && i + 1 < n) { i += 2; continue; }
+          if (src[i] === '[') inClass = true;
+          else if (src[i] === ']') inClass = false;
+          else if (src[i] === '/' && !inClass) { i++; break; }
+          if (src[i] === '\n') break;
+          i++;
+        }
+        while (i < n && /[a-z]/i.test(src[i])) i++;
+        out += '/_/';
+        prevNonSpace = '/';
+        continue;
+      }
+      if (c === '{') {
+        braceDepth++;
+      } else if (c === '}') {
+        braceDepth--;
+        if (braceDepth === 0) {
+          i++;
+          prevNonSpace = '}';
+          prevIdent = '';
+          return;
+        }
+      }
+
+      out += c;
+      if (/[A-Za-z0-9_$]/.test(c)) {
+        prevIdent = prevNonSpace === 'W' ? prevIdent + c : c;
+        prevNonSpace = 'W';
+      } else if (!/\s/.test(c)) {
+        prevIdent = '';
+        prevNonSpace = c;
+      } else if (c === '\n' && !/[.,([{]/.test(prevNonSpace)) {
+        prevIdent = '';
+        prevNonSpace = '\n';
+      }
+      i++;
+    }
+  }
+
+  scanCode(Number.POSITIVE_INFINITY);
   return out;
 }
 
@@ -129,6 +145,239 @@ function listFiles(dir, exts) {
     else if (exts.some((ext) => ent.name.endsWith(ext))) out.push(full);
   }
   return out.sort();
+}
+
+const JS_KEYWORDS = new Set([
+  'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue',
+  'return', 'throw', 'try', 'catch', 'finally', 'function', 'class', 'extends', 'new',
+  'super', 'import', 'export', 'from', 'as', 'const', 'let', 'var', 'typeof', 'void',
+  'delete', 'in', 'instanceof', 'of', 'await', 'yield', 'with', 'debugger', 'async',
+  'static', 'get', 'set'
+]);
+
+const STANDARD_GLOBALS = new Set([
+  'Array', 'Object', 'Number', 'String', 'Boolean', 'Symbol', 'BigInt', 'Math', 'Date',
+  'RegExp', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'URIError',
+  'JSON', 'Promise', 'Set', 'Map', 'WeakSet', 'WeakMap', 'URL', 'URLSearchParams', 'Intl',
+  'Reflect', 'Proxy', 'Uint8Array', 'Uint16Array', 'Uint32Array', 'Int8Array', 'Int16Array',
+  'Int32Array', 'Float32Array', 'Float64Array', 'Uint8ClampedArray', 'ArrayBuffer', 'DataView',
+  'TextEncoder', 'TextDecoder', 'AbortController', 'AbortSignal', 'Event', 'CustomEvent',
+  'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'InputEvent', 'FocusEvent', 'Blob', 'File',
+  'FileReader', 'FormData', 'Headers', 'Request', 'Response', 'Image', 'Audio', 'AudioContext',
+  'webkitAudioContext', 'BroadcastChannel', 'MutationObserver', 'ResizeObserver',
+  'IntersectionObserver', 'Worker', 'XMLHttpRequest', 'DOMParser', 'Path2D', 'OffscreenCanvas',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent',
+  'encodeURI', 'decodeURI', 'escape', 'unescape', 'atob', 'btoa', 'fetch', 'alert', 'confirm',
+  'prompt', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
+  'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback',
+  'queueMicrotask', 'structuredClone', 'matchMedia', 'getComputedStyle', 'postMessage',
+  'scrollTo', 'scrollBy', 'print', 'open', 'close', 'focus', 'blur', 'createImageBitmap',
+  'Option', 'EventSource',
+  'eval', 'Function', 'globalThis', 'window', 'document', 'navigator', 'console', 'self'
+]);
+
+function addPatternNames(pat, set) {
+  const s = pat.trim();
+  if (!s) return;
+  if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(s)) {
+    set.add(s);
+    return;
+  }
+  // Extract identifiers inside destructuring { a, b: c = 1, ...rest } or [a, b = 1, ...r]
+  let depth = 0;
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '{' || ch === '[' || ch === '(') { depth++; i++; continue; }
+    if (ch === '}' || ch === ']' || ch === ')') { depth--; i++; continue; }
+    if (ch === '=' && depth === 1) {
+      // Skip default expression until comma or closing bracket at depth 1
+      i++;
+      while (i < s.length && !(depth === 1 && (s[i] === ',' || s[i] === '}' || s[i] === ']'))) {
+        if (s[i] === '{' || s[i] === '[' || s[i] === '(') depth++;
+        else if (s[i] === '}' || s[i] === ']' || s[i] === ')') {
+          if (depth === 1) break;
+          depth--;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < s.length && /[A-Za-z0-9_$]/.test(s[j])) j++;
+      const ident = s.slice(i, j);
+      let k = j;
+      while (k < s.length && /\s/.test(s[k])) k++;
+      if (s[k] === ':' && depth >= 1) {
+        // Property key `a: alias` -> skip key, next identifier is alias
+        i = k + 1;
+        continue;
+      }
+      set.add(ident);
+      i = j;
+      continue;
+    }
+    i++;
+  }
+}
+
+function collectDeclaredIdentifiers(clean) {
+  const decl = new Set();
+  // 1. Named/default/namespace imports
+  for (const m of clean.matchAll(/\bimport\s+([\s\S]*?)\s+from\b/g)) {
+    const clause = m[1];
+    const braceM = clause.match(/\{([^}]*)\}/);
+    if (braceM) {
+      for (const p of braceM[1].split(',')) {
+        const t = p.trim();
+        if (!t) continue;
+        const am = t.match(/^[A-Za-z0-9_$]+\s+as\s+([A-Za-z0-9_$]+)$/);
+        decl.add(am ? am[1] : t);
+      }
+    }
+    const nsM = clause.match(/\*\s+as\s+([A-Za-z0-9_$]+)/);
+    if (nsM) decl.add(nsM[1]);
+    const lead = clause.replace(/\{[^}]*\}|\*\s+as\s+[A-Za-z0-9_$]+/g, '').replace(/,/g, ' ').trim();
+    if (lead && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(lead)) decl.add(lead);
+  }
+  // 2. Functions & Classes
+  for (const m of clean.matchAll(/\b(?:function\s*\*?|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
+    decl.add(m[1]);
+  }
+  // 3. catch (err) & single-ident arrows `x =>`
+  for (const m of clean.matchAll(/\bcatch\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)/g)) decl.add(m[1]);
+  for (const m of clean.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/g)) {
+    if (!JS_KEYWORDS.has(m[1])) decl.add(m[1]);
+  }
+  const addParamList = (paramStr) => {
+    let depth = 0;
+    let partStart = 0;
+    const handlePart = (rawPart) => {
+      let p = rawPart.trim();
+      if (!p) return;
+      if (p.startsWith('...')) p = p.slice(3).trim();
+      // Strip top-level `= defaultExpr`
+      let d = 0;
+      let eqIdx = -1;
+      for (let k = 0; k < p.length; k++) {
+        const ch = p[k];
+        if (ch === '{' || ch === '[' || ch === '(') d++;
+        else if (ch === '}' || ch === ']' || ch === ')') d--;
+        else if (ch === '=' && d === 0 && p[k + 1] !== '>') { eqIdx = k; break; }
+      }
+      if (eqIdx >= 0) p = p.slice(0, eqIdx).trim();
+      addPatternNames(p, decl);
+    };
+    for (let k = 0; k < paramStr.length; k++) {
+      const ch = paramStr[k];
+      if (ch === '{' || ch === '[' || ch === '(') depth++;
+      else if (ch === '}' || ch === ']' || ch === ')') depth--;
+      else if (ch === ',' && depth === 0) {
+        handlePart(paramStr.slice(partStart, k));
+        partStart = k + 1;
+      }
+    }
+    handlePart(paramStr.slice(partStart));
+  };
+  // 3b. `function (...)`, parenthesized arrows `(a, b) =>`, and method shorthands `foo(a, b) {`
+  for (const m of clean.matchAll(/\bfunction\s*\*?(?:\s+[A-Za-z_$][A-Za-z0-9_$]*)?\s*\(/g)) {
+    const openIdx = clean.indexOf('(', m.index);
+    const closeIdx = findMatchingParen(clean, openIdx);
+    if (closeIdx > openIdx) addParamList(clean.slice(openIdx + 1, closeIdx));
+  }
+  for (let k = 0; k < clean.length; k++) {
+    if (clean[k] !== '(') continue;
+    const closeIdx = findMatchingParen(clean, k);
+    if (closeIdx <= k) continue;
+    const after = clean.slice(closeIdx + 1);
+    if (/^\s*=>/.test(after)) {
+      addParamList(clean.slice(k + 1, closeIdx));
+      continue;
+    }
+    if (/^\s*\{/.test(after)) {
+      const before = clean.slice(Math.max(0, k - 64), k);
+      const idM = before.match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*$/);
+      if (idM && !JS_KEYWORDS.has(idM[1])) {
+        addParamList(clean.slice(k + 1, closeIdx));
+      }
+    }
+  }
+  // 4. const / let / var declarators (handles multi-declarator commas, skipping initializers)
+  const varRe = /\b(?:const|let|var)\s+/g;
+  let vm;
+  while ((vm = varRe.exec(clean)) !== null) {
+    let idx = vm.index + vm[0].length;
+    let depth = 0;
+    while (idx < clean.length) {
+      let patStart = idx;
+      while (idx < clean.length) {
+        const c = clean[idx];
+        if (c === '{' || c === '[' || c === '(') depth++;
+        else if (c === '}' || c === ']' || c === ')') depth--;
+        else if (depth === 0 && (c === '=' || c === ',' || c === ';')) break;
+        else if (depth === 0 && clean.slice(idx).match(/^(?:of|in)\b/) && (idx === patStart || /\s/.test(clean[idx - 1]))) break;
+        idx++;
+      }
+      addPatternNames(clean.slice(patStart, idx), decl);
+      if (clean[idx] === '=') {
+        idx++;
+        while (idx < clean.length) {
+          const c = clean[idx];
+          if (c === '{' || c === '[' || c === '(') depth++;
+          else if (c === '}' || c === ']' || c === ')') {
+            if (depth === 0) break;
+            depth--;
+          } else if (depth === 0 && (c === ',' || c === ';')) break;
+          idx++;
+        }
+      }
+      if (clean[idx] === ',') {
+        idx++;
+        while (idx < clean.length && /\s/.test(clean[idx])) idx++;
+        continue;
+      }
+      break;
+    }
+  }
+  return decl;
+}
+
+function findMatchingParen(str, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    if (str[i] === '(') depth++;
+    else if (str[i] === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function findUndeclaredBareCalls(clean) {
+  const decl = collectDeclaredIdentifiers(clean);
+  const issues = [];
+  const callRe = /(^|[^\w$.])([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/gm;
+  let m;
+  while ((m = callRe.exec(clean)) !== null) {
+    const prefix = m[1];
+    const name = m[2];
+    if (JS_KEYWORDS.has(name) || STANDARD_GLOBALS.has(name) || decl.has(name)) continue;
+    // Skip `obj?.method(`
+    const startIdx = m.index + prefix.length;
+    if (clean.slice(Math.max(0, startIdx - 2), startIdx) === '?.') continue;
+    // Skip `case foo(` or object/class method declaration `foo(...) {` or `(...) =>`
+    const openParenIdx = clean.indexOf('(', startIdx);
+    const closeParenIdx = findMatchingParen(clean, openParenIdx);
+    if (closeParenIdx > 0) {
+      const after = clean.slice(closeParenIdx + 1).match(/^\s*(\{|=>)/);
+      if (after) continue;
+    }
+    const lineNo = clean.slice(0, startIdx).split('\n').length;
+    issues.push({ name, lineNo });
+  }
+  return issues;
 }
 
 function collectExports(code) {
@@ -264,6 +513,11 @@ export function runTypecheck() {
     }
     if (/\beval\s*\(/.test(clean) || /\bnew\s+Function\s*\(/.test(clean)) {
       errors.push(`${rel}: Disallowed dynamic execution sink (eval / new Function)`);
+    }
+
+    // 3e. Undeclared bare function call detector (catches missing imports / ReferenceErrors)
+    for (const hit of findUndeclaredBareCalls(clean)) {
+      errors.push(`${rel}:${hit.lineNo}: Potentially undeclared bare call "${hit.name}()"`);
     }
   }
 

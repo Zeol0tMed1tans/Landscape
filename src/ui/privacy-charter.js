@@ -58,13 +58,13 @@ export function renderPrivacyCard() {
           [
             ['(a) 默认关闭：', '除非你在上方「同步与备份」中主动生成或输入配对码，否则没有任何数据会离开这台设备。'],
             ['(b) 开启后的透明说明：', '一旦配对成功，你的记录会按配对码发送到托管本应用的同步服务器，以便你的其他设备读取。任何持有同一配对码的人都能查看和修改该同步房间的内容。同步服务器上的记录未进行端到端加密。'],
-            ['(c) 停止与清除：', '你可随时点击上方「解除配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
+            ['(c) 停止与清除：', '你可随时点击上方「断开配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
           ]
         ],
         [
           '第四条 · 如何亲自验证',
           [
-            ['(1) 断开网络测试：', '关闭 Wi-Fi 或打开飞行模式。照常添加任务、使用快速输入栏、写笔记、导入课表并重新打开应用。所有功能仍会正常运行且数据完好保留。'],
+            ['(1) 断开网络测试：', '关闭 Wi-Fi 或打开飞行模式。照常添加任务、使用快速输入栏、写笔记、导入 PDF 或文本课表并重新打开应用。所有功能仍会正常运行且数据完好保留。'],
             ['(2) 查看实时网络请求：', '右键点击页面 ->「检查」->「Network（网络）」标签页。在未配对同步时输入任务与笔记，观察请求列表：不会有任何包含你文字内容的对外请求发出。'],
             ['(3) 导出并检查个人文件：', '点击上方「同步与备份」中的「导出 JSON」，即可下载并直接查看当前保存在本设备上的每一条明文记录。']
           ]
@@ -98,7 +98,7 @@ export function renderPrivacyCard() {
         [
           'SECTION 4. HOW TO VERIFY THIS YOURSELF',
           [
-            ['(1) Turn Off Your Internet:', 'Switch off Wi-Fi or turn on Airplane Mode. Add tasks, type in the quick bar, write notes, import a schedule file, and reopen the app. Everything will still work and stay saved.'],
+            ['(1) Turn Off Your Internet:', 'Switch off Wi-Fi or turn on Airplane Mode. Add tasks, type in the quick bar, write notes, import a PDF or text schedule file, and reopen the app. Everything will still work and stay saved.'],
             ['(2) Watch Live Network Activity:', 'Right-click this page -> Inspect -> Network tab. While Sync is disconnected, type tasks and notes and watch the list: zero outgoing messages will be sent with your text.'],
             ['(3) Inspect Your Own File:', 'Click Export JSON in Sync & Backup above to download a plain readable file of every record currently stored on this device.']
           ]

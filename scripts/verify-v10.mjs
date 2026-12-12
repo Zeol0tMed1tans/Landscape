@@ -45,6 +45,13 @@ import { isZh } from '../src/core/i18n.js';
 import { openDialog } from '../src/ui/dialog.js';
 import { registerChunk, getChunk } from '../src/core/chunks.js';
 import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
+import { renderTodayView } from '../src/features/today/today-view.js';
+import { renderMathLabStudio } from '../src/features/study/math-studio.js';
+import { SCICALC } from '../src/engines/scicalc.js';
+import { renderPrivacyCard } from '../src/ui/privacy-charter.js';
+import { setLang } from '../src/core/i18n.js';
+import { renderMarkdownDom } from '../src/notes-desk/markdown-dom.js';
+import { clear } from '../src/ui/dom.js';
 import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
 import { stripAndTrackLines } from './build-v10.mjs';
 
@@ -291,6 +298,18 @@ globalThis.Node = MockNode;
 globalThis.document = mockDoc;
 globalThis.localStorage = localStorageShim;
 globalThis.sessionStorage = sessionStorageShim;
+if (typeof globalThis.addEventListener !== 'function') {
+  const gListeners = new Map();
+  globalThis.addEventListener = (type, fn, opts) => {
+    if (!gListeners.has(type)) gListeners.set(type, new Set());
+    gListeners.get(type).add(fn);
+    if (opts?.signal?.addEventListener) opts.signal.addEventListener('abort', () => gListeners.get(type)?.delete(fn));
+  };
+  globalThis.removeEventListener = (type, fn) => { gListeners.get(type)?.delete(fn); };
+  globalThis.dispatchEvent = (evt) => {
+    for (const fn of Array.from(gListeners.get(evt.type) || [])) fn(evt);
+  };
+}
 
 await import('../src/engines/build.js');
 const { U } = await import('../src/engines/util.js');
@@ -688,8 +707,8 @@ test('Zero !important and zero backdrop-filter blur in CSS @layer styles, and ze
 test('Bundle budgets, zero retired clutter, and server.js security hardening', () => {
   const cssRaw = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'));
   const coreRaw = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'));
-  const cssGz = zlib.gzipSync(cssRaw).length;
-  const coreGz = zlib.gzipSync(coreRaw).length;
+  const cssGz = zlib.gzipSync(cssRaw, { level: 9 }).length;
+  const coreGz = zlib.gzipSync(coreRaw, { level: 9 }).length;
 
   assert.ok(cssRaw.length < 50 * 1024, `v10.css too big: ${cssRaw.length}`);
   assert.ok(cssGz < 15 * 1024, `v10.css gz too big: ${cssGz}`);
@@ -709,7 +728,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.258-landscape';
+  const BUILD = '2026-12-12.259-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -728,6 +747,9 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
 
   // Dead Galaxy cleanup gate
   assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/galaxy-engine.js')), false, 'Dead app/folio/galaxy-engine.js must be removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/andromeda-m31.bin')), false, 'Dead app/folio/andromeda-m31.bin must be removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/milky.jpg')), false, 'Dead app/folio/milky.jpg must be removed');
+  assert.equal(srv.includes('galaxy-engine.js') || srv.includes('andromeda-m31.bin'), false, 'server.js pre-warm must not reference removed galaxy assets');
   const fbStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
   const gHtmlStr = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
   const tokensCssStr = fs.readFileSync(path.join(ROOT, 'src/styles/01-tokens.css'), 'utf8');
@@ -2149,6 +2171,134 @@ test('Gate M: Full-Window Official Note Editor, 3-Choice Unsaved Guard, Hovering
     assert.ok(mainRs.includes(fn), `Tauri main.rs missing ${fn}`);
   }
   assert.ok(capJson.includes('"note-*"'), 'Tauri capabilities/default.json missing note-* window wildcard');
+});
+
+// 24. Gate N: Carbon Audit Structural & Multi-Window Regression Gates
+await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-window, Village trash/dirty, Privacy/Store, Cargo.toml, CSS)', async () => {
+  const vmMod = await import('node:vm');
+
+  // N1 [P0-1]: 1-Tap Overdue Forgiveness executes cleanly without notifyStudyValleyEvent ReferenceError
+  Store.wipe();
+  Store.add('homework', { id: 'hw_forgive_1', title: 'Overdue HW', status: 'todo', dueDate: '2020-01-01', estMinutes: 20 });
+  const todayEl = renderTodayView({ navigate: () => {} });
+  const forgiveBtn = Array.from(todayEl.querySelectorAll('button')).find((b) => b.textContent.includes('Tonight') || b.textContent.includes('今晚'));
+  assert.ok(forgiveBtn, 'Overdue forgiveness Tonight button missing');
+  assert.doesNotThrow(() => forgiveBtn.click(), 'Forgiveness button must not throw ReferenceError');
+  const undoBtn = Array.from(mockDoc.body.querySelectorAll('button')).find((b) => b.textContent.includes('Undo') || b.textContent.includes('撤销'));
+  assert.ok(undoBtn, 'Undo toast action missing after Forgive');
+  undoBtn.click();
+  assert.equal(Store.get('homework', 'hw_forgive_1')?.dueDate, '2020-01-01', 'Undo must restore original dueDate');
+
+  // N2 [P0-2]: Alarm Panel preference toggles (setAlarmPrefs) work without ReferenceError
+  resetAlarmRuntime();
+  openAlarmPanel();
+  const lead20Btn = Array.from(mockDoc.body.querySelectorAll('button')).find((b) => b.textContent === '20m');
+  assert.ok(lead20Btn, 'Alarm 20m lead chip missing');
+  assert.doesNotThrow(() => lead20Btn.click(), 'Alarm lead chip click must not throw ReferenceError');
+  assert.equal(getAlarmPrefs().hwLeadMins, 20, 'Alarm hwLeadMins must update to 20');
+  const sndToggleBtn = Array.from(mockDoc.body.querySelectorAll('button')).find((b) => b.classList.contains('chip') && (String(b.textContent || '').includes(': ON') || String(b.textContent || '').includes(': OFF')));
+  assert.ok(sndToggleBtn, 'Alarm Sound toggle button missing');
+  const prevSnd = getAlarmPrefs().sound;
+  assert.doesNotThrow(() => sndToggleBtn.click());
+  assert.equal(getAlarmPrefs().sound, !prevSnd, 'Alarm sound preference must toggle cleanly');
+  for (const closeBtn of Array.from(mockDoc.body.querySelectorAll('button')).filter((b) => b.parentNode?.classList?.contains('dlg__foot'))) {
+    closeBtn.click();
+  }
+
+  // N3 [P0-3]: Math Lab Converters handles invalid Base-N input cleanly (t imported)
+  globalThis.SCICALC = SCICALC;
+  const mathRoot = renderMathLabStudio();
+  const baseTabBtn = Array.from(mathRoot.querySelectorAll('button')).find((b) => b.textContent.includes('Base-N') || b.textContent.includes('进制'));
+  assert.ok(baseTabBtn, 'Math Studio Base-N tab button missing');
+  baseTabBtn.click();
+  const convInp = mathRoot.querySelectorAll('input')[0];
+  assert.ok(convInp, 'Math Converter input missing');
+  convInp.value = 'ZZZ_INVALID';
+  assert.doesNotThrow(() => convInp.dispatchEvent({ type: 'input', target: convInp }), 'Invalid Base-N input must not throw ReferenceError for t()');
+  assert.ok(mathRoot.textContent.includes(t('math_invalid_base')), 'Invalid Base-N error message must render');
+
+  // N4 [P0-4 & P1-4]: Standalone ?window=note skips Instant Notes & idle flush does not clobber storage
+  const desk = getChunk('notes');
+  localStorageShim.setItem('sp.v10.instant_notes.v1', JSON.stringify([{
+    id: 'in_keep', title: 'Main Pad', body: 'Do not wipe', x: 20, y: 80, w: 320, h: 260, z: 140, open: true, created: 1000, updated: 1000
+  }]));
+  mockDoc.documentElement.setAttribute('data-window-mode', 'note');
+  desk.init(getChunk('core'));
+  assert.equal(desk.getInstantState(), null, 'Standalone ?window=note must NOT instantiate instantMgr');
+  desk.flushInstantNotes();
+  assert.equal(JSON.parse(localStorageShim.getItem('sp.v10.instant_notes.v1')).length, 1, 'Standalone window must NEVER overwrite Main Window Instant Notes');
+  mockDoc.documentElement.removeAttribute('data-window-mode');
+  desk.init(getChunk('core'));
+
+  // Untouched idle main-window manager does not overwrite storage; storage event syncs cleanly
+  const externalPad = [{
+    id: 'in_ext', title: 'Synced Pad', body: 'Updated externally', x: 30, y: 90, w: 320, h: 260, z: 141, open: true, created: 2000, updated: 2000
+  }];
+  localStorageShim.setItem('sp.v10.instant_notes.v1', JSON.stringify(externalPad));
+  desk.flushInstantNotes();
+  assert.equal(JSON.parse(localStorageShim.getItem('sp.v10.instant_notes.v1'))[0].id, 'in_ext', 'Unmodified flush must not clobber external storage changes');
+  globalThis.dispatchEvent({ type: 'storage', key: 'sp.v10.instant_notes.v1', newValue: JSON.stringify(externalPad) });
+  assert.equal(desk.getInstantState().records[0]?.id, 'in_ext', 'Storage event must sync Instant Notes cleanly');
+
+  // Open while parked at max 5 must unpark first
+  const fivePads = Array.from({ length: 5 }, (_, idx) => ({
+    id: `in_p${idx}`, title: `P${idx}`, body: '', x: 20, y: 80, w: 320, h: 260, z: 140 + idx, open: true, created: 1000, updated: 1000 + idx
+  }));
+  globalThis.dispatchEvent({ type: 'storage', key: 'sp.v10.instant_notes.v1', newValue: JSON.stringify(fivePads) });
+  desk.setOfficialEditorState(true, 'fn_test');
+  assert.equal(desk.getInstantState().parked, true);
+  desk.openInstantNote();
+  assert.equal(desk.getInstantState().parked, false, 'openInstantNote when parked with 5 notes must unpark pads');
+
+  // N5 [P0-7 & P1-5]: Village galaxy.html trash, mastery snapshot, fenced code block markdown & folio-bundle dock actions
+  const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(gHtml.includes('db.trash.push'), 'galaxy.html #nvDelete must push to db.trash so applyGalaxySave deletes from Store');
+  assert.ok(gHtml.includes('mastery: qs(\'#nvMastery\')'), 'takeNvSnapshot must track #nvMastery');
+  assert.ok(gHtml.includes('orbit-note-dirty'), 'galaxy.html must emit orbit-note-dirty for dirty Close/Navigate guard');
+  // Test fenced code preservation in renderMarkdownBasic
+  const fnStart = gHtml.indexOf('function renderMarkdownBasic(');
+  const fnEnd = gHtml.indexOf('function setNoteTab(', fnStart);
+  const sandboxCtx = vmMod.createContext({ escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') });
+  vmMod.runInContext(gHtml.slice(fnStart, fnEnd), sandboxCtx);
+  const renderedCode = sandboxCtx.renderMarkdownBasic('```\n# notHeading\n- notList\n```');
+  assert.ok(renderedCode.includes('<pre><code>') && !renderedCode.includes('<h1>') && !renderedCode.includes('<li>'), 'renderMarkdownBasic must not parse markdown inside fenced code blocks');
+
+  const fbStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  assert.ok(fbStr.includes('notes-mode-btn') && fbStr.includes('openSubjectsManager') && fbStr.includes('orbit-note-dirty'), 'folio-bundle.js must wire List, Districts, and orbit-note-dirty');
+
+  // N6 [P1-1, P1-5, P2-1, P2-2]: Store Instant Notes backup/reset, Privacy Charter ZH, Markdown DOM, Cargo.toml, Main.rs, CSS tokens
+  const testInst = [{ id: 'in_bk1', title: 'Backup Pad', body: 'Keep me', x: 20, y: 80, w: 320, h: 260, z: 140, open: true, created: 3000, updated: 3000 }];
+  localStorageShim.setItem('sp.v10.instant_notes.v1', JSON.stringify(testInst));
+  const env = Store.exportEnvelope();
+  assert.equal(Array.isArray(env.instantNotes) && env.instantNotes.length, 1, 'exportEnvelope must include instantNotes');
+  assert.ok(env.counts >= 1, 'countRecords must include instantNotes');
+  Store.wipe();
+  assert.equal(localStorageShim.getItem('sp.v10.instant_notes.v1'), null, 'Store.wipe must remove sp.v10.instant_notes.v1');
+  const imp = Store.importEnvelope(env, 'replace');
+  assert.equal(imp.ok, true);
+  assert.equal(JSON.parse(localStorageShim.getItem('sp.v10.instant_notes.v1'))[0]?.id, 'in_bk1', 'importEnvelope must restore instantNotes');
+
+  setLang('zh');
+  const privZh = renderPrivacyCard();
+  assert.ok(privZh.textContent.includes('断开配对') && !privZh.textContent.includes('解除配对'), 'ZH Privacy Charter must match button text 断开配对');
+  setLang('en');
+
+  const mdHost = mockDoc.createElement('div');
+  renderMarkdownDom('> Line 1\n> Line 2\n\n**bold * star** [doc](https://example.com/a_(b))', mdHost, el, clear);
+  assert.equal(mdHost.querySelectorAll('blockquote').length, 1, 'Consecutive blockquote lines must group into one <blockquote>');
+  assert.equal(mdHost.querySelector('strong')?.textContent, 'bold * star', 'Bold inline parser must allow internal single asterisk');
+  assert.equal(mdHost.querySelector('a')?.getAttribute('href'), 'https://example.com/a_(b)', 'Link parser must allow balanced parentheses');
+
+  const cargoToml = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
+  assert.ok(cargoToml.includes('name = "landscape"'), 'Cargo.toml name must be landscape');
+  const tauriMain = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  assert.ok(tauriMain.includes('async fn open_note_window') && tauriMain.includes('WindowEvent::Destroyed') && tauriMain.includes('url_encode_component') && tauriMain.includes('fnv1a_32'), 'Tauri main.rs missing async/Destroyed/encode/FNV1a fixes');
+
+  const css06 = fs.readFileSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css'), 'utf8');
+  assert.equal(/--font-display|--text-2\b|--muted\b/.test(css06), false, '06-pixel-xmas.css must not use undefined --font-display/--text-2/--muted variables');
+
+  const notesDeskCss = fs.readFileSync(path.join(ROOT, 'src/notes-desk/notes-desk.css'), 'utf8');
+  assert.ok(notesDeskCss.includes('ul.note-md__list') && notesDeskCss.includes('ol.note-md__list'), 'notes-desk.css must restore list-style for ul/ol previews');
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

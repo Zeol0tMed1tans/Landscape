@@ -452,13 +452,13 @@ try {
   assert.ok(deskFont.body.includes('Atkinson Hyperlegible Next') && !deskFont.body.includes('Pixel'), `Official Note body must use clear note font: ${deskFont.body}`);
   await cdp.evalJs(`(() => {
     const body = document.querySelector('[data-testid="note-desk-body"]');
-    body.value = 'edited';
+    body.value = '**edited**\\n- bullet item';
     body.dispatchEvent(new Event('input', { bubbles: true }));
-    body.selectionStart = 0; body.selectionEnd = body.value.length;
-    document.querySelector('[data-testid="fmt-btn-bold"]')?.click();
   })()`);
   await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-preview]")?.hidden === false'));
+  const mdListStyle = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=note-desk-preview] ul.note-md__list")).listStyleType');
+  assert.equal(mdListStyle, 'disc', `Markdown preview ul must show disc bullets, got: ${mdListStyle}`);
   await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
   await cdp.evalJs('document.querySelector("[data-testid=note-desk-close]")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=note-guard-cancel]"))'));
@@ -516,9 +516,11 @@ try {
   })()`);
   assert.equal(privOrderOk, true, 'Settings Privacy Charter card must appear directly above About card');
 
-  // Switch language to ZH -> confirm Pixel ZH font loads and Privacy Charter updates to ZH -> switch back to EN
+  // Switch language to ZH -> confirm Pixel ZH font loads and Privacy Charter updates to ZH with 断开配对 -> switch back to EN
   await cdp.evalJs(`Array.from(document.querySelectorAll('.seg__btn')).find((b) => b.textContent.trim() === '中文')?.click()`);
   await waitFor(() => cdp.evalJs('document.documentElement.lang === "zh-CN" && document.body.textContent.includes("数据与隐私法案")'));
+  const privZhOk = await cdp.evalJs('(() => { const t = document.querySelector("[data-testid=settings-privacy-card]")?.textContent || ""; return t.includes("断开配对") && !t.includes("解除配对"); })()');
+  assert.equal(privZhOk, true, 'ZH Privacy Charter must display 断开配对 and not 解除配对');
   const zhFontOk = await cdp.evalJs(`(async () => {
     await document.fonts.ready;
     return {
@@ -563,6 +565,18 @@ try {
     assert.equal(mob.tabVisible, true, `Mobile tabbar hidden on ${h}`);
     assert.ok(mob.tbH <= 76, `Mobile tabbar wrapped to multi-row (${mob.tbH}px) on ${h}`);
   }
+
+  // Verify Settings Reset wipes sp.v10.instant_notes.v1 cleanly
+  await cdp.evalJs('location.hash = "#settings"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".btn--danger"))'));
+  await cdp.evalJs(`(() => {
+    const btns = Array.from(document.querySelectorAll('.btn--danger'));
+    const resetBtn = btns.find((b) => /Reset/i.test(b.textContent || ''));
+    resetBtn?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".dlg__foot .btn--danger"))'));
+  await cdp.evalJs('document.querySelector(".dlg__foot .btn--danger")?.click()');
+  await waitFor(() => cdp.evalJs('localStorage.getItem("sp.v10.instant_notes.v1") === null'));
 
   assert.equal(pageErrors.length, 0, `Uncaught Chrome exceptions: ${pageErrors.join('; ')}`);
   assert.equal(consoleErrors.length, 0, `Chrome console errors: ${consoleErrors.join('; ')}`);

@@ -6,22 +6,51 @@ use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 struct DirtyWindows(Mutex<HashSet<String>>);
 
+fn fnv1a_32(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for &b in bytes {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
 fn sanitize_label(raw: &str) -> String {
+    let hash = fnv1a_32(raw.as_bytes());
     let cleaned: String = raw
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(32)
         .collect();
-    format!("note-{}", if cleaned.is_empty() { "untitled".to_string() } else { cleaned })
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        format!("note-{:08x}", hash)
+    } else {
+        format!("note-{}-{:08x}", trimmed, hash)
+    }
+}
+
+fn url_encode_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for &b in input.as_bytes() {
+        let is_unreserved = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+        if is_unreserved {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
 }
 
 #[tauri::command]
-fn open_note_window(app: tauri::AppHandle, note_id: String, title: String) -> Result<String, String> {
+async fn open_note_window(app: tauri::AppHandle, note_id: String, title: String) -> Result<String, String> {
     let label = sanitize_label(&note_id);
     if let Some(existing) = app.get_webview_window(&label) {
         existing.set_focus().map_err(|e| e.to_string())?;
         return Ok(label);
     }
-    let url = format!("index.html?window=note&noteId={}", note_id);
+    let url = format!("index.html?window=note&noteId={}", url_encode_component(&note_id));
     let win_title = if title.trim().is_empty() {
         "Landscape Note".to_string()
     } else {
@@ -65,19 +94,28 @@ fn main() {
             force_close_window
         ])
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<DirtyWindows>();
-                let is_dirty = state
-                    .0
-                    .lock()
-                    .map(|set| set.contains(window.label()))
-                    .unwrap_or(false);
-                if is_dirty {
-                    api.prevent_close();
-                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
-                        let _ = wv.eval("window.__onTauriCloseRequested && window.__onTauriCloseRequested()");
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let state = window.state::<DirtyWindows>();
+                    let is_dirty = state
+                        .0
+                        .lock()
+                        .map(|set| set.contains(window.label()))
+                        .unwrap_or(false);
+                    if is_dirty {
+                        api.prevent_close();
+                        if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                            let _ = wv.eval("window.__onTauriCloseRequested && window.__onTauriCloseRequested()");
+                        }
                     }
                 }
+                WindowEvent::Destroyed => {
+                    let state = window.state::<DirtyWindows>();
+                    if let Ok(mut set) = state.0.lock() {
+                        set.remove(window.label());
+                    }
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

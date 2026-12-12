@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.258-landscape';
-export const SW_VERSION = 'sp-v10110-xmas-20261212258';
+export const BUILD = '2026-12-12.259-landscape';
+export const SW_VERSION = 'sp-v10110-xmas-20261212259';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -70,7 +70,7 @@ function buildCss() {
   const parts = files.map((f) => {
     const raw = fs.readFileSync(path.join(styleDir, f), 'utf8');
     assert.equal(/!important\b/i.test(raw), false, `${f} must contain 0 !important declarations`);
-    return `/* ${f} */\n` + minifyCss(raw);
+    return minifyCss(raw);
   });
   const combined = parts.join('\n');
   const opens = (combined.match(/\{/g) || []).length;
@@ -133,109 +133,127 @@ export function stripAndTrackLines(src) {
     curLine = lineNum + 1;
   };
 
-  while (i < n) {
-    const c = cleanSrc[i];
-    const next = cleanSrc[i + 1];
-
-    if (c === '/' && next === '/') {
-      i += 2;
-      while (i < n && cleanSrc[i] !== '\n') i++;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      i += 2;
-      while (i < n && !(cleanSrc[i] === '*' && cleanSrc[i + 1] === '/')) {
-        if (cleanSrc[i] === '\n') { lineNum++; pushLine(); }
-        i++;
+  function scanTemplate() {
+    cur += cleanSrc[i++];
+    while (i < n) {
+      if (cleanSrc[i] === '\\' && i + 1 < n) {
+        cur += cleanSrc[i] + cleanSrc[i + 1];
+        i += 2;
+        continue;
       }
-      i += 2;
-      continue;
+      if (cleanSrc[i] === '$' && cleanSrc[i + 1] === '{') {
+        cur += '${';
+        i += 2;
+        prevNonSpace = '{';
+        prevIdent = '';
+        scanBlock(1);
+        continue;
+      }
+      if (cleanSrc[i] === '`') {
+        cur += cleanSrc[i++];
+        break;
+      }
+      if (cleanSrc[i] === '\n') { lineNum++; pushLine(); }
+      else cur += cleanSrc[i];
+      i++;
     }
-    if (c === '\'' || c === '"') {
-      const q = c;
-      cur += cleanSrc[i++];
-      while (i < n && cleanSrc[i] !== q) {
-        if (cleanSrc[i] === '\\' && i + 1 < n) {
-          cur += cleanSrc[i] + cleanSrc[i + 1];
-          i += 2;
-        } else {
+    prevNonSpace = '`';
+    prevIdent = '';
+  }
+
+  function scanBlock(braceDepth) {
+    while (i < n && braceDepth > 0) {
+      const c = cleanSrc[i];
+      const next = cleanSrc[i + 1];
+
+      if (c === '/' && next === '/') {
+        i += 2;
+        while (i < n && cleanSrc[i] !== '\n') i++;
+        continue;
+      }
+      if (c === '/' && next === '*') {
+        i += 2;
+        while (i < n && !(cleanSrc[i] === '*' && cleanSrc[i + 1] === '/')) {
           if (cleanSrc[i] === '\n') { lineNum++; pushLine(); }
-          else cur += cleanSrc[i];
           i++;
         }
+        i += 2;
+        continue;
       }
-      if (i < n) cur += cleanSrc[i++];
-      prevNonSpace = q;
-      continue;
-    }
-    if (c === '`') {
-      cur += cleanSrc[i++];
-      while (i < n) {
-        if (cleanSrc[i] === '\\' && i + 1 < n) {
-          cur += cleanSrc[i] + cleanSrc[i + 1];
-          i += 2;
-          continue;
-        }
-        if (cleanSrc[i] === '$' && cleanSrc[i + 1] === '{') {
-          cur += '${';
-          i += 2;
-          let depth = 1;
-          while (i < n && depth > 0) {
-            if (cleanSrc[i] === '{') depth++;
-            else if (cleanSrc[i] === '}') depth--;
+      if (c === '\'' || c === '"') {
+        const q = c;
+        cur += cleanSrc[i++];
+        while (i < n && cleanSrc[i] !== q) {
+          if (cleanSrc[i] === '\\' && i + 1 < n) {
+            cur += cleanSrc[i] + cleanSrc[i + 1];
+            i += 2;
+          } else {
             if (cleanSrc[i] === '\n') { lineNum++; pushLine(); }
             else cur += cleanSrc[i];
             i++;
           }
-          continue;
         }
-        if (cleanSrc[i] === '`') { cur += cleanSrc[i++]; break; }
-        if (cleanSrc[i] === '\n') { lineNum++; pushLine(); }
-        else cur += cleanSrc[i];
-        i++;
+        if (i < n) cur += cleanSrc[i++];
+        prevNonSpace = q;
+        continue;
       }
-      prevNonSpace = '`';
-      continue;
-    }
-    if (c === '/' && canStartRegex()) {
-      cur += cleanSrc[i++];
-      let inClass = false;
-      while (i < n) {
-        if (cleanSrc[i] === '\\' && i + 1 < n) {
-          cur += cleanSrc[i] + cleanSrc[i + 1];
-          i += 2;
-          continue;
-        }
-        if (cleanSrc[i] === '[') inClass = true;
-        else if (cleanSrc[i] === ']') inClass = false;
-        else if (cleanSrc[i] === '/' && !inClass) { cur += cleanSrc[i++]; break; }
-        if (cleanSrc[i] === '\n') break;
+      if (c === '`') {
+        scanTemplate();
+        continue;
+      }
+      if (c === '/' && canStartRegex()) {
         cur += cleanSrc[i++];
+        let inClass = false;
+        while (i < n) {
+          if (cleanSrc[i] === '\\' && i + 1 < n) {
+            cur += cleanSrc[i] + cleanSrc[i + 1];
+            i += 2;
+            continue;
+          }
+          if (cleanSrc[i] === '[') inClass = true;
+          else if (cleanSrc[i] === ']') inClass = false;
+          else if (cleanSrc[i] === '/' && !inClass) { cur += cleanSrc[i++]; break; }
+          if (cleanSrc[i] === '\n') break;
+          cur += cleanSrc[i++];
+        }
+        while (i < n && /[a-z]/i.test(cleanSrc[i])) cur += cleanSrc[i++];
+        prevNonSpace = '/';
+        continue;
       }
-      while (i < n && /[a-z]/i.test(cleanSrc[i])) cur += cleanSrc[i++];
-      prevNonSpace = '/';
-      continue;
-    }
-    if (c === '\n') {
-      lineNum++;
-      pushLine();
-      if (!/[.,([{]/.test(prevNonSpace)) {
+      if (c === '{') {
+        braceDepth++;
+      } else if (c === '}') {
+        braceDepth--;
+        if (braceDepth === 0) {
+          cur += cleanSrc[i++];
+          prevNonSpace = '}';
+          prevIdent = '';
+          return;
+        }
+      }
+      if (c === '\n') {
+        lineNum++;
+        pushLine();
+        if (!/[.,([{]/.test(prevNonSpace)) {
+          prevIdent = '';
+          prevNonSpace = '\n';
+        }
+        i++;
+        continue;
+      }
+      cur += c;
+      if (/[A-Za-z0-9_$]/.test(c)) {
+        prevIdent = prevNonSpace === 'W' ? prevIdent + c : c;
+        prevNonSpace = 'W';
+      } else if (!/\s/.test(c)) {
         prevIdent = '';
-        prevNonSpace = '\n';
+        prevNonSpace = c;
       }
       i++;
-      continue;
     }
-    cur += c;
-    if (/[A-Za-z0-9_$]/.test(c)) {
-      prevIdent = prevNonSpace === 'W' ? prevIdent + c : c;
-      prevNonSpace = 'W';
-    } else if (!/\s/.test(c)) {
-      prevIdent = '';
-      prevNonSpace = c;
-    }
-    i++;
   }
+
+  scanBlock(Number.POSITIVE_INFINITY);
   rawLines.push({ text: cur, origLine: curLine });
 
   const outLines = [];
@@ -519,6 +537,8 @@ function updateAppShell() {
   'fonts/silkscreen-400.woff2',
   'fonts/silkscreen-700.woff2',
   'fonts/pixel-zh.woff2',
+  'js/vendor/pdf.min.js',
+  'js/vendor/pdf.worker.js',
   'icons/icon.svg',
   'icons/favicon.svg',
   'icons/icon-192.png'
@@ -591,12 +611,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const { css, notesCss } = buildCss();
   const { coreBundle, studyBundle, nlpBundle, notesBundle } = buildBundles();
 
-  const cssGz = zlib.gzipSync(css).length;
-  const notesCssGz = zlib.gzipSync(notesCss).length;
-  const nlpGz = zlib.gzipSync(nlpBundle).length;
-  const notesJsGz = zlib.gzipSync(notesBundle).length;
-  const coreGz = zlib.gzipSync(coreBundle).length;
-  const studyGz = zlib.gzipSync(studyBundle).length;
+  const cssGz = zlib.gzipSync(css, { level: 9 }).length;
+  const notesCssGz = zlib.gzipSync(notesCss, { level: 9 }).length;
+  const nlpGz = zlib.gzipSync(nlpBundle, { level: 9 }).length;
+  const notesJsGz = zlib.gzipSync(notesBundle, { level: 9 }).length;
+  const coreGz = zlib.gzipSync(coreBundle, { level: 9 }).length;
+  const studyGz = zlib.gzipSync(studyBundle, { level: 9 }).length;
 
   console.log(`Built ${VERSION} (${BUILD}):`);
   console.log(`  app/dist/v10.css:        ${css.length} bytes (${cssGz} bytes gz), 0 !important`);

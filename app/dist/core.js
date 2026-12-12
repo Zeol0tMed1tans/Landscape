@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.258-landscape';
+const APP_BUILD = '2026-12-12.259-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -569,6 +569,7 @@ const global = globalThis;
 var LS_KEY = 'samsplanner.data.v1';
 var LS_META = 'samsplanner.meta.v1';
 var LS_SNAP = 'samsplanner.snapshots.v1';
+var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 var LS_RESCUE = 'samsplanner.rescue.v1';
 var LS_SAFE_A = 'samsplanner.safety.a.v1';
 var LS_SAFE_B = 'samsplanner.safety.b.v1';
@@ -588,6 +589,51 @@ var saveTimer = null;
 var meta = { deviceId: '', deviceName: '', rev: 0, cursor: 0, lastBackup: '', lastSync: 0, email: '', syncEnabled: false, syncCode: '', rotationRecoveryV1: false };
 var data = null;
 var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '' };
+function schoolYearFallback() {
+var k = global.U && global.U.today ? String(global.U.today()) : '';
+var d = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) : new Date();
+if (isNaN(d.getTime())) d = new Date();
+return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
+}
+function defaultCutoffDate() {
+if (global.CALC && global.CALC.CUTOFF_DEFAULT) return global.CALC.CUTOFF_DEFAULT;
+var y = schoolYearFallback();
+return y <= 2026 ? '2026-10-08' : y + '-09-01';
+}
+function defaultRotationBaseDate() {
+if (global.CALC && global.CALC.rotationBaseDefault) return global.CALC.rotationBaseDefault();
+var y = schoolYearFallback();
+var d = new Date(y, 8, 1);
+d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+var m = d.getMonth() + 1;
+var day = d.getDate();
+return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+}
+function readInstantNotes() {
+try {
+var raw = global.localStorage ? global.localStorage.getItem(LS_INSTANT_NOTES) : '';
+if (!raw) return [];
+var parsed = JSON.parse(raw);
+return Array.isArray(parsed)
+? parsed.filter(function (item) { return item && typeof item === 'object' && typeof item.id === 'string'; })
+: [];
+} catch (_) {
+return [];
+}
+}
+function writeInstantNotes(list) {
+try {
+if (!global.localStorage) return;
+if (Array.isArray(list) && list.length) {
+global.localStorage.setItem(LS_INSTANT_NOTES, JSON.stringify(list));
+} else {
+global.localStorage.removeItem(LS_INSTANT_NOTES);
+}
+var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
+var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
+if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+} catch (_) {}
+}
 function defaultSettings() {
 return {
 id: 'global',
@@ -601,14 +647,14 @@ greetingPhrases: [],
 theme: 'dark',
 uiMode: 'auto',
 weekStartMonday: true,
-cutoff: global.CALC ? global.CALC.CUTOFF_DEFAULT : '2026-10-08',
+cutoff: defaultCutoffDate(),
 method: 'mean',
 examMethod: 'points',
 showWeighted: true,
 reminders: true,
 leadDays: 1,
 rotation: false,
-rotationBase: global.CALC && global.CALC.rotationBaseDefault ? global.CALC.rotationBaseDefault() : '2026-08-31',
+rotationBase: defaultRotationBaseDate(),
 showWeekends: true,
 defaultEstimate: 30,
 pomodoroFocus: 25,
@@ -1875,13 +1921,15 @@ exportedAt: new Date().toISOString(),
 device: meta.deviceName,
 deviceId: meta.deviceId,
 counts: countRecords(),
-data: global.U.deepClone(data)
+data: global.U.deepClone(data),
+instantNotes: readInstantNotes()
 };
 };
 function countRecords() {
 var n = 0;
 eachRecord(function () { n++; });
 n += (Array.isArray(data._tombstones) ? data._tombstones.length : 0);
+n += readInstantNotes().length;
 return n;
 }
 Store.countRecords = countRecords;
@@ -1937,6 +1985,7 @@ recordTombstone(o.c, o.id, nextRev());
 });
 markReplaced();
 saveNow();
+if (Array.isArray(env.instantNotes)) writeInstantNotes(env.instantNotes);
 emit({ type: 'reload', reason: 'import' });
 return { ok: true, mode: mode, count: countRecords() };
 }
@@ -1995,6 +2044,16 @@ if (nt) { nt._upd = t._upd || nt._upd; }
 updated++;
 }
 });
+if (Array.isArray(env.instantNotes) && env.instantNotes.length) {
+var curInst = readInstantNotes();
+var instMap = {};
+curInst.forEach(function (r) { if (r && r.id) instMap[r.id] = r; });
+env.instantNotes.forEach(function (r) {
+if (!r || typeof r !== 'object' || typeof r.id !== 'string') return;
+if (!instMap[r.id] || (r.updated || 0) > (instMap[r.id].updated || 0)) instMap[r.id] = r;
+});
+writeInstantNotes(Object.keys(instMap).map(function (k) { return instMap[k]; }));
+}
 saveNow();
 emit({ type: 'reload', reason: 'merge' });
 return { ok: true, mode: mode, added: added, updated: updated, count: countRecords() };
@@ -2003,6 +2062,9 @@ Store.wipe = function () {
 data = emptyData();
 markReplaced();
 stamp(data.settings);
+try { if (global.localStorage) global.localStorage.removeItem(LS_INSTANT_NOTES); } catch (_) {}
+var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
+if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
 saveNow();
 emit({ type: 'reload', reason: 'wipe' });
 };
@@ -6083,6 +6145,13 @@ else if (kind === 'holly') node = study.createPixelHolly?.();
 else if (kind === 'santa') node = study.createPixelSantaWidget?.();
 if (!node) return;
 node.setAttribute?.('data-seasonal-mounted', kind);
+if (kind === 'holly') {
+const sub = hostEl.querySelector?.('#topbar-sub');
+if (sub) {
+hostEl.insertBefore(node, sub);
+return;
+}
+}
 hostEl.appendChild(node);
 }
 function mountSeasonalSlot(hostEl, kind) {
@@ -8697,7 +8766,7 @@ step2Open = false;
 step2Panel.hidden = true;
 syncBar();
 const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
-const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-topbar-btn') : null;
+const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') : null;
 const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
 .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
 const destEl = alarmBtn || navMatch || null;
@@ -8992,7 +9061,7 @@ const move = (targetDay) => {
 const res = rescheduleOverdue(targetDay, { store, u });
 onRefresh();
 if (res.count > 0) {
-notifyStudyValleyEvent('forgiven');
+globalThis.__notifyStudyValley?.('forgiven');
 showToast(t('forgive_moved', { n: res.count }), 'ok', {
 label: t('undo'),
 onClick: () => {
@@ -10266,6 +10335,8 @@ kind: 'danger'
 if (!ok) return;
 store.snapshot?.('pre-reset');
 store.wipe();
+try { globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1'); } catch (_) {}
+getChunk('notes')?.resetInstantNotes?.();
 showToast(t('toast_deleted'), 'ok');
 onGlobalRefresh?.();
 }
@@ -10326,7 +10397,7 @@ const { renderTimetableView } = __req("features/timetable/timetable-view.js");
 const { activateGalaxyStage, getNotesModePref, renderFastNotesList, resetNotesFilterState, setNotesModePref } = __req("features/notes/notes-view.js");
 const { renderValleyShellView } = __req("features/valley/valley-shell.js");
 const { renderStudyShellView } = __req("features/study/study-view.js");
-const { renderSettingsView } = __req("features/settings/settings-view.js");
+const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
 const NAV_TABS = [
 ['home', 'home', 'nav_home'],
 ['today', 'today', 'nav_today'],
@@ -10379,10 +10450,35 @@ const scrim = document.getElementById('sidebar-scrim');
 sb?.classList.toggle('is-open', drawerOpen);
 scrim?.classList.toggle('is-open', drawerOpen);
 }
-function navigate(view, sub = '', historyMode = 'push') {
+function hasAnyDirtyNote() {
+return Boolean(getChunk('notes')?.hasDirtyOfficialNote?.() || globalThis.__V10_VILLAGE_NOTE_DIRTY__);
+}
+function guardDirtyNote(onProceed) {
 const desk = getChunk('notes');
 if (desk?.hasDirtyOfficialNote?.()) {
-desk.requestCloseDirtyGuard(() => navigate(view, sub, historyMode));
+desk.requestCloseDirtyGuard(onProceed);
+return;
+}
+if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
+confirmDialog({
+title: isZh() ? '放弃未保存的笔记修改？' : 'Discard unsaved note changes?',
+message: isZh() ? '你在小镇笔记编辑器中有未保存的内容。离开将丢失这些修改。' : 'You have unsaved edits in the Village note editor. Leaving will discard them.',
+confirmLabel: isZh() ? '放弃修改' : 'Discard',
+kind: 'danger'
+}).then((ok) => {
+if (!ok) return;
+globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
+try { globalThis.__TAURI_INTERNALS__?.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, '*'); } catch (_) {}
+onProceed?.();
+});
+return;
+}
+onProceed?.();
+}
+function navigate(view, sub = '', historyMode = 'push') {
+if (hasAnyDirtyNote()) {
+guardDirtyNote(() => navigate(view, sub, historyMode));
 return;
 }
 const normalized = parseHash(formatHash(view, sub));
@@ -10499,8 +10595,10 @@ type: 'button',
 id: 'notes-mode-btn',
 className: 'btn btn--xs btn--soft',
 onClick: () => {
+guardDirtyNote(() => {
 setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
 renderShell();
+});
 }
 }, notesMode === 'list' ? createPixelIcon('village', 12) : null, el('span', {
 text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
@@ -10543,6 +10641,7 @@ title: snowOn ? t('snow_hide') : t('snow_show'),
 className: `iconbtn iconbtn--bordered${snowOn ? ' is-snow-on' : ''}`,
 onClick: () => {
 setSnow(!getSnowPref());
+syncSnowLazy();
 renderTopbar();
 if (route.view === 'settings') renderCurrentView();
 }
@@ -10559,12 +10658,7 @@ el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.
 el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
 );
 if (getSeasonalPref()) {
-const study = getChunk('study');
-if (study?.createPixelHolly) {
-const holly = study.createPixelHolly();
-holly.setAttribute('data-seasonal-mounted', 'holly');
-titlesEl.insertBefore(holly, titlesEl.lastChild);
-}
+mountSeasonalSlot(titlesEl, 'holly');
 }
 bar.appendChild(titlesEl);
 const alarmBtn = createTopbarAlarmButton();
@@ -10600,6 +10694,8 @@ folioStageEl.classList.add('folio-stage--hidden');
 folioStageEl.setAttribute('aria-hidden', 'true');
 folioStageEl.inert = true;
 }
+getChunk('notes')?.setOfficialEditorState?.(false, null);
+globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
 getFolioHost()?.pause?.();
 root.className = 'main';
 const inner = el('div', 'main__inner');
@@ -10671,6 +10767,7 @@ if (globalThis.__TAURI_INTERNALS__) {
 document.documentElement.setAttribute('data-tauri', '1');
 const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
 if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
+try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
 }
 store.init();
 initLang();
@@ -10694,6 +10791,7 @@ navigate: (v, sub) => navigate(v, sub),
 refresh: () => renderShell(),
 getFocusState,
 updateAlarmBadge,
+openSubjectsManager: () => openSubjectsManager(() => renderShell()),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
 const finishBoot = () => {
@@ -10703,7 +10801,7 @@ if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
 globalThis.addEventListener?.('beforeunload', (e) => {
 const desk = getChunk('notes');
 desk?.flushInstantNotes?.();
-if (desk?.hasDirtyOfficialNote?.()) {
+if (hasAnyDirtyNote()) {
 e.preventDefault();
 e.returnValue = '';
 }
@@ -10711,7 +10809,7 @@ e.returnValue = '';
 globalThis.__onTauriCloseRequested = () => {
 const desk = getChunk('notes');
 desk?.flushInstantNotes?.();
-desk?.requestCloseDirtyGuard?.(() => {
+guardDirtyNote(() => {
 try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
 });
 };
@@ -10720,6 +10818,7 @@ const winParams = new URLSearchParams(globalThis.location?.search || '');
 if (winParams.get('window') === 'note' && winParams.get('noteId')) {
 document.documentElement.setAttribute('data-window-mode', 'note');
 const noteId = winParams.get('noteId');
+sync.init();
 ensureNotesDeskLoaded().then(() => {
 getChunk('notes')?.openOfficialEditor?.({
 noteId,
@@ -10811,6 +10910,11 @@ initAudioUnlock();
 initAlarmEngine({ onRefresh: () => renderShell() });
 globalThis.addEventListener('hashchange', () => {
 const next = parseHash(globalThis.location.hash);
+if (hasAnyDirtyNote()) {
+try { globalThis.history.replaceState(null, '', formatHash(route.view, route.sub)); } catch (_) {}
+guardDirtyNote(() => navigate(next.view, next.sub, 'push'));
+return;
+}
 route.view = next.view;
 route.sub = next.sub;
 renderShell();

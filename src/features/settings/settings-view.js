@@ -391,6 +391,8 @@ export function renderSettingsView(onGlobalRefresh) {
               if (!ok) return;
               store.snapshot?.('pre-reset');
               store.wipe();
+              try { globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1'); } catch (_) {}
+              getChunk('notes')?.resetInstantNotes?.();
               showToast(t('toast_deleted'), 'ok');
               onGlobalRefresh?.();
             }

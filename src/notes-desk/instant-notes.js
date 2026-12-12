@@ -41,10 +41,21 @@ export function createInstantNotesManager(runtime = {}) {
   let officialOpen = false;
   let activeOfficialNoteId = null;
   let saveTimer = null;
+  let needsFlush = false;
   let layerEl = null;
   let parkedPillEl = null;
   const padEls = new Map();
+  const dirtyIds = new Set();
+  const deletedIds = new Set();
   const ac = new AbortController();
+
+  function markDirty(recId) {
+    needsFlush = true;
+    if (recId) {
+      dirtyIds.add(recId);
+      deletedIds.delete(recId);
+    }
+  }
 
   function loadStorageSafe() {
     try {
@@ -64,9 +75,13 @@ export function createInstantNotesManager(runtime = {}) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    if (!needsFlush) return true;
     const payload = JSON.stringify(records);
     try {
       globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, payload);
+      needsFlush = false;
+      dirtyIds.clear();
+      deletedIds.clear();
       return true;
     } catch (_) {
       // QuotaExceededError recovery: prune oldest closed records (and empty closed ones first)
@@ -79,6 +94,9 @@ export function createInstantNotesManager(runtime = {}) {
         records = records.filter((r) => r.id !== dropId);
         try {
           globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, JSON.stringify(records));
+          needsFlush = false;
+          dirtyIds.clear();
+          deletedIds.clear();
           showToast?.(nt('instant_storage_warn', isZh?.()), 'warn');
           return true;
         } catch (__) {}
@@ -163,6 +181,7 @@ export function createInstantNotesManager(runtime = {}) {
     rec.linkedNoteId = noteId;
     rec.title = title;
     rec.updated = now;
+    markDirty(rec.id);
     flushAll();
     storeRef.flush?.();
     syncRef?.now?.();
@@ -180,12 +199,16 @@ export function createInstantNotesManager(runtime = {}) {
     if (!rec) return;
     rec.open = false;
     rec.updated = Date.now();
+    markDirty(rec.id);
     flushAll();
     renderAll();
   }
 
   function deleteFromHistory(recId) {
     records = records.filter((r) => r.id !== recId);
+    dirtyIds.delete(recId);
+    deletedIds.add(recId);
+    needsFlush = true;
     flushAll();
     renderAll();
   }
@@ -235,10 +258,14 @@ export function createInstantNotesManager(runtime = {}) {
                   if (openList().length >= MAX_INSTANT_NOTES && rec) {
                     // Swap current pad cleanly when already at 5
                     rec.open = false;
+                    rec.updated = Date.now();
+                    markDirty(rec.id);
                   }
                   item.open = true;
+                  item.updated = Date.now();
                   clampPadRect(item);
                   bringToFront(item);
+                  markDirty(item.id);
                   flushAll();
                 } else {
                   bringToFront(item);
@@ -297,6 +324,7 @@ export function createInstantNotesManager(runtime = {}) {
     titleInp.addEventListener('input', () => {
       rec.title = titleInp.value;
       rec.updated = Date.now();
+      markDirty(rec.id);
       scheduleFlush();
     });
     titleInp.addEventListener('blur', () => flushAll());
@@ -364,6 +392,8 @@ export function createInstantNotesManager(runtime = {}) {
         globalThis.document?.removeEventListener('pointermove', onMove);
         globalThis.document?.removeEventListener('pointerup', stopDrag);
         globalThis.document?.removeEventListener('pointercancel', stopDrag);
+        rec.updated = Date.now();
+        markDirty(rec.id);
         flushAll();
       };
       globalThis.document?.addEventListener('pointermove', onMove);
@@ -380,6 +410,7 @@ export function createInstantNotesManager(runtime = {}) {
     textarea.addEventListener('input', () => {
       rec.body = textarea.value;
       rec.updated = Date.now();
+      markDirty(rec.id);
       scheduleFlush();
     });
     textarea.addEventListener('blur', () => flushAll());
@@ -423,6 +454,8 @@ export function createInstantNotesManager(runtime = {}) {
         globalThis.document?.removeEventListener('pointermove', onMove);
         globalThis.document?.removeEventListener('pointerup', stopResize);
         globalThis.document?.removeEventListener('pointercancel', stopResize);
+        rec.updated = Date.now();
+        markDirty(rec.id);
         flushAll();
       };
       globalThis.document?.addEventListener('pointermove', onMove);
@@ -483,7 +516,10 @@ export function createInstantNotesManager(runtime = {}) {
   }
 
   function openNew() {
-    if (parked && !officialOpen) parked = false;
+    if (parked) {
+      parked = false;
+      renderAll();
+    }
     const active = openList();
     if (active.length >= MAX_INSTANT_NOTES) {
       const highest = active.slice().sort((a, b) => (b.z || 0) - (a.z || 0))[0];
@@ -517,11 +553,8 @@ export function createInstantNotesManager(runtime = {}) {
     };
     clampPadRect(rec);
     records.push(rec);
+    markDirty(rec.id);
     flushAll();
-    if (parked) {
-      // User explicitly clicked Instant Note while official editor is open -> restore pads cleanly
-      parked = false;
-    }
     renderAll();
     const createdPad = padEls.get(rec.id);
     createdPad?.querySelector?.('textarea')?.focus?.();
@@ -537,6 +570,8 @@ export function createInstantNotesManager(runtime = {}) {
         return false;
       }
       rec.open = true;
+      rec.updated = Date.now();
+      markDirty(rec.id);
     }
     parked = false;
     bringToFront(rec);
@@ -594,10 +629,57 @@ export function createInstantNotesManager(runtime = {}) {
     globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
     flushAll();
   };
+  const onStorage = (e) => {
+    if (!e || e.key !== LS_INSTANT_NOTES) return;
+    let incoming = [];
+    try {
+      if (e.newValue) {
+        const parsed = JSON.parse(e.newValue);
+        if (Array.isArray(parsed)) {
+          incoming = parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    const mergedMap = new Map();
+    for (const item of incoming) {
+      if (!deletedIds.has(item.id)) mergedMap.set(item.id, item);
+    }
+    if (needsFlush) {
+      for (const localRec of records) {
+        if (!dirtyIds.has(localRec.id)) continue;
+        const ext = mergedMap.get(localRec.id);
+        if (!ext || (localRec.updated || 0) >= (ext.updated || 0)) {
+          mergedMap.set(localRec.id, localRec);
+        }
+      }
+    }
+    records = Array.from(mergedMap.values());
+    for (const r of records) {
+      if (r.z && r.z > topZ) topZ = r.z;
+    }
+    renderAll();
+  };
+  globalThis.addEventListener?.('storage', onStorage, { signal: ac.signal });
   globalThis.addEventListener?.('pagehide', safeFlushHandler, { signal: ac.signal });
   globalThis.document?.addEventListener?.('visibilitychange', () => {
     if (globalThis.document?.visibilityState === 'hidden') flushAll();
   }, { signal: ac.signal });
+
+  function resetAll() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    records = [];
+    parked = false;
+    needsFlush = false;
+    dirtyIds.clear();
+    deletedIds.clear();
+    try { globalThis.localStorage?.removeItem?.(LS_INSTANT_NOTES); } catch (_) {}
+    renderAll();
+  }
 
   function destroy() {
     flushAll();
@@ -611,6 +693,7 @@ export function createInstantNotesManager(runtime = {}) {
     openNew,
     openById,
     flushAll,
+    resetAll,
     promoteToOfficial,
     closePad,
     deleteFromHistory,

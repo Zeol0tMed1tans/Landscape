@@ -20,7 +20,7 @@ function setTauriWindowDirty(dirty) {
   try {
     const inv = globalThis.__TAURI_INTERNALS__?.invoke;
     if (typeof inv === 'function') {
-      inv('set_window_dirty', { dirty: Boolean(dirty) }).catch(() => {});
+      inv('set_window_dirty', { dirty: Boolean(dirty || globalThis.__V10_VILLAGE_NOTE_DIRTY__) }).catch(() => {});
     }
   } catch (_) {}
 }
@@ -34,6 +34,13 @@ function forceCloseTauriWindow() {
     }
   } catch (_) {}
   try { globalThis.close?.(); } catch (_) {}
+  setTimeout(() => {
+    try {
+      if (!globalThis.closed && globalThis.location) {
+        globalThis.location.replace(`${globalThis.location.pathname}#notes`);
+      }
+    } catch (_) {}
+  }, 80);
 }
 
 function resolveSubjectMetaSafe(storeRef, sid) {
@@ -57,17 +64,21 @@ function resolveSubjectMetaSafe(storeRef, sid) {
 export function createOfficialNoteController(runtime = {}, instantMgr = null) {
   const { el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, storeRef, syncRef, refresh } = runtime;
   let activeSession = null;
+  let bus = null;
 
   // Listen to sibling windows saving notes
   try {
     if (typeof globalThis.BroadcastChannel === 'function') {
-      const bus = new globalThis.BroadcastChannel('landscape_notes_bus');
+      bus = new globalThis.BroadcastChannel('landscape_notes_bus');
       bus.addEventListener('message', (ev) => {
         if (ev?.data?.type === 'note-updated' && storeRef?._mergeOtherTab) {
           try {
             const raw = globalThis.localStorage?.getItem?.('samsplanner.data.v1');
             if (raw) {
               storeRef._mergeOtherTab(raw);
+              if (globalThis.document?.documentElement?.getAttribute?.('data-window-mode') !== 'note') {
+                syncRef?.now?.();
+              }
               refresh?.();
             }
           } catch (_) {}
@@ -148,7 +159,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     }
     closeGuardModal(
       () => {
-        if (!activeSession?.save()) return false;
+        if (!activeSession?.save()) return true;
         activeSession?.destroy(true);
         onProceed?.();
         return true;
@@ -171,6 +182,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
 
     const existing = opts.existing || (opts.noteId ? storeRef?.get?.('folio_note', opts.noteId) : null);
     if (opts.noteId && (!existing || existing._del) && !opts.allowEmpty) {
+      instantMgr?.setOfficialEditorState?.(false, null);
       return null;
     }
     const isNew = !existing;
@@ -361,6 +373,9 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       storeRef?.flush?.();
       syncRef?.now?.();
       broadcastNotesEvent({ type: 'note-updated', noteId: savedId });
+      titleInp.value = resolvedTitle;
+      if (popoutBtn) popoutBtn.hidden = false;
+      if (delBtn) delBtn.hidden = false;
       cleanSnap = takeSnapshot();
       updateStatus();
       showToast?.(t?.('toast_saved') || 'Saved', 'ok');
@@ -385,7 +400,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       }
       closeGuardModal(
         () => {
-          if (!doSave()) return false;
+          if (!doSave()) return true;
           destroySession(true);
           return true;
         },
@@ -403,23 +418,28 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       onClick: requestClose
     });
 
-    const popoutBtn = (!standalone && !isNew) ? el('button', {
+    const popoutBtn = !standalone ? el('button', {
       type: 'button',
       className: 'btn btn--xs btn--soft',
       'data-testid': 'note-desk-popout',
+      hidden: !currentExisting,
       onClick: () => {
         if (isDirty() && !doSave()) return;
         const nid = currentExisting?.id || activeNoteId;
-        if (nid) openNoteWindow(nid, titleInp.value.trim() || note.title);
+        if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) {
+          destroySession(true);
+        }
       }
     }, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: t?.('note_popout') || 'Pop Out' })) : null;
 
-    const delBtn = (!isNew && currentExisting) ? el('button', {
+    const delBtn = el('button', {
       type: 'button',
       className: 'btn btn--xs btn--danger',
       'data-testid': 'note-desk-delete',
+      hidden: !currentExisting,
       text: t?.('delete') || 'Delete',
       onClick: () => {
+        if (!currentExisting) return;
         storeRef?.remove?.('folio_note', currentExisting.id);
         storeRef?.flush?.();
         syncRef?.now?.();
@@ -428,7 +448,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
         opts.onSaved?.(null);
         destroySession(true);
       }
-    }) : null;
+    });
 
     const saveBtn = el('button', {
       type: 'button',
@@ -465,6 +485,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     updateStatus();
 
     globalThis.addEventListener?.('keydown', (e) => {
+      if (e.target?.closest?.('.instant-pad')) return;
       if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
         e.preventDefault();
         doSave();
@@ -514,11 +535,19 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     return false;
   }
 
+  function destroy() {
+    try { activeSession?.destroy?.(false); } catch (_) {}
+    activeSession = null;
+    try { bus?.close?.(); } catch (_) {}
+    bus = null;
+  }
+
   return {
     openOfficialEditor,
     openNoteWindow,
     hasDirtyOfficialNote,
     requestCloseDirtyGuard,
+    destroy,
     getActiveSession: () => activeSession
   };
 }
