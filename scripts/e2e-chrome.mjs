@@ -191,6 +191,7 @@ try {
     assert.equal(rootRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'Release server missing X-Frame-Options: SAMEORIGIN');
     assert.equal(rootRes.headers.get('referrer-policy'), 'no-referrer', 'Release server missing Referrer-Policy: no-referrer');
     assert.equal(rootRes.headers.get('cross-origin-opener-policy'), 'same-origin', 'Release server missing Cross-Origin-Opener-Policy: same-origin');
+    assert.equal(rootRes.headers.get('x-robots-tag'), 'noindex, nofollow, noai, noimageai', 'Release server missing X-Robots-Tag opt-out header');
     const sriCheck = await cdp.evalJs('({ css: document.querySelector("link[href*=\\"dist/v10.css\\"]")?.integrity || "", js: document.querySelector("script[src*=\\"dist/core.js\\"]")?.integrity || "" })');
     assert.ok(sriCheck.css.startsWith('sha384-') && sriCheck.js.startsWith('sha384-'), `Release index.html missing sha384 SRI: ${JSON.stringify(sriCheck)}`);
     const cloakedCheck = await cdp.evalJs('({ chunks: window.__NOEMA_CHUNKS__ === undefined, mods: window.__V10_MODS === undefined, fac: window.__V10_FAC === undefined, frozen: Object.isFrozen(window.Store) && Object.isFrozen(window.SYNC) && Object.isFrozen(window.U) && Object.isFrozen(window.UI) && Object.isFrozen(window.App) })');

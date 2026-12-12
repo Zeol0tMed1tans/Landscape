@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.263-landscape';
-export const SW_VERSION = 'sp-v10110-xmas-20261212263';
+export const BUILD = '2026-12-12.264-landscape';
+export const SW_VERSION = 'sp-v10110-xmas-20261212264';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */

@@ -54,7 +54,7 @@ import {
 import {
   clearCrashSeals, formatDiagnosticSeal, getCrashSeals, recordCrashSeal, scrubMsg
 } from '../src/core/crash-seal.js';
-import { packageRelease } from './release-packager.mjs';
+import { packageRelease, RELEASE_HTML_BANNER, RELEASE_LEGAL_BANNER, RELEASE_LEGAL_TEXT } from './release-packager.mjs';
 import { loadSymbolTable, resolveMangledExport, symbolicateSeal } from './symbolicate-seal.mjs';
 import { renderMathLabStudio } from '../src/features/study/math-studio.js';
 import { SCICALC } from '../src/engines/scicalc.js';
@@ -739,7 +739,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.263-landscape';
+  const BUILD = '2026-12-12.264-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2479,13 +2479,15 @@ await asyncTest('Gate P: Crash Seal ring buffer + PII scrub, release-packager 0-
   assert.ok(fs.existsSync(path.join(ROOT, 'release-out/private-symbols/core.min.map')), 'Missing private core.min.map');
   assert.ok(fs.existsSync(path.join(ROOT, 'release-out/private-symbols/core.dev.map')), 'Missing private core.dev.map');
 
-  // 3) Two-Hop Offline Symbolicator resolves mangled line 1 coordinate in release core.js -> src/
+  // 3) Two-Hop Offline Symbolicator resolves mangled line 2 coordinate in release core.js -> src/
   const minCore = fs.readFileSync(path.join(ROOT, 'release-out/app/dist/core.js'), 'utf8');
-  const sampleCol = Math.min(4000, Math.floor(minCore.length / 2));
+  const codeLine = minCore.startsWith('/*!') ? 2 : 1;
+  const codeLineText = minCore.split('\n')[codeLine - 1] || minCore;
+  const sampleCol = Math.min(4000, Math.floor(codeLineText.length / 2));
   const symRes = symbolicateSeal({
     app: 'Landscape',
     build: relReport.build,
-    entries: [{ file: 'core.js', line: 1, col: sampleCol }]
+    entries: [{ file: 'core.js', line: codeLine, col: sampleCol }]
   }, path.join(ROOT, 'release-out/private-symbols'));
   assert.equal(symRes.resolved[0].resolved.ok, true, `Symbolicator failed: ${JSON.stringify(symRes)}`);
   assert.ok(symRes.resolved[0].resolved.source.startsWith('src/'), `Expected resolved src/ file, got ${symRes.resolved[0].resolved.source}`);
@@ -2548,7 +2550,8 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
     }
   }
   const relCss = fs.readFileSync(path.join(ROOT, 'release-out/app/dist/v10.css'), 'utf8');
-  assert.equal(relCss.includes('/*'), false, 'Release dist/v10.css must contain zero CSS block comments');
+  assert.ok(relCss.startsWith(`${RELEASE_LEGAL_BANNER}\n`), 'Release dist/v10.css missing Alleda legal header');
+  assert.equal(relCss.slice(RELEASE_LEGAL_BANNER.length + 1).includes('/*'), false, 'Release dist/v10.css must contain zero CSS block comments after legal banner');
 
   const tauriCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'release-out/tauri-release.config.json'), 'utf8'));
   const relCsp = tauriCfg?.app?.security?.csp || '';
@@ -2637,6 +2640,80 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
   assert.equal(afterLegitTask.integrityReverted, false, 'Genuine task completion must not trigger integrityReverted');
   assert.equal(afterLegitTask.lushTrees, true);
   assert.ok(afterLegitTask.prosperityTier >= 1);
+});
+
+// 28. Gate R: Alleda IP Notice, Machine-Readable AI Opt-Outs, Dense Base-54 Keys & Bounded Tail Decoy Chaff
+await asyncTest('Gate R: Alleda IP banners, NOTICE/robots/tdmrep opt-outs, X-Robots-Tag, dense _b key & bounded chaff <90KB', async () => {
+  const relApp = path.join(ROOT, 'release-out/app');
+  const symsDir = path.join(ROOT, 'release-out/private-symbols');
+
+  for (const rel of ['dist/core.js', 'dist/study.js', 'dist/nlp.js', 'dist/notes-desk.js', 'folio/folio-bundle.js', 'sw.js', 'js/build.js', 'dist/v10.css', 'dist/notes-desk.css']) {
+    const txt = fs.readFileSync(path.join(relApp, rel), 'utf8');
+    assert.ok(txt.startsWith(`${RELEASE_LEGAL_BANNER}\n`), `Release ${rel} must start with Alleda legal header`);
+    if (rel.endsWith('.css')) {
+      assert.equal(txt.slice(RELEASE_LEGAL_BANNER.length + 1).includes('/*'), false, `Release ${rel} has comments after banner`);
+    }
+  }
+
+  for (const htmlRel of ['index.html', 'folio/galaxy.html']) {
+    const h = fs.readFileSync(path.join(relApp, htmlRel), 'utf8');
+    assert.match(h, /^<!doctype\s+html>\r?\n<!--! This work is the intellectual property of Alleda Educational Program\./i, `${htmlRel} missing HTML Alleda legal comment right after <!doctype html>`);
+    assert.ok(h.includes('<meta name="robots" content="noindex, nofollow, noai, noimageai">'), `${htmlRel} missing noai robots meta`);
+  }
+
+  assert.equal(fs.readFileSync(path.join(relApp, 'NOTICE.txt'), 'utf8').trim(), RELEASE_LEGAL_TEXT);
+  const robotsTxt = fs.readFileSync(path.join(relApp, 'robots.txt'), 'utf8');
+  for (const bot of ['User-agent: *', 'GPTBot', 'ClaudeBot', 'Google-Extended', 'Disallow: /']) {
+    assert.ok(robotsTxt.includes(bot), `release-out/app/robots.txt missing ${bot}`);
+  }
+  const tdm = JSON.parse(fs.readFileSync(path.join(relApp, '.well-known/tdmrep.json'), 'utf8'));
+  assert.equal(tdm?.[0]?.['tdm-reservation'], 1);
+
+  const swShellTxt = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
+  for (const excluded of ['robots.txt', 'tdmrep.json', 'NOTICE.txt']) {
+    assert.equal(swShellTxt.includes(excluded), false, `sw.js SHELL must NOT precache ${excluded}`);
+  }
+
+  // Dense toBase54 allocation (`_a` and `_b` both present in chunkSlots) & bounded core.js < 90KB gz
+  const tbl = loadSymbolTable(symsDir);
+  assert.ok(tbl.chunkSlots._a && tbl.chunkSlots._b, `Expected dense chunkSlots _a & _b, got keys: ${Object.keys(tbl.chunkSlots).slice(0, 6).join(',')}`);
+  const relCoreBuf = fs.readFileSync(path.join(relApp, 'dist/core.js'));
+  const relCoreTxt = relCoreBuf.toString('utf8');
+  const relCoreGz = zlib.gzipSync(relCoreBuf, { level: 9 }).length;
+  assert.ok(relCoreGz < 90 * 1024, `Release core.js gz exceeds 90KB ceiling: ${relCoreGz}`);
+  assert.ok(relCoreTxt.includes('typeof Symbol.for!=="function"') && relCoreTxt.includes('@subsystem '), 'Tail decoy chaff guard missing from release core.js');
+
+  // Dev build & repo server.js must remain untouched by release banners or chaff
+  assert.equal(fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8').includes('Alleda Educational Program'), false);
+  assert.equal(fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').includes('@subsystem'), false);
+
+  // Verify server.js RELEASE_MODE serves X-Robots-Tag, 200 on opt-outs, and 404 on missing .txt
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-rel-r-'));
+  const rSrv = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData, LANDSCAPE_APP_DIR: 'release-out/app', LANDSCAPE_RELEASE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const url = await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('gate R server timeout')), 5000);
+      let out = '';
+      rSrv.stdout.on('data', (c) => {
+        out += c.toString();
+        const m = out.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+        if (m) { clearTimeout(to); resolve(m[1]); }
+      });
+    });
+    const rootR = await fetch(`${url}/`);
+    assert.equal(rootR.headers.get('x-robots-tag'), 'noindex, nofollow, noai, noimageai');
+    assert.equal((await fetch(`${url}/robots.txt`)).status, 200);
+    assert.equal((await fetch(`${url}/NOTICE.txt`)).status, 200);
+    assert.equal((await fetch(`${url}/.well-known/tdmrep.json`)).status, 200);
+    assert.equal((await fetch(`${url}/missing-nonexistent.txt`)).status, 404);
+  } finally {
+    rSrv.kill('SIGTERM');
+    await new Promise((r) => rSrv.once('exit', r));
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

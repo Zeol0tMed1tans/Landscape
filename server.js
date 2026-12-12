@@ -741,6 +741,7 @@ function send(res, status, body, headers) {
   if (RELEASE_MODE) {
     h['X-Frame-Options'] = 'SAMEORIGIN';
     h['Cross-Origin-Opener-Policy'] = 'same-origin';
+    h['X-Robots-Tag'] = 'noindex, nofollow, noai, noimageai';
   }
   res.writeHead(status, h);
   if (body === null || body === undefined) res.end();
@@ -823,7 +824,7 @@ function serveStatic(req, res, pathname) {
   fs.stat(target, function (err, st) {
     if (err || !st.isFile()) {
       /* Unknown path: fall back to the app shell so a deep link still works. */
-      if (/\.(js|css|map|png|svg|json|webmanifest|ico|woff2?|bin|wasm)$/i.test(rel)) {
+      if (/\.(js|css|map|txt|png|svg|json|webmanifest|ico|woff2?|bin|wasm)$/i.test(rel)) {
         return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
       }
       target = path.join(APP_DIR, 'index.html');
@@ -836,6 +837,7 @@ function serveStatic(req, res, pathname) {
           headers0['X-Frame-Options'] = 'SAMEORIGIN';
           headers0['Referrer-Policy'] = 'no-referrer';
           headers0['Cross-Origin-Opener-Policy'] = 'same-origin';
+          headers0['X-Robots-Tag'] = 'noindex, nofollow, noai, noimageai';
         }
         var body0 = buf;
         if (enc0 && buf.length > 1024) {
@@ -891,6 +893,7 @@ function serveStatic(req, res, pathname) {
         headers['X-Frame-Options'] = 'SAMEORIGIN';
         headers['Referrer-Policy'] = 'no-referrer';
         headers['Cross-Origin-Opener-Policy'] = 'same-origin';
+        headers['X-Robots-Tag'] = 'noindex, nofollow, noai, noimageai';
       }
       if (ext === '.html') {
         headers['Content-Security-Policy'] =
