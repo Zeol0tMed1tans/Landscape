@@ -2644,6 +2644,7 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
     assert.equal(forgedSettings.lushTrees, false);
     const valNoticeEl = renderValleyView({});
     assert.ok(valNoticeEl.querySelector('[data-testid="valley-integrity-notice"]'), '#valley must show academic integrity notice after revert');
+    destroyStudyValley();
     assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after settings tamper');
 
     // (c) Forged oversized + future studySessions rows contribute 0 and revert boost
@@ -2746,3 +2747,9 @@ await asyncTest('Gate R: Alleda IP banners, NOTICE/robots/tdmrep opt-outs, X-Rob
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);
+destroyStudyValley();
+destroyNpcPerches();
+destroySeasonalLoop();
+destroyPixelSnow();
+resetAlarmRuntime();
+process.exit(0);
