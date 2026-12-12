@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v10110-xmas-20261212256';
-var BUILD = '2026-12-12.256-landscape';
+var VERSION = 'sp-v10110-xmas-20261212258';
+var BUILD = '2026-12-12.258-landscape';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -150,12 +150,13 @@ var SHELL = [
   'index.html',
   'manifest.webmanifest',
   'dist/v10.css',
+  'dist/notes-desk.css',
   'dist/nlp.js',
+  'dist/notes-desk.js',
   'dist/core.js',
   'dist/study.js',
   'folio/folio-bundle.js',
   'folio/galaxy.html',
-  'folio/galaxy-engine.js',
   'folio/sprites/pip-walk.png',
   'folio/sprites/pip-portrait.png',
   'folio/sprites/milo-walk.png',
@@ -169,6 +170,7 @@ var SHELL = [
   'fonts/pixelify-sans.woff2',
   'fonts/silkscreen-400.woff2',
   'fonts/silkscreen-700.woff2',
+  'fonts/pixel-zh.woff2',
   'icons/icon.svg',
   'icons/favicon.svg',
   'icons/icon-192.png'
@@ -222,9 +224,11 @@ self.addEventListener('install', function (event) {
         refs.some(function (r) { stamp = buildOf(r); return !!stamp; });
         if (stamp) {
           refs.push('dist/study.js?v=' + encodeURIComponent(stamp));
+          refs.push('dist/nlp.js?v=' + encodeURIComponent(stamp));
+          refs.push('dist/notes-desk.js?v=' + encodeURIComponent(stamp));
+          refs.push('dist/notes-desk.css?v=' + encodeURIComponent(stamp));
           refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
           refs.push('folio/galaxy.html');
-          refs.push('folio/galaxy-engine.js');
         }
         var rest = SHELL.filter(function (rel) {
           return rel === 'manifest.webmanifest' || /^(?:icons|fonts)\//.test(rel);
@@ -419,36 +423,6 @@ self.addEventListener('fetch', function (event) {
                    makes the second load of the app effectively instant.
        unversioned network first, cache as the offline fallback. */
   if (url.origin === self.location.origin) {
-    if (/\/folio\/galaxy-engine\.js$/.test(url.pathname)) {
-      event.respondWith(
-        caches.open(SHELL_CACHE).then(function (cache) {
-          return cache.match('folio/galaxy-engine.js').then(function (hit) {
-            if (hit && validResponse(hit, 'js')) return hit;
-            return fetchDeduped('folio/galaxy-engine.js', req, 'js');
-          });
-        }).catch(function () {
-          return matchCurrent('folio/galaxy-engine.js').then(function (hit) {
-            return (hit && validResponse(hit, 'js')) ? hit : offlineAsset();
-          });
-        })
-      );
-      return;
-    }
-    if (/\/folio\/andromeda-m31\.bin$/.test(url.pathname)) {
-      event.respondWith(
-        caches.open(SHELL_CACHE).then(function (cache) {
-          return cache.match('folio/andromeda-m31.bin').then(function (hit) {
-            if (hit && validResponse(hit, 'bin')) return hit;
-            return fetchDeduped('folio/andromeda-m31.bin', req, 'bin');
-          });
-        }).catch(function () {
-          return matchCurrent('folio/andromeda-m31.bin').then(function (hit) {
-            return (hit && validResponse(hit, 'bin')) ? hit : offlineAsset();
-          });
-        })
-      );
-      return;
-    }
     if (/[?&]v=/.test(url.search)) {
       var assetKind = /\.js$/i.test(url.pathname) ? 'js' : (/\.css$/i.test(url.pathname) ? 'css' : 'any');
       event.respondWith(

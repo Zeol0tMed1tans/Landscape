@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.256-landscape';
+const APP_BUILD = '2026-12-12.258-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -563,515 +563,8 @@ return String(n) + ' ' + U.plural(n, one, other);
 global.U = U;
 Object.defineProperty(__exp, "U", { enumerable: true, get: () => U });
 });
-__def("engines/calc.js", function(__req, __exp) {
-const { U } = __req("engines/util.js");
-const global = globalThis;
-const CALC = {};
-function pad2(n) { return (n < 10 ? '0' : '') + n; }
-CALC.schoolYearOf = function (todayKey) {
-var k = String(todayKey || '');
-var d = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) : new Date();
-if (isNaN(d.getTime())) d = new Date();
-return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
-};
-CALC.cutoffDefault = function (todayKey) {
-var y = CALC.schoolYearOf(todayKey);
-return y <= 2026 ? '2026-10-08' : y + '-09-01';
-};
-CALC.rotationBaseDefault = function (todayKey) {
-var y = CALC.schoolYearOf(todayKey);
-var d = new Date(y, 8, 1);
-d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
-};
-CALC.CUTOFF_DEFAULT = CALC.cutoffDefault();
-CALC.BANDS = [
-{ letter: 'A+', lo: 95.5, hi: null, points: 4.3, mid: 97 },
-{ letter: 'A', lo: 92.5, hi: 95.5, points: 4.0, mid: 94 },
-{ letter: 'A-', lo: 87.5, hi: 92.5, points: 3.7, mid: 90 },
-{ letter: 'B+', lo: 82.5, hi: 87.5, points: 3.3, mid: 85 },
-{ letter: 'B', lo: 77.5, hi: 82.5, points: 3.0, mid: 80 },
-{ letter: 'B-', lo: 72.5, hi: 77.5, points: 2.7, mid: 75 },
-{ letter: 'C', lo: 67.5, hi: 72.5, points: 2.0, mid: 70 },
-{ letter: 'D', lo: 59.5, hi: 67.5, points: 1.0, mid: 63.5 },
-{ letter: 'F', lo: null, hi: 59.5, points: 0.0, mid: 50 }
-];
-CALC.LETTERS = CALC.BANDS.map(function (b) { return b.letter; });
-CALC.POINTS = {};
-CALC.MID = {};
-CALC.BANDS.forEach(function (b) { CALC.POINTS[b.letter] = b.points; CALC.MID[b.letter] = b.mid; });
-CALC.CATEGORIES = ['homework', 'test', 'project', 'exam'];
-CALC.categoryOf = function (item) {
-var c = String((item && item.category) || '').toLowerCase().trim();
-return CALC.CATEGORIES.indexOf(c) >= 0 ? c : 'homework';
-};
-CALC.examTermOf = function (item) {
-if (!item) return '';
-var t = String(item.term || '').toLowerCase();
-if (t === 'mid' || t === 'midterm') return 'mid';
-if (t === 'final') return 'final';
-var s = String(item.title || '').toLowerCase();
-if (/\bfinal\b|\u671f\u672b|\u5e74\u7ec8/.test(s)) return 'final';
-if (/\bmid\b|midterm|\u671f\u4e2d|\u6bb5\u8003/.test(s)) return 'mid';
-return '';
-};
-CALC.EXAM_TERMS = ['mid', 'final'];
-CALC.isLetter = function (v) {
-return typeof v === 'string' && Object.prototype.hasOwnProperty.call(CALC.POINTS, v);
-};
-CALC.letterOf = function (percent) {
-if (percent === null || percent === undefined || isNaN(percent)) return null;
-if (typeof percent === 'string' && percent.trim() === '') return null;
-var p = Math.round(Number(percent) * 1e10) / 1e10;
-for (var i = 0; i < CALC.BANDS.length; i++) {
-var b = CALC.BANDS[i];
-if (b.lo === null) return b.letter;
-if (p >= b.lo && (b.hi === null || p < b.hi)) return b.letter;
-}
-return 'F';
-};
-CALC.letterFromPoints = function (points) {
-if (points === null || points === undefined || isNaN(points)) return null;
-var best = CALC.BANDS[0];
-var bestD = Infinity;
-for (var i = 0; i < CALC.BANDS.length; i++) {
-var b = CALC.BANDS[i];
-var d = Math.abs(b.points - points);
-if (d < bestD - 1e-9) { bestD = d; best = b; }
-}
-return best.letter;
-};
-CALC.percentFromLetter = function (letter) {
-return CALC.MID[letter] === undefined ? null : CALC.MID[letter];
-};
-CALC.resolveLetterValue = function (opts) {
-var mode = opts;
-var custom = null;
-if (opts && typeof opts === 'object') {
-mode = opts.mode;
-custom = opts.custom;
-}
-if (mode === 'mid' || mode === undefined || mode === null || mode === 'ask' || mode === '') mode = 'mid';
-if (mode === 'lo' || mode === 'hi') return { mode: mode };
-var c = Number(custom);
-if (mode === 'custom' && !isNaN(c)) return { mode: 'custom', value: Math.max(0, Math.min(100, c)) };
-return { mode: 'mid' };
-};
-CALC.letterValue = function (letter, opts) {
-var r = CALC.resolveLetterValue(opts);
-var band = null;
-for (var i = 0; i < CALC.BANDS.length; i++) if (CALC.BANDS[i].letter === letter) { band = CALC.BANDS[i]; break; }
-if (!band) return null;
-if (r.mode === 'lo') return band.lo === null ? 0 : band.lo;
-if (r.mode === 'hi') return band.hi === null ? 100 : band.hi - 0.01;
-if (r.mode === 'custom') return r.value;
-return band.mid;
-};
-function isBlank(v) {
-return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
-}
-CALC.percentOf = function (score) {
-if (!score) return null;
-if (CALC.isLetter(score.letter)) return CALC.MID[score.letter];
-if (isBlank(score.value)) return null;
-var v = Number(score.value);
-var m = Number(score.max);
-if (isNaN(v) || isNaN(m) || m <= 0) return null;
-return (v / m) * 100;
-};
-CALC.itemPercent = function (item, letterPolicy) {
-if (!item || !item.score) return null;
-var sc = item.score;
-var vv = isBlank(sc.value) ? NaN : Number(sc.value), mm = Number(sc.max);
-if (!isNaN(vv) && !isNaN(mm) && mm > 0) return (vv / mm) * 100;
-var letter = CALC.letterOfScore(sc, CALC.categoryOf(item));
-if (!letter) return null;
-if (letterPolicy === undefined) letterPolicy = global.Store && global.Store.settings ? global.Store.settings().letterValue : 'mid';
-var v = CALC.letterValue(letter, letterPolicy);
-return v === undefined ? null : v;
-};
-CALC.letterOfScore = function (score, category) {
-if (!score) return null;
-if (CALC.isLetter(score.letter)) return score.letter;
-var p = CALC.percentOf(score);
-return p === null ? null : CALC.letterOf(p);
-};
-CALC.isScored = function (item) {
-if (!item || !item.score) return false;
-if (CALC.isLetter(item.score.letter)) return true;
-if (isBlank(item.score.value)) return false;
-var v = Number(item.score.value);
-var m = Number(item.score.max);
-return !isNaN(v) && !isNaN(m) && m > 0;
-};
-function emptyGroup(label) {
-return {
-label: label,
-count: 0,
-percents: [],
-points: [],
-letters: [],
-earned: 0,
-possible: 0,
-numberAverage: null,
-letterAverage: null,
-pointsAverage: null,
-gpa: null,
-letterOnly: 0
-};
-}
-function finalize(g, method) {
-if (!g.count) return g;
-if (g.percents.length) {
-var sum = 0;
-for (var i = 0; i < g.percents.length; i++) sum += g.percents[i];
-g.numberAverage = sum / g.percents.length;
-}
-if (method === 'weighted' && g.possible > 0) {
-g.weightedAverage = (g.earned / g.possible) * 100;
-}
-var basis = g.numberAverage;
-if (basis !== null) g.letterAverage = CALC.letterOf(basis);
-if (g.points.length) {
-var ps = 0;
-for (var j = 0; j < g.points.length; j++) ps += g.points[j];
-g.pointsAverage = ps / g.points.length;
-g.gpa = g.pointsAverage;
-}
-return g;
-}
-CALC.compute = function (items, opts) {
-opts = opts || {};
-var method = opts.method || 'mean';
-var cutoff = opts.cutoff === undefined ? CALC.CUTOFF_DEFAULT : opts.cutoff;
-var kept = [], skipped = 0;
-for (var i = 0; i < (items || []).length; i++) {
-var it = items[i];
-if (!it) continue;
-if (it.status && it.status !== 'done') continue;
-var when = it.completedAt || it.dueDate || it.assignedDate || '';
-var day = when ? String(when).slice(0, 10) : '';
-if (cutoff && day && day < cutoff) { skipped++; continue; }
-if (opts.from && day && day < opts.from) { skipped++; continue; }
-if (opts.to && day && day > opts.to) { skipped++; continue; }
-if (!CALC.isScored(it)) { skipped++; continue; }
-kept.push(it);
-}
-var total = emptyGroup('total');
-var totalNumeric = emptyGroup('totalNumeric');
-var byCategory = {
-homework: emptyGroup('homework'), test: emptyGroup('test'),
-project: emptyGroup('project'), exam: emptyGroup('exam')
-};
-var bySubject = {};
-var byMonth = {};
-var distribution = {};
-var examTerms = { mid: [], final: [] };
-var letterPolicy = opts.letterValue !== undefined
-? opts.letterValue
-: (global.Store && global.Store.settings ? global.Store.settings().letterValue : 'mid');
-kept.forEach(function (it) {
-var cat = CALC.categoryOf(it);
-var letter = CALC.letterOfScore(it.score, cat);
-var numericPercent = null;
-var vv = isBlank(it.score.value) ? NaN : Number(it.score.value), mm = Number(it.score.max);
-if (!isNaN(vv) && !isNaN(mm) && mm > 0) numericPercent = (vv / mm) * 100;
-var letterOnly = false;
-var percent = numericPercent;
-if (percent === null && letter) {
-letterOnly = true;
-percent = CALC.letterValue(letter, letterPolicy);
-}
-function addTo(g) {
-g.count++;
-if (percent !== null) g.percents.push(percent);
-if (letter) {
-g.letters.push(letter);
-g.points.push(CALC.POINTS[letter]);
-distribution[letter] = (distribution[letter] || 0) + 1;
-}
-if (letterOnly) g.letterOnly = (g.letterOnly || 0) + 1;
-if (numericPercent !== null) { g.earned += vv; g.possible += mm; }
-}
-addTo(total);
-addTo(byCategory[cat]);
-if (numericPercent !== null) addTo(totalNumeric);
-var sid = it.subjectId || '__none__';
-if (!bySubject[sid]) bySubject[sid] = emptyGroup(sid);
-addTo(bySubject[sid]);
-if (cat === 'exam' && letter) {
-var bucket = CALC.examTermOf(it);
-if (bucket) examTerms[bucket].push({ letter: letter, percent: percent });
-}
-var mk = (it.completedAt || it.dueDate || '').slice(0, 7);
-if (mk) {
-if (!byMonth[mk]) byMonth[mk] = emptyGroup(mk);
-addTo(byMonth[mk]);
-}
-});
-function bucketAverage(list) {
-if (!list.length) return null;
-var s = 0, n = 0;
-for (var i = 0; i < list.length; i++) {
-var p = list[i].percent;
-if (p === null || p === undefined) p = CALC.letterValue(list[i].letter, letterPolicy);
-s += p; n++;
-}
-return n ? s / n : null;
-}
-function midpointAverage(list) {
-if (!list.length) return null;
-var s = 0;
-for (var i = 0; i < list.length; i++) s += CALC.MID[list[i].letter || list[i]];
-return s / list.length;
-}
-var midAverage = bucketAverage(examTerms.mid);
-var finalAverage = bucketAverage(examTerms.final);
-var examGroup = byCategory.exam;
-var examLetterAverage = null, examPercentAverage = null, examPointsAverage = null;
-if (examGroup.count) {
-if (examGroup.percents.length) {
-var pSum = 0;
-for (var e = 0; e < examGroup.percents.length; e++) pSum += examGroup.percents[e];
-examPercentAverage = pSum / examGroup.percents.length;
-}
-if (examGroup.points.length) {
-var ptSum = 0;
-for (var q = 0; q < examGroup.points.length; q++) ptSum += examGroup.points[q];
-examPointsAverage = ptSum / examGroup.points.length;
-}
-if (examPointsAverage !== null) {
-examLetterAverage = (opts.examMethod || 'points') === 'points'
-? CALC.letterFromPoints(examPointsAverage)
-: CALC.letterOf(examPercentAverage);
-} else if (examPercentAverage !== null) {
-examLetterAverage = CALC.letterOf(examPercentAverage);
-}
-}
-finalize(total, method);
-finalize(totalNumeric, method);
-finalize(byCategory.homework, method);
-finalize(byCategory.test, method);
-finalize(byCategory.project, method);
-finalize(byCategory.exam, method);
-Object.keys(bySubject).forEach(function (k) { finalize(bySubject[k], method); });
-Object.keys(byMonth).forEach(function (k) { finalize(byMonth[k], method); });
-return {
-total: total,
-totalNumeric: totalNumeric,
-byCategory: byCategory,
-bySubject: bySubject,
-byMonth: byMonth,
-examLetterAverage: examLetterAverage,
-examPercentAverage: examPercentAverage,
-examPointsAverage: examPointsAverage,
-midAverage: midAverage,
-finalAverage: finalAverage,
-distribution: distribution,
-counted: kept.length,
-skipped: skipped,
-cutoff: cutoff,
-method: method,
-letterValue: letterPolicy
-};
-};
-CALC.rawParts = function (res, overrides) {
-var parts = {
-test: res && res.byCategory.test ? res.byCategory.test.numberAverage : null,
-homework: res && res.byCategory.homework ? res.byCategory.homework.numberAverage : null,
-project: res && res.byCategory.project ? res.byCategory.project.numberAverage : null,
-daily: CALC.DAILY_DEFAULT,
-mid: res ? res.midAverage : null,
-final: res ? res.finalAverage : null
-};
-Object.keys(overrides || {}).forEach(function (k) {
-var v = overrides[k];
-if (v === null || v === undefined || v === '') return;
-var n = Number(v);
-if (!isNaN(n)) parts[k] = Math.min(100, Math.max(0, n));
-});
-return parts;
-};
-CALC.latestProject = function (items, subjectId) {
-var best = null;
-(items || []).forEach(function (it) {
-if (!it || it.category !== 'project') return;
-if (!CALC.isScored(it)) return;
-if (subjectId && it.subjectId !== subjectId) return;
-var when = it.completedAt || it.dueDate || it.assignedDate || '';
-var bestWhen = best ? (best.completedAt || best.dueDate || best.assignedDate || '') : '';
-if (!best || String(when) > String(bestWhen)) best = it;
-});
-return best;
-};
-CALC.whatIf = function (currentPercents, target, n) {
-n = n || 1;
-if (!currentPercents || !currentPercents.length) return { need: target, achievable: target <= 100 };
-var sum = 0;
-for (var i = 0; i < currentPercents.length; i++) sum += currentPercents[i];
-var need = (target * (currentPercents.length + n) - sum) / n;
-return { need: need, achievable: need <= 100 };
-};
-CALC.weightedCourse = function (catAverages, weights) {
-var keys = ['homework', 'test', 'project', 'exam'];
-var num = 0, den = 0, missing = [];
-keys.forEach(function (k) {
-var w = Number(weights && weights[k]);
-if (!w || !isFinite(w) || w < 0) return;
-var avg = catAverages[k] && catAverages[k].numberAverage;
-if (avg === null || avg === undefined) { missing.push(k); return; }
-num += avg * w;
-den += w;
-});
-if (!den) return { percent: null, letter: null, missing: missing, scaled: false };
-return {
-percent: num / den,
-letter: CALC.letterOf(num / den),
-missing: missing,
-scaled: den !== 100
-};
-};
-CALC.RAW_WEIGHTS_DEFAULT = { test: 15, homework: 10, daily: 5, mid: 30, final: 40 };
-CALC.RAW_TERMS = ['test', 'homework', 'project', 'daily', 'mid', 'final'];
-CALC.DAILY_DEFAULT = 100;
-CALC.RAW_DATA_TERMS = ['test', 'homework', 'project', 'mid', 'final'];
-CALC.normaliseRawWeights = function (w) {
-var out = {};
-CALC.RAW_TERMS.forEach(function (k) {
-var raw = w ? w[k] : undefined;
-var v = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
-out[k] = isNaN(v) ? (CALC.RAW_WEIGHTS_DEFAULT[k] || 0) : Math.min(100, Math.max(0, v));
-});
-return out;
-};
-CALC.rawGpaScore = function (parts, weights) {
-var w = CALC.normaliseRawWeights(weights);
-parts = parts || {};
-var num = 0, den = 0, used = [], missing = [];
-CALC.RAW_TERMS.forEach(function (k) {
-var weight = Number(w[k]) || 0;
-if (!weight) return;
-var v = parts[k];
-if (v === null || v === undefined || isNaN(Number(v))) { missing.push(k); return; }
-num += Number(v) * weight;
-den += weight;
-used.push(k);
-});
-var total = 0;
-CALC.RAW_TERMS.forEach(function (k) { total += Number(w[k]) || 0; });
-var hasEvidence = CALC.RAW_DATA_TERMS.some(function (k) { return used.indexOf(k) >= 0; });
-if (!den || !hasEvidence) {
-return {
-percent: null, letter: null, points: null,
-used: used, missing: missing, total: total, counted: 0, hasEvidence: false
-};
-}
-var pct = num / den;
-var letter = CALC.letterOf(pct);
-return {
-percent: pct,
-letter: letter,
-points: CALC.POINTS[letter],
-used: used,
-missing: missing,
-total: total,
-counted: den,
-hasEvidence: true
-};
-};
-CALC.SHSID_LEVELS = [
-{ id: 'regular', bonus: 0.0, label: { en: 'Regular', zh: '\u666e\u901a' } },
-{ id: 'honors', bonus: 0.5, label: { en: 'Honors', zh: '\u8363\u8a89' } },
-{ id: 'ap', bonus: 1.0, label: { en: 'AP / IB HL', zh: 'AP / IB HL' } }
-];
-CALC.levelOf = function (id) {
-for (var i = 0; i < CALC.SHSID_LEVELS.length; i++) {
-if (CALC.SHSID_LEVELS[i].id === id) return CALC.SHSID_LEVELS[i];
-}
-return CALC.SHSID_LEVELS[0];
-};
-CALC.resolveTermScore = function (course, weights) {
-var w = CALC.normaliseRawWeights(weights);
-var term = Number(course && course.term);
-var mid = course && !isBlank(course.mid) ? Number(course.mid) : NaN;
-var fin = course && !isBlank(course.final) ? Number(course.final) : NaN;
-var hasMid = !isNaN(mid), hasFin = !isNaN(fin);
-var score = null, source = 'none';
-if (!isNaN(term) && !isBlank(course.term)) {
-score = term; source = 'term';
-} else if (hasMid && hasFin) {
-var wm = Number(w.mid) || 0, wf = Number(w.final) || 0;
-if (wm + wf <= 0) { wm = 30; wf = 40; }
-score = (mid * wm + fin * wf) / (wm + wf);
-source = 'mid+final';
-} else if (hasMid) {
-score = mid; source = 'mid';
-} else if (hasFin) {
-score = fin; source = 'final';
-}
-if (score === null) return { termScore: null, letter: null, points: null, weighted: null, source: 'none' };
-score = Math.max(0, Math.min(100, score));
-var letter = CALC.letterOf(score);
-var base = CALC.POINTS[letter];
-var level = CALC.levelOf(course && course.level);
-return {
-termScore: score,
-letter: letter,
-points: base,
-weighted: base + level.bonus,
-level: level.id,
-source: source
-};
-};
-CALC.shsidGpa = function (courses, weights) {
-var rows = [], skipped = [];
-var numW = 0, numU = 0, den = 0;
-(courses || []).forEach(function (c) {
-var r = CALC.resolveTermScore(c, weights);
-if (r.termScore === null) { skipped.push(c); return; }
-var cr = Number(c && c.credits);
-if (isNaN(cr) || cr <= 0) cr = 1;
-var row = {
-name: (c && c.name) || '',
-termScore: r.termScore,
-letter: r.letter,
-points: r.points,
-weighted: r.weighted,
-credits: cr,
-level: r.level,
-source: r.source
-};
-rows.push(row);
-numW += row.weighted * cr;
-numU += row.points * cr;
-den += cr;
-});
-var letters = rows.map(function (r) { return r.letter; });
-return {
-gpa: den ? numW / den : null,
-unweighted: den ? numU / den : null,
-credits: den,
-rows: rows,
-letters: letters,
-skipped: skipped
-};
-};
-CALC.bandTable = function () {
-return CALC.BANDS.map(function (b) {
-return { letter: b.letter, lo: b.lo, hi: b.hi, points: b.points, label: CALC.bandLabel(b) };
-});
-};
-CALC.bandLabel = function (b) {
-if (b.lo === null) return '< ' + b.hi + '%';
-if (b.hi === null) return '\u2265 ' + b.lo + '%';
-return b.lo + '% \u2013 <' + b.hi + '%';
-};
-global.CALC = CALC;
-Object.defineProperty(__exp, "CALC", { enumerable: true, get: () => CALC });
-});
 __def("engines/store.js", function(__req, __exp) {
 const { U } = __req("engines/util.js");
-const { CALC } = __req("engines/calc.js");
 const global = globalThis;
 var LS_KEY = 'samsplanner.data.v1';
 var LS_META = 'samsplanner.meta.v1';
@@ -3993,7 +3486,6 @@ __def("core/env.js", function(__req, __exp) {
 const { Store } = __req("engines/store.js");
 const { SYNC } = __req("engines/sync.js");
 const { U } = __req("engines/util.js");
-const { CALC } = __req("engines/calc.js");
 function getStore() {
 return globalThis.Store || Store;
 }
@@ -4004,7 +3496,7 @@ function getU() {
 return globalThis.U || U;
 }
 function getCalc() {
-return globalThis.CALC || CALC;
+return globalThis.CALC || null;
 }
 function getSciCalc() {
 return globalThis.SCICALC;
@@ -4335,6 +3827,8 @@ omni_tags_label: 'Tags',
 omni_disambig_q: 'Do you mean "{phrase}" as duration for your {item}, or {mins}m later ({time})?',
 omni_disambig_dur: '{mins}m duration',
 omni_disambig_later: 'Later ({time})',
+note_popout: 'Pop Out',
+instant_btn_tip: 'Instant Note (Auto-saved)',
 valley_almanac: 'Valley Almanac',
 valley_enable_btn: 'Enable Study Valley',
 valley_disabled_msg: 'Study Valley is currently hidden. Enable it anytime to see companions and homestead vitality.',
@@ -4639,6 +4133,8 @@ omni_tags_label: '智能标签',
 omni_disambig_q: '你说的“{phrase}”是指这个{item}的预计耗时，还是 {mins} 分钟后 ({time})？',
 omni_disambig_dur: '预计耗时 {mins}m',
 omni_disambig_later: '{mins} 分钟后 ({time})',
+note_popout: '独立窗口',
+instant_btn_tip: '随手悬浮记（自动保存）',
 valley_almanac: '山谷年鉴',
 valley_enable_btn: '开启学习谷',
 valley_disabled_msg: '学习谷目前已隐藏，随时点击即可重新开启村庄与伙伴陪伴。',
@@ -4881,6 +4377,30 @@ Object.defineProperty(__exp, "playSuccessChime", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "playFanfare", { enumerable: true, get: () => playFanfare });
 Object.defineProperty(__exp, "playKairiosBoop", { enumerable: true, get: () => playKairiosBoop });
 Object.defineProperty(__exp, "playKairiosBoom", { enumerable: true, get: () => playKairiosBoom });
+});
+__def("core/chunks.js", function(__req, __exp) {
+function getChunks() {
+if (!globalThis.__NOEMA_CHUNKS__) {
+globalThis.__NOEMA_CHUNKS__ = {
+core: null,
+study: null,
+nlp: null,
+notes: null
+};
+}
+return globalThis.__NOEMA_CHUNKS__;
+}
+function registerChunk(name, api) {
+const reg = getChunks();
+reg[name] = api;
+return api;
+}
+function getChunk(name) {
+return getChunks()[name] || null;
+}
+Object.defineProperty(__exp, "getChunks", { enumerable: true, get: () => getChunks });
+Object.defineProperty(__exp, "registerChunk", { enumerable: true, get: () => registerChunk });
+Object.defineProperty(__exp, "getChunk", { enumerable: true, get: () => getChunk });
 });
 __def("core/theme.js", function(__req, __exp) {
 const { getFolioHost, getStore } = __req("core/env.js");
@@ -5308,261 +4828,8 @@ Object.defineProperty(__exp, "THEMES", { enumerable: true, get: () => THEMES });
 Object.defineProperty(__exp, "ACCENTS", { enumerable: true, get: () => ACCENTS });
 Object.defineProperty(__exp, "PIXEL_STYLES", { enumerable: true, get: () => PIXEL_STYLES });
 });
-__def("ui/pixel-snow.js", function(__req, __exp) {
-const { getPixelPref, getSnowPref, registerThemeHook, resolveEffectiveTheme } = __req("core/theme.js");
-const CANVAS_ID = 'pixel-snow-canvas';
-const STEP_MS = 50;
-const TINTS_DARK = {
-hearth: ['#ffffff', '#e2e8f0', '#bae6fd', '#fef3c7'],
-pine: ['#ffffff', '#dcfce7', '#bae6fd', '#fef9c3'],
-ginger: ['#fffaf0', '#fde68a', '#fed7aa', '#e2e8f0'],
-frost: ['#ffffff', '#e0f2fe', '#bae6fd', '#cbd5e1']
-};
-const TINTS_LIGHT = ['#64748b', '#94a3b8', '#0284c7', '#475569'];
-let canvasEl = null;
-let ctx = null;
-let width = 640;
-let height = 400;
-let particles = [];
-let tickTimer = null;
-let resizeTimer = null;
-let tickCount = 0;
-let resizeHandler = null;
-let visHandler = null;
-let unsubTheme = null;
-let motionMq = null;
-let motionHandler = null;
-function isReducedMotion() {
-try {
-return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-} catch (_) {
-return false;
-}
-}
-function isGalaxyActive() {
-const b = globalThis.document?.body;
-return b?.getAttribute?.('data-view') === 'notes' && b?.getAttribute?.('data-notes-mode') === 'galaxy';
-}
-function targetParticleCount() {
-const vw = Number(globalThis.innerWidth || width * 2);
-return vw < 900 ? 28 : 54;
-}
-function pickKind() {
-const r = Math.random();
-if (r < 0.44) return 'dot1';
-if (r < 0.74) return 'dot2';
-if (r < 0.90) return 'chunk';
-return 'plus';
-}
-function makeParticle(spawnTop = false) {
-const kind = pickKind();
-let vy = 0.32 + Math.random() * 0.24;
-let alpha = 0.28 + Math.random() * 0.22;
-if (kind === 'dot2') {
-vy = 0.48 + Math.random() * 0.36;
-alpha = 0.44 + Math.random() * 0.24;
-} else if (kind === 'chunk') {
-vy = 0.70 + Math.random() * 0.42;
-alpha = 0.56 + Math.random() * 0.24;
-} else if (kind === 'plus') {
-vy = 0.54 + Math.random() * 0.36;
-alpha = 0.64 + Math.random() * 0.24;
-}
-return {
-x: Math.random() * Math.max(1, width),
-y: spawnTop ? -4 - Math.random() * 14 : Math.random() * Math.max(1, height),
-vy,
-vxDrift: -0.06 + Math.random() * 0.14,
-phase: Math.random() * Math.PI * 2,
-swayAmp: kind === 'dot1' ? 0.12 + Math.random() * 0.16 : 0.18 + Math.random() * 0.28,
-swayFreq: 0.045 + Math.random() * 0.055,
-alpha,
-tintIdx: Math.floor(Math.random() * 4),
-variant: Math.random() < 0.5 ? 0 : 1,
-kind
-};
-}
-function paletteForTheme() {
-const eff = resolveEffectiveTheme();
-if (eff === 'light') return TINTS_LIGHT;
-return TINTS_DARK[getPixelPref()] || TINTS_DARK.hearth;
-}
-function syncCanvasDimensions() {
-if (!canvasEl) return;
-const vw = Math.max(320, Number(globalThis.innerWidth || 1280));
-const vh = Math.max(240, Number(globalThis.innerHeight || 800));
-width = Math.max(160, Math.ceil(vw / 2));
-height = Math.max(120, Math.ceil(vh / 2));
-if (canvasEl.width !== width) canvasEl.width = width;
-if (canvasEl.height !== height) canvasEl.height = height;
-}
-function ensureParticlesSeeded() {
-const target = targetParticleCount();
-while (particles.length < target) particles.push(makeParticle(false));
-if (particles.length > target) particles.length = target;
-}
-function drawFrame() {
-if (!ctx) return;
-ctx.clearRect?.(0, 0, width, height);
-const colors = paletteForTheme();
-for (let i = 0; i < particles.length; i++) {
-const p = particles[i];
-const px = Math.round(p.x);
-const py = Math.round(p.y);
-const twinkle = p.kind === 'plus' ? 0.85 + 0.15 * Math.sin(tickCount * 0.18 + p.phase) : 1;
-ctx.globalAlpha = Math.max(0.1, Math.min(1, p.alpha * twinkle));
-ctx.fillStyle = colors[p.tintIdx % colors.length];
-if (p.kind === 'dot1') {
-ctx.fillRect?.(px, py, 1, 1);
-} else if (p.kind === 'dot2') {
-ctx.fillRect?.(px, py, 2, 2);
-} else if (p.kind === 'chunk') {
-if (p.variant === 0) {
-ctx.fillRect?.(px, py, 2, 1);
-ctx.fillRect?.(px + 1, py + 1, 2, 1);
-} else {
-ctx.fillRect?.(px, py - 1, 1, 1);
-ctx.fillRect?.(px - 1, py, 3, 1);
-ctx.fillRect?.(px, py + 1, 1, 1);
-}
-} else if (p.variant === 0) {
-ctx.fillRect?.(px - 1, py, 3, 1);
-ctx.fillRect?.(px, py - 1, 1, 3);
-} else {
-ctx.fillRect?.(px - 2, py, 5, 1);
-ctx.fillRect?.(px, py - 2, 1, 5);
-ctx.fillRect?.(px - 1, py - 1, 1, 1);
-ctx.fillRect?.(px + 1, py + 1, 1, 1);
-}
-}
-ctx.globalAlpha = 1;
-}
-function stepFrame() {
-tickCount += 1;
-for (let i = 0; i < particles.length; i++) {
-const p = particles[i];
-p.y += p.vy;
-p.x += p.vxDrift + Math.sin(tickCount * p.swayFreq + p.phase) * p.swayAmp;
-if (p.x < -5) p.x = width + 4;
-else if (p.x > width + 5) p.x = -4;
-if (p.y > height + 5) {
-particles[i] = makeParticle(true);
-}
-}
-drawFrame();
-}
-function stopLoop() {
-if (tickTimer !== null) {
-clearInterval(tickTimer);
-tickTimer = null;
-}
-}
-function syncPixelSnow() {
-if (!canvasEl) return;
-const enabled = getSnowPref();
-const visible = enabled && !isGalaxyActive();
-canvasEl.hidden = !visible;
-if (!visible || globalThis.document?.hidden) {
-stopLoop();
-if (!visible && ctx) ctx.clearRect?.(0, 0, width, height);
-return;
-}
-syncCanvasDimensions();
-ensureParticlesSeeded();
-drawFrame();
-if (isReducedMotion()) {
-stopLoop();
-return;
-}
-if (tickTimer === null && typeof globalThis.setInterval === 'function') {
-tickTimer = globalThis.setInterval(stepFrame, STEP_MS);
-}
-}
-function initPixelSnow() {
-const doc = globalThis.document;
-if (!doc?.body) return null;
-if (!canvasEl || canvasEl.parentNode !== doc.body) {
-canvasEl = doc.getElementById?.(CANVAS_ID) || null;
-if (!canvasEl) {
-canvasEl = doc.createElement('canvas');
-canvasEl.id = CANVAS_ID;
-canvasEl.setAttribute('aria-hidden', 'true');
-doc.body.appendChild(canvasEl);
-}
-ctx = canvasEl.getContext?.('2d') || null;
-}
-if (!unsubTheme) {
-unsubTheme = registerThemeHook(syncPixelSnow);
-}
-if (!resizeHandler && typeof globalThis.addEventListener === 'function') {
-resizeHandler = () => {
-if (resizeTimer !== null) clearTimeout(resizeTimer);
-resizeTimer = globalThis.setTimeout(() => {
-resizeTimer = null;
-syncPixelSnow();
-}, 120);
-};
-globalThis.addEventListener('resize', resizeHandler);
-}
-if (!visHandler && typeof doc.addEventListener === 'function') {
-visHandler = () => syncPixelSnow();
-doc.addEventListener('visibilitychange', visHandler);
-}
-if (!motionHandler && typeof globalThis.matchMedia === 'function') {
-try {
-motionMq = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
-if (motionMq?.addEventListener) {
-motionHandler = () => syncPixelSnow();
-motionMq.addEventListener('change', motionHandler);
-}
-} catch (_) {}
-}
-syncPixelSnow();
-return canvasEl;
-}
-function destroyPixelSnow() {
-stopLoop();
-if (resizeTimer !== null) {
-clearTimeout(resizeTimer);
-resizeTimer = null;
-}
-if (resizeHandler && typeof globalThis.removeEventListener === 'function') {
-globalThis.removeEventListener('resize', resizeHandler);
-}
-resizeHandler = null;
-if (visHandler && typeof globalThis.document?.removeEventListener === 'function') {
-globalThis.document.removeEventListener('visibilitychange', visHandler);
-}
-visHandler = null;
-if (motionMq?.removeEventListener && motionHandler) {
-motionMq.removeEventListener('change', motionHandler);
-}
-motionMq = null;
-motionHandler = null;
-if (unsubTheme) {
-unsubTheme();
-unsubTheme = null;
-}
-if (ctx) ctx.clearRect?.(0, 0, width, height);
-if (canvasEl?.parentNode) canvasEl.parentNode.removeChild(canvasEl);
-canvasEl = null;
-ctx = null;
-particles = [];
-}
-function getPixelSnowState() {
-return {
-active: getSnowPref() && !isGalaxyActive(),
-running: tickTimer !== null,
-count: particles.length,
-canvasPresent: Boolean(canvasEl && canvasEl.parentNode)
-};
-}
-Object.defineProperty(__exp, "syncPixelSnow", { enumerable: true, get: () => syncPixelSnow });
-Object.defineProperty(__exp, "initPixelSnow", { enumerable: true, get: () => initPixelSnow });
-Object.defineProperty(__exp, "destroyPixelSnow", { enumerable: true, get: () => destroyPixelSnow });
-Object.defineProperty(__exp, "getPixelSnowState", { enumerable: true, get: () => getPixelSnowState });
-});
 __def("ui/pixel-icons.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PIXEL_PALETTE = {
 K: '#18141c',
@@ -5881,26 +5148,109 @@ rows: [
 '.KKYYKKYYKK.',
 'KK........KK'
 ]
+},
+instantNote: {
+size: 12,
+rows: [
+'.KKKKKKKK...',
+'KYYYYYYYK...',
+'KYWKKWYYKWK.',
+'KYYYYYYKWOK.',
+'KYKKKKKWOK..',
+'KYYYYYKWOK..',
+'KYKKKWWOK...',
+'KYYYYNOK....',
+'KYYYNOKKKKK.',
+'KYTTKK....K.',
+'.KKKKKKKKKK.',
+'............'
+]
+},
+popout: {
+size: 10,
+rows: [
+'....KKKKKK',
+'....KWWWWK',
+'..KKKK.KWK',
+'.KWWKKWKWK',
+'KWKWWKWK..',
+'KWKWWK....',
+'KWKKKK.KK.',
+'KWWWWWWWK.',
+'.KKKKKKKK.',
+'..........'
+]
 }
 };
 const PIXEL_ICON_NAMES = Object.keys(SPRITES);
-function createPixelIcon(name, size = 14) {
-const spec = SPRITES[name] || SPRITES.sparkle;
-const n = spec.size;
+const LANDSCAPE_MARK_PALETTE = {
+a: '#21140e',
+b: '#e9d8a6',
+c: '#15100e',
+d: '#241b17',
+e: '#f5b841',
+f: '#d68c2f',
+g: '#38261e',
+h: '#543628',
+i: '#fff4d4',
+j: '#824226',
+k: '#b36229',
+l: '#7d9458',
+m: '#516942',
+n: '#334730',
+o: '#1f2b1f'
+};
+const LANDSCAPE_MARK_32X32 = [
+'................................',
+'................................',
+'................................',
+'........aaaaaaaaaaaaaaaa........',
+'......aabbbbbbbbbbbbbbbbaa......',
+'.....abbccccccccccccccccbba.....',
+'....abccddddddddddddddddccba....',
+'....abcdddbddddddddddddddcba....',
+'...aecddddddddddddddfefdddcea...',
+'...aeddddgdddddddddfeeefdddea...',
+'...aedddddhdddddddfebbiefddea...',
+'...aegggggggggggggeebiibeggea...',
+'...aeggggggjggggggfebbbbfggea...',
+'...aegggggjjkkkkfhhfeeefhhhea...',
+'...aehhhhjjjkkkkffhhfefhhhhea...',
+'...aehhhjjjkkkkkkffllllllhhea...',
+'...aehhhhagggggggahllmmmmmlea...',
+'...aellllageiieegalmmmmmmmmea...',
+'...aemmmmageeeiegammmmmmnmmea...',
+'...afmmmmaggfffggammmmmnnnmfa...',
+'...afmmmmmlllllllmmmmmmnnnmfa...',
+'...afmmllmmmmmmmmlllllnnnnnfa...',
+'...afnnnnmmmmmmmmmmmmmmmommfa...',
+'...afnnnnnnnnnnnnnnnnnnnnnnfa...',
+'....afnnnnoooooooooooonnnnfa....',
+'....affooooooooooooooooooffa....',
+'.....affooooooooooooooooffa.....',
+'......aaffffffffffffffffaa......',
+'........aaaaaaaaaaaaaaaa........',
+'................................',
+'................................',
+'................................'
+];
+function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
+const n = rows.length;
 const doc = globalThis.document;
 const svg = doc.createElementNS(SVG_NS, 'svg');
 svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-svg.setAttribute('width', String(size));
-svg.setAttribute('height', String(size));
+svg.setAttribute('width', String(sizePx));
+svg.setAttribute('height', String(sizePx));
 svg.setAttribute('shape-rendering', 'crispEdges');
 svg.setAttribute('aria-hidden', 'true');
-svg.setAttribute('class', `px-ico px-ico--${name}`);
-for (let y = 0; y < spec.rows.length; y++) {
-const row = spec.rows[y];
+svg.setAttribute('class', cls);
+for (let y = 0; y < n; y++) {
+const row = rows[y];
 let x = 0;
 while (x < row.length) {
 const ch = row[x];
-if (ch === '.' || !PIXEL_PALETTE[ch]) { x++; continue; }
+const fill = palette[ch];
+if (!fill) { x++; continue; }
 let span = 1;
 while (x + span < row.length && row[x + span] === ch) span++;
 const rect = doc.createElementNS(SVG_NS, 'rect');
@@ -5908,18 +5258,29 @@ rect.setAttribute('x', String(x));
 rect.setAttribute('y', String(y));
 rect.setAttribute('width', String(span));
 rect.setAttribute('height', '1');
-rect.setAttribute('fill', PIXEL_PALETTE[ch]);
+rect.setAttribute('fill', fill);
 svg.appendChild(rect);
 x += span;
 }
 }
 return svg;
 }
+function createPixelLandscapeMark(sizePx = 32) {
+return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
+renderPixelMatrixSvg(LANDSCAPE_MARK_32X32, sizePx, LANDSCAPE_MARK_PALETTE, 'brand__icon-svg')
+);
+}
+function createPixelIcon(name, size = 14) {
+const spec = SPRITES[name] || SPRITES.sparkle;
+return renderPixelMatrixSvg(spec.rows, size, PIXEL_PALETTE, `px-ico px-ico--${name}`);
+}
+Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
 Object.defineProperty(__exp, "createPixelIcon", { enumerable: true, get: () => createPixelIcon });
 Object.defineProperty(__exp, "PIXEL_ICON_NAMES", { enumerable: true, get: () => PIXEL_ICON_NAMES });
 });
 __def("core/loader.js", function(__req, __exp) {
 const { getFolioHost, withRelayUrl } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
 const states = new Map();
 function loadScriptOnce(key, relPath, isReady) {
 if (isReady()) return Promise.resolve(true);
@@ -5944,11 +5305,59 @@ resolve(false);
 states.set(key, p);
 return p;
 }
+function loadStylesheetOnce(key, relPath) {
+if (states.has(key)) return states.get(key);
+const p = new Promise((resolve) => {
+try {
+const doc = globalThis.document;
+if (!doc?.head) { resolve(true); return; }
+const existing = Array.from(doc.querySelectorAll?.('link[rel="stylesheet"]') || [])
+.find((ln) => String(ln.getAttribute?.('href') || '').includes(relPath));
+if (existing) { resolve(true); return; }
+const ver = globalThis.APP_BUILD ? `?v=${encodeURIComponent(globalThis.APP_BUILD)}` : '';
+const link = doc.createElement('link');
+link.rel = 'stylesheet';
+link.href = withRelayUrl(relPath + ver);
+link.onload = () => resolve(true);
+link.onerror = () => {
+states.delete(key);
+resolve(false);
+};
+doc.head.appendChild(link);
+} catch (_) {
+states.delete(key);
+resolve(false);
+}
+});
+states.set(key, p);
+return p;
+}
 function isStudyLoaded() {
-return Boolean(globalThis.__SP_V10_STUDY__);
+return Boolean(getChunk('study') || globalThis.__SP_V10_STUDY__);
 }
 function ensureStudyLoaded() {
 return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
+}
+function isNlpLoaded() {
+return Boolean(getChunk('nlp') || globalThis.__LANDSCAPE_NLP__);
+}
+function ensureNlpLoaded() {
+return loadScriptOnce('nlp', 'dist/nlp.js', isNlpLoaded);
+}
+function isNotesDeskLoaded() {
+return Boolean(getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__);
+}
+function ensureNotesDeskLoaded() {
+return Promise.all([
+loadStylesheetOnce('notes_css', 'dist/notes-desk.css'),
+loadScriptOnce('notes_js', 'dist/notes-desk.js', isNotesDeskLoaded)
+]).then(([, ok]) => {
+const desk = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
+if (ok && desk && !desk.getInstantState?.() && getChunk('core')) {
+desk.init?.(getChunk('core'));
+}
+return Boolean(ok && desk);
+});
 }
 function ensureFolioLoaded() {
 return loadScriptOnce('folio', 'folio/folio-bundle.js', () => Boolean(getFolioHost()?.mount));
@@ -5957,17 +5366,22 @@ function scheduleIdlePreload() {
 const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 200));
 setTimeout(() => {
 idle(() => {
-ensureStudyLoaded();
+ensureStudyLoaded().then(() => ensureNlpLoaded());
 });
 }, 1200);
 }
 Object.defineProperty(__exp, "isStudyLoaded", { enumerable: true, get: () => isStudyLoaded });
 Object.defineProperty(__exp, "ensureStudyLoaded", { enumerable: true, get: () => ensureStudyLoaded });
+Object.defineProperty(__exp, "isNlpLoaded", { enumerable: true, get: () => isNlpLoaded });
+Object.defineProperty(__exp, "ensureNlpLoaded", { enumerable: true, get: () => ensureNlpLoaded });
+Object.defineProperty(__exp, "isNotesDeskLoaded", { enumerable: true, get: () => isNotesDeskLoaded });
+Object.defineProperty(__exp, "ensureNotesDeskLoaded", { enumerable: true, get: () => ensureNotesDeskLoaded });
 Object.defineProperty(__exp, "ensureFolioLoaded", { enumerable: true, get: () => ensureFolioLoaded });
 Object.defineProperty(__exp, "scheduleIdlePreload", { enumerable: true, get: () => scheduleIdlePreload });
 });
 __def("ui/onboarding-shell.js", function(__req, __exp) {
 const { ensureStudyLoaded } = __req("core/loader.js");
+const { getChunk } = __req("core/chunks.js");
 const { getStore } = __req("core/env.js");
 const LS_ONBOARDED = 'sp.v10.onboarded';
 function needsOnboardingFast(storeOverride) {
@@ -5992,13 +5406,13 @@ return true;
 function maybeLaunchOnboardingLazy(opts = {}) {
 if (!needsOnboardingFast(opts.store)) return false;
 return ensureStudyLoaded().then((ok) => {
-if (ok) return globalThis.__V10_MAYBE_ONBOARD__?.(opts);
+if (ok) return getChunk('study')?.maybeOnboard?.(opts);
 return false;
 });
 }
 function startOnboardingLazy(opts = {}) {
 return ensureStudyLoaded().then((ok) => {
-if (ok) return globalThis.__V10_START_ONBOARD__?.(opts);
+if (ok) return getChunk('study')?.startOnboard?.(opts);
 return false;
 });
 }
@@ -6288,6 +5702,7 @@ Object.defineProperty(__exp, "confirmDialog", { enumerable: true, get: () => con
 });
 __def("core/parser.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
 const { isZh } = __req("core/i18n.js");
 const HW_PRIORITIES = ['ui', 'i', 'u', 'normal', 'low'];
 const TODO_PRIORITIES = ['high', 'normal', 'low'];
@@ -6357,7 +5772,7 @@ if (catMatch) {
 category = catMap[catMatch[1].toLowerCase()] || 'homework';
 badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
 }
-const nlp = globalThis.__LANDSCAPE_NLP__;
+const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
 if (nlp?.parseTemporal) {
 const temp = nlp.parseTemporal(rest, { baseDay, now: deps.now, zh, disambigChoice: deps.disambigChoice });
 rest = temp.rest;
@@ -6591,11 +6006,9 @@ Object.defineProperty(__exp, "rescheduleOverdue", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "createTaskFromParsed", { enumerable: true, get: () => createTaskFromParsed });
 Object.defineProperty(__exp, "computeEffortBudget", { enumerable: true, get: () => computeEffortBudget });
 });
-__def("core/valley-state.js", function(__req, __exp) {
+__def("core/valley-pref.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
-const VALLEY_SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const LS_VALLEY_ON = 'sp.v10.valley';
-const LS_VALLEY_SEASON = 'sp.v10.valley_season';
 function getValleyPref() {
 try {
 const ls = localStorage.getItem(LS_VALLEY_ON);
@@ -6611,822 +6024,133 @@ try { localStorage.setItem(LS_VALLEY_ON, on ? '1' : '0'); } catch (_) {}
 try { getStore()?.setSettings?.({ v10Valley: on }); } catch (_) {}
 return on;
 }
-function getValleySeasonPref() {
-try {
-const s = localStorage.getItem(LS_VALLEY_SEASON);
-if (VALLEY_SEASONS.includes(s)) return s;
-} catch (_) {}
-return 'auto';
-}
-function setValleySeasonOverride(mode) {
-const clean = VALLEY_SEASONS.includes(mode) ? mode : 'auto';
-try {
-if (clean === 'auto') localStorage.removeItem(LS_VALLEY_SEASON);
-else localStorage.setItem(LS_VALLEY_SEASON, clean);
-} catch (_) {}
-return clean;
-}
-const LS_QUEST_BONUS = 'sp.v10.quest_bonus';
-function claimQuestBonus(storeOverride) {
-const store = storeOverride || getStore();
-const st = store?.settings?.() || {};
-const nextBonus = Math.min(4, (Number(st.valleyQuestBonus) || 0) + 1);
-const curFloor = Number(st.valleyFloor) || 0;
-const nextFloor = Math.min(4, Math.max(curFloor + 1, nextBonus));
-try { localStorage.setItem(LS_QUEST_BONUS, '1'); } catch (_) {}
-try {
-store?.setSettings?.({
-valleyQuestBonus: nextBonus,
-valleyFloor: nextFloor,
-valleyLushTrees: true
-});
-} catch (_) {}
-const world = computeValleyState(store);
-return {
-prosperityTier: world.prosperityTier,
-lushTrees: world.lushTrees,
-questBonus: world.questBonus
-};
-}
-function getActiveValleySeason(date = new Date()) {
-const ov = getValleySeasonPref();
-if (ov !== 'auto') return ov;
-const d = date instanceof Date ? date : new Date();
-const dayNum = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
-return VALLEY_SEASONS[((dayNum % 4) + 4) % 4];
-}
-function parseHm(hhmm) {
-const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
-return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
-}
-function dayKeyFromNow(now) {
-const d = new Date(now);
-const y = d.getFullYear();
-const m = String(d.getMonth() + 1).padStart(2, '0');
-const day = String(d.getDate()).padStart(2, '0');
-return `${y}-${m}-${day}`;
-}
-function daysBetweenKeys(aKey, bKey) {
-if (!aKey || !bKey) return 999;
-const t1 = Date.parse(`${aKey}T00:00:00Z`);
-const t2 = Date.parse(`${bKey}T00:00:00Z`);
-if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 999;
-return Math.round((t2 - t1) / 86400000);
-}
-function resolveSubjMeta(store, rawId, fallbackName = '', fallbackColor = '#3b82f6') {
-const sid = String(rawId || '');
-if (!sid) return null;
-const sub = store?.subjectById?.(sid);
-return {
-id: sid,
-name: (store?.subjectName?.(sid) || sub?.name || fallbackName || 'Study').trim(),
-color: (store?.subjectColor?.(sid) || sub?.color || fallbackColor || '#3b82f6')
-};
-}
-function computeValleyState(store, focusState = null, now = Date.now()) {
-const today = dayKeyFromNow(now);
-const nowMin = new Date(now).getHours() * 60 + new Date(now).getMinutes();
-const ttRows = (store?.all?.('timetable') || []).filter((r) => r && !r._del);
-const activeSubjects = store?.activeSubjects?.() || [];
-const cur = store?.currentPeriod?.();
-const nxt = store?.nextPeriod?.();
-let currentSubject = null;
-let upcomingSubject = null;
-let minsUntil = null;
-let clockStatus = ttRows.length ? 'calm' : 'waiting';
-if (cur?.entry) {
-currentSubject = resolveSubjMeta(store, cur.subjectId || cur.entry.subjectId, cur.entry.subjectName);
-clockStatus = 'in_class';
-}
-if (nxt?.entry) {
-const startMin = parseHm(nxt.start || nxt.period?.start);
-const diff = Number.isFinite(startMin) ? (startMin - nowMin) : NaN;
-if (Number.isFinite(diff) && diff >= 0 && diff <= 20) {
-upcomingSubject = resolveSubjMeta(store, nxt.subjectId || nxt.entry.subjectId, nxt.entry.subjectName);
-minsUntil = Math.max(1, diff);
-if (diff <= 15 && clockStatus !== 'in_class') clockStatus = 'class_soon';
-}
-}
-const focusRunning = Boolean(focusState?.active && focusState?.running);
-const computedElapsed = Number.isFinite(focusState?.elapsedMin)
-? Math.max(0, Number(focusState.elapsedMin))
-: (focusState?.totalSec
-? Math.max(0, Math.floor((Number(focusState.totalSec) - Number(focusState.remainSec ?? focusState.totalSec)) / 60))
-: 0);
-const hearthStage = !focusRunning ? 0 : (computedElapsed >= 25 ? 3 : computedElapsed >= 10 ? 2 : 1);
-const companionPosture = focusRunning ? 'reading_together' : 'ambient';
-const hw = (store?.all?.('homework') || []).filter((x) => x && !x._del);
-const td = (store?.all?.('todos') || []).filter((x) => x && !x._del);
-const sess = (store?.all?.('studySessions') || []).filter((x) => x && !x._del);
-let openTasks = 0;
-let overdueTasks = 0;
-let doneRecent = 0;
-let doneLifetime = 0;
-let focusMinsWeek = 0;
-const perSubj = {};
-const ensureSubj = (sid) => {
-const k = String(sid || '');
-if (!k) return null;
-if (!perSubj[k]) {
-perSubj[k] = { openTasks: 0, doneWeek: 0, overdueTasks: 0, focusMins: 0, nextClassMins: null, state: 'resting' };
-}
-return perSubj[k];
-};
-for (const s of activeSubjects) ensureSubj(s.id);
-for (const h of hw) {
-const isDone = h.status === 'done';
-const b = ensureSubj(h.subjectId);
-if (isDone) {
-doneLifetime++;
-const dk = String(h.completedAt || h.updatedAt || h.createdAt || '').slice(0, 10);
-if (daysBetweenKeys(dk, today) <= 14) {
-doneRecent++;
-if (b && daysBetweenKeys(dk, today) <= 7) b.doneWeek++;
-} else if (!dk) {
-doneRecent++;
-if (b) b.doneWeek++;
-}
-} else {
-openTasks++;
-if (b) b.openTasks++;
-if (h.dueDate && h.dueDate < today) {
-overdueTasks++;
-if (b) b.overdueTasks++;
-}
-}
-}
-for (const item of td) {
-const isDone = Boolean(item.done);
-const b = ensureSubj(item.subjectId);
-if (isDone) {
-doneLifetime++;
-const dk = String(item.completedAt || item.updatedAt || item.createdAt || '').slice(0, 10);
-if (!dk || daysBetweenKeys(dk, today) <= 14) {
-doneRecent++;
-if (b && (!dk || daysBetweenKeys(dk, today) <= 7)) b.doneWeek++;
-}
-} else {
-openTasks++;
-if (b) b.openTasks++;
-if (item.dueDate && item.dueDate < today) {
-overdueTasks++;
-if (b) b.overdueTasks++;
-}
-}
-}
-for (const ss of sess) {
-const mins = Math.max(0, Number(ss.minutes) || 0);
-const dk = String(ss.date || ss.createdAt || '').slice(0, 10);
-if (!dk || daysBetweenKeys(dk, today) <= 7) {
-focusMinsWeek += mins;
-const b = ensureSubj(ss.subjectId);
-if (b) b.focusMins += mins;
-}
-if (mins >= 10) doneLifetime++;
-}
-const effortMood = focusRunning ? 'focused' : (overdueTasks >= 2 ? 'busy' : 'calm');
-const rollingScore = doneRecent * 2 + Math.floor(focusMinsWeek / 20);
-const rawTier = rollingScore >= 24 ? 4 : rollingScore >= 14 ? 3 : rollingScore >= 6 ? 2 : rollingScore >= 1 ? 1 : 0;
-const st = store?.settings?.() || {};
-const questBonus = Number(st.valleyQuestBonus) || 0;
-let lsLush = false;
-try { lsLush = localStorage.getItem(LS_QUEST_BONUS) === '1'; } catch (_) {}
-const lushTrees = Boolean(st.valleyLushTrees || questBonus > 0 || lsLush);
-const savedFloor = Number(st.valleyFloor) || 0;
-const earnedFloor = doneLifetime >= 12 ? 2 : doneLifetime >= 4 ? 1 : 0;
-const lifetimeFloor = Math.min(4, Math.max(savedFloor, earnedFloor, questBonus));
-const prosperityTier = Math.min(4, Math.max(lifetimeFloor, rawTier));
-const subjectVitality = {};
-for (const [sid, bucket] of Object.entries(perSubj)) {
-if (upcomingSubject && upcomingSubject.id === sid) bucket.nextClassMins = minsUntil;
-else if (currentSubject && currentSubject.id === sid) bucket.nextClassMins = 0;
-if (bucket.nextClassMins !== null && bucket.nextClassMins <= 20) bucket.state = 'upcoming';
-else if (bucket.doneWeek > 0 || bucket.focusMins >= 25) bucket.state = 'thriving';
-else if (bucket.overdueTasks > 0) bucket.state = 'busy';
-else bucket.state = 'resting';
-subjectVitality[sid] = bucket;
-subjectVitality[`ps_${sid}`] = bucket;
-}
-const milo = {
-name: 'Milo',
-scarfColor: upcomingSubject?.color || currentSubject?.color || '#3b82f6',
-posture: companionPosture === 'reading_together'
-? 'reading_together'
-: clockStatus === 'class_soon'
-? 'waiting_gate'
-: effortMood === 'busy'
-? 'book_stack'
-: 'ambient'
-};
-const pip = {
-name: 'Pip',
-posture: companionPosture === 'reading_together' ? 'reading_together' : 'gardening'
-};
-const nori = {
-name: 'Nori',
-unlocked: prosperityTier >= 4
-};
-let activeCottage = currentSubject || upcomingSubject || null;
-if (!activeCottage && activeSubjects.length) {
-const busySub = activeSubjects.find((s) => (perSubj[s.id]?.openTasks || 0) > 0) || activeSubjects[0];
-activeCottage = resolveSubjMeta(store, busySub.id);
-}
-return {
-clocktower: {
-status: clockStatus,
-currentSubject,
-upcomingSubject,
-minsUntil
-},
-hearthStage,
-companionPosture,
-effortMood,
-prosperityTier,
-lifetimeFloor,
-questBonus,
-lushTrees,
-rollingScore,
-openTasks,
-overdueTasks,
-doneRecent,
-doneLifetime,
-focusMinsWeek,
-companions: { milo, pip, nori },
-activeCottage,
-subjectVitality
-};
-}
-function formatValleyStatus(vState, zh = false) {
-if (!vState) return '';
-if (vState.companionPosture === 'reading_together') {
-return zh
-? 'Milo 和 Pip 正安静地在炉火旁陪你自习。'
-: 'Milo & Pip are studying quietly beside you by the hearth.';
-}
-if (vState.clocktower?.status === 'class_soon' && vState.clocktower.upcomingSubject) {
-const { name } = vState.clocktower.upcomingSubject;
-const m = vState.clocktower.minsUntil ?? 10;
-return zh
-? `Milo 戴上了${name}围巾 — ${m}分钟后上课。`
-: `Milo put on a ${name} scarf — class starts in ${m}m.`;
-}
-if (vState.prosperityTier >= 4) {
-return zh
-? '山谷繁荣 4 阶 · 小猫 Nori 正在暮色灯笼旁打盹。'
-: 'Valley Hearth Tier 4 · Valley cat Nori is napping by the dusk lanterns.';
-}
-if (vState.prosperityTier >= 3) {
-return zh
-? '山谷繁荣 3 阶 · 季节手作小摊已温暖开张。'
-: 'Valley Hearth Tier 3 · Seasonal craft stall is open.';
-}
-if (vState.effortMood === 'busy') {
-return zh
-? 'Milo 正抱着一叠课本稳稳前行 — 可在上方轻松顺延任务。'
-: 'Milo is carrying a neat book stack — forgive or defer overdue tasks anytime.';
-}
-return zh
-? `山谷繁荣 ${vState.prosperityTier} 阶 · 小镇安宁静候。`
-: `Valley Hearth Tier ${vState.prosperityTier} · The village waits calmly at your pace.`;
-}
 Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
 Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
-Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
-Object.defineProperty(__exp, "setValleySeasonOverride", { enumerable: true, get: () => setValleySeasonOverride });
-Object.defineProperty(__exp, "claimQuestBonus", { enumerable: true, get: () => claimQuestBonus });
-Object.defineProperty(__exp, "getActiveValleySeason", { enumerable: true, get: () => getActiveValleySeason });
-Object.defineProperty(__exp, "computeValleyState", { enumerable: true, get: () => computeValleyState });
-Object.defineProperty(__exp, "formatValleyStatus", { enumerable: true, get: () => formatValleyStatus });
-Object.defineProperty(__exp, "VALLEY_SEASONS", { enumerable: true, get: () => VALLEY_SEASONS });
 });
-__def("ui/reward-pacing.js", function(__req, __exp) {
-const GLOBAL_EMOTE_COOLDOWN_MS = 15000;
-const ENTITY_EMOTE_COOLDOWN_MS = 30000;
-const ACTIVE_EMOTE_WINDOW_MS = 2200;
-const POKE_WINDOW_MS = 3000;
-const CALM_REST_COOLDOWN_MS = 45000;
-const TIER1_EMOTE_PROB = 0.28;
-const state = {
-lastEmoteAt: 0,
-activeEmoteUntil: 0,
-perEntityCooldowns: {},
-pokes: {},
-suppressedCount: 0,
-grantedByTier: { 0: 0, 1: 0, 2: 0, 3: 0 }
-};
-function resetRewardPacing() {
-state.lastEmoteAt = 0;
-state.activeEmoteUntil = 0;
-state.perEntityCooldowns = {};
-state.pokes = {};
-state.suppressedCount = 0;
-state.grantedByTier = { 0: 0, 1: 0, 2: 0, 3: 0 };
-}
-function getRewardPacingState() {
-return {
-lastEmoteAt: state.lastEmoteAt,
-activeEmoteUntil: state.activeEmoteUntil,
-perEntityCooldowns: { ...state.perEntityCooldowns },
-suppressedCount: state.suppressedCount,
-grantedByTier: { ...state.grantedByTier }
-};
-}
-function requestSensoryReward(opts = {}) {
-const tier = Math.max(0, Math.min(3, Number(opts.tier ?? 1)));
-const entityId = String(opts.entityId || 'global');
-const now = Number.isFinite(opts.now) ? opts.now : Date.now();
-const focusActive = Boolean(opts.focusActive);
-if (tier === 0) {
-state.suppressedCount++;
-return { allowed: true, showEmote: false, showSparkle: false, reason: 'ambient_quiet' };
-}
-if (tier >= 2) {
-state.lastEmoteAt = now;
-state.activeEmoteUntil = now + ACTIVE_EMOTE_WINDOW_MS;
-state.perEntityCooldowns[entityId] = now + ENTITY_EMOTE_COOLDOWN_MS;
-state.grantedByTier[tier] = (state.grantedByTier[tier] || 0) + 1;
-return {
-allowed: true,
-showEmote: true,
-showSparkle: true,
-reason: tier >= 3 ? 'peak_capstone' : 'milestone_lift'
-};
-}
-if (focusActive) {
-state.suppressedCount++;
-return { allowed: true, showEmote: false, showSparkle: false, reason: 'deep_focus_shield' };
-}
-const entityCooldownUntil = state.perEntityCooldowns[entityId] || 0;
-if (
-now < state.activeEmoteUntil
-|| (state.lastEmoteAt > 0 && now - state.lastEmoteAt < GLOBAL_EMOTE_COOLDOWN_MS)
-|| now < entityCooldownUntil
-) {
-state.suppressedCount++;
-return { allowed: true, showEmote: false, showSparkle: false, reason: 'cooldown' };
-}
-const roll = typeof opts.roll === 'number' ? opts.roll : Math.random();
-if (roll > TIER1_EMOTE_PROB) {
-state.suppressedCount++;
-return { allowed: true, showEmote: false, showSparkle: false, reason: 'prob_restraint' };
-}
-state.lastEmoteAt = now;
-state.activeEmoteUntil = now + ACTIVE_EMOTE_WINDOW_MS;
-state.perEntityCooldowns[entityId] = now + ENTITY_EMOTE_COOLDOWN_MS;
-state.grantedByTier[1] = (state.grantedByTier[1] || 0) + 1;
-return { allowed: true, showEmote: true, showSparkle: false, reason: 'micro_tactile' };
-}
-function recordPoke(entityId, now = Date.now()) {
-const key = String(entityId || 'npc');
-const prev = state.pokes[key];
-const count = (prev && now - prev.lastAt <= POKE_WINDOW_MS) ? prev.count + 1 : 1;
-state.pokes[key] = { count, lastAt: now };
-if (count === 1) {
-const res = requestSensoryReward({ source: 'poke', entityId: key, tier: 1, now, roll: 0 });
-return { count: 1, stage: 'first', showEmote: res.showEmote };
-}
-if (count === 2) {
-return { count: 2, stage: 'trip', showEmote: false };
-}
-state.perEntityCooldowns[key] = now + CALM_REST_COOLDOWN_MS;
-return { count, stage: 'calm_rest', showEmote: false };
-}
-Object.defineProperty(__exp, "resetRewardPacing", { enumerable: true, get: () => resetRewardPacing });
-Object.defineProperty(__exp, "getRewardPacingState", { enumerable: true, get: () => getRewardPacingState });
-Object.defineProperty(__exp, "requestSensoryReward", { enumerable: true, get: () => requestSensoryReward });
-Object.defineProperty(__exp, "recordPoke", { enumerable: true, get: () => recordPoke });
-Object.defineProperty(__exp, "GLOBAL_EMOTE_COOLDOWN_MS", { enumerable: true, get: () => GLOBAL_EMOTE_COOLDOWN_MS });
-Object.defineProperty(__exp, "ENTITY_EMOTE_COOLDOWN_MS", { enumerable: true, get: () => ENTITY_EMOTE_COOLDOWN_MS });
-Object.defineProperty(__exp, "ACTIVE_EMOTE_WINDOW_MS", { enumerable: true, get: () => ACTIVE_EMOTE_WINDOW_MS });
-Object.defineProperty(__exp, "POKE_WINDOW_MS", { enumerable: true, get: () => POKE_WINDOW_MS });
-Object.defineProperty(__exp, "CALM_REST_COOLDOWN_MS", { enumerable: true, get: () => CALM_REST_COOLDOWN_MS });
-Object.defineProperty(__exp, "TIER1_EMOTE_PROB", { enumerable: true, get: () => TIER1_EMOTE_PROB });
-});
-__def("ui/npc-perch.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { isZh } = __req("core/i18n.js");
-const { getActiveValleySeason, getValleyPref } = __req("core/valley-state.js");
-const { recordPoke } = __req("ui/reward-pacing.js");
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const BASE_PALETTE = {
-K: '#18141c',
-W: '#ffffff',
-S: '#f8cba6',
-P: '#f48fb1',
-H: '#eab308',
-Y: '#facc15',
-R: '#e12d39',
-B: '#2563eb',
-G: '#22c55e',
-M: '#15803d',
-T: '#8f5633',
-N: '#d97706',
-O: '#f97316',
-C: '#70d6ff',
-D: '#452312',
-A: '#3b82f6'
-};
-const PERCH_SPRITES = {
-pip: {
-idleA: [
-'....HHHHH...',
-'...HYYYYYH..',
-'...HRRRRRH..',
-'..KKKKKKKK..',
-'..KSSSSSSK..',
-'..KSKSKSKK..',
-'..KSPSSPKS..',
-'...KGGGGK...',
-'..KSBBBBSK..',
-'...KBBBBK...',
-'...KBBBBK...',
-'..KDD..DDK..'
-],
-idleB: [
-'....HHHHH...',
-'...HYYYYYH..',
-'...HRRRRRH..',
-'..KKKKKKKK..',
-'..KSSSSSSK..',
-'..KSKSKSKK..',
-'..KSPSSPKS..',
-'..SKGGGGKS..',
-'..KKBBBBSK..',
-'...KBBBBK...',
-'...KBBBBK...',
-'...KDDKDDK..'
-],
-wave: [
-'..SKHHHHH...',
-'.SSKYYYYYH..',
-'..SKRRRRRH..',
-'..KKKKKKKK..',
-'..KSSSSSSK..',
-'..KSKSKSKK..',
-'..KSPSSPKS..',
-'...KGGGGK...',
-'...KBBBBKS..',
-'...KBBBBK...',
-'...KBBBBK...',
-'..KDD..DDK..'
-],
-rest: [
-'............',
-'............',
-'....HHHHH...',
-'...HYYYYYH..',
-'...HRRRRRH..',
-'..KKKKKKKK..',
-'..KSKSSKSK..',
-'..KGGGGGGK..',
-'..KBBBBBBK..',
-'..KBBBBBBK..',
-'.KDDD..DDDK.',
-'............'
-]
-},
-milo: {
-idleA: [
-'...TTTTTT...',
-'..TTTTTTTT..',
-'..KSSSSSSK..',
-'..KSKSKSKK..',
-'..KAAAAAAK..',
-'..KAAAAKAK..',
-'..KSBBBBKS..',
-'...KBBBBK...',
-'..WWBBBBK...',
-'..WWBBBBK...',
-'...KDDKDDK..',
-'............'
-],
-idleB: [
-'...TTTTTT...',
-'..TTTTTTTT..',
-'..KSSSSSSK..',
-'..KSKSKSKK..',
-'..KAAAAAAK..',
-'..KAAAAKAK..',
-'..KSBBBBKS..',
-'...KBBBBK...',
-'..WWBBBBK...',
-'..WWBBBBK...',
-'..KDD..DDK..',
-'............'
-],
-wave: [
-'..SKTTTTT...',
-'.SSKTTTTTT..',
-'..SKSSSSSK..',
-'..KSKSKSKK..',
-'..KAAAAAAK..',
-'...KAAAKAK..',
-'...KBBBBKS..',
-'..WWBBBBK...',
-'..WWBBBBK...',
-'...KDDKDDK..',
-'............',
-'............'
-],
-rest: [
-'............',
-'............',
-'...TTTTTT...',
-'..TTTTTTTT..',
-'..KSKSSKSK..',
-'..KAAAAAAK..',
-'..KBBBBBBK..',
-'..WWBBBBK...',
-'..KDD..DDK..',
-'............',
-'............',
-'............'
-]
-},
-nori: {
-idleA: [
-'............',
-'............',
-'............',
-'..K..K......',
-'.KNNNNK.....',
-'.KNKNKNKKKK.',
-'.KNNNNNNNNNK',
-'.KNOOOOOONNK',
-'.KNNNNNNNNK.',
-'..KKKKKKKKK.',
-'............',
-'............'
-],
-idleB: [
-'............',
-'............',
-'............',
-'..K..K......',
-'.KNNNNK.....',
-'.KNSNSNKKKK.',
-'.KNNNNNNNNNK',
-'.KNOOOOOONNK',
-'.KNNNNNNNNK.',
-'..KKKKKKKKK.',
-'............',
-'............'
-],
-wave: [
-'............',
-'..K..K......',
-'.KNNNNK.....',
-'.KNKNKNK....',
-'.KNNNNNNKK..',
-'..KNNNNNNNK.',
-'..KNOOOONNK.',
-'.KNN..NNK...',
-'.KK....KK...',
-'............',
-'............',
-'............'
-],
-rest: [
-'............',
-'............',
-'............',
-'..K..K......',
-'.KNNNNK.....',
-'.KNSNSNKKKK.',
-'.KNNNNNNNNNK',
-'.KNOOOOOONNK',
-'.KNNNNNNNNK.',
-'..KKKKKKKKK.',
-'............',
-'............'
-]
-}
-};
-const TRACE_SPRITES = {
-spring: [
-'....PP....',
-'..PPLLPP..',
-'.PPLWWLPP.',
-'..PPLLPP..',
-'....PP....',
-'..........',
-'..PP......',
-'.PLLP.....',
-'..PP......',
-'..........'
-],
-summer: [
-'....GG....',
-'..GGMMGG..',
-'..GWWWWG..',
-'..GGMMGG..',
-'....MM....',
-'....M.....',
-'...MM.....',
-'..........',
-'..........',
-'..........'
-],
-autumn: [
-'....RR....',
-'..RORROR..',
-'RROOYYOORR',
-'.RROYYORR.',
-'...ROOR...',
-'....TT....',
-'....TT....',
-'..........',
-'..........',
-'..........'
-],
-winter: [
-'.CC....CC.',
-'CCCC..CCCC',
-'.CC....CC.',
-'..........',
-'.....CC...',
-'....CCCC..',
-'.....CC...',
-'..........',
-'..CC......',
-'..........'
-]
-};
-const perchState = {
-active: [],
-pokes: 0,
-whispers: 0
-};
-function renderMatrixSvg(rows, sizePx, accentColor = '', cls = '') {
-const doc = globalThis.document;
-const n = rows.length;
-const svg = doc.createElementNS(SVG_NS, 'svg');
-svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-svg.setAttribute('width', String(sizePx));
-svg.setAttribute('height', String(sizePx));
-svg.setAttribute('shape-rendering', 'crispEdges');
-svg.setAttribute('aria-hidden', 'true');
-if (cls) svg.setAttribute('class', cls);
-const pal = accentColor ? { ...BASE_PALETTE, A: accentColor } : BASE_PALETTE;
-for (let y = 0; y < n; y++) {
-const row = rows[y];
-let x = 0;
-while (x < row.length) {
-const ch = row[x];
-if (ch === '.' || !pal[ch]) { x++; continue; }
-let span = 1;
-while (x + span < row.length && row[x + span] === ch) span++;
-const rect = doc.createElementNS(SVG_NS, 'rect');
-rect.setAttribute('x', String(x));
-rect.setAttribute('y', String(y));
-rect.setAttribute('width', String(span));
-rect.setAttribute('height', '1');
-rect.setAttribute('fill', pal[ch]);
-svg.appendChild(rect);
-x += span;
+__def("ui/ambient-bridge.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { getSeasonalPref, getSnowPref } = __req("core/theme.js");
+const { getValleyPref } = __req("core/valley-pref.js");
+function applyPerchMount(study, hostEl, opts) {
+if (!study?.mountNpcPerch || !hostEl || !getValleyPref()) return null;
+const merged = { ...opts };
+if (opts.withValleyState && study.computeValleyState) {
+const vState = study.computeValleyState(getStore());
+merged.state = vState;
+if (opts.withMiloScarf && vState?.companions?.milo?.scarfColor) {
+merged.accentColor = vState.companions.milo.scarfColor;
 }
 }
-return svg;
+return study.mountNpcPerch(hostEl, merged);
 }
-function redrawSvg(svg, rows, accentColor) {
-while (svg.firstChild) svg.removeChild(svg.firstChild);
-const next = renderMatrixSvg(rows, Number(svg.getAttribute('width') || 24), accentColor);
-for (const ch of Array.from(next.children)) svg.appendChild(ch);
-}
-function resolveWhisperText(character, slot, resting, vState, zh) {
-if (resting) return zh ? '休息一下…' : 'Resting a moment...';
-if (slot === 'focus') return zh ? '正安静地陪你自习。' : 'Studying right beside you.';
-if (character === 'nori') return zh ? '安静的喘息角落。' : 'Quiet space to breathe.';
-if (character === 'milo') {
-const up = vState?.clocktower?.upcomingSubject;
-const m = vState?.clocktower?.minsUntil;
-if (up && m) {
-return zh ? `${up.name} ${m}分钟后上课，围巾已备好。` : `${up.name} in ${m}m - scarf ready.`;
-}
-return zh ? '课程开始时我会帮你盯紧时钟。' : "Whenever classes start, I'll watch the clock.";
-}
-return zh ? '记下一小行就够啦。' : 'One small line is enough.';
-}
-function destroyNpcPerches(preserveFocus = false) {
-const kept = [];
-for (const entry of perchState.active) {
-if (preserveFocus && entry.slot === 'focus' && entry.btn?.isConnected) {
-kept.push(entry);
-continue;
-}
-if (entry.idleTimer) clearInterval(entry.idleTimer);
-if (entry.whisperTimer) clearTimeout(entry.whisperTimer);
-if (entry.hopTimer) clearTimeout(entry.hopTimer);
-entry.btn?.remove?.();
-}
-perchState.active = kept;
-}
-function getNpcPerchState() {
-const viewEntry = perchState.active.find((x) => x.slot !== 'focus') || perchState.active[0] || null;
-return {
-activeSlot: viewEntry?.slot || null,
-character: viewEntry?.character || null,
-count: perchState.active.length,
-pokes: perchState.pokes,
-whispers: perchState.whispers
-};
-}
-function mountNpcPerch(hostEl, opts = {}) {
+function mountNpcPerchLazy(hostEl, opts = {}) {
 if (!hostEl || !getValleyPref()) return null;
-const character = PERCH_SPRITES[opts.character] ? opts.character : 'pip';
-const slot = String(opts.slot || 'tasks');
-const accentColor = String(opts.accentColor || '');
-if (slot === 'focus') {
-for (let i = perchState.active.length - 1; i >= 0; i--) {
-if (perchState.active[i].slot === 'focus') {
-const old = perchState.active.splice(i, 1)[0];
-if (old.idleTimer) clearInterval(old.idleTimer);
-old.btn?.remove?.();
+const study = getChunk('study');
+if (study?.mountNpcPerch) {
+return applyPerchMount(study, hostEl, opts);
 }
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false) {
+applyPerchMount(getChunk('study'), hostEl, opts);
 }
-} else {
-destroyNpcPerches(true);
+});
+return null;
 }
-hostEl.classList?.add('npc-perch-host');
-const sprites = PERCH_SPRITES[character];
-const svg = renderMatrixSvg(sprites.idleA, 24, accentColor, 'npc-perch__svg');
-const whisperEl = el('span', { className: 'npc-perch__whisper', 'data-testid': 'npc-perch-whisper', role: 'status' });
-whisperEl.hidden = true;
-const entry = {
-slot,
-character,
-btn: null,
-svg,
-whisperEl,
-whisperTimer: 0,
-hopTimer: 0,
-idleTimer: 0,
-frameIdx: 0,
-accentColor
-};
-const label = character.charAt(0).toUpperCase() + character.slice(1);
-const btn = el('button', {
-type: 'button',
-className: 'npc-perch',
-'data-testid': `npc-perch-${character}`,
-'data-character': character,
-'data-slot': slot,
-'aria-label': label,
-onClick: (e) => {
-e.stopPropagation?.();
-perchState.pokes++;
-const poke = recordPoke(`perch_${character}`);
-const resting = poke.stage === 'calm_rest';
-redrawSvg(svg, resting ? sprites.rest : sprites.wave, accentColor);
-btn.setAttribute('data-hop', resting ? '0' : '1');
-if (entry.hopTimer) clearTimeout(entry.hopTimer);
-entry.hopTimer = setTimeout(() => {
-btn.setAttribute('data-hop', '0');
-redrawSvg(svg, resting ? sprites.rest : sprites.idleA, accentColor);
-}, 360);
-whisperEl.textContent = resolveWhisperText(character, slot, resting, opts.state, isZh());
-whisperEl.hidden = false;
-perchState.whispers++;
-if (entry.whisperTimer) clearTimeout(entry.whisperTimer);
-entry.whisperTimer = setTimeout(() => {
-whisperEl.hidden = true;
-}, 2600);
-opts.onPoke?.({ ...poke, whisper: whisperEl.textContent });
+function mountSeasonalTraceLazy(hostEl, season) {
+if (!hostEl || !getValleyPref()) return null;
+const study = getChunk('study');
+if (study?.mountSeasonalTrace) {
+return study.mountSeasonalTrace(hostEl, season);
 }
-}, svg, whisperEl);
-entry.btn = btn;
-hostEl.appendChild(btn);
-perchState.active.push(entry);
-const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-if (!reduced && slot !== 'focus' && typeof globalThis.setInterval === 'function') {
-entry.idleTimer = setInterval(() => {
-if (!btn.isConnected || globalThis.document?.hidden) {
-if (!btn.isConnected) {
-clearInterval(entry.idleTimer);
-entry.idleTimer = 0;
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false) {
+getChunk('study')?.mountSeasonalTrace?.(hostEl, season);
 }
+});
+return null;
+}
+function destroyNpcPerchesLazy(preserveFocus = false) {
+getChunk('study')?.destroyNpcPerches?.(preserveFocus);
+}
+function appendSeasonalKind(study, hostEl, kind) {
+if (!study || !hostEl) return;
+if (hostEl.querySelector?.(`[data-seasonal-mounted="${kind}"]`)) return;
+let node = null;
+if (kind === 'hat') node = study.createPixelSantaHat?.();
+else if (kind === 'holly') node = study.createPixelHolly?.();
+else if (kind === 'santa') node = study.createPixelSantaWidget?.();
+if (!node) return;
+node.setAttribute?.('data-seasonal-mounted', kind);
+hostEl.appendChild(node);
+}
+function mountSeasonalSlot(hostEl, kind) {
+if (!hostEl || !getSeasonalPref()) return;
+const study = getChunk('study');
+if (study?.createPixelSantaWidget) {
+appendSeasonalKind(study, hostEl, kind);
 return;
 }
-entry.frameIdx = 1 - entry.frameIdx;
-if (btn.getAttribute('data-hop') !== '1') {
-redrawSvg(svg, entry.frameIdx ? sprites.idleB : sprites.idleA, accentColor);
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false && getSeasonalPref()) {
+appendSeasonalKind(getChunk('study'), hostEl, kind);
 }
-}, 420);
+});
 }
-return btn;
+function destroySeasonalLoopLazy() {
+getChunk('study')?.destroySeasonalLoop?.();
 }
-function mountSeasonalTrace(hostEl, season) {
-if (!hostEl || !getValleyPref()) return null;
-const active = TRACE_SPRITES[season] ? season : getActiveValleySeason();
-hostEl.classList?.add('npc-perch-host');
-const svg = renderMatrixSvg(TRACE_SPRITES[active], 10, '', 'npc-trace');
-hostEl.appendChild(svg);
-return svg;
+function syncSnowLazy() {
+const study = getChunk('study');
+if (study?.syncPixelSnow) {
+const cv = globalThis.document?.getElementById?.('pixel-snow-canvas');
+if (!cv && study.initPixelSnow) study.initPixelSnow();
+else study.syncPixelSnow();
+return;
 }
-Object.defineProperty(__exp, "destroyNpcPerches", { enumerable: true, get: () => destroyNpcPerches });
-Object.defineProperty(__exp, "getNpcPerchState", { enumerable: true, get: () => getNpcPerchState });
-Object.defineProperty(__exp, "mountNpcPerch", { enumerable: true, get: () => mountNpcPerch });
-Object.defineProperty(__exp, "mountSeasonalTrace", { enumerable: true, get: () => mountSeasonalTrace });
+if (!getSnowPref()) return;
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.initPixelSnow?.();
+});
+}
+function hydrateAmbientStudy() {
+if (!getSeasonalPref() && !getSnowPref()) return;
+setTimeout(() => {
+ensureStudyLoaded().then((ok) => {
+if (!ok) return;
+const study = getChunk('study');
+if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) {
+study?.initPixelSnow?.();
+}
+if (getSeasonalPref()) {
+const markWrap = globalThis.document?.querySelector?.('#sidebar .brand__mark');
+if (markWrap) appendSeasonalKind(study, markWrap, 'hat');
+const sb = globalThis.document?.getElementById?.('sidebar');
+if (sb) appendSeasonalKind(study, sb, 'santa');
+const titles = globalThis.document?.querySelector?.('#topbar .topbar__titles');
+if (titles) {
+const sub = titles.querySelector?.('#topbar-sub');
+if (!titles.querySelector?.('[data-seasonal-mounted="holly"]')) {
+const h = study?.createPixelHolly?.();
+if (h) {
+h.setAttribute?.('data-seasonal-mounted', 'holly');
+if (sub) titles.insertBefore(h, sub);
+else titles.appendChild(h);
+}
+}
+}
+}
+});
+}, 0);
+}
+Object.defineProperty(__exp, "mountNpcPerchLazy", { enumerable: true, get: () => mountNpcPerchLazy });
+Object.defineProperty(__exp, "mountSeasonalTraceLazy", { enumerable: true, get: () => mountSeasonalTraceLazy });
+Object.defineProperty(__exp, "destroyNpcPerchesLazy", { enumerable: true, get: () => destroyNpcPerchesLazy });
+Object.defineProperty(__exp, "mountSeasonalSlot", { enumerable: true, get: () => mountSeasonalSlot });
+Object.defineProperty(__exp, "destroySeasonalLoopLazy", { enumerable: true, get: () => destroySeasonalLoopLazy });
+Object.defineProperty(__exp, "syncSnowLazy", { enumerable: true, get: () => syncSnowLazy });
+Object.defineProperty(__exp, "hydrateAmbientStudy", { enumerable: true, get: () => hydrateAmbientStudy });
 });
 __def("ui/focus-dock.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
@@ -7434,7 +6158,7 @@ const { t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { showToast } = __req("ui/toast.js");
 const { setTaskDone } = __req("core/tasks.js");
-const { mountNpcPerch } = __req("ui/npc-perch.js");
+const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
 const { playSuccessChime } = __req("core/audio.js");
 const SS_KEY = 'sp.v10.focus';
 const state = {
@@ -7683,7 +6407,7 @@ role: 'region',
 },
 el('div', 'focusdock__info', state.dotEl, state.titleEl, state.timeEl),
 el('div', 'focusdock__actions', state.toggleBtn, doneBtn, closeBtn));
-mountNpcPerch(state.dockEl, { character: 'milo', slot: 'focus' });
+mountNpcPerchLazy(state.dockEl, { character: 'milo', slot: 'focus' });
 document.body.appendChild(state.dockEl);
 }
 document.body?.setAttribute('data-focus-open', '1');
@@ -8551,12 +7275,14 @@ Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => op
 __def("features/notes/notes-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getFolioHost, getStore, getSync } = __req("core/env.js");
-const { ensureFolioLoaded } = __req("core/loader.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureFolioLoaded, ensureNotesDeskLoaded } = __req("core/loader.js");
 const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
-const { mountNpcPerch, mountSeasonalTrace } = __req("ui/npc-perch.js");
+const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
 const LS_NOTES_MODE = 'sp_notes_mode';
 let filterQ = '';
 let filterSubject = 'all';
@@ -8598,45 +7324,15 @@ function resetNotesFilterState() {
 filterQ = '';
 filterSubject = 'all';
 }
-function openNoteModalById(noteId, onSaved) {
-const store = getStore();
-const existing = store?.get?.('folio_note', noteId);
-if (!existing || existing._del) return false;
-const note = existing;
-const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: note.title || '', placeholder: t('title_label') });
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...store.activeSubjects().map((s) => el('option', { value: `ps_${s.id}`, text: store.subjectName(s.id) }))
-);
-if (note.subjectId && !Array.from(subjSel.options).some((o) => o.value === note.subjectId)) {
-const m = resolveSubjectMeta(note.subjectId);
-if (m) subjSel.appendChild(el('option', { value: m.id, text: m.name }));
-}
-subjSel.value = note.subjectId || '';
-const starChk = el('input', { type: 'checkbox', checked: Boolean(note.starred) });
-const bodyArea = el('textarea', { className: 'textarea', value: note.body || '', placeholder: t('notes_body') });
-bodyArea.rows = 8;
+function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
+const isNew = !existing;
+const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existing?.title || '', placeholder: t('title_label') });
+const bodyArea = el('textarea', { className: 'textarea', value: existing?.body || '', placeholder: t('notes_body') });
 openDialog({
-title: note.title || t('nav_notes'),
-body: el('div', 'formgrid',
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-el('label', { className: 'field', style: { justifyContent: 'center' } }, el('span', 'row', starChk, el('span', { text: `★ ${t('notes_starred')}` }))),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('notes_body') }), bodyArea)
-),
+title: isNew ? t('notes_new') : (existing.title || t('nav_notes')),
+body: el('div', 'formgrid', titleInp, bodyArea),
 size: 'md',
 actions: [
-{
-label: t('delete'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-store.remove('folio_note', existing.id);
-getSync()?.now?.();
-showToast(t('toast_deleted'), 'ok');
-onSaved?.();
-}
-},
 { label: t('cancel') },
 {
 label: t('save'),
@@ -8644,134 +7340,48 @@ kind: 'primary',
 submit: true,
 onClick: () => {
 const title = titleInp.value.trim();
-const bodyTxt = bodyArea.value.trim();
-if (!title && !bodyTxt) { showToast(t('task_title_req'), 'warn'); return false; }
-store.put('folio_note', {
-...existing,
-title: title || existing.title || 'Untitled',
-body: bodyTxt,
-subjectId: subjSel.value || '',
-starred: starChk.checked,
-updated: Date.now()
-});
-getSync()?.now?.();
-showToast(t('toast_saved'), 'ok');
+const bodyTxt = bodyArea.value;
+if (!title && !bodyTxt.trim()) return false;
+const now = Date.now();
+if (isNew) store.add('folio_note', { id: `fn_${now.toString(36)}`, title: title || 'Untitled', body: bodyTxt, subjectId: defaultSubjectId || '', tags: [], starred: false, created: now, updated: now });
+else store.put('folio_note', { ...existing, title: title || existing.title, body: bodyTxt, updated: now });
 onSaved?.();
 return true;
 }
 }
 ]
 });
+}
+function openWithNotesDesk(opts, fallbackArgs) {
+const loaded = getChunk('notes');
+if (loaded?.openOfficialEditor) {
+loaded.openOfficialEditor(opts);
+return;
+}
+ensureNotesDeskLoaded().then((ok) => {
+const desk = ok ? getChunk('notes') : null;
+if (desk?.openOfficialEditor) desk.openOfficialEditor(opts);
+else openNoteFallback(...fallbackArgs);
+});
+}
+function openNoteModalById(noteId, onSaved) {
+const store = getStore();
+const existing = store?.get?.('folio_note', noteId);
+if (!existing || existing._del) return false;
+openWithNotesDesk({ existing, onSaved }, [store, existing, '', onSaved]);
 return true;
 }
 function renderFastNotesList(onToggleGalaxy) {
 const store = getStore();
+ensureNotesDeskLoaded();
 const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
 const chipsSlot = el('div', 'chips chips--scroll');
 const listSlot = el('div', 'notes-list');
 const subTitle = el('div', { className: 'cmdk__meta' });
 const openNoteModal = (existing) => {
-const isNew = !existing;
-const note = existing || {
-title: '',
-body: '',
-subjectId: (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '',
-starred: false
-};
-const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: note.title || '', placeholder: t('title_label') });
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...store.activeSubjects().map((s) => el('option', { value: `ps_${s.id}`, text: store.subjectName(s.id) }))
-);
-if (note.subjectId && !Array.from(subjSel.options).some((o) => o.value === note.subjectId)) {
-const m = resolveSubjectMeta(note.subjectId);
-if (m) subjSel.appendChild(el('option', { value: m.id, text: m.name }));
-}
-subjSel.value = note.subjectId || '';
-const starChk = el('input', { type: 'checkbox', checked: Boolean(note.starred) });
-const bodyArea = el('textarea', { className: 'textarea', value: note.body || '', placeholder: t('notes_body') });
-bodyArea.rows = 8;
-const wordsEl = el('div', { className: 'cmdk__meta mono' });
-const updateWords = () => {
-const txt = bodyArea.value;
-const chars = txt.replace(/\s+/g, '').length;
-wordsEl.textContent = isZh() ? `${chars} 字符` : `${chars} chars`;
-};
-bodyArea.addEventListener('input', updateWords);
-updateWords();
-const body = el('div', 'formgrid',
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-el('label', { className: 'field', style: { justifyContent: 'center' } },
-el('span', 'row', starChk, el('span', { text: `★ ${t('notes_starred')}` }))
-),
-el('label', 'field field--wide',
-el('div', 'row row--between', el('span', { className: 'field__label', text: t('notes_body') }), wordsEl),
-bodyArea
-)
-);
-const actions = [];
-if (!isNew) {
-actions.push({
-label: t('delete'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-store.remove('folio_note', existing.id);
-getSync()?.now?.();
-showToast(t('toast_deleted'), 'ok');
-drawChips();
-drawCards();
-}
-});
-}
-actions.push({ label: t('cancel') });
-actions.push({
-label: t('save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-const title = titleInp.value.trim();
-const bodyTxt = bodyArea.value.trim();
-if (!title && !bodyTxt) {
-showToast(t('task_title_req'), 'warn');
-return false;
-}
-const now = Date.now();
-if (isNew) {
-store.add('folio_note', {
-id: `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-title: title || bodyTxt.split('\n')[0].slice(0, 60) || 'Untitled',
-body: bodyTxt,
-subjectId: subjSel.value || '',
-tags: [],
-starred: starChk.checked,
-created: now,
-updated: now
-});
-} else {
-store.put('folio_note', {
-...existing,
-title: title || existing.title || 'Untitled',
-body: bodyTxt,
-subjectId: subjSel.value || '',
-starred: starChk.checked,
-updated: now
-});
-}
-getSync()?.now?.();
-showToast(t('toast_saved'), 'ok');
-drawChips();
-drawCards();
-return true;
-}
-});
-openDialog({
-title: isNew ? t('notes_new') : (note.title || t('nav_notes')),
-body,
-size: 'md',
-actions
-});
+const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
+const refreshList = () => { drawChips(); drawCards(); };
+openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refreshList }, [store, existing, defaultSubjectId, refreshList]);
 };
 function drawChips() {
 clear(chipsSlot);
@@ -8830,6 +7440,19 @@ drawChips();
 drawCards();
 }
 }, icon(n.starred ? 'starFilled' : 'star', 16));
+const popBtn = el('button', {
+type: 'button',
+className: 'iconbtn',
+'data-testid': 'note-card-popout',
+'aria-label': t('note_popout'),
+title: t('note_popout'),
+onClick: (e) => {
+e.stopPropagation();
+ensureNotesDeskLoaded().then((ok) => {
+if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
+});
+}
+}, createPixelIcon('popout', 13));
 listSlot.appendChild(el('div', {
 className: 'note-card',
 role: 'button',
@@ -8842,9 +7465,9 @@ el('div', 'row',
 sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color } }) : null,
 el('strong', { className: 'truncate', text: n.title || 'Untitled' })
 ),
-starBtn
+el('div', 'row', popBtn, starBtn)
 ),
-excerpt ? el('div', { className: 'cmdk__meta', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
+excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
 el('div', 'row row--between',
 sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
 n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
@@ -8871,9 +7494,9 @@ searchInp,
 chipsSlot
 );
 if (store.all('folio_note').filter((n) => n && !n._del).length === 0) {
-mountNpcPerch(headerCard, { character: 'nori', slot: 'notes_empty' });
+mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
 } else {
-mountSeasonalTrace(headerCard);
+mountSeasonalTraceLazy(headerCard);
 }
 root.appendChild(headerCard);
 root.appendChild(listSlot);
@@ -9385,72 +8008,18 @@ Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dism
 Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
 Object.defineProperty(__exp, "DEFAULT_ALARM_PREFS", { enumerable: true, get: () => DEFAULT_ALARM_PREFS });
 });
-__def("ui/alarm-ui.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
+__def("ui/alarm-stub.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { openDialog } = __req("ui/dialog.js");
-const { showToast } = __req("ui/toast.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore } = __req("core/env.js");
-const { initAudioUnlock, playAlarmChime } = __req("core/audio.js");
-const { checkDueAlarms, completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, saveCustomAlarm, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
-let chimeTimer = 0;
-let chimeStopAt = 0;
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { initAudioUnlock } = __req("core/audio.js");
+const { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm } = __req("core/alarms.js");
 let pollTimer = 0;
-let ringTimer = 0;
-let activeRingOverlay = null;
 let storeUnsub = null;
 let onGlobalRefresh = null;
-function startPixelChime() {
-stopPixelChime();
-const prefs = getAlarmPrefs();
-if (!prefs.sound) return false;
-playAlarmChime();
-chimeStopAt = Date.now() + 60000;
-chimeTimer = setInterval(() => {
-if (Date.now() >= chimeStopAt) {
-stopPixelChime();
-return;
-}
-playAlarmChime();
-}, 2200);
-return true;
-}
-function stopPixelChime() {
-if (chimeTimer) {
-clearInterval(chimeTimer);
-chimeTimer = 0;
-}
-}
-function sendOsNotification(alarm, onFocusClick) {
-try {
-const N = globalThis.Notification;
-if (typeof N !== 'function' || N.permission !== 'granted') return false;
-const n = new N(alarm.shortTitle || alarm.title || 'Landscape Alarm', {
-body: alarm.title || alarm.meta || '',
-tag: alarm.occurrenceKey || alarm.id || 'sp-alarm',
-requireInteraction: true,
-icon: 'icons/icon-192.png'
-});
-n.onclick = () => {
-try { globalThis.focus?.(); } catch (_) {}
-try { onFocusClick?.(); } catch (_) {}
-try { n.close?.(); } catch (_) {}
-};
-return true;
-} catch (_) {
-return false;
-}
-}
-function maybeRequestNotifications() {
-try {
-const N = globalThis.Notification;
-if (typeof N === 'function' && N.permission === 'default' && typeof N.requestPermission === 'function') {
-return N.requestPermission().catch(() => 'default');
-}
-} catch (_) {}
-return Promise.resolve('unsupported');
-}
 function formatCountdownBadge(alarm, now = new Date()) {
 if (!alarm) return '';
 const mins = Math.max(0, Math.round(((alarm.triggerAt || 0) - now.getTime()) / 60000));
@@ -9461,344 +8030,24 @@ const h = Math.floor(mins / 60);
 const m = mins % 60;
 return m ? `${h}h${m}m` : `${h}h`;
 }
-function renderPixelSwitch(checked, label, onToggle) {
-const sw = el('button', {
-type: 'button',
-role: 'switch',
-'aria-checked': String(Boolean(checked)),
-'aria-label': label,
-className: `px-switch${checked ? ' is-on' : ''}`,
-onClick: (e) => {
-e.stopPropagation();
-onToggle(!checked);
-}
-}, el('span', 'px-switch__knob'));
-return sw;
-}
-function closeRingingAlarm() {
-stopPixelChime();
-if (ringTimer) {
-clearInterval(ringTimer);
-ringTimer = 0;
-}
-if (activeRingOverlay) {
-activeRingOverlay.remove?.();
-activeRingOverlay = null;
-}
-}
-function showRingingAlarm(alarm, options = {}) {
-const doc = globalThis.document;
-if (!alarm || !doc?.body) return null;
-closeRingingAlarm();
-try { globalThis.focus?.(); } catch (_) {}
-startPixelChime();
-if (!options.skipOsNotify) {
-sendOsNotification(alarm);
-}
-let ringFlip = false;
-const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 44));
-const snoozeBtn = el('button', {
-type: 'button',
-className: 'btn btn--primary',
-'data-testid': 'alarm-snooze-btn',
-text: t('alarm_snooze'),
-onClick: () => {
-snoozeAlarm(alarm, 5);
-closeRingingAlarm();
-updateAlarmBadge();
-showToast(`${t('alarm_snooze')} (${alarm.time})`, 'ok');
-}
-});
-const stopBtn = el('button', {
-type: 'button',
-className: 'btn btn--soft',
-'data-testid': 'alarm-stop-btn',
-text: t('alarm_stop'),
-onClick: () => {
-dismissAlarm(alarm.occurrenceKey);
-closeRingingAlarm();
-updateAlarmBadge();
-}
-});
-const handInBtn = alarm.taskRef
-? el('button', {
-type: 'button',
-className: 'btn btn--primary',
-'data-testid': 'alarm-handin-btn',
-text: t('alarm_hand_in_done'),
-onClick: () => {
-completeAlarmTask(alarm);
-closeRingingAlarm();
-updateAlarmBadge();
-onGlobalRefresh?.();
-showToast(t('toast_saved'), 'ok');
-}
-})
-: null;
-const overlay = el('div', {
-className: 'alarm-ring-overlay',
-role: 'alertdialog',
-'aria-modal': 'true',
-'data-testid': 'alarm-ring-popup'
-},
-el('div', 'card card--pad alarm-ring-card',
-bellWrap,
-el('div', { className: 'alarm-ring__time mono', text: alarm.time || '--:--' }),
-el('div', { className: 'alarm-ring__title', text: alarm.shortTitle || alarm.title || t('alarm_title') }),
-el('div', { className: 'alarm-ring__meta', text: alarm.title || alarm.meta || '' }),
-el('div', 'row row--center row--wrap', handInBtn, snoozeBtn, stopBtn)
-));
-doc.body.appendChild(overlay);
-activeRingOverlay = overlay;
-if (typeof globalThis.setInterval === 'function' && !options.staticPreview) {
-ringTimer = setInterval(() => {
-if (!overlay.isConnected) {
-closeRingingAlarm();
-return;
-}
-ringFlip = !ringFlip;
-clear(bellWrap);
-bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 44));
-}, 160);
-}
-return overlay;
-}
-function openAlarmEditor(existing, onDone) {
-const store = getStore();
-const subjects = store?.activeSubjects?.() || [];
-const dayNames = isZh()
-? ['一', '二', '三', '四', '五', '六', '日']
-: ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const timeInp = el('input', {
-type: 'time',
-className: 'input',
-value: existing?.time || '07:30'
-});
-const labelInp = el('input', {
-type: 'text',
-className: 'input',
-value: existing?.label || '',
-placeholder: t('alarm_label_ph')
-});
-let selectedDays = new Set(Array.isArray(existing?.days) ? existing.days : [0, 1, 2, 3, 4]);
-const dayBtns = dayNames.map((nm, idx) => {
-const b = el('button', {
-type: 'button',
-className: `chip${selectedDays.has(idx) ? ' is-active' : ''}`,
-text: nm,
-onClick: () => {
-if (selectedDays.has(idx)) selectedDays.delete(idx);
-else selectedDays.add(idx);
-b.classList.toggle('is-active', selectedDays.has(idx));
-}
-});
-return b;
-});
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('alarm_none_link') }),
-...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
-subjSel.value = existing?.subjectId || '';
-const actions = [];
-if (existing?.id) {
-actions.push({
-label: t('alarm_delete'),
-kind: 'danger',
-apart: true,
-onClick: () => {
-deleteCustomAlarm(existing.id);
-updateAlarmBadge();
-onDone?.();
-}
-});
-}
-actions.push({ label: t('cancel') });
-actions.push({
-label: t('alarm_save'),
-kind: 'primary',
-submit: true,
-onClick: () => {
-if (!timeInp.value) return false;
-maybeRequestNotifications();
-saveCustomAlarm({
-id: existing?.id,
-time: timeInp.value,
-label: labelInp.value.trim() || t('alarm_title'),
-days: Array.from(selectedDays).sort(),
-subjectId: subjSel.value || '',
-enabled: true
-});
-updateAlarmBadge();
-showToast(t('toast_saved'), 'ok');
-onDone?.();
-return true;
-}
-});
-openDialog({
-title: existing ? t('edit') : t('alarm_add'),
-size: 'sm',
-body: el('div', 'formgrid',
-el('label', 'field', el('span', { className: 'field__label', text: t('alarm_time_label') }), timeInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('alarm_link_label') }), subjSel),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), labelInp),
-el('div', 'field field--wide',
-el('span', { className: 'field__label', text: t('alarm_days_label') }),
-el('div', 'chips', ...dayBtns)
-)
-),
-actions
-});
-}
-function openAlarmPanel() {
+function openAlarmPanelLazy() {
 initAudioUnlock();
-const body = el('div', { className: 'stack', 'data-testid': 'alarm-panel' });
-const renderPanel = () => {
-clear(body);
-const prefs = getAlarmPrefs();
-const now = new Date();
-const { synced, custom } = getAllArmedAlarms(now);
-const notifPerm = typeof globalThis.Notification === 'function' ? globalThis.Notification.permission : 'unsupported';
-const addBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'alarm-add-btn',
-text: t('alarm_add'),
-onClick: () => openAlarmEditor(null, renderPanel)
+const study = getChunk('study');
+if (study?.openAlarmPanel) {
+study.openAlarmPanel();
+return Promise.resolve(true);
+}
+return ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openAlarmPanel?.();
+return Boolean(ok);
 });
-const testBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'alarm-test-btn',
-text: t('alarm_test'),
-onClick: () => {
-maybeRequestNotifications();
-const sample = synced.find((x) => x.enabled) || {
-id: 'preview',
-time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-shortTitle: isZh() ? '学习闹钟预览' : 'Study Bell Preview',
-title: isZh()
-? `课前 ${prefs.hwLeadMins}m 自动提醒作业上交与测验`
-: `Auto-synced ${prefs.hwLeadMins}m before class · ICTA & Hand-Ins ready`,
-occurrenceKey: `preview@${Date.now()}`
-};
-showRingingAlarm(sample, { skipOsNotify: notifPerm !== 'granted' });
 }
-});
-const notifBtn = notifPerm === 'default'
-? el('button', {
-type: 'button',
-className: 'chip',
-text: t('alarm_notif_enable'),
-onClick: () => maybeRequestNotifications().then(() => renderPanel())
-})
-: (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: t('alarm_notif_on') }) : null);
-body.appendChild(el('div', 'row row--between row--wrap',
-el('div', { className: 'cmdk__meta', text: `${t('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${t('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
-el('div', 'row', notifBtn, testBtn, addBtn)
-));
-body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_synced_head')} (${synced.length})` }));
-if (!synced.length) {
-body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: t('alarm_empty') }));
-} else {
-const list = el('div', 'alarm-list');
-for (const a of synced) {
-const badge = formatCountdownBadge(a, now);
-list.appendChild(el('div', {
-className: `alarm-row${a.enabled ? '' : ' is-off'}`,
-'data-testid': 'alarm-synced-row'
-},
-el('div', 'alarm-row__timewrap',
-el('strong', { className: 'alarm-row__time mono', text: a.time }),
-el('span', { className: 'alarm-row__badge', text: badge || a.badgeText })
-),
-el('div', 'alarm-row__copy',
-el('div', { className: 'alarm-row__title', text: a.shortTitle || a.title }),
-el('div', { className: 'cmdk__meta', text: a.meta || a.title })
-),
-renderPixelSwitch(a.enabled, a.shortTitle || a.title, (nextOn) => {
-toggleSyncedAlarmMute(a.muteKey, !nextOn);
-updateAlarmBadge();
-renderPanel();
-})));
-}
-body.appendChild(list);
-}
-body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_custom_head')} (${custom.length})` }));
-if (!custom.length) {
-body.appendChild(el('div', { className: 'cmdk__meta', text: t('alarm_custom_empty') }));
-} else {
-const cList = el('div', 'alarm-list');
-for (const ca of custom) {
-const repLabel = ca.days.length === 7 ? t('alarm_repeat_daily')
-: (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? t('alarm_repeat_weekdays')
-: ca.days.length === 0 ? t('alarm_repeat_once')
-: ca.meta;
-const row = el('div', {
-className: `alarm-row${ca.enabled ? '' : ' is-off'}`,
-'data-testid': 'alarm-custom-row',
-onClick: () => openAlarmEditor(ca, renderPanel)
-},
-el('div', 'alarm-row__timewrap',
-el('strong', { className: 'alarm-row__time mono', text: ca.time }),
-el('span', { className: 'alarm-row__badge', text: repLabel })
-),
-el('div', 'alarm-row__copy',
-el('div', { className: 'alarm-row__title', text: ca.label })
-),
-renderPixelSwitch(ca.enabled, ca.label, (nextOn) => {
-toggleCustomAlarm(ca.id, nextOn);
-updateAlarmBadge();
-renderPanel();
-}));
-cList.appendChild(row);
-}
-body.appendChild(cList);
-}
-const leadChips = [10, 15, 20, 30].map((m) => el('button', {
-type: 'button',
-className: `chip${prefs.hwLeadMins === m ? ' is-active' : ''}`,
-text: `${m}m`,
-onClick: () => {
-setAlarmPrefs({ hwLeadMins: m });
-updateAlarmBadge();
-renderPanel();
-}
-}));
-const eveInp = el('input', {
-type: 'time',
-className: 'input alarm-eve-inp',
-value: prefs.ictaEveTime,
-'aria-label': t('alarm_icta_eve_label'),
-onChange: () => {
-if (eveInp.value) {
-setAlarmPrefs({ ictaEveTime: eveInp.value });
-updateAlarmBadge();
-renderPanel();
-}
-}
-});
-const sndBtn = el('button', {
-type: 'button',
-className: `chip${prefs.sound ? ' is-active' : ''}`,
-text: `${t('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
-onClick: () => {
-const nextSound = !prefs.sound;
-setAlarmPrefs({ sound: nextSound });
-if (nextSound) playAlarmChime();
-renderPanel();
-}
-});
-body.appendChild(el('div', 'card card--pad row row--between row--wrap',
-el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_lead_label') }), ...leadChips),
-el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_icta_eve_label') }), eveInp, sndBtn)
-));
-};
-renderPanel();
-openDialog({
-title: t('alarm_title'),
-size: 'md',
-body,
-actions: [{ label: t('close'), kind: 'primary', submit: true }]
+function showRingingAlarmLazy(alarm, options = {}) {
+const study = getChunk('study');
+if (study?.showRingingAlarm) return Promise.resolve(study.showRingingAlarm(alarm, options));
+return ensureStudyLoaded().then((ok) => {
+if (ok) return getChunk('study')?.showRingingAlarm?.(alarm, options) || null;
+return null;
 });
 }
 function updateAlarmBadge() {
@@ -9838,7 +8087,7 @@ id: 'alarm-btn',
 className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
 'aria-label': t('alarm_title'),
 title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
-onClick: () => openAlarmPanel()
+onClick: () => openAlarmPanelLazy()
 }, createPixelIcon('alarm', 16), badge);
 }
 function initAlarmEngine(options = {}) {
@@ -9849,16 +8098,16 @@ const tick = () => {
 updateAlarmBadge();
 const due = checkDueAlarms(new Date());
 if (due.length) {
-showRingingAlarm(due[0]);
+showRingingAlarmLazy(due[0]);
 }
 };
 tick();
 if (typeof globalThis.setInterval === 'function') {
 pollTimer = setInterval(tick, 15000);
 }
-const store = getStore();
-if (typeof store?.on === 'function') {
-storeUnsub = store.on(() => updateAlarmBadge());
+const stRef = getStore();
+if (typeof stRef?.on === 'function') {
+storeUnsub = stRef.on(() => updateAlarmBadge());
 }
 }
 function destroyAlarmEngine() {
@@ -9870,17 +8119,20 @@ if (typeof storeUnsub === 'function') {
 try { storeUnsub(); } catch (_) {}
 storeUnsub = null;
 }
-closeRingingAlarm();
+try {
+getChunk('study')?.closeRingingAlarm?.();
+} catch (_) {}
 }
-Object.defineProperty(__exp, "startPixelChime", { enumerable: true, get: () => startPixelChime });
-Object.defineProperty(__exp, "stopPixelChime", { enumerable: true, get: () => stopPixelChime });
-Object.defineProperty(__exp, "closeRingingAlarm", { enumerable: true, get: () => closeRingingAlarm });
-Object.defineProperty(__exp, "showRingingAlarm", { enumerable: true, get: () => showRingingAlarm });
-Object.defineProperty(__exp, "openAlarmPanel", { enumerable: true, get: () => openAlarmPanel });
+function triggerAlarmGlobalRefresh() {
+onGlobalRefresh?.();
+}
+Object.defineProperty(__exp, "openAlarmPanelLazy", { enumerable: true, get: () => openAlarmPanelLazy });
+Object.defineProperty(__exp, "showRingingAlarmLazy", { enumerable: true, get: () => showRingingAlarmLazy });
 Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
 Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
 Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
 Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
+Object.defineProperty(__exp, "triggerAlarmGlobalRefresh", { enumerable: true, get: () => triggerAlarmGlobalRefresh });
 });
 __def("ui/command-palette.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -9889,7 +8141,7 @@ const { getStore } = __req("core/env.js");
 const { openDialog } = __req("ui/dialog.js");
 const { openTaskEditor } = __req("features/tasks/task-ui.js");
 const { openNoteModalById } = __req("features/notes/notes-view.js");
-const { openAlarmPanel } = __req("ui/alarm-ui.js");
+const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 function openCommandPalette(navigate) {
 const store = getStore();
 const entries = [];
@@ -9908,7 +8160,7 @@ const shortcuts = [
 [t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
 [t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
 [t('studio_utils'), t('nav_study'), () => navigate('study', 'utilities')],
-[t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanel()],
+[t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
 [t('nav_settings'), t('set_sync'), () => navigate('settings')]
 ];
 for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });
@@ -10005,438 +8257,9 @@ closeFn = openDialog({ title: t('search'), body: wrap, size: 'md' });
 }
 Object.defineProperty(__exp, "openCommandPalette", { enumerable: true, get: () => openCommandPalette });
 });
-__def("ui/seasonal.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getSeasonalPref } = __req("core/theme.js");
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const PALETTE = {
-K: '#18141c',
-R: '#e12d39',
-D: '#a61b29',
-W: '#ffffff',
-C: '#dce4ef',
-S: '#ffd4ac',
-P: '#f48fb1',
-E: '#14151a',
-G: '#f6c445',
-Y: '#fde68a',
-B: '#26242c',
-T: '#2dd4bf',
-L: '#22c55e',
-F: '#15803d',
-M: '#0d4a26',
-N: '#784421',
-O: '#542c12'
-};
-const LANDSCAPE_MARK_PALETTE = {
-a: '#21140e',
-b: '#e9d8a6',
-c: '#15100e',
-d: '#241b17',
-e: '#f5b841',
-f: '#d68c2f',
-g: '#38261e',
-h: '#543628',
-i: '#fff4d4',
-j: '#824226',
-k: '#b36229',
-l: '#7d9458',
-m: '#516942',
-n: '#334730',
-o: '#1f2b1f'
-};
-const LANDSCAPE_MARK_32X32 = [
-'................................',
-'................................',
-'................................',
-'........aaaaaaaaaaaaaaaa........',
-'......aabbbbbbbbbbbbbbbbaa......',
-'.....abbccccccccccccccccbba.....',
-'....abccddddddddddddddddccba....',
-'....abcdddbddddddddddddddcba....',
-'...aecddddddddddddddfefdddcea...',
-'...aeddddgdddddddddfeeefdddea...',
-'...aedddddhdddddddfebbiefddea...',
-'...aegggggggggggggeebiibeggea...',
-'...aeggggggjggggggfebbbbfggea...',
-'...aegggggjjkkkkfhhfeeefhhhea...',
-'...aehhhhjjjkkkkffhhfefhhhhea...',
-'...aehhhjjjkkkkkkffllllllhhea...',
-'...aehhhhagggggggahllmmmmmlea...',
-'...aellllageiieegalmmmmmmmmea...',
-'...aemmmmageeeiegammmmmmnmmea...',
-'...afmmmmaggfffggammmmmnnnmfa...',
-'...afmmmmmlllllllmmmmmmnnnmfa...',
-'...afmmllmmmmmmmmlllllnnnnnfa...',
-'...afnnnnmmmmmmmmmmmmmmmommfa...',
-'...afnnnnnnnnnnnnnnnnnnnnnnfa...',
-'....afnnnnoooooooooooonnnnfa....',
-'....affooooooooooooooooooffa....',
-'.....affooooooooooooooooffa.....',
-'......aaffffffffffffffffaa......',
-'........aaaaaaaaaaaaaaaa........',
-'................................',
-'................................',
-'................................'
-];
-const HAT_14X10 = [
-'..........KK..',
-'.........KWWK.',
-'.......KKKWWK.',
-'......KRRRRK..',
-'.....KRRRRRDK.',
-'....KRRRRRRRK.',
-'...KRRRRRRRDK.',
-'..KWWWWWWWWWWK',
-'..KCCCCCCCCCCK',
-'..KKKKKKKKKKKK'
-];
-const TREE_FRAMES = {
-a: [
-'.....GY.....',
-'....KGGK....',
-'....KLFK....',
-'...KLFFMK...',
-'...KLRFMK...',
-'..KLFGTFMK..',
-'...KFFMFK...',
-'..KLRFFMFK..',
-'.KLFFGYFFMK.',
-'..KFFTFMFK..',
-'.KLFRFFRFMK.',
-'.KKKKKKKKKK.',
-'....KNOK....',
-'....KKKK....'
-],
-b: [
-'.....YG.....',
-'....KYGK....',
-'....KLFK....',
-'...KLFFMK...',
-'...KLYFMK...',
-'..KLFRTFMK..',
-'...KFFMFK...',
-'..KLTFFMFK..',
-'.KLFFGRFFMK.',
-'..KFFYFMFK..',
-'.KLFGFFTFMK.',
-'.KKKKKKKKKK.',
-'....KNOK....',
-'....KKKK....'
-]
-};
-const HOLLY_12X8 = [
-'..KK....KK..',
-'.KLFK..KFLK.',
-'KLFMFKKFMFLK',
-'KFMKRRRRKMFK',
-'.KKKRWRRKKK.',
-'...KRDRRK...',
-'....KRRK....',
-'.....KK.....'
-];
-const SANTA_FRAMES = {
-idleA: [
-'.....KKKKKK.....',
-'....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
-'..KSSSSSSSSSSK..',
-'..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
-'...KRRRRRRRRK...',
-'..KWRRRRRRRRWK..',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
-'...KBBBK.KBBBK..',
-'...KKKK...KKKK..'
-],
-idleB: [
-'................',
-'.....KKKKKK.....',
-'....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
-'..KSSSSSSSSSSK..',
-'..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'..KWWWWWWWWWWK..',
-'.KWRRRRRRRRRRWK.',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
-'...KBBBK.KBBBK..',
-'...KKKK...KKKK..'
-],
-scuttle: [
-'................',
-'.....KKKKKK.....',
-'....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
-'..KSSSSSSSSSSK..',
-'..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
-'..KWRRRRRRRRWK..',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
-'..KBBBK...KBBBK.',
-'..KKKK.....KKKK.'
-],
-jump: [
-'..G..........G..',
-'.....KKKKKK.....',
-'.T..KRRRRRRK..T.',
-'.KKKRRRRRDWWKKK.',
-'KWKKWWWWWWWWKKWK',
-'KW.KSSSSSSSSK.WK',
-'...KSESSSSESK...',
-'...KWWWWWWWWK...',
-'...KRRRRRRRRK...',
-'...KRKKGGKKRK...',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
-'...KBBBK.KBBBK..',
-'...KKKK...KKKK..',
-'................'
-],
-wave: [
-'............G...',
-'.....KKKKKK..KK.',
-'....KRRRRRRKKWK.',
-'...KRRRRRDWWKRK.',
-'..KWWWWWWWWWWK..',
-'..KSSSSSSSSSSK..',
-'..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
-'..KWRRRRRRRRK...',
-'..KWRKKGGKKRK...',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
-'...KBBBK.KBBBK..',
-'...KKKK...KKKK..'
-]
-};
-const QUIPS_EN = [
-'Ho ho ho! Stay sharp ✦',
-'Crisp focus, warm cocoa',
-'Finish 1 task → gift unlocked',
-'Calm sleigh pacing on ✦'
-];
-const QUIPS_ZH = [
-'圣诞快乐，保持专注 ✦',
-'稳住节奏，效率拉满',
-'完成一项任务再休息 ✦',
-'冬日专注模式已开启'
-];
-let idleTimer = null;
-let reactTimers = [];
-let visHandler = null;
-function createPixelSprite(rows, widthPx, heightPx, cls = '', palette = PALETTE) {
-const doc = globalThis.document;
-const h = rows.length;
-const w = rows[0]?.length || 16;
-const svg = doc.createElementNS(SVG_NS, 'svg');
-svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-svg.setAttribute('width', String(widthPx));
-svg.setAttribute('height', String(heightPx));
-svg.setAttribute('shape-rendering', 'crispEdges');
-svg.setAttribute('aria-hidden', 'true');
-if (cls) svg.setAttribute('class', cls);
-for (let y = 0; y < h; y++) {
-const line = rows[y];
-let x = 0;
-while (x < line.length) {
-const ch = line[x];
-const fill = palette[ch];
-if (!fill) {
-x++;
-continue;
-}
-let end = x + 1;
-while (end < line.length && line[end] === ch) end++;
-const rect = doc.createElementNS(SVG_NS, 'rect');
-rect.setAttribute('x', String(x));
-rect.setAttribute('y', String(y));
-rect.setAttribute('width', String(end - x));
-rect.setAttribute('height', '1');
-rect.setAttribute('fill', fill);
-svg.appendChild(rect);
-x = end;
-}
-}
-return svg;
-}
-function destroySeasonalLoop() {
-if (idleTimer !== null) {
-clearInterval(idleTimer);
-idleTimer = null;
-}
-for (const tid of reactTimers) clearTimeout(tid);
-reactTimers = [];
-if (visHandler && typeof globalThis.document?.removeEventListener === 'function') {
-globalThis.document.removeEventListener('visibilitychange', visHandler);
-}
-visHandler = null;
-}
-function createPixelLandscapeMark(sizePx = 32) {
-return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
-createPixelSprite(LANDSCAPE_MARK_32X32, sizePx, sizePx, 'brand__icon-svg', LANDSCAPE_MARK_PALETTE)
-);
-}
-const createPixelBookQuill = createPixelLandscapeMark;
-function createPixelSantaHat() {
-return el('span', { className: 'seasonal-hat', 'aria-hidden': 'true' },
-createPixelSprite(HAT_14X10, 26, 18, 'seasonal-hat__svg')
-);
-}
-function createPixelTree() {
-return el('span', { className: 'seasonal-tree', 'data-testid': 'pixel-tree', 'aria-hidden': 'true' },
-createPixelSprite(TREE_FRAMES.a, 24, 28, 'seasonal-tree__svg')
-);
-}
-function createPixelHolly() {
-return el('span', { className: 'seasonal-holly', 'aria-hidden': 'true' },
-createPixelSprite(HOLLY_12X8, 24, 16, 'seasonal-holly__svg')
-);
-}
-function createPixelSantaWidget() {
-destroySeasonalLoop();
-let tickStep = 0;
-let reacting = false;
-let quipIdx = -1;
-const captionEl = el('span', { className: 'seasonal-caption', text: t('santa_hint') });
-const treeEl = createPixelTree();
-const santaBtn = el('button', {
-type: 'button',
-className: 'seasonal-santa',
-'data-testid': 'pixel-santa',
-'data-state': 'idle',
-'aria-label': t('santa_hint'),
-title: t('santa_hint')
-});
-const setPose = (frameKey, dx = 0, dy = 0) => {
-clear(santaBtn);
-santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 34, 34));
-santaBtn.style.transform = (dx || dy) ? `translate3d(${dx}px, ${dy}px, 0)` : 'none';
-};
-const setTreeFrame = (frameKey) => {
-clear(treeEl);
-treeEl.appendChild(createPixelSprite(TREE_FRAMES[frameKey] || TREE_FRAMES.a, 24, 28, 'seasonal-tree__svg'));
-};
-setPose('idleA', 0, 0);
-const reducedMotion = () => {
-try {
-return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-} catch (_) {
-return false;
-}
-};
-const stepIdle = () => {
-if (reacting || !getSeasonalPref()) return;
-if (globalThis.document?.hidden) return;
-tickStep = (tickStep + 1) % 8;
-if (tickStep === 5) setPose('scuttle', -3, 0);
-else if (tickStep === 6) setPose('scuttle', 3, 0);
-else if (tickStep === 7) setPose('wave', 0, 0);
-else if (tickStep % 2 === 1) setPose('idleB', 0, 0);
-else setPose('idleA', 0, 0);
-setTreeFrame(tickStep % 2 === 1 ? 'b' : 'a');
-};
-const startIdle = () => {
-if (idleTimer !== null || !getSeasonalPref() || reducedMotion()) return;
-if (typeof globalThis.setInterval === 'function') {
-idleTimer = globalThis.setInterval(stepIdle, 420);
-}
-};
-let lastReactAt = 0;
-santaBtn.addEventListener('click', () => {
-const now = Date.now();
-if (lastReactAt && now - lastReactAt < 8000) return;
-lastReactAt = now;
-for (const tid of reactTimers) clearTimeout(tid);
-reactTimers = [];
-reacting = true;
-santaBtn.setAttribute('data-state', 'react');
-setTreeFrame('b');
-const quips = isZh() ? QUIPS_ZH : QUIPS_EN;
-quipIdx = (quipIdx + 1) % quips.length;
-captionEl.textContent = quips[quipIdx];
-if (reducedMotion()) {
-setPose('wave', 0, 0);
-reactTimers.push(setTimeout(() => {
-reacting = false;
-santaBtn.setAttribute('data-state', 'idle');
-setPose('idleA', 0, 0);
-setTreeFrame('a');
-}, 900));
-return;
-}
-const seq = [
-[0, 'idleB', 0, 1],
-[140, 'jump', 0, -5],
-[340, 'wave', 2, -2],
-[560, 'jump', -2, -4],
-[780, 'wave', 0, 0],
-[1050, 'idleA', 0, 0]
-];
-for (let i = 0; i < seq.length; i++) {
-const [delay, frame, dx, dy] = seq[i];
-const isLast = i === seq.length - 1;
-const tid = setTimeout(() => {
-setPose(frame, dx, dy);
-if (isLast) {
-reacting = false;
-santaBtn.setAttribute('data-state', 'idle');
-setTreeFrame('a');
-}
-}, delay);
-reactTimers.push(tid);
-}
-});
-if (typeof globalThis.document?.addEventListener === 'function') {
-visHandler = () => {
-if (globalThis.document?.hidden) {
-if (idleTimer !== null) {
-clearInterval(idleTimer);
-idleTimer = null;
-}
-} else {
-startIdle();
-}
-};
-globalThis.document.addEventListener('visibilitychange', visHandler);
-}
-startIdle();
-return el('div', { className: 'seasonal-stage', 'data-testid': 'seasonal-stage' },
-el('div', 'seasonal-diorama', santaBtn, treeEl),
-el('div', 'seasonal-stage__text',
-el('strong', { className: 'seasonal-stage__title', text: '★ Pixel Xmas' }),
-captionEl
-)
-);
-}
-Object.defineProperty(__exp, "destroySeasonalLoop", { enumerable: true, get: () => destroySeasonalLoop });
-Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
-Object.defineProperty(__exp, "createPixelSantaHat", { enumerable: true, get: () => createPixelSantaHat });
-Object.defineProperty(__exp, "createPixelTree", { enumerable: true, get: () => createPixelTree });
-Object.defineProperty(__exp, "createPixelHolly", { enumerable: true, get: () => createPixelHolly });
-Object.defineProperty(__exp, "createPixelSantaWidget", { enumerable: true, get: () => createPixelSantaWidget });
-Object.defineProperty(__exp, "createPixelBookQuill", { enumerable: true, get: () => createPixelBookQuill });
-});
 __def("core/omnibar.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
 const { parseQuickLine } = __req("core/parser.js");
 const { pad2, parseHm, saveCustomAlarm } = __req("core/alarms.js");
 const { isZh } = __req("core/i18n.js");
@@ -10593,7 +8416,7 @@ function classifyOmnibarInput(rawText, deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
 const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
-const nlp = globalThis.__LANDSCAPE_NLP__;
+const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
 if (nlp?.analyzeOmnibar) {
 return nlp.analyzeOmnibar(rawText, {
 store,
@@ -10767,9 +8590,11 @@ const { clear, el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureNlpLoaded, ensureNotesDeskLoaded } = __req("core/loader.js");
 const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
 const { showToast } = __req("ui/toast.js");
-const { openAlarmPanel } = __req("ui/alarm-ui.js");
+const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { flyCapsuleToTarget, mountModularTagShelf } = __req("ui/tag-drag.js");
 const { playSuccessChime, playUiTick } = __req("core/audio.js");
@@ -10815,6 +8640,25 @@ className: 'btn btn--sm btn--primary',
 'data-testid': 'omnibar-submit',
 text: t('add')
 });
+const instantBtn = el('button', {
+type: 'button',
+className: 'btn btn--soft omni-instant-btn',
+'data-testid': 'omni-instant-note-btn',
+'aria-label': t('instant_btn_tip'),
+title: t('instant_btn_tip'),
+style: { minWidth: '38px', minHeight: '38px', padding: '5px 8px', borderColor: 'var(--accent)', flex: '0 0 auto' },
+onClick: () => {
+playUiTick();
+const loaded = getChunk('notes');
+if (loaded?.openInstantNote) {
+loaded.openInstantNote();
+return;
+}
+ensureNotesDeskLoaded().then((ok) => {
+if (ok) getChunk('notes')?.openInstantNote?.();
+});
+}
+}, createPixelIcon('instantNote', 22));
 const sideSelect = el('select', {
 className: 'select omni-side-select',
 'data-testid': 'omni-side-selector',
@@ -10888,7 +8732,7 @@ ghostTyped.textContent = val;
 ghostSuffix.textContent = lastGhost.suffix || (val ? '' : lastGhost.full);
 nextStepBtn.disabled = !val.trim();
 tagShelf.syncActive(val);
-const nlp = globalThis.__LANDSCAPE_NLP__;
+const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
 if (nlp?.renderDisambig) {
 nlp.renderDisambig(disambigBox, {
 el, clear, t, activeTarget, cls, disambigChoice,
@@ -10938,7 +8782,7 @@ finishCommitEffects(res, srcRect);
 if (!andGo) return;
 if (res.target === 'homework' || res.target === 'todo') {
 startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
-} else if (res.target === 'alarm') openAlarmPanel();
+} else if (res.target === 'alarm') openAlarmPanelLazy();
 else if (res.navigateTo) ctx.navigate?.(res.navigateTo);
 }
 });
@@ -10950,10 +8794,17 @@ if (nlp?.renderAfterCommit) {
 nlp.renderAfterCommit(afterCommitEl, {
 el, clear, t, zh, createPixelIcon, lastCommit,
 onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
-onOpenAlarm: () => openAlarmPanel(),
+onOpenAlarm: () => openAlarmPanelLazy(),
 onNavigate: (v) => ctx.navigate?.(v)
 });
 }
+};
+const kickNlp = () => {
+if (getChunk('nlp') || globalThis.__LANDSCAPE_NLP__) return Promise.resolve(true);
+return ensureNlpLoaded().then((ok) => {
+if (ok && inp.isConnected !== false) syncBar();
+return ok;
+});
 };
 sideSelect.addEventListener('change', () => {
 overrideTarget = sideSelect.value;
@@ -10964,6 +8815,10 @@ nextStepBtn.addEventListener('click', () => {
 if (!inp.value.trim()) return;
 step2Open = true;
 playUiTick();
+if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) {
+kickNlp();
+return;
+}
 syncBar();
 });
 const handleSubmit = () => {
@@ -10975,7 +8830,11 @@ store, u, zh, disambigChoice, dismissedTags: Array.from(dismissedAiTags)
 if (!res?.ok) return;
 finishCommitEffects(res, srcRect);
 };
-inp.addEventListener('input', syncBar);
+inp.addEventListener('focus', () => kickNlp());
+inp.addEventListener('input', () => {
+if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) kickNlp();
+syncBar();
+});
 inp.addEventListener('keydown', (e) => {
 if (e.key === 'Tab' && lastGhost.suffix) {
 e.preventDefault();
@@ -10987,7 +8846,11 @@ inp.value = lastGhost.full;
 syncBar();
 } else if (e.key === 'Enter' && e.shiftKey) {
 e.preventDefault();
-if (inp.value.trim()) { step2Open = true; syncBar(); }
+if (inp.value.trim()) {
+step2Open = true;
+if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) kickNlp();
+else syncBar();
+}
 } else if (e.key === 'Enter' && !e.isComposing) {
 e.preventDefault();
 handleSubmit();
@@ -10995,7 +8858,7 @@ handleSubmit();
 });
 submitBtn.addEventListener('click', handleSubmit);
 const omniCard = el('div', 'card card--pad stack home-omni',
-el('div', 'row home-omni__row', sideSelect, el('div', 'omni-stack', ghostEl, inp), nextStepBtn, submitBtn),
+el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '160px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
 disambigBox,
 tagShelf.el,
 previewRow,
@@ -11007,12 +8870,13 @@ const navBar = el('div', 'row row--center row--wrap',
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 12), el('span', { text: t('nav_valley') })),
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_notes'), onClick: () => ctx.navigate?.('notes') }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => openAlarmPanel() }, createPixelIcon('alarm', 12), el('span', { text: t('alarm_title') }))
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => openAlarmPanelLazy() }, createPixelIcon('alarm', 12), el('span', { text: t('alarm_title') }))
 );
 root.appendChild(greetingEl);
 root.appendChild(omniCard);
 root.appendChild(navBar);
 syncBar();
+setTimeout(() => kickNlp(), 0);
 return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
@@ -11027,7 +8891,7 @@ const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js")
 const { showToast } = __req("ui/toast.js");
 const { openDialog } = __req("ui/dialog.js");
 const { getNextUpcomingAlarm } = __req("core/alarms.js");
-const { openAlarmPanel } = __req("ui/alarm-ui.js");
+const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
 let selectedDay = '';
@@ -11083,7 +8947,7 @@ card.appendChild(el('button', {
 type: 'button',
 className: 'chip alarm-today-pill',
 'data-testid': 'today-next-bell',
-onClick: () => openAlarmPanel()
+onClick: () => openAlarmPanelLazy()
 }, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
 }
 return card;
@@ -11444,8 +9308,7 @@ const { getStore, getU } = __req("core/env.js");
 const { normalizePriority } = __req("core/parser.js");
 const { getUnifiedTasks } = __req("core/tasks.js");
 const { renderQuickCapture, renderTaskRow, openTaskEditor } = __req("features/tasks/task-ui.js");
-const { mountNpcPerch, mountSeasonalTrace } = __req("ui/npc-perch.js");
-const { computeValleyState } = __req("core/valley-state.js");
+const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
 const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
 const viewState = {
 tab: 'list',
@@ -11633,7 +9496,7 @@ if (!all.length) {
 patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
 clear(listSlot);
 const emp = el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') }));
-mountSeasonalTrace(emp);
+mountSeasonalTraceLazy(emp);
 listSlot.appendChild(emp);
 return;
 }
@@ -11730,7 +9593,7 @@ if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added
 }
 }
 });
-mountNpcPerch(qcCard, { character: 'pip', slot: 'tasks', state: computeValleyState(store) });
+mountNpcPerchLazy(qcCard, { character: 'pip', slot: 'tasks', withValleyState: true });
 root.appendChild(qcCard);
 root.appendChild(el('div', 'row row--between', tabBar));
 root.appendChild(modeSlot);
@@ -11748,8 +9611,7 @@ const { getStore, getTimetableImport, getU } = __req("core/env.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
-const { mountNpcPerch } = __req("ui/npc-perch.js");
-const { computeValleyState } = __req("core/valley-state.js");
+const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 function findLesson(day, periodId, weekView) {
@@ -11981,12 +9843,11 @@ root.appendChild(toolbar);
 const gridCard = el('div', 'card card--pad tt-grid-wrap',
 el('table', 'tt-table', el('thead', null, headRow), el('tbody', null, ...bodyRows))
 );
-const vState = computeValleyState(store);
-mountNpcPerch(gridCard, {
+mountNpcPerchLazy(gridCard, {
 character: 'milo',
 slot: 'timetable',
-accentColor: vState.companions.milo.scarfColor,
-state: vState
+withValleyState: true,
+withMiloScarf: true
 });
 root.appendChild(gridCard);
 };
@@ -11997,13 +9858,15 @@ Object.defineProperty(__exp, "renderTimetableView", { enumerable: true, get: () 
 });
 __def("features/valley/valley-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
+const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
 function renderValleyShellView(ctx) {
 const wrap = el('div', 'stack');
 const mount = () => {
 clear(wrap);
-if (typeof globalThis.__V10_RENDER_VALLEY__ === 'function') {
-wrap.appendChild(globalThis.__V10_RENDER_VALLEY__(ctx));
+const fn = getChunk('study')?.renderValley;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(ctx));
 return true;
 }
 return false;
@@ -12020,13 +9883,15 @@ Object.defineProperty(__exp, "renderValleyShellView", { enumerable: true, get: (
 });
 __def("features/study/study-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
+const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
 function renderStudyShellView(ctx) {
 const wrap = el('div', 'stack');
 const mount = () => {
 clear(wrap);
-if (typeof globalThis.__V10_RENDER_STUDY__ === 'function') {
-wrap.appendChild(globalThis.__V10_RENDER_STUDY__(ctx));
+const fn = getChunk('study')?.renderStudy;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(ctx));
 return true;
 }
 return false;
@@ -12041,206 +9906,6 @@ return wrap;
 }
 Object.defineProperty(__exp, "renderStudyShellView", { enumerable: true, get: () => renderStudyShellView });
 });
-__def("ui/kairios-egg.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { isZh, t } = __req("core/i18n.js");
-const { playKairiosBoom, playKairiosBoop } = __req("core/audio.js");
-const SVG_NS = 'http://www.w3.org/2000/svg';
-let kClicks = 0;
-let kExploded = false;
-function resetKairiosEggState() {
-kClicks = 0;
-kExploded = false;
-}
-const GOSSIP_EN = [
-'Pip alphabetizes the autumn pumpkins by stem curvature every Tuesday.',
-'Milo secretly knits a matching scarf for every single course in your timetable.',
-'Valley cat Nori refuses to wake up unless Prosperity lanterns hit Tier 4.',
-'Mayor Thomas insists Fairhaven turnip stew has zero sugar, yet Pip spots honey jars.',
-'Bella claims her strawberry seeds whisper formulas before physics quizzes.',
-'Robin measured every cottage porch with a three-pixel wooden ruler twice.',
-'Pip keeps a backup feather behind his straw hat just in case ink runs dry.',
-'At midnight, the Valley clocktower chimes once softly so sleepers never wake.',
-'Milo tried stacking seven chemistry textbooks and invented a portable stool.',
-'Someone hung miniature fairy lanterns inside the spring blossom trees.',
-'Legend says writing notes by candlelight grows brighter flowers on North Hill.',
-'Nori only chases shooting stars when overdue tasks are forgiven cleanly.',
-'Mayor Thomas once raced Pip down Main Street on a shipping crate.',
-'Bella traded two prize sunflowers for a rare 16-bit inkwell.',
-'Pip swears the birch trees lean slightly closer whenever you start a 25m sprint.',
-'The bridge planks play an exact C-major pentatonic scale if you hop slowly.',
-'Everyone in the Valley agrees: resting well builds tomorrow faster than panic.'
-];
-const GOSSIP_ZH = [
-'小道消息：Pip 每周二都会按瓜蒂弯曲度给南瓜排队。',
-'Milo 悄悄为你课表里的每一门课都织了一条对应色围巾。',
-'山谷猫 Nori 非要四阶灯笼亮起才肯睁眼伸懒腰。',
-'Thomas 镇长嘴上说萝卜汤不放糖，厨房里却藏着三罐蜂蜜。',
-'Bella 说她家的草莓苗在物理小测前会偷偷背公式。',
-'木匠 Robin 用三像素木尺把每座小屋门廊量了两遍。',
-'Pip 的草帽里永远备着第二支羽毛笔，以防墨水告急。',
-'午夜钟楼只会轻敲半声，生怕吵醒已经睡下的旅人。',
-'Milo 试着摞七本化学书，结果发明了一张便携矮凳。',
-'听说有人在春樱树梢里偷偷挂上了暖金色像素小灯笼。',
-'传说在烛火下记笔记，北山坡的花朵会开得更旺。',
-'只有当你温和顺延逾期任务时，Nori 才会出门追流星。',
-'Thomas 镇长曾经坐在木箱上和 Pip 在主街飙车。',
-'Bella 用两朵金奖向日葵换了一瓶限量 16-bit 金墨水。',
-'Pip 发誓每当你开启 25 分钟专注，桦树枝就会悄悄鼓掌。',
-'慢慢走过木桥时，木板会依次奏出五声音阶。',
-'全村公认的秘密：睡个好觉比连夜慌张更能建好明天。'
-];
-const K_MAIN_RECTS = [
-[1, 1, 14, 2],
-[4, 3, 8, 12],
-[1, 15, 14, 2],
-[29, 1, 16, 2],
-[30, 15, 15, 2],
-[29, 3, 12, 2],
-[24, 4, 11, 2],
-[19, 5, 11, 2],
-[14, 6, 10, 2],
-[12, 7, 7, 3],
-[14, 9, 8, 2],
-[18, 10, 9, 2],
-[23, 11, 9, 2],
-[27, 12, 10, 2],
-[31, 13, 10, 2]
-];
-const K_HI_RECTS = [
-[1, 1, 14, 1],
-[4, 3, 2, 12],
-[29, 1, 16, 1],
-[30, 15, 14, 1],
-[29, 3, 11, 1],
-[24, 4, 9, 1]
-];
-function svgRect(x, y, w, h, fill) {
-const r = document.createElementNS(SVG_NS, 'rect');
-r.setAttribute('x', String(x));
-r.setAttribute('y', String(y));
-r.setAttribute('width', String(w));
-r.setAttribute('height', String(h));
-r.setAttribute('fill', fill);
-return r;
-}
-function buildFashionBigKSvg() {
-const svg = document.createElementNS(SVG_NS, 'svg');
-svg.setAttribute('viewBox', '0 0 46 18');
-svg.setAttribute('class', 'kairios-k-svg');
-svg.setAttribute('shape-rendering', 'crispEdges');
-svg.setAttribute('aria-hidden', 'true');
-for (const [x, y, w, h] of K_MAIN_RECTS) svg.appendChild(svgRect(x + 1, y + 1, w, h, '#1a110a'));
-for (const [x, y, w, h] of K_MAIN_RECTS) svg.appendChild(svgRect(x, y, w, h, '#e9d8a6'));
-for (const [x, y, w, h] of K_HI_RECTS) svg.appendChild(svgRect(x, y, w, h, '#fff7dc'));
-svg.appendChild(svgRect(12, 8, 4, 2, '#f5b841'));
-return svg;
-}
-function spawnPixelExplosion(btn) {
-const rect = btn.getBoundingClientRect?.();
-if (!rect || (!rect.width && !rect.height) || !document.body?.appendChild) return;
-const cx = rect.left + rect.width * 0.5;
-const cy = rect.top + rect.height * 0.5;
-const palette = ['#f5b841', '#e9d8a6', '#fff7dc', '#ef4444', '#22c55e', '#38bdf8'];
-for (let i = 0; i < 26; i++) {
-const shard = el('div', { className: 'kairios-shard', 'aria-hidden': 'true' });
-shard.style.background = palette[i % palette.length];
-document.body.appendChild(shard);
-const angle = (Math.PI * 2 * i) / 26 + (i % 3) * 0.14;
-const dist = 48 + (i % 5) * 28;
-const sx = Math.round(cx + ((i % 7) - 3) * 14);
-const sy = Math.round(cy + ((i % 5) - 2) * 8);
-const ex = Math.round(sx + Math.cos(angle) * dist);
-const ey = Math.round(sy + Math.sin(angle) * dist + 24);
-if (typeof shard.animate === 'function') {
-const anim = shard.animate(
-[
-{ transform: `translate3d(${sx}px, ${sy}px, 0) scale(1.2)`, opacity: 1 },
-{ transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.25)`, opacity: 0 }
-],
-{ duration: 520 + (i % 4) * 90, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' }
-);
-const rm = () => { try { shard.remove(); } catch (_) {} };
-if (anim?.finished?.then) anim.finished.then(rm, rm);
-else setTimeout(rm, 640);
-} else {
-shard.remove();
-}
-}
-}
-function getBubbleMessage(clicks, zh) {
-if (clicks <= 1) return zh ? '本应用由 Kairios 打造' : 'The app is by Kairios';
-if (clicks === 2) return zh ? '没有他们，山谷永远不会被建成' : 'Without them, the Valley will never be built';
-if (clicks >= 20) {
-return zh
-? '轰！大 K 炸成像素星尘了——重新打开应用即可再次召唤。'
-: 'BOOM! The K exploded into pixel dust — reopen the app to summon it again.';
-}
-const pool = zh ? GOSSIP_ZH : GOSSIP_EN;
-return pool[(clicks - 3) % pool.length];
-}
-function renderKairiosAboutCard() {
-const zh = isZh();
-const bubble = el('div', {
-className: 'kairios-bubble',
-'data-testid': 'kairios-bubble'
-});
-bubble.hidden = !kClicks && !kExploded;
-if (kClicks > 0 || kExploded) {
-bubble.textContent = getBubbleMessage(kClicks || 20, zh);
-}
-const stage = el('div', {
-className: 'kairios-stage',
-'data-testid': 'kairios-stage',
-'data-exploded': String(kExploded)
-});
-const kBtn = el('button', {
-type: 'button',
-className: 'kairios-k-btn',
-'data-testid': 'kairios-big-k',
-'aria-label': 'Kairios',
-onClick: () => {
-if (kExploded) return;
-kClicks++;
-bubble.hidden = false;
-bubble.textContent = getBubbleMessage(kClicks, isZh());
-if (kClicks >= 20) {
-kExploded = true;
-playKairiosBoom();
-spawnPixelExplosion(kBtn);
-kBtn.hidden = true;
-kBtn.style.display = 'none';
-stage.setAttribute('data-exploded', 'true');
-return;
-}
-playKairiosBoop(kClicks);
-kBtn.animate?.(
-[
-{ transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)' },
-{ transform: 'translate3d(-4px, -2px, 0) rotate(-3deg) scale(1.04)' },
-{ transform: 'translate3d(4px, 1px, 0) rotate(3deg) scale(1.03)' },
-{ transform: 'translate3d(-2px, 0, 0) rotate(-1.5deg) scale(1.01)' },
-{ transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)' }
-],
-{ duration: 240, easing: 'steps(4, end)' }
-);
-}
-}, buildFashionBigKSvg());
-kBtn.hidden = kExploded;
-if (kExploded) kBtn.style.display = 'none';
-stage.appendChild(bubble);
-stage.appendChild(kBtn);
-return el('div', { className: 'card kairios-about', 'data-testid': 'settings-about-card' },
-el('div', 'card__head',
-el('div', 'card__title', el('span', { text: t('set_about') })),
-el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.10-XMAS'}` })
-),
-el('div', 'card__body', stage)
-);
-}
-Object.defineProperty(__exp, "resetKairiosEggState", { enumerable: true, get: () => resetKairiosEggState });
-Object.defineProperty(__exp, "renderKairiosAboutCard", { enumerable: true, get: () => renderKairiosAboutCard });
-});
 __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
@@ -12248,10 +9913,11 @@ const { getStore, getSync, getU } = __req("core/env.js");
 const { ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setAccent, setDensity, setPixel, setSeasonal, setSnow, setTheme } = __req("core/theme.js");
 const { openDialog, confirmDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
-const { getValleyPref, setValleyPref } = __req("core/valley-state.js");
+const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
 const { startOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { getSoundPref, playUiTick, setSoundPref } = __req("core/audio.js");
-const { renderKairiosAboutCard } = __req("ui/kairios-egg.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -12608,7 +10274,27 @@ onGlobalRefresh?.();
 )
 )
 ));
-root.appendChild(renderKairiosAboutCard());
+const studyChunk = getChunk('study');
+if (studyChunk?.renderPrivacyCard) {
+root.appendChild(studyChunk.renderPrivacyCard());
+} else {
+const privSlot = el('div', { 'data-testid': 'settings-privacy-slot' });
+root.appendChild(privSlot);
+ensureStudyLoaded().then((ok) => {
+const pCard = ok ? getChunk('study')?.renderPrivacyCard?.() : null;
+if (pCard && privSlot.parentNode) privSlot.parentNode.replaceChild(pCard, privSlot);
+});
+}
+if (studyChunk?.renderKairiosAboutCard) {
+root.appendChild(studyChunk.renderKairiosAboutCard());
+} else {
+const aboutSlot = el('div', { 'data-testid': 'settings-about-slot' });
+root.appendChild(aboutSlot);
+ensureStudyLoaded().then((ok) => {
+const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
+if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
+});
+}
 return root;
 }
 Object.defineProperty(__exp, "openSubjectsManager", { enumerable: true, get: () => openSubjectsManager });
@@ -12621,20 +10307,18 @@ const { icon } = __req("ui/icons.js");
 const { initLang, isZh, setLang, t, installLegacyI18nBridge } = __req("core/i18n.js");
 const { initAudioUnlock } = __req("core/audio.js");
 const { getFolioHost, getStore, getSync, getU, withRelayUrl } = __req("core/env.js");
+const { getChunk, registerChunk } = __req("core/chunks.js");
 const { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initThemeWatcher, setSnow, setTheme } = __req("core/theme.js");
-const { initPixelSnow, syncPixelSnow } = __req("ui/pixel-snow.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js");
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
-const { scheduleIdlePreload } = __req("core/loader.js");
+const { ensureNotesDeskLoaded, scheduleIdlePreload } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
 const { openCommandPalette } = __req("ui/command-palette.js");
 const { restoreFocusSession, getFocusState, startFocusTask } = __req("ui/focus-dock.js");
-const { createTopbarAlarmButton, initAlarmEngine } = __req("ui/alarm-ui.js");
-const { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
-const { computeValleyState } = __req("core/valley-state.js");
-const { destroyNpcPerches } = __req("ui/npc-perch.js");
+const { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } = __req("ui/alarm-stub.js");
+const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
 const { renderHomeView } = __req("features/home/home-view.js");
 const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
 const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
@@ -12686,7 +10370,7 @@ go: (v, sub) => navigate(v, sub, 'push'),
 refresh: () => renderCurrentView(),
 startFocusTask
 };
-globalThis.__computeValleyState = () => computeValleyState(getStore(), getFocusState());
+globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
 function setDrawer(open) {
 drawerOpen = Boolean(open);
@@ -12696,6 +10380,11 @@ sb?.classList.toggle('is-open', drawerOpen);
 scrim?.classList.toggle('is-open', drawerOpen);
 }
 function navigate(view, sub = '', historyMode = 'push') {
+const desk = getChunk('notes');
+if (desk?.hasDirtyOfficialNote?.()) {
+desk.requestCloseDirtyGuard(() => navigate(view, sub, historyMode));
+return;
+}
 const normalized = parseHash(formatHash(view, sub));
 const changed = normalized.view !== route.view || normalized.sub !== route.sub;
 route.view = normalized.view;
@@ -12719,7 +10408,7 @@ requestAnimationFrame(() => document.querySelector('[data-testid="omnibar-input"
 function renderSidebar() {
 const sb = document.getElementById('sidebar');
 if (!sb) return;
-destroySeasonalLoop();
+destroySeasonalLoopLazy();
 clear(sb);
 const store = getStore();
 const st = store.stats();
@@ -12731,9 +10420,9 @@ if (document.documentElement.getAttribute('data-tauri') === '1') {
 sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
 }
 const brandMark = el('span', { className: 'brand__mark' },
-createPixelLandscapeMark(32),
-seasonalOn ? createPixelSantaHat() : null
+createPixelLandscapeMark(32)
 );
+if (seasonalOn) mountSeasonalSlot(brandMark, 'hat');
 sb.appendChild(el('div', 'row row--between',
 el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
 brandMark,
@@ -12771,7 +10460,7 @@ onClick: () => navigate('settings')
 }, icon('settings', 17), el('span', { className: 'navitem__label', text: t('nav_settings') }))
 ));
 if (seasonalOn) {
-sb.appendChild(createPixelSantaWidget());
+mountSeasonalSlot(sb, 'santa');
 }
 }
 function renderTabbar() {
@@ -12865,11 +10554,19 @@ className: 'iconbtn topbar__menu',
 'aria-label': t('menu'),
 onClick: () => setDrawer(!drawerOpen)
 }, icon('menu', 18)));
-bar.appendChild(el('div', 'topbar__titles',
+const titlesEl = el('div', 'topbar__titles',
 el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.view}`) }),
-getSeasonalPref() ? createPixelHolly() : null,
 el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
-));
+);
+if (getSeasonalPref()) {
+const study = getChunk('study');
+if (study?.createPixelHolly) {
+const holly = study.createPixelHolly();
+holly.setAttribute('data-seasonal-mounted', 'holly');
+titlesEl.insertBefore(holly, titlesEl.lastChild);
+}
+}
+bar.appendChild(titlesEl);
 const alarmBtn = createTopbarAlarmButton();
 bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
 }
@@ -12882,9 +10579,9 @@ const notesMode = route.view === 'notes' ? getNotesModePref() : '';
 document.body.setAttribute('data-view', route.view);
 if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
 else document.body.removeAttribute('data-notes-mode');
-syncPixelSnow();
-destroyNpcPerches(true);
-if (route.view !== 'valley') globalThis.__V10_DESTROY_VALLEY__?.();
+syncSnowLazy();
+destroyNpcPerchesLazy(true);
+if (route.view !== 'valley') getChunk('study')?.destroyValley?.();
 for (const ch of Array.from(root.children)) {
 if (ch !== folioStageEl) root.removeChild(ch);
 }
@@ -12978,7 +10675,62 @@ if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'm
 store.init();
 initLang();
 initThemeWatcher();
-initPixelSnow();
+registerChunk('core', {
+el,
+clear,
+icon,
+createPixelIcon,
+t,
+isZh,
+showToast,
+openDialog,
+confirmDialog,
+storeRef: store,
+syncRef: sync,
+getStore,
+getSync,
+getU,
+navigate: (v, sub) => navigate(v, sub),
+refresh: () => renderShell(),
+getFocusState,
+updateAlarmBadge,
+ensureNotesDesk: ensureNotesDeskLoaded
+});
+const finishBoot = () => {
+globalThis.__spBooted = true;
+if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
+};
+globalThis.addEventListener?.('beforeunload', (e) => {
+const desk = getChunk('notes');
+desk?.flushInstantNotes?.();
+if (desk?.hasDirtyOfficialNote?.()) {
+e.preventDefault();
+e.returnValue = '';
+}
+});
+globalThis.__onTauriCloseRequested = () => {
+const desk = getChunk('notes');
+desk?.flushInstantNotes?.();
+desk?.requestCloseDirtyGuard?.(() => {
+try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
+});
+};
+try {
+const winParams = new URLSearchParams(globalThis.location?.search || '');
+if (winParams.get('window') === 'note' && winParams.get('noteId')) {
+document.documentElement.setAttribute('data-window-mode', 'note');
+const noteId = winParams.get('noteId');
+ensureNotesDeskLoaded().then(() => {
+getChunk('notes')?.openOfficialEditor?.({
+noteId,
+standalone: true,
+allowEmpty: true
+});
+finishBoot();
+});
+return;
+}
+} catch (_) {}
 let scrim = document.getElementById('sidebar-scrim');
 if (!scrim) {
 scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
@@ -13070,13 +10822,14 @@ openCommandPalette((v, sub) => navigate(v, sub));
 }
 });
 renderShell();
-const finishBoot = () => {
-globalThis.__spBooted = true;
-if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
-};
 const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell() });
 if (obWait && typeof obWait.then === 'function') obWait.then(finishBoot, finishBoot);
 else finishBoot();
+hydrateAmbientStudy();
+try {
+const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
+if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
+} catch (_) {}
 registerServiceWorker();
 scheduleIdlePreload();
 }

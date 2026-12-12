@@ -19,7 +19,9 @@ window.__reportGalaxyError = window.__reportGalaxyError || function (msg) {
 @font-face{font-family:"Silkscreen";src:url("../fonts/silkscreen-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Silkscreen";src:url("../fonts/silkscreen-700.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:"Pixelify Sans";src:url("../fonts/pixelify-sans.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
-@font-face{font-family:"Atkinson Hyperlegible";src:url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Pixel ZH";src:url("../fonts/pixel-zh.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap;unicode-range:U+2E80-9FFF,U+F900-FAFF,U+FE30-FE4F,U+FF00-FFEF}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Mono";src:url("../fonts/atkinson-hyperlegible-mono.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:swap}
 
 :root{
   --sv-bg:#3c8229;
@@ -37,9 +39,11 @@ window.__reportGalaxyError = window.__reportGalaxyError || function (msg) {
   --sv-paper:#fae0ae;
   --sv-paper-hi:#fff1cf;
   --sv-shadow:3px 3px 0 #1f0e04;
-  --font-hud:"Silkscreen","Pixelify Sans",monospace;
-  --font-display:"Pixelify Sans","Atkinson Hyperlegible",sans-serif;
-  --font-body:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --font-hud:"Silkscreen","Pixelify Sans","Pixel ZH",monospace;
+  --font-display:"Pixelify Sans","Pixel ZH","Atkinson Hyperlegible Next",sans-serif;
+  --font-body:"Pixelify Sans","Pixel ZH","Atkinson Hyperlegible Next",system-ui,sans-serif;
+  --font-note:"Atkinson Hyperlegible Next",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  --font-note-mono:"Atkinson Hyperlegible Mono",ui-monospace,"SF Mono",Menlo,monospace;
 }
 body.dark-ui{
   --sv-hud-ink:#fdf0d5;
@@ -322,7 +326,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 
 /* Full Note Editor / Reader Overlay */
 .noteview{
-  position:fixed;inset:12px;z-index:30;display:none;flex-direction:column;overflow:hidden;
+  position:fixed;inset:4px;z-index:30;display:none;flex-direction:column;overflow:hidden;
   background:#f8ebd0;color:#2e1608;border:3px solid #301506;
   box-shadow:inset 2px 2px 0 #fff8e6,6px 6px 0 #1f0e04;
 }
@@ -332,9 +336,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   background:#7b4019;border-bottom:3px solid #301506;flex-wrap:wrap;
 }
 .nv-top__left{display:flex;align-items:center;gap:8px;flex:1;min-width:200px}
-.nv-title{
+.nv-title,#nvTitle{
   flex:1;min-width:120px;padding:6px 8px;background:#fff7e3;color:#2e1608;
-  border:2px solid #301506;font-family:var(--font-display);font-size:17px;font-weight:700;outline:none;
+  border:2px solid #301506;font-family:var(--font-note);font-size:17px;font-weight:700;outline:none;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text;
 }
 .nv-body{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;overflow:hidden}
 .nv-aside{
@@ -347,20 +351,28 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   padding:6px 8px;background:#fff8e6;color:#2e1608;
   border:2px solid #59260d;font-family:var(--font-body);font-size:12.5px;outline:none;
 }
+.nv-field input{font-family:var(--font-note);-webkit-font-smoothing:antialiased;user-select:text}
 .nv-main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .nv-tabs{display:flex;gap:6px;padding:7px 12px;border-bottom:2px solid #59260d;background:#8f4e22}
-.nv-editor{
+.nv-fmtbar{display:flex;gap:4px;flex-wrap:wrap;padding:5px 10px;border-bottom:2px solid #59260d;background:#e8c78d}
+.nv-fmtbar button{font-family:monospace;font-size:11px;padding:2px 6px;background:#fff7e3;color:#2e1608;border:1px solid #59260d;cursor:pointer}
+.nv-fmtbar button:hover{background:#ffd166}
+.nv-editor,#nvEditor{
   flex:1;width:100%;padding:14px 16px;border:0;outline:none;resize:none;
-  background:#fff8e8;color:#261206;font-family:var(--font-body);font-size:14.5px;line-height:1.65;
+  background:#fff8e8;color:#261206;font-family:var(--font-note);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text;
 }
-.nv-preview{
-  flex:1;overflow:auto;padding:14px 18px;background:#fff8e8;color:#261206;font-size:14.5px;line-height:1.65;
+.nv-preview,#nvPreview{
+  flex:1;overflow:auto;padding:14px 18px;background:#fff8e8;color:#261206;font-family:var(--font-note);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text;
 }
-.nv-preview h1,.nv-preview h2,.nv-preview h3{font-family:var(--font-display);color:#8a4014;margin-top:.6em}
-.nv-preview code{background:#f0d9ab;padding:2px 5px;border:1px solid #b57b3b;font-family:monospace}
-.nv-preview pre{background:#f0d9ab;padding:10px;border:2px solid #8a4b1f;overflow:auto}
+.nv-preview h1,.nv-preview h2,.nv-preview h3{font-family:var(--font-note);color:#8a4014;margin-top:.6em}
+.nv-preview code{background:#f0d9ab;padding:2px 5px;border:1px solid #b57b3b;font-family:var(--font-note-mono);-webkit-font-smoothing:antialiased}
+.nv-preview pre{background:#f0d9ab;padding:10px;border:2px solid #8a4b1f;overflow:auto;font-family:var(--font-note-mono);-webkit-font-smoothing:antialiased}
+.nv-preview blockquote{margin:6px 0;padding:4px 10px;border-left:3px solid #8a4014;background:#fae6be}
+.nv-preview ul,.nv-preview ol{margin:4px 0 8px 20px;padding:0}
+.nv-preview a{color:#8a4014;text-decoration:underline}
 .nv-cards{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff8e8}
-.fc-item{padding:8px 10px;background:#fae6be;border:2px solid #8a4b1f;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.fc-item{padding:8px 10px;background:#fae6be;border:2px solid #8a4b1f;display:flex;justify-content:space-between;gap:8px;align-items:flex-start;font-family:var(--font-note);line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text}
+#fcQ,#fcA{font-family:var(--font-note);font-size:13px;line-height:1.65;-webkit-font-smoothing:antialiased;user-select:text}
 
 .modal{
   position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
@@ -497,6 +509,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn" id="nvPin" type="button">★ Star</button>
+      <button class="btn" id="nvPopout" type="button" title="Open in Window">Pop Out</button>
       <button class="btn" id="nvExport" type="button">Export</button>
       <button class="btn danger" id="nvDelete" type="button">Delete</button>
       <button class="btn primary" id="nvSave" type="button">Save &amp; Done</button>
@@ -532,12 +545,24 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
         <button class="btn" id="nvTabPreview" type="button">Read Scroll</button>
         <button class="btn" id="nvTabCards" type="button">Flashcards (<span id="nvCardCount">0</span>)</button>
       </div>
+      <div class="nv-fmtbar" id="nvFmtBar" role="toolbar" aria-label="Formatting">
+        <button type="button" data-nv-fmt="bold" title="Bold (Ctrl/Cmd+B)">B</button>
+        <button type="button" data-nv-fmt="italic" title="Italic (Ctrl/Cmd+I)">I</button>
+        <button type="button" data-nv-fmt="strike" title="Strikethrough">S</button>
+        <button type="button" data-nv-fmt="heading" title="Heading">H2</button>
+        <button type="button" data-nv-fmt="ul" title="Bullet List">• List</button>
+        <button type="button" data-nv-fmt="ol" title="Numbered List">1. List</button>
+        <button type="button" data-nv-fmt="check" title="Checklist">[ ]</button>
+        <button type="button" data-nv-fmt="quote" title="Quote">&gt; Quote</button>
+        <button type="button" data-nv-fmt="code" title="Code">&lt;/&gt;</button>
+        <button type="button" data-nv-fmt="link" title="Link">Link</button>
+      </div>
       <textarea class="nv-editor" id="nvEditor" placeholder="Write Markdown notes inside your cozy pixel house…"></textarea>
       <div class="nv-preview" id="nvPreview" style="display:none"></div>
       <div class="nv-cards" id="nvCards" style="display:none">
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <input class="nv-title" id="fcQ" type="text" placeholder="Front / Question…" style="font-size:13px;font-family:var(--font-body)">
-          <input class="nv-title" id="fcA" type="text" placeholder="Back / Answer…" style="font-size:13px;font-family:var(--font-body)">
+          <input class="nv-title" id="fcQ" type="text" placeholder="Front / Question…" style="font-size:13px;font-family:var(--font-note)">
+          <input class="nv-title" id="fcA" type="text" placeholder="Back / Answer…" style="font-size:13px;font-family:var(--font-note)">
           <button class="btn primary" id="fcAdd" type="button">+ Card</button>
         </div>
         <div id="fcList" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -1937,7 +1962,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     state.editingId = n.id;
     state.inNote = true;
     state.focus = n.id;
-    postParent({ type: 'orbit-note', open: true });
+    postParent({ type: 'orbit-note', open: true, noteId: n.id });
 
     const selSub = qs('#nvSubject');
     selSub.innerHTML = '';
@@ -1958,7 +1983,45 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     qs('#nvPin').classList.toggle('on', Boolean(n.pinned));
     renderFlashcardsList(n);
     setNoteTab('write');
+    state.nvCleanSnap = takeNvSnapshot();
     qs('#noteview').classList.add('show');
+  }
+
+  function takeNvSnapshot() {
+    return JSON.stringify({
+      title: qs('#nvTitle').value.trim(),
+      sys: qs('#nvSubject').value,
+      type: qs('#nvType').value,
+      prog: qs('#nvProgress').value,
+      due: qs('#nvDue').value,
+      tags: qs('#nvTags').value.trim(),
+      body: qs('#nvEditor').value
+    });
+  }
+
+  function isNvDirty() {
+    return Boolean(state.inNote && state.nvCleanSnap && takeNvSnapshot() !== state.nvCleanSnap);
+  }
+
+  function requestNvClose() {
+    if (!isNvDirty()) { closeNoteEditor(false); return; }
+    qs('#modalTitle').textContent = 'Unsaved Changes';
+    const mb = qs('#modalBody');
+    mb.innerHTML = '';
+    const msg = document.createElement('p');
+    msg.style.margin = '0';
+    msg.textContent = 'Save changes to this house note before leaving?';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap';
+    const bCancel = document.createElement('button'); bCancel.type = 'button'; bCancel.className = 'btn'; bCancel.textContent = 'Cancel';
+    const bDiscard = document.createElement('button'); bDiscard.type = 'button'; bDiscard.className = 'btn danger'; bDiscard.textContent = "Don't Save";
+    const bSave = document.createElement('button'); bSave.type = 'button'; bSave.className = 'btn primary'; bSave.textContent = 'Save';
+    bCancel.onclick = () => closeModal();
+    bDiscard.onclick = () => { closeModal(); closeNoteEditor(false); };
+    bSave.onclick = () => { closeModal(); closeNoteEditor(true); showToast('House saved!'); };
+    bar.append(bCancel, bDiscard, bSave);
+    mb.append(msg, bar);
+    qs('#modal').classList.add('show');
   }
 
   function closeNoteEditor(commit = true) {
@@ -1979,8 +2042,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     }
     state.inNote = false;
     state.editingId = null;
+    state.nvCleanSnap = null;
     qs('#noteview').classList.remove('show');
-    postParent({ type: 'orbit-note', open: false });
+    postParent({ type: 'orbit-note', open: false, noteId: null });
     syncHUD();
     renderFrame();
   }
@@ -2013,14 +2077,55 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     return String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
+  function applyNvFmt(act) {
+    const ed = qs('#nvEditor');
+    if (!ed) return;
+    const val = ed.value;
+    const st = ed.selectionStart || 0;
+    const en = ed.selectionEnd || st;
+    const sel = val.slice(st, en);
+    const wrap = (a, b, ph) => {
+      const txt = sel || ph;
+      ed.value = val.slice(0, st) + a + txt + b + val.slice(en);
+      ed.focus();
+      ed.setSelectionRange(st + a.length, st + a.length + txt.length);
+    };
+    const linePrefix = (pfx, ph) => {
+      const ls = val.lastIndexOf('\n', Math.max(0, st - 1)) + 1;
+      const le = val.indexOf('\n', en);
+      const end = le < 0 ? val.length : le;
+      const lines = (val.slice(ls, end) || ph).split('\n').map((l, i) => (act === 'ol' ? `${i + 1}. ${l}` : `${pfx}${l}`)).join('\n');
+      ed.value = val.slice(0, ls) + lines + val.slice(end);
+      ed.focus();
+    };
+    if (act === 'bold') wrap('**', '**', 'bold');
+    else if (act === 'italic') wrap('*', '*', 'italic');
+    else if (act === 'strike') wrap('~~', '~~', 'text');
+    else if (act === 'heading') linePrefix('## ', 'Heading');
+    else if (act === 'ul') linePrefix('- ', 'List item');
+    else if (act === 'ol') linePrefix('1. ', 'Item');
+    else if (act === 'check') linePrefix('- [ ] ', 'Task item');
+    else if (act === 'quote') linePrefix('> ', 'Quote');
+    else if (act === 'code') wrap(sel.includes('\n') ? '\n```\n' : '`', sel.includes('\n') ? '\n```\n' : '`', 'code');
+    else if (act === 'link') { const t = sel || 'link'; ed.value = val.slice(0, st) + `[${t}](https://)` + val.slice(en); ed.focus(); }
+  }
+
   function renderMarkdownBasic(md) {
     return escapeHtml(md)
       .replace(/^### (.+)$/gm, '<h3>$1</h3>')
       .replace(/^## (.+)$/gm, '<h2>$1</h2>')
       .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+      .replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>')
+      .replace(/^[-*] \[x\] (.+)$/gim, '<ul><li>[x] $1</li></ul>')
+      .replace(/^[-*] \[ \] (.+)$/gm, '<ul><li>[ ] $1</li></ul>')
+      .replace(/^[-*] (.+)$/gm, '<ul><li>$1</li></ul>')
+      .replace(/^\d+\. (.+)$/gm, '<ol><li>$1</li></ol>')
       .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
       .replace(/\n/g, '<br>');
   }
 
@@ -2028,6 +2133,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     qs('#nvTabWrite').classList.toggle('on', tab === 'write');
     qs('#nvTabPreview').classList.toggle('on', tab === 'preview');
     qs('#nvTabCards').classList.toggle('on', tab === 'cards');
+    qs('#nvFmtBar').style.display = tab === 'write' ? 'flex' : 'none';
     qs('#nvEditor').style.display = tab === 'write' ? 'block' : 'none';
     qs('#nvPreview').style.display = tab === 'preview' ? 'block' : 'none';
     qs('#nvCards').style.display = tab === 'cards' ? 'flex' : 'none';
@@ -2238,15 +2344,21 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   });
   window.addEventListener('keydown', (e) => {
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+      if (e.target.id === 'nvEditor' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+        const k = String(e.key || '').toLowerCase();
+        if (k === 'b') { e.preventDefault(); applyNvFmt('bold'); return; }
+        if (k === 'i') { e.preventDefault(); applyNvFmt('italic'); return; }
+      }
       if (e.key === 'Escape') {
-        if (state.inNote) closeNoteEditor(true);
+        if (qs('#modal').classList.contains('show')) closeModal();
+        else if (state.inNote) requestNvClose();
         else closeModal();
       }
       return;
     }
     if (e.key === 'Escape') {
       if (qs('#modal').classList.contains('show')) closeModal();
-      else if (state.inNote) closeNoteEditor(true);
+      else if (state.inNote) requestNvClose();
       else if (qs('#svDialog').classList.contains('show')) closeSvDialog();
       else if (state.fullscreen) toggleFullscreen(false);
       else if (state.mode === 'system') goHome();
@@ -2298,8 +2410,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   qs('#btnFull').onclick = () => toggleFullscreen();
 
   // Note editor handlers
-  qs('#nvClose').onclick = () => closeNoteEditor(true);
+  qs('#nvClose').onclick = () => requestNvClose();
   qs('#nvSave').onclick = () => { closeNoteEditor(true); showToast('House saved!'); };
+  qs('#nvPopout').onclick = () => {
+    if (!state.editingId) return;
+    const eid = state.editingId;
+    closeNoteEditor(true);
+    postParent({ type: 'orbit-popout-note', id: eid });
+  };
+  qs('#nvFmtBar').querySelectorAll('[data-nv-fmt]').forEach((btn) => {
+    btn.onclick = () => applyNvFmt(btn.getAttribute('data-nv-fmt'));
+  });
   qs('#nvPin').onclick = () => {
     const n = getNote(state.editingId);
     if (!n) return;

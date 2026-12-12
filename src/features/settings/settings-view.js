@@ -10,10 +10,11 @@ import {
 } from '../../core/theme.js';
 import { openDialog, confirmDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
-import { getValleyPref, setValleyPref } from '../../core/valley-state.js';
+import { getValleyPref, setValleyPref } from '../../core/valley-pref.js';
 import { startOnboardingLazy } from '../../ui/onboarding-shell.js';
 import { getSoundPref, playUiTick, setSoundPref } from '../../core/audio.js';
-import { renderKairiosAboutCard } from '../../ui/kairios-egg.js';
+import { getChunk } from '../../core/chunks.js';
+import { ensureStudyLoaded } from '../../core/loader.js';
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -399,8 +400,29 @@ export function renderSettingsView(onGlobalRefresh) {
     )
   ));
 
-  // 4. About Section + Pixel Big K Easter Egg at the very bottom
-  root.appendChild(renderKairiosAboutCard());
+  // 4. Data & Privacy Act Charter (directly above About) + 5. About Big K at very bottom
+  const studyChunk = getChunk('study');
+  if (studyChunk?.renderPrivacyCard) {
+    root.appendChild(studyChunk.renderPrivacyCard());
+  } else {
+    const privSlot = el('div', { 'data-testid': 'settings-privacy-slot' });
+    root.appendChild(privSlot);
+    ensureStudyLoaded().then((ok) => {
+      const pCard = ok ? getChunk('study')?.renderPrivacyCard?.() : null;
+      if (pCard && privSlot.parentNode) privSlot.parentNode.replaceChild(pCard, privSlot);
+    });
+  }
+
+  if (studyChunk?.renderKairiosAboutCard) {
+    root.appendChild(studyChunk.renderKairiosAboutCard());
+  } else {
+    const aboutSlot = el('div', { 'data-testid': 'settings-about-slot' });
+    root.appendChild(aboutSlot);
+    ensureStudyLoaded().then((ok) => {
+      const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
+      if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
+    });
+  }
 
   return root;
 }

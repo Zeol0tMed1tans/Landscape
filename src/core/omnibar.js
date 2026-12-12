@@ -4,6 +4,7 @@
  * Exam/ICTA vs Alarm vs Event), Tab ghost-text completion, and atomic Store commits.
  */
 import { getStore, getU } from './env.js';
+import { getChunk } from './chunks.js';
 import { parseQuickLine } from './parser.js';
 import { pad2, parseHm, saveCustomAlarm } from './alarms.js';
 import { isZh } from './i18n.js';
@@ -173,7 +174,7 @@ export function classifyOmnibarInput(rawText, deps = {}) {
   const store = deps.store || getStore();
   const u = deps.u || getU();
   const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
-  const nlp = globalThis.__LANDSCAPE_NLP__;
+  const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
   if (nlp?.analyzeOmnibar) {
     return nlp.analyzeOmnibar(rawText, {
       store,

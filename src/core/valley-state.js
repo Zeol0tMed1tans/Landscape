@@ -7,27 +7,12 @@
  * Zero DOM dependencies, zero guilt decay, zero Unicode emojis.
  */
 import { getStore } from './env.js';
+import { getValleyPref, setValleyPref } from './valley-pref.js';
+
+export { getValleyPref, setValleyPref };
 
 export const VALLEY_SEASONS = ['spring', 'summer', 'autumn', 'winter'];
-const LS_VALLEY_ON = 'sp.v10.valley';
 const LS_VALLEY_SEASON = 'sp.v10.valley_season';
-
-export function getValleyPref() {
-  try {
-    const ls = localStorage.getItem(LS_VALLEY_ON);
-    if (ls === '0') return false;
-    if (ls === '1') return true;
-  } catch (_) {}
-  const st = getStore()?.settings?.()?.v10Valley;
-  return st !== false;
-}
-
-export function setValleyPref(enabled) {
-  const on = Boolean(enabled);
-  try { localStorage.setItem(LS_VALLEY_ON, on ? '1' : '0'); } catch (_) {}
-  try { getStore()?.setSettings?.({ v10Valley: on }); } catch (_) {}
-  return on;
-}
 
 export function getValleySeasonPref() {
   try {

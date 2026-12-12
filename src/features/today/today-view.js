@@ -13,7 +13,7 @@ import { renderQuickCapture, renderTaskRow } from '../tasks/task-ui.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
 import { getNextUpcomingAlarm } from '../../core/alarms.js';
-import { openAlarmPanel } from '../../ui/alarm-ui.js';
+import { openAlarmPanelLazy } from '../../ui/alarm-stub.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
 
@@ -74,7 +74,7 @@ function buildNowCard(today) {
       type: 'button',
       className: 'chip alarm-today-pill',
       'data-testid': 'today-next-bell',
-      onClick: () => openAlarmPanel()
+      onClick: () => openAlarmPanelLazy()
     }, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
   }
   return card;

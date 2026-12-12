@@ -9,6 +9,7 @@ import { openDialog } from './dialog.js';
 import { showToast } from './toast.js';
 import { isZh, t } from '../core/i18n.js';
 import { getStore } from '../core/env.js';
+import { getChunk } from '../core/chunks.js';
 import { initAudioUnlock, playAlarmChime } from '../core/audio.js';
 import {
   checkDueAlarms,
@@ -175,7 +176,9 @@ export function showRingingAlarm(alarm, options = {}) {
           completeAlarmTask(alarm);
           closeRingingAlarm();
           updateAlarmBadge();
+          getChunk('core')?.updateAlarmBadge?.();
           onGlobalRefresh?.();
+          getChunk('core')?.refresh?.();
           showToast(t('toast_saved'), 'ok');
         }
       })

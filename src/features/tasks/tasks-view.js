@@ -9,8 +9,7 @@ import { getStore, getU } from '../../core/env.js';
 import { normalizePriority } from '../../core/parser.js';
 import { getUnifiedTasks } from '../../core/tasks.js';
 import { renderQuickCapture, renderTaskRow, openTaskEditor } from './task-ui.js';
-import { mountNpcPerch, mountSeasonalTrace } from '../../ui/npc-perch.js';
-import { computeValleyState } from '../../core/valley-state.js';
+import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
 
 const viewState = {
@@ -224,7 +223,7 @@ export function renderTasksView(ctx = {}) {
       patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
       clear(listSlot);
       const emp = el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') }));
-      mountSeasonalTrace(emp);
+      mountSeasonalTraceLazy(emp);
       listSlot.appendChild(emp);
       return;
     }
@@ -329,7 +328,7 @@ export function renderTasksView(ctx = {}) {
       }
     }
   });
-  mountNpcPerch(qcCard, { character: 'pip', slot: 'tasks', state: computeValleyState(store) });
+  mountNpcPerchLazy(qcCard, { character: 'pip', slot: 'tasks', withValleyState: true });
   root.appendChild(qcCard);
   root.appendChild(el('div', 'row row--between', tabBar));
   root.appendChild(modeSlot);

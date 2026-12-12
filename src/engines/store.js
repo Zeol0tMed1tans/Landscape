@@ -11,7 +11,6 @@
  * network, so a failed or absent connection can never lose a write.
  */
 import { U } from './util.js';
-import { CALC } from './calc.js';
 const global = globalThis;
   var LS_KEY = 'samsplanner.data.v1';
   var LS_META = 'samsplanner.meta.v1';

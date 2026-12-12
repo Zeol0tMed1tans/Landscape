@@ -1,0 +1,303 @@
+/**
+ * @fileoverview Shared Pure-DOM Markdown Formatting Toolbar & Preview Renderer.
+ * Zero innerHTML, zero external dependencies, safe URL sanitization,
+ * and Cmd/Ctrl+B / Cmd/Ctrl+I keyboard shortcuts.
+ */
+
+import { nt } from './notes-i18n.js';
+
+const TOOLBAR_ACTIONS = [
+  { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
+  { id: 'italic', label: 'I', title: 'Italic (Ctrl/⌘+I)' },
+  { id: 'strike', label: 'S', title: 'Strikethrough' },
+  { id: 'heading', label: 'H2', title: 'Heading' },
+  { id: 'ul', label: '• List', title: 'Bullet List' },
+  { id: 'ol', label: '1. List', title: 'Numbered List' },
+  { id: 'check', label: '[ ]', title: 'Checklist' },
+  { id: 'quote', 'label': '> Quote', title: 'Blockquote' },
+  { id: 'code', label: '</>', title: 'Code' },
+  { id: 'link', label: 'Link', title: 'Link' }
+];
+
+function dispatchInputEvent(textarea) {
+  try {
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch (_) {
+    try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
+  }
+}
+
+/**
+ * Apply Markdown formatting around current selection (or cursor) in a textarea.
+ * @param {HTMLTextAreaElement} textarea
+ * @param {string} action
+ */
+export function applyMarkdownFormat(textarea, action) {
+  if (!textarea) return;
+  const text = String(textarea.value || '');
+  const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : text.length;
+  const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
+  const selected = text.slice(start, end);
+
+  let replacement = '';
+  let selOffsetStart = 0;
+  let selOffsetEnd = 0;
+
+  const wrap = (prefix, suffix, placeholder) => {
+    const body = selected || placeholder;
+    replacement = `${prefix}${body}${suffix}`;
+    selOffsetStart = start + prefix.length;
+    selOffsetEnd = selOffsetStart + body.length;
+  };
+
+  const prefixLines = (prefix, placeholder) => {
+    const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineEndIdx = text.indexOf('\n', end);
+    const lineEnd = lineEndIdx < 0 ? text.length : lineEndIdx;
+    const block = text.slice(lineStart, lineEnd);
+    const lines = block ? block.split('\n') : [placeholder];
+    const nextBlock = lines.map((ln, idx) => {
+      if (action === 'ol') return `${idx + 1}. ${ln}`;
+      return `${prefix}${ln}`;
+    }).join('\n');
+    textarea.value = text.slice(0, lineStart) + nextBlock + text.slice(lineEnd);
+    const newCursor = lineStart + nextBlock.length;
+    if (typeof textarea.setSelectionRange === 'function') {
+      try { textarea.setSelectionRange(newCursor, newCursor); } catch (_) {}
+    }
+    textarea.focus?.();
+    dispatchInputEvent(textarea);
+  };
+
+  if (action === 'bold') wrap('**', '**', 'bold');
+  else if (action === 'italic') wrap('*', '*', 'italic');
+  else if (action === 'strike') wrap('~~', '~~', 'text');
+  else if (action === 'heading') { prefixLines('## ', 'Heading'); return; }
+  else if (action === 'ul') { prefixLines('- ', 'List item'); return; }
+  else if (action === 'ol') { prefixLines('1. ', 'Item'); return; }
+  else if (action === 'check') { prefixLines('- [ ] ', 'Task item'); return; }
+  else if (action === 'quote') { prefixLines('> ', 'Quote'); return; }
+  else if (action === 'code') {
+    if (selected.includes('\n')) wrap('\n```\n', '\n```\n', 'code');
+    else wrap('`', '`', 'code');
+  } else if (action === 'link') {
+    const label = selected || 'link text';
+    replacement = `[${label}](https://)`;
+    selOffsetStart = start + label.length + 3;
+    selOffsetEnd = selOffsetStart + 'https://'.length;
+  } else {
+    return;
+  }
+
+  textarea.value = text.slice(0, start) + replacement + text.slice(end);
+  if (typeof textarea.setSelectionRange === 'function') {
+    try { textarea.setSelectionRange(selOffsetStart, selOffsetEnd); } catch (_) {}
+  }
+  textarea.focus?.();
+  dispatchInputEvent(textarea);
+}
+
+function appendInlineFormatted(parent, lineText, elFn) {
+  const inlineRe = /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  let lastIdx = 0;
+  let match;
+  while ((match = inlineRe.exec(lineText)) !== null) {
+    if (match.index > lastIdx) {
+      parent.appendChild(document.createTextNode(lineText.slice(lastIdx, match.index)));
+    }
+    const tok = match[0];
+    if (tok.startsWith('**') && tok.endsWith('**')) {
+      parent.appendChild(elFn('strong', { text: tok.slice(2, -2) }));
+    } else if (tok.startsWith('*') && tok.endsWith('*')) {
+      parent.appendChild(elFn('em', { text: tok.slice(1, -1) }));
+    } else if (tok.startsWith('~~') && tok.endsWith('~~')) {
+      parent.appendChild(elFn('del', { text: tok.slice(2, -2) }));
+    } else if (tok.startsWith('`') && tok.endsWith('`')) {
+      parent.appendChild(elFn('code', { className: 'note-md__code', text: tok.slice(1, -1) }));
+    } else {
+      const linkM = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      if (linkM) {
+        parent.appendChild(elFn('a', {
+          href: linkM[2],
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          className: 'note-md__link',
+          text: linkM[1]
+        }));
+      } else {
+        parent.appendChild(document.createTextNode(tok));
+      }
+    }
+    lastIdx = match.index + tok.length;
+  }
+  if (lastIdx < lineText.length) {
+    parent.appendChild(document.createTextNode(lineText.slice(lastIdx)));
+  }
+}
+
+/**
+ * Pure-DOM Markdown renderer (strictly zero innerHTML).
+ * @param {string} markdownText
+ * @param {HTMLElement} containerEl
+ * @param {Function} elFn
+ * @param {Function} clearFn
+ */
+export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
+  if (!containerEl) return;
+  clearFn(containerEl);
+  const lines = String(markdownText || '').replace(/\r\n/g, '\n').split('\n');
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        buf.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      containerEl.appendChild(elFn('pre', { className: 'note-md__pre' },
+        elFn('code', { text: buf.join('\n') })
+      ));
+      continue;
+    }
+
+    // Headings
+    const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (hMatch) {
+      const lvl = hMatch[1].length;
+      const tag = lvl === 1 ? 'h2' : (lvl === 2 ? 'h3' : 'h4');
+      const hEl = elFn(tag, { className: 'note-md__h' });
+      appendInlineFormatted(hEl, hMatch[2], elFn);
+      containerEl.appendChild(hEl);
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (/^>\s?/.test(line)) {
+      const bq = elFn('blockquote', { className: 'note-md__quote' });
+      appendInlineFormatted(bq, line.replace(/^>\s?/, ''), elFn);
+      containerEl.appendChild(bq);
+      i++;
+      continue;
+    }
+
+    // Checklist / Bullet / Ordered lists
+    if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(line) || /^\s*[-*]\s+/.test(line)) {
+      const ul = elFn('ul', { className: 'note-md__list' });
+      while (i < lines.length && (/^\s*[-*]\s+/.test(lines[i]))) {
+        const cur = lines[i];
+        const chkM = cur.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+        const li = elFn('li', { className: 'note-md__li' });
+        if (chkM) {
+          const checked = chkM[1].toLowerCase() === 'x';
+          li.appendChild(elFn('span', { className: 'note-md__chk', text: checked ? '[x] ' : '[ ] ' }));
+          appendInlineFormatted(li, chkM[2], elFn);
+        } else {
+          appendInlineFormatted(li, cur.replace(/^\s*[-*]\s+/, ''), elFn);
+        }
+        ul.appendChild(li);
+        i++;
+      }
+      containerEl.appendChild(ul);
+      continue;
+    }
+
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const ol = elFn('ol', { className: 'note-md__list' });
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const li = elFn('li', { className: 'note-md__li' });
+        appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ''), elFn);
+        ol.appendChild(li);
+        i++;
+      }
+      containerEl.appendChild(ol);
+      continue;
+    }
+
+    if (!line.trim()) {
+      containerEl.appendChild(elFn('div', { className: 'note-md__spacer' }));
+      i++;
+      continue;
+    }
+
+    const pEl = elFn('p', { className: 'note-md__p' });
+    appendInlineFormatted(pEl, line, elFn);
+    containerEl.appendChild(pEl);
+    i++;
+  }
+}
+
+/**
+ * Create shared pure-DOM formatting toolbar above a textarea + Write/Read preview toggle.
+ */
+export function createFormattingToolbar(opts = {}) {
+  const { el, clear, isZh, textarea, previewEl, onTogglePreview } = opts;
+  let previewMode = false;
+
+  const fmtBtns = TOOLBAR_ACTIONS.map((act) => el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost note-fmtbar__btn',
+    'data-fmt': act.id,
+    'data-testid': `fmt-btn-${act.id}`,
+    title: act.title,
+    text: act.label,
+    onClick: () => {
+      if (previewMode) setPreviewMode(false);
+      applyMarkdownFormat(textarea, act.id);
+    }
+  }));
+
+  const modeBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--soft note-fmtbar__mode',
+    'data-testid': 'fmt-preview-toggle',
+    text: nt('note_preview', isZh?.())
+  });
+
+  const setPreviewMode = (next) => {
+    previewMode = Boolean(next);
+    modeBtn.classList.toggle('is-active', previewMode);
+    modeBtn.textContent = previewMode ? nt('note_write', isZh?.()) : nt('note_preview', isZh?.());
+    if (textarea) textarea.hidden = previewMode;
+    if (previewEl) {
+      previewEl.hidden = !previewMode;
+      if (previewMode) renderMarkdownDom(textarea?.value || '', previewEl, el, clear);
+    }
+    for (const b of fmtBtns) b.disabled = previewMode;
+    onTogglePreview?.(previewMode);
+  };
+
+  modeBtn.addEventListener('click', () => setPreviewMode(!previewMode));
+
+  if (textarea) {
+    textarea.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey) {
+        const k = String(e.key || '').toLowerCase();
+        if (k === 'b') {
+          e.preventDefault();
+          applyMarkdownFormat(textarea, 'bold');
+        } else if (k === 'i') {
+          e.preventDefault();
+          applyMarkdownFormat(textarea, 'italic');
+        }
+      }
+    });
+  }
+
+  const barEl = el('div', { className: 'note-fmtbar', 'data-testid': 'note-fmt-toolbar' },
+    el('div', { className: 'note-fmtbar__group' }, ...fmtBtns),
+    modeBtn
+  );
+
+  return {
+    el: barEl,
+    isPreview: () => previewMode,
+    setPreviewMode
+  };
+}

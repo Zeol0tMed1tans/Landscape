@@ -40,6 +40,11 @@ import { destroyNpcPerches, getNpcPerchState, mountNpcPerch, mountSeasonalTrace 
 import { destroyLanguageGateway, getLanguageGatewayState, openLanguageGateway, triggerDragonFlight } from '../src/ui/lang-gateway.js';
 import { extractRoom, extractTeacher, parsePages, parseText } from '../src/features/timetable/layout-parser.js';
 import { commitTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
+import { el } from '../src/ui/dom.js';
+import { isZh } from '../src/core/i18n.js';
+import { openDialog } from '../src/ui/dialog.js';
+import { registerChunk, getChunk } from '../src/core/chunks.js';
+import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
 import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
 import { stripAndTrackLines } from './build-v10.mjs';
 
@@ -300,6 +305,19 @@ globalThis.CALC = CALC;
 globalThis.SCICALC = SC;
 globalThis.SHSIDGPA = GPA;
 await import('../src/nlp-entry.js');
+await import('../src/study-entry.js');
+await import('../src/notes-desk-entry.js');
+registerChunk('core', {
+  el,
+  clear: (n) => { while (n?.firstChild) n.removeChild(n.firstChild); },
+  t,
+  isZh,
+  createPixelIcon,
+  showToast,
+  openDialog,
+  storeRef: Store,
+  syncRef: globalThis.SYNC
+});
 globalThis.location = { origin: 'http://127.0.0.1:4199', pathname: '/', href: 'http://127.0.0.1:4199/' };
 globalThis.SYNC = {
   state: () => ({ status: 'idle', code: '', deviceCount: 0 }),
@@ -675,7 +693,11 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
 
   assert.ok(cssRaw.length < 50 * 1024, `v10.css too big: ${cssRaw.length}`);
   assert.ok(cssGz < 15 * 1024, `v10.css gz too big: ${cssGz}`);
-  assert.ok(coreGz < 120 * 1024, `core.js gz too big: ${coreGz}`);
+  assert.ok(coreGz < 100 * 1024, `core.js gz too big: ${coreGz}`);
+
+  const notesCssStr = fs.readFileSync(path.join(ROOT, 'app/dist/notes-desk.css'), 'utf8');
+  assert.equal(/!important/i.test(notesCssStr), false, 'notes-desk.css must have zero !important');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(notesCssStr), false, 'notes-desk.css must have zero backdrop-filter blur(');
 
   const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.ok(srv.includes('Content-Security-Policy'));
@@ -687,11 +709,14 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.256-landscape';
+  const BUILD = '2026-12-12.258-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
   assert.equal(/https?:\/\/|\bfetch\s*\(/i.test(nlpStr), false, 'dist/nlp.js must be 100% offline with zero external URLs or fetch()');
+
+  const chunks = globalThis.__NOEMA_CHUNKS__;
+  assert.ok(chunks?.study && chunks?.nlp && chunks?.notes, 'Unified __NOEMA_CHUNKS__ must expose study, nlp, and notes');
 
   // Pixel Christmas Isolation Gate: zero Nerd/Mio or Liquid Glass files
   assert.equal(fs.existsSync(path.join(ROOT, 'src/core/mio-audio.js')), false, 'Xmas must not contain mio-audio.js');
@@ -701,8 +726,14 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   assert.equal(fs.existsSync(path.join(ROOT, 'src/core/liquid-optics.js')), false, 'Xmas must not contain liquid-optics.js');
   assert.ok(fs.existsSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css')), 'Xmas must include 06-pixel-xmas.css');
 
+  // Dead Galaxy cleanup gate
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/galaxy-engine.js')), false, 'Dead app/folio/galaxy-engine.js must be removed');
+  const fbStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  const gHtmlStr = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  const tokensCssStr = fs.readFileSync(path.join(ROOT, 'src/styles/01-tokens.css'), 'utf8');
+
   // Source Map v3 validation
-  for (const mapRel of ['app/dist/nlp.js.map', 'app/dist/core.js.map', 'app/dist/study.js.map']) {
+  for (const mapRel of ['app/dist/nlp.js.map', 'app/dist/notes-desk.js.map', 'app/dist/core.js.map', 'app/dist/study.js.map']) {
     const mapJson = JSON.parse(fs.readFileSync(path.join(ROOT, mapRel), 'utf8'));
     assert.equal(mapJson.version, 3, `${mapRel} must be Source Map v3`);
     assert.ok(Array.isArray(mapJson.sources) && mapJson.sources.length > 0, `${mapRel} missing sources`);
@@ -712,6 +743,12 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   const swStr = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
   const buildScriptStr = fs.readFileSync(path.join(ROOT, 'scripts/build-v10.mjs'), 'utf8');
   assert.ok(swStr.includes(`var BUILD = '${BUILD}';`), `app/sw.js missing var BUILD = '${BUILD}';`);
+  for (const [label, txt] of [['scripts/build-v10.mjs', buildScriptStr], ['app/sw.js', swStr], ['app/folio/folio-bundle.js', fbStr]]) {
+    assert.equal(/galaxy-engine\.js/.test(txt), false, `${label} still references dead galaxy-engine.js`);
+    assert.equal(/andromeda-m31\.bin/.test(txt), false, `${label} still references dead andromeda-m31.bin`);
+  }
+  assert.ok(tokensCssStr.includes('"Pixel ZH"') && tokensCssStr.includes('--font-note'), '01-tokens.css missing Pixel ZH or --font-note');
+  assert.ok(gHtmlStr.includes('"Pixel ZH"') && gHtmlStr.includes('--font-note'), 'galaxy.html missing Pixel ZH or --font-note');
   assert.equal(swStr.includes('sharecode'), false, 'app/sw.js still references sharecode');
   assert.equal(buildScriptStr.includes('2026-12-11\\.'), false, 'build-v10.mjs still contains hardcoded date regex');
   assert.equal(srv.includes('url.parse'), false, 'server.js still uses deprecated url.parse');
@@ -722,16 +759,20 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     'app/fonts/atkinson-hyperlegible-mono.woff2',
     'app/fonts/pixelify-sans.woff2',
     'app/fonts/silkscreen-400.woff2',
-    'app/fonts/silkscreen-700.woff2'
+    'app/fonts/silkscreen-700.woff2',
+    'app/fonts/pixel-zh.woff2'
   ]) {
     const fBuf = fs.readFileSync(path.join(ROOT, fontFile));
-    assert.ok(fBuf.length > 1000, `${fontFile} too small`);
+    assert.ok(fBuf.length > (fontFile.endsWith('pixel-zh.woff2') ? 50000 : 1000), `${fontFile} too small`);
     assert.equal(fBuf.subarray(0, 4).toString('ascii'), 'wOF2', `${fontFile} is not valid wOF2`);
   }
 
   const shellHtml = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
   assert.ok(shellHtml.includes(`dist/v10.css?v=${BUILD}`), `app/index.html missing dist/v10.css?v=${BUILD}`);
   assert.ok(shellHtml.includes(`dist/core.js?v=${BUILD}`), `app/index.html missing dist/core.js?v=${BUILD}`);
+  assert.equal(shellHtml.includes('dist/nlp.js'), false, 'app/index.html must lazy-load dist/nlp.js instead of static boot tag');
+  assert.equal(shellHtml.includes('dist/notes-desk.js'), false, 'app/index.html must lazy-load dist/notes-desk.js');
+  assert.equal(shellHtml.includes('dist/notes-desk.css'), false, 'app/index.html must lazy-load dist/notes-desk.css');
   assert.equal(shellHtml.includes('halcyon-bundle.js'), false, 'app/index.html still references halcyon-bundle.js');
 
   for (const pruned of [
@@ -1767,11 +1808,28 @@ test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus l
   const valEl = renderValleyView({});
   assert.ok(valEl.querySelector('[data-testid="valley-lush-chip"]'), 'Valley must display Lush Trees chip after Quest Bonus');
 
-  // Settings About section & Big K click sequence (1 -> 2 -> gossip -> 20 explode -> reset)
+  // Settings Privacy Charter & About section + Big K click sequence (1 -> 2 -> gossip -> 20 explode -> reset)
   resetKairiosEggState();
+  const prevSync = globalThis.SYNC;
   const setEl = renderSettingsView(() => {});
+  const privCard = setEl.querySelector('[data-testid="settings-privacy-card"]');
   const aboutCard = setEl.querySelector('[data-testid="settings-about-card"]');
-  assert.ok(aboutCard && setEl.children[setEl.children.length - 1] === aboutCard, 'About card must sit at very bottom of Settings');
+  assert.ok(privCard && aboutCard, 'Settings must include both privacy-charter and about cards');
+  assert.equal(setEl.children[setEl.children.length - 1], aboutCard, 'About card must sit at very bottom of Settings');
+  assert.equal(setEl.children[setEl.children.length - 2], privCard, 'Privacy card must sit immediately above About card');
+  for (const sec of ['SECTION 1', 'SECTION 2', 'SECTION 3', 'SECTION 4']) {
+    assert.ok(privCard.textContent.includes(sec), `Privacy card missing ${sec}`);
+  }
+  assert.ok(privCard.textContent.includes('Offline / On-Device Only'), 'Unpaired Privacy card must show Offline / On-Device Only');
+
+  globalThis.SYNC = { ...prevSync, state: () => ({ status: 'ok', code: 'PAIR-1234-XY', deviceCount: 2 }) };
+  const setPairedEl = renderSettingsView(() => {});
+  const pairedPriv = setPairedEl.querySelector('[data-testid="settings-privacy-card"]');
+  assert.ok(pairedPriv?.textContent.includes('Sync Active'), 'Paired Privacy card must show Sync Active status');
+  globalThis.SYNC = prevSync;
+
+  const privSrc = fs.readFileSync(path.join(ROOT, 'src/ui/privacy-charter.js'), 'utf8');
+  assert.equal(/\.innerHTML\b|[\u{1F300}-\u{1FAFF}]/u.test(privSrc), false, 'privacy-charter.js must have 0 innerHTML and 0 emojis');
   const kBtn = aboutCard.querySelector('[data-testid="kairios-big-k"]');
   const bubble = aboutCard.querySelector('[data-testid="kairios-bubble"]');
   const stage = aboutCard.querySelector('[data-testid="kairios-stage"]');
@@ -1963,6 +2021,134 @@ test('Gate L: Offline Micro-NLU AI, relative EN+ZH dates, free clause order, dur
   assert.equal(Store.all('homework').length, beforeHwCount + 1, 'Step 2 Save must commit item to Store');
   const afterBar = homeEl.querySelector('[data-testid="omni-after-commit"]');
   assert.equal(afterBar?.hidden, false, 'Post-commit next-step bar must appear after Save');
+});
+
+// 23. Gate M: Notes Workspace, Multi-Window Sync, Hovering Instant Notes & Conflict Handling
+test('Gate M: Full-Window Official Note Editor, 3-Choice Unsaved Guard, Hovering Instant Notes, Conflict Banner & Tauri Config', () => {
+  Store.wipe();
+  localStorageShim.removeItem('sp.v10.instant_notes.v1');
+  const subPhy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const desk = getChunk('notes');
+  assert.ok(desk && typeof desk.init === 'function', '__NOEMA_CHUNKS__.notes missing');
+  desk.init(getChunk('core'));
+
+  // 1) Official Note Full-Window Editor + Formatting Toolbar + Preview (0 innerHTML)
+  let savedCalls = 0;
+  let closedCalls = 0;
+  desk.openOfficialEditor({
+    defaultSubjectId: `ps_${subPhy.id}`,
+    onSaved: () => { savedCalls++; },
+    onClosed: () => { closedCalls++; }
+  });
+  const editorDesk = mockDoc.body.querySelector('[data-testid="official-note-desk"]');
+  assert.ok(editorDesk, 'Full-window Official Note Desk did not mount');
+  const titleInp = editorDesk.querySelector('[data-testid="note-desk-title"]');
+  const bodyArea = editorDesk.querySelector('[data-testid="note-desk-body"]');
+  const previewEl = editorDesk.querySelector('[data-testid="note-desk-preview"]');
+  titleInp.value = 'Snell Law Study';
+  bodyArea.value = 'refractive index';
+  bodyArea.selectionStart = 0;
+  bodyArea.selectionEnd = bodyArea.value.length;
+  editorDesk.querySelector('[data-testid="fmt-btn-bold"]').click();
+  assert.equal(bodyArea.value, '**refractive index**', 'Formatting toolbar Bold must wrap selection');
+  assert.equal(desk.hasDirtyOfficialNote(), true, 'Edited Official Note must report dirty');
+
+  // Toggle Preview -> pure DOM nodes rendered cleanly
+  editorDesk.querySelector('[data-testid="fmt-preview-toggle"]').click();
+  assert.equal(previewEl.hidden, false);
+  assert.ok(previewEl.textContent.includes('refractive index'));
+  assert.ok(previewEl.querySelector('strong'), 'Markdown preview must render <strong> pure DOM node');
+  editorDesk.querySelector('[data-testid="fmt-preview-toggle"]').click();
+  assert.equal(previewEl.hidden, true);
+
+  // 2) 3-Choice Close Guard: Cancel keeps open, Don't Save discards, Save persists
+  editorDesk.querySelector('[data-testid="note-desk-close"]').click();
+  const guardCancel = mockDoc.body.querySelector('[data-testid="note-guard-cancel"]');
+  assert.ok(guardCancel, 'Unsaved changes guard modal must appear on dirty Close');
+  guardCancel.click();
+  assert.ok(mockDoc.body.querySelector('[data-testid="official-note-desk"]'), 'Cancel must keep Official Note Desk open');
+
+  // Re-trigger close -> Don't Save discards without creating record
+  editorDesk.querySelector('[data-testid="note-desk-close"]').click();
+  mockDoc.body.querySelector('[data-testid="note-guard-discard"]').click();
+  assert.equal(Store.all('folio_note').filter((n) => !n._del).length, 0, "Don't Save must discard unsaved draft");
+  assert.equal(closedCalls, 1);
+
+  // Open again, edit, Close -> Save persists note to Store
+  desk.openOfficialEditor({ onSaved: () => { savedCalls++; } });
+  const d2 = mockDoc.body.querySelector('[data-testid="official-note-desk"]');
+  d2.querySelector('[data-testid="note-desk-title"]').value = 'Wave Optics';
+  d2.querySelector('[data-testid="note-desk-body"]').value = '# Diffraction';
+  d2.querySelector('[data-testid="note-desk-body"]').dispatchEvent({ type: 'input' });
+  d2.querySelector('[data-testid="note-desk-close"]').click();
+  mockDoc.body.querySelector('[data-testid="note-guard-save"]').click();
+  const savedNotes = Store.all('folio_note').filter((n) => !n._del);
+  assert.equal(savedNotes.length, 1, '3-choice Save must persist folio_note');
+  assert.equal(savedNotes[0].title, 'Wave Optics');
+  assert.equal(savedCalls, 1);
+
+  // 3) Hovering Instant Notes: max-5 cap, persistence across fresh manager, History & Save Note promote
+  for (let i = 0; i < 6; i++) desk.openInstantNote();
+  const pads = mockDoc.body.querySelectorAll('[data-testid="instant-note-pad"]');
+  assert.equal(pads.length, 5, 'Must enforce max 5 hovering Instant Notes without throwing');
+
+  const pad0 = pads[0];
+  const p0Title = pad0.querySelector('[data-testid="instant-note-title"]');
+  p0Title.value = 'Scratch Pad 1';
+  p0Title.dispatchEvent({ type: 'input' });
+  const p0Body = pad0.querySelector('[data-testid="instant-note-body"]');
+  p0Body.value = 'Temp velocity note';
+  p0Body.dispatchEvent({ type: 'input' });
+  desk.flushInstantNotes();
+
+  // Park / Restore Pill when opening & closing Official Note
+  desk.openOfficialEditor({ existing: savedNotes[0] });
+  assert.ok(mockDoc.body.querySelector('[data-testid="instant-notes-parked-pill"]'), 'Opening Official Note must park open Instant Notes');
+  assert.equal(mockDoc.body.querySelectorAll('[data-testid="instant-note-pad"]').length, 0);
+  mockDoc.body.querySelector('[data-testid="note-desk-close"]').click();
+  assert.equal(mockDoc.body.querySelectorAll('[data-testid="instant-note-pad"]').length, 5, 'Closing clean Official Note must restore parked Instant Notes');
+
+  // Reinitialize manager cleanly (simulating page reload) -> recovers saved pad
+  desk.init(getChunk('core'));
+  const recovered = mockDoc.body.querySelectorAll('[data-testid="instant-note-pad"]');
+  assert.equal(recovered.length, 5, 'Instant Notes must recover across manager reload');
+  assert.ok(recovered.some((p) => p.querySelector('[data-testid="instant-note-title"]').value === 'Scratch Pad 1'));
+
+  // Promote pad 0 to Official Note & create newer Instant edit -> Conflict Banner appears
+  recovered[0].querySelector('[data-testid="instant-note-promote-btn"]').click();
+  const afterPromote = Store.all('folio_note').filter((n) => !n._del);
+  assert.equal(afterPromote.length, 2, 'Save Note must promote Instant Note into folio_note');
+  const promotedOfficial = afterPromote.find((n) => n.title === 'Scratch Pad 1');
+  assert.ok(promotedOfficial, 'Promoted folio_note title missing');
+  recovered[0].querySelector('[data-testid="instant-note-body"]').value = 'Newer instant body v2';
+  recovered[0].querySelector('[data-testid="instant-note-body"]').dispatchEvent({ type: 'input' });
+  desk.flushInstantNotes();
+
+  desk.openOfficialEditor({ existing: promotedOfficial });
+  const conflictBanner = mockDoc.body.querySelector('[data-testid="note-conflict-banner"]');
+  assert.ok(conflictBanner, 'Divergent linked Instant Note must surface conflict banner');
+  mockDoc.body.querySelector('[data-testid="note-conflict-load"]').click();
+  assert.equal(mockDoc.body.querySelector('[data-testid="note-desk-body"]').value, 'Newer instant body v2');
+  mockDoc.body.querySelector('[data-testid="note-desk-close"]').click();
+  mockDoc.body.querySelector('[data-testid="note-guard-discard"]').click();
+
+  // History drawer search/open + corrupt JSON recovery
+  const histPad = mockDoc.body.querySelectorAll('[data-testid="instant-note-pad"]')[0];
+  histPad.querySelector('[data-testid="instant-note-history-btn"]').click();
+  assert.equal(histPad.querySelector('[data-testid="instant-note-history-drawer"]').hidden, false);
+
+  localStorageShim.setItem('sp.v10.instant_notes.v1', '{broken-json');
+  const recoveredMgr = createInstantNotesManager(getChunk('core'));
+  assert.deepEqual(recoveredMgr.getState().records, [], 'Corrupt Instant Notes JSON must recover cleanly to empty array');
+  recoveredMgr.destroy();
+
+  // 4) Tauri v2 Multi-Window & Close Guard Static Checks
+  const mainRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  const capJson = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/capabilities/default.json'), 'utf8');
+  for (const fn of ['open_note_window', 'set_window_dirty', 'force_close_window', 'CloseRequested']) {
+    assert.ok(mainRs.includes(fn), `Tauri main.rs missing ${fn}`);
+  }
+  assert.ok(capJson.includes('"note-*"'), 'Tauri capabilities/default.json missing note-* window wildcard');
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

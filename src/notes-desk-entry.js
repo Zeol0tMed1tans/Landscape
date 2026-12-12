@@ -1,0 +1,82 @@
+/**
+ * @fileoverview Dedicated Lazy Bundle Entry Point (`dist/notes-desk.js`).
+ * Exposes Full-Window Official Note Editor, Multi-Window Sync, Shared Pure-DOM
+ * Formatting Toolbar, and Hovering Instant Notes Coordinator on `__NOEMA_CHUNKS__.notes`
+ * (+ compatibility alias `globalThis.__LANDSCAPE_NOTES_DESK__`).
+ */
+import { getChunk, registerChunk } from './core/chunks.js';
+import { createInstantNotesManager } from './notes-desk/instant-notes.js';
+import { createOfficialNoteController } from './notes-desk/official-note-editor.js';
+import { applyMarkdownFormat, renderMarkdownDom } from './notes-desk/markdown-dom.js';
+
+let instantMgr = null;
+let officialCtrl = null;
+let lastRuntime = null;
+
+function resolveRuntime(runtimeOverride) {
+  return runtimeOverride || lastRuntime || getChunk('core') || {};
+}
+
+function ensureInitialized(runtimeOverride) {
+  const rt = resolveRuntime(runtimeOverride);
+  if (!instantMgr && rt.el) {
+    lastRuntime = rt;
+    instantMgr = createInstantNotesManager(rt);
+    globalThis.__LANDSCAPE_INSTANT_NOTES__ = instantMgr;
+  }
+  if (!officialCtrl && rt.el) {
+    officialCtrl = createOfficialNoteController(rt, instantMgr);
+  }
+}
+
+export const NOTES_DESK = {
+  version: 'noema-notes-desk-v1',
+  init(runtime) {
+    if (instantMgr) {
+      try { instantMgr.destroy(); } catch (_) {}
+      instantMgr = null;
+      officialCtrl = null;
+    }
+    const rt = runtime || getChunk('core') || {};
+    lastRuntime = rt;
+    ensureInitialized(rt);
+    return NOTES_DESK;
+  },
+  openInstantNote() {
+    ensureInitialized();
+    return instantMgr?.openNew?.() || null;
+  },
+  openOfficialEditor(opts) {
+    ensureInitialized();
+    return officialCtrl?.openOfficialEditor?.(opts) || null;
+  },
+  openNoteWindow(noteId, title) {
+    ensureInitialized();
+    return officialCtrl?.openNoteWindow?.(noteId, title) || false;
+  },
+  setOfficialEditorState(open, noteId) {
+    ensureInitialized();
+    instantMgr?.setOfficialEditorState?.(Boolean(open), noteId || null);
+  },
+  hasDirtyOfficialNote() {
+    return Boolean(officialCtrl?.hasDirtyOfficialNote?.());
+  },
+  requestCloseDirtyGuard(onProceed) {
+    if (!officialCtrl) {
+      onProceed?.();
+      return;
+    }
+    officialCtrl.requestCloseDirtyGuard(onProceed);
+  },
+  flushInstantNotes() {
+    instantMgr?.flushAll?.();
+  },
+  getInstantState() {
+    return instantMgr?.getState?.() || null;
+  },
+  applyMarkdownFormat,
+  renderMarkdownDom
+};
+
+registerChunk('notes', NOTES_DESK);
+globalThis.__LANDSCAPE_NOTES_DESK__ = NOTES_DESK;

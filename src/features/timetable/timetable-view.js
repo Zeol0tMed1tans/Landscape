@@ -9,8 +9,7 @@ import { getStore, getTimetableImport, getU } from '../../core/env.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
-import { mountNpcPerch } from '../../ui/npc-perch.js';
-import { computeValleyState } from '../../core/valley-state.js';
+import { mountNpcPerchLazy } from '../../ui/ambient-bridge.js';
 
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -262,12 +261,11 @@ export function renderTimetableView() {
     const gridCard = el('div', 'card card--pad tt-grid-wrap',
       el('table', 'tt-table', el('thead', null, headRow), el('tbody', null, ...bodyRows))
     );
-    const vState = computeValleyState(store);
-    mountNpcPerch(gridCard, {
+    mountNpcPerchLazy(gridCard, {
       character: 'milo',
       slot: 'timetable',
-      accentColor: vState.companions.milo.scarfColor,
-      state: vState
+      withValleyState: true,
+      withMiloScarf: true
     });
     root.appendChild(gridCard);
   };

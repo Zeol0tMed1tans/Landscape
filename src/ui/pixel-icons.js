@@ -3,6 +3,8 @@
  * Zero glossy Unicode emojis — crisp integer pixel matrices only.
  */
 
+import { el } from './dom.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const PIXEL_PALETTE = {
@@ -323,10 +325,138 @@ const SPRITES = {
       '.KKYYKKYYKK.',
       'KK........KK'
     ]
+  },
+  instantNote: {
+    size: 12,
+    rows: [
+      '.KKKKKKKK...',
+      'KYYYYYYYK...',
+      'KYWKKWYYKWK.',
+      'KYYYYYYKWOK.',
+      'KYKKKKKWOK..',
+      'KYYYYYKWOK..',
+      'KYKKKWWOK...',
+      'KYYYYNOK....',
+      'KYYYNOKKKKK.',
+      'KYTTKK....K.',
+      '.KKKKKKKKKK.',
+      '............'
+    ]
+  },
+  popout: {
+    size: 10,
+    rows: [
+      '....KKKKKK',
+      '....KWWWWK',
+      '..KKKK.KWK',
+      '.KWWKKWKWK',
+      'KWKWWKWK..',
+      'KWKWWK....',
+      'KWKKKK.KK.',
+      'KWWWWWWWK.',
+      '.KKKKKKKK.',
+      '..........'
+    ]
   }
 };
 
 export const PIXEL_ICON_NAMES = Object.keys(SPRITES);
+
+const LANDSCAPE_MARK_PALETTE = {
+  a: '#21140e',
+  b: '#e9d8a6',
+  c: '#15100e',
+  d: '#241b17',
+  e: '#f5b841',
+  f: '#d68c2f',
+  g: '#38261e',
+  h: '#543628',
+  i: '#fff4d4',
+  j: '#824226',
+  k: '#b36229',
+  l: '#7d9458',
+  m: '#516942',
+  n: '#334730',
+  o: '#1f2b1f'
+};
+
+const LANDSCAPE_MARK_32X32 = [
+  '................................',
+  '................................',
+  '................................',
+  '........aaaaaaaaaaaaaaaa........',
+  '......aabbbbbbbbbbbbbbbbaa......',
+  '.....abbccccccccccccccccbba.....',
+  '....abccddddddddddddddddccba....',
+  '....abcdddbddddddddddddddcba....',
+  '...aecddddddddddddddfefdddcea...',
+  '...aeddddgdddddddddfeeefdddea...',
+  '...aedddddhdddddddfebbiefddea...',
+  '...aegggggggggggggeebiibeggea...',
+  '...aeggggggjggggggfebbbbfggea...',
+  '...aegggggjjkkkkfhhfeeefhhhea...',
+  '...aehhhhjjjkkkkffhhfefhhhhea...',
+  '...aehhhjjjkkkkkkffllllllhhea...',
+  '...aehhhhagggggggahllmmmmmlea...',
+  '...aellllageiieegalmmmmmmmmea...',
+  '...aemmmmageeeiegammmmmmnmmea...',
+  '...afmmmmaggfffggammmmmnnnmfa...',
+  '...afmmmmmlllllllmmmmmmnnnmfa...',
+  '...afmmllmmmmmmmmlllllnnnnnfa...',
+  '...afnnnnmmmmmmmmmmmmmmmommfa...',
+  '...afnnnnnnnnnnnnnnnnnnnnnnfa...',
+  '....afnnnnoooooooooooonnnnfa....',
+  '....affooooooooooooooooooffa....',
+  '.....affooooooooooooooooffa.....',
+  '......aaffffffffffffffffaa......',
+  '........aaaaaaaaaaaaaaaa........',
+  '................................',
+  '................................',
+  '................................'
+];
+
+function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
+  const n = rows.length;
+  const doc = globalThis.document;
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
+  svg.setAttribute('width', String(sizePx));
+  svg.setAttribute('height', String(sizePx));
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', cls);
+
+  for (let y = 0; y < n; y++) {
+    const row = rows[y];
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x];
+      const fill = palette[ch];
+      if (!fill) { x++; continue; }
+      let span = 1;
+      while (x + span < row.length && row[x + span] === ch) span++;
+      const rect = doc.createElementNS(SVG_NS, 'rect');
+      rect.setAttribute('x', String(x));
+      rect.setAttribute('y', String(y));
+      rect.setAttribute('width', String(span));
+      rect.setAttribute('height', '1');
+      rect.setAttribute('fill', fill);
+      svg.appendChild(rect);
+      x += span;
+    }
+  }
+  return svg;
+}
+
+/**
+ * Crisp 32x32 golden-framed pixel-art Landscape mark for `.brand__mark`.
+ * @param {number} [sizePx]
+ */
+export function createPixelLandscapeMark(sizePx = 32) {
+  return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
+    renderPixelMatrixSvg(LANDSCAPE_MARK_32X32, sizePx, LANDSCAPE_MARK_PALETTE, 'brand__icon-svg')
+  );
+}
 
 /**
  * Render an integer-grid crispEdges inline SVG pixel sprite (works cleanly in DOM & SSR tests).
@@ -336,33 +466,5 @@ export const PIXEL_ICON_NAMES = Object.keys(SPRITES);
  */
 export function createPixelIcon(name, size = 14) {
   const spec = SPRITES[name] || SPRITES.sparkle;
-  const n = spec.size;
-  const doc = globalThis.document;
-  const svg = doc.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', `px-ico px-ico--${name}`);
-
-  for (let y = 0; y < spec.rows.length; y++) {
-    const row = spec.rows[y];
-    let x = 0;
-    while (x < row.length) {
-      const ch = row[x];
-      if (ch === '.' || !PIXEL_PALETTE[ch]) { x++; continue; }
-      let span = 1;
-      while (x + span < row.length && row[x + span] === ch) span++;
-      const rect = doc.createElementNS(SVG_NS, 'rect');
-      rect.setAttribute('x', String(x));
-      rect.setAttribute('y', String(y));
-      rect.setAttribute('width', String(span));
-      rect.setAttribute('height', '1');
-      rect.setAttribute('fill', PIXEL_PALETTE[ch]);
-      svg.appendChild(rect);
-      x += span;
-    }
-  }
-  return svg;
+  return renderPixelMatrixSvg(spec.rows, size, PIXEL_PALETTE, `px-ico px-ico--${name}`);
 }

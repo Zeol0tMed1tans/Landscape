@@ -12,6 +12,512 @@ function __req(id) {
   fn(__req, exp);
   return exp;
 }
+__def("engines/calc.js", function(__req, __exp) {
+const { U } = __req("engines/util.js");
+const global = globalThis;
+const CALC = {};
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+CALC.schoolYearOf = function (todayKey) {
+var k = String(todayKey || '');
+var d = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) : new Date();
+if (isNaN(d.getTime())) d = new Date();
+return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
+};
+CALC.cutoffDefault = function (todayKey) {
+var y = CALC.schoolYearOf(todayKey);
+return y <= 2026 ? '2026-10-08' : y + '-09-01';
+};
+CALC.rotationBaseDefault = function (todayKey) {
+var y = CALC.schoolYearOf(todayKey);
+var d = new Date(y, 8, 1);
+d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+};
+CALC.CUTOFF_DEFAULT = CALC.cutoffDefault();
+CALC.BANDS = [
+{ letter: 'A+', lo: 95.5, hi: null, points: 4.3, mid: 97 },
+{ letter: 'A', lo: 92.5, hi: 95.5, points: 4.0, mid: 94 },
+{ letter: 'A-', lo: 87.5, hi: 92.5, points: 3.7, mid: 90 },
+{ letter: 'B+', lo: 82.5, hi: 87.5, points: 3.3, mid: 85 },
+{ letter: 'B', lo: 77.5, hi: 82.5, points: 3.0, mid: 80 },
+{ letter: 'B-', lo: 72.5, hi: 77.5, points: 2.7, mid: 75 },
+{ letter: 'C', lo: 67.5, hi: 72.5, points: 2.0, mid: 70 },
+{ letter: 'D', lo: 59.5, hi: 67.5, points: 1.0, mid: 63.5 },
+{ letter: 'F', lo: null, hi: 59.5, points: 0.0, mid: 50 }
+];
+CALC.LETTERS = CALC.BANDS.map(function (b) { return b.letter; });
+CALC.POINTS = {};
+CALC.MID = {};
+CALC.BANDS.forEach(function (b) { CALC.POINTS[b.letter] = b.points; CALC.MID[b.letter] = b.mid; });
+CALC.CATEGORIES = ['homework', 'test', 'project', 'exam'];
+CALC.categoryOf = function (item) {
+var c = String((item && item.category) || '').toLowerCase().trim();
+return CALC.CATEGORIES.indexOf(c) >= 0 ? c : 'homework';
+};
+CALC.examTermOf = function (item) {
+if (!item) return '';
+var t = String(item.term || '').toLowerCase();
+if (t === 'mid' || t === 'midterm') return 'mid';
+if (t === 'final') return 'final';
+var s = String(item.title || '').toLowerCase();
+if (/\bfinal\b|\u671f\u672b|\u5e74\u7ec8/.test(s)) return 'final';
+if (/\bmid\b|midterm|\u671f\u4e2d|\u6bb5\u8003/.test(s)) return 'mid';
+return '';
+};
+CALC.EXAM_TERMS = ['mid', 'final'];
+CALC.isLetter = function (v) {
+return typeof v === 'string' && Object.prototype.hasOwnProperty.call(CALC.POINTS, v);
+};
+CALC.letterOf = function (percent) {
+if (percent === null || percent === undefined || isNaN(percent)) return null;
+if (typeof percent === 'string' && percent.trim() === '') return null;
+var p = Math.round(Number(percent) * 1e10) / 1e10;
+for (var i = 0; i < CALC.BANDS.length; i++) {
+var b = CALC.BANDS[i];
+if (b.lo === null) return b.letter;
+if (p >= b.lo && (b.hi === null || p < b.hi)) return b.letter;
+}
+return 'F';
+};
+CALC.letterFromPoints = function (points) {
+if (points === null || points === undefined || isNaN(points)) return null;
+var best = CALC.BANDS[0];
+var bestD = Infinity;
+for (var i = 0; i < CALC.BANDS.length; i++) {
+var b = CALC.BANDS[i];
+var d = Math.abs(b.points - points);
+if (d < bestD - 1e-9) { bestD = d; best = b; }
+}
+return best.letter;
+};
+CALC.percentFromLetter = function (letter) {
+return CALC.MID[letter] === undefined ? null : CALC.MID[letter];
+};
+CALC.resolveLetterValue = function (opts) {
+var mode = opts;
+var custom = null;
+if (opts && typeof opts === 'object') {
+mode = opts.mode;
+custom = opts.custom;
+}
+if (mode === 'mid' || mode === undefined || mode === null || mode === 'ask' || mode === '') mode = 'mid';
+if (mode === 'lo' || mode === 'hi') return { mode: mode };
+var c = Number(custom);
+if (mode === 'custom' && !isNaN(c)) return { mode: 'custom', value: Math.max(0, Math.min(100, c)) };
+return { mode: 'mid' };
+};
+CALC.letterValue = function (letter, opts) {
+var r = CALC.resolveLetterValue(opts);
+var band = null;
+for (var i = 0; i < CALC.BANDS.length; i++) if (CALC.BANDS[i].letter === letter) { band = CALC.BANDS[i]; break; }
+if (!band) return null;
+if (r.mode === 'lo') return band.lo === null ? 0 : band.lo;
+if (r.mode === 'hi') return band.hi === null ? 100 : band.hi - 0.01;
+if (r.mode === 'custom') return r.value;
+return band.mid;
+};
+function isBlank(v) {
+return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+}
+CALC.percentOf = function (score) {
+if (!score) return null;
+if (CALC.isLetter(score.letter)) return CALC.MID[score.letter];
+if (isBlank(score.value)) return null;
+var v = Number(score.value);
+var m = Number(score.max);
+if (isNaN(v) || isNaN(m) || m <= 0) return null;
+return (v / m) * 100;
+};
+CALC.itemPercent = function (item, letterPolicy) {
+if (!item || !item.score) return null;
+var sc = item.score;
+var vv = isBlank(sc.value) ? NaN : Number(sc.value), mm = Number(sc.max);
+if (!isNaN(vv) && !isNaN(mm) && mm > 0) return (vv / mm) * 100;
+var letter = CALC.letterOfScore(sc, CALC.categoryOf(item));
+if (!letter) return null;
+if (letterPolicy === undefined) letterPolicy = global.Store && global.Store.settings ? global.Store.settings().letterValue : 'mid';
+var v = CALC.letterValue(letter, letterPolicy);
+return v === undefined ? null : v;
+};
+CALC.letterOfScore = function (score, category) {
+if (!score) return null;
+if (CALC.isLetter(score.letter)) return score.letter;
+var p = CALC.percentOf(score);
+return p === null ? null : CALC.letterOf(p);
+};
+CALC.isScored = function (item) {
+if (!item || !item.score) return false;
+if (CALC.isLetter(item.score.letter)) return true;
+if (isBlank(item.score.value)) return false;
+var v = Number(item.score.value);
+var m = Number(item.score.max);
+return !isNaN(v) && !isNaN(m) && m > 0;
+};
+function emptyGroup(label) {
+return {
+label: label,
+count: 0,
+percents: [],
+points: [],
+letters: [],
+earned: 0,
+possible: 0,
+numberAverage: null,
+letterAverage: null,
+pointsAverage: null,
+gpa: null,
+letterOnly: 0
+};
+}
+function finalize(g, method) {
+if (!g.count) return g;
+if (g.percents.length) {
+var sum = 0;
+for (var i = 0; i < g.percents.length; i++) sum += g.percents[i];
+g.numberAverage = sum / g.percents.length;
+}
+if (method === 'weighted' && g.possible > 0) {
+g.weightedAverage = (g.earned / g.possible) * 100;
+}
+var basis = g.numberAverage;
+if (basis !== null) g.letterAverage = CALC.letterOf(basis);
+if (g.points.length) {
+var ps = 0;
+for (var j = 0; j < g.points.length; j++) ps += g.points[j];
+g.pointsAverage = ps / g.points.length;
+g.gpa = g.pointsAverage;
+}
+return g;
+}
+CALC.compute = function (items, opts) {
+opts = opts || {};
+var method = opts.method || 'mean';
+var cutoff = opts.cutoff === undefined ? CALC.CUTOFF_DEFAULT : opts.cutoff;
+var kept = [], skipped = 0;
+for (var i = 0; i < (items || []).length; i++) {
+var it = items[i];
+if (!it) continue;
+if (it.status && it.status !== 'done') continue;
+var when = it.completedAt || it.dueDate || it.assignedDate || '';
+var day = when ? String(when).slice(0, 10) : '';
+if (cutoff && day && day < cutoff) { skipped++; continue; }
+if (opts.from && day && day < opts.from) { skipped++; continue; }
+if (opts.to && day && day > opts.to) { skipped++; continue; }
+if (!CALC.isScored(it)) { skipped++; continue; }
+kept.push(it);
+}
+var total = emptyGroup('total');
+var totalNumeric = emptyGroup('totalNumeric');
+var byCategory = {
+homework: emptyGroup('homework'), test: emptyGroup('test'),
+project: emptyGroup('project'), exam: emptyGroup('exam')
+};
+var bySubject = {};
+var byMonth = {};
+var distribution = {};
+var examTerms = { mid: [], final: [] };
+var letterPolicy = opts.letterValue !== undefined
+? opts.letterValue
+: (global.Store && global.Store.settings ? global.Store.settings().letterValue : 'mid');
+kept.forEach(function (it) {
+var cat = CALC.categoryOf(it);
+var letter = CALC.letterOfScore(it.score, cat);
+var numericPercent = null;
+var vv = isBlank(it.score.value) ? NaN : Number(it.score.value), mm = Number(it.score.max);
+if (!isNaN(vv) && !isNaN(mm) && mm > 0) numericPercent = (vv / mm) * 100;
+var letterOnly = false;
+var percent = numericPercent;
+if (percent === null && letter) {
+letterOnly = true;
+percent = CALC.letterValue(letter, letterPolicy);
+}
+function addTo(g) {
+g.count++;
+if (percent !== null) g.percents.push(percent);
+if (letter) {
+g.letters.push(letter);
+g.points.push(CALC.POINTS[letter]);
+distribution[letter] = (distribution[letter] || 0) + 1;
+}
+if (letterOnly) g.letterOnly = (g.letterOnly || 0) + 1;
+if (numericPercent !== null) { g.earned += vv; g.possible += mm; }
+}
+addTo(total);
+addTo(byCategory[cat]);
+if (numericPercent !== null) addTo(totalNumeric);
+var sid = it.subjectId || '__none__';
+if (!bySubject[sid]) bySubject[sid] = emptyGroup(sid);
+addTo(bySubject[sid]);
+if (cat === 'exam' && letter) {
+var bucket = CALC.examTermOf(it);
+if (bucket) examTerms[bucket].push({ letter: letter, percent: percent });
+}
+var mk = (it.completedAt || it.dueDate || '').slice(0, 7);
+if (mk) {
+if (!byMonth[mk]) byMonth[mk] = emptyGroup(mk);
+addTo(byMonth[mk]);
+}
+});
+function bucketAverage(list) {
+if (!list.length) return null;
+var s = 0, n = 0;
+for (var i = 0; i < list.length; i++) {
+var p = list[i].percent;
+if (p === null || p === undefined) p = CALC.letterValue(list[i].letter, letterPolicy);
+s += p; n++;
+}
+return n ? s / n : null;
+}
+function midpointAverage(list) {
+if (!list.length) return null;
+var s = 0;
+for (var i = 0; i < list.length; i++) s += CALC.MID[list[i].letter || list[i]];
+return s / list.length;
+}
+var midAverage = bucketAverage(examTerms.mid);
+var finalAverage = bucketAverage(examTerms.final);
+var examGroup = byCategory.exam;
+var examLetterAverage = null, examPercentAverage = null, examPointsAverage = null;
+if (examGroup.count) {
+if (examGroup.percents.length) {
+var pSum = 0;
+for (var e = 0; e < examGroup.percents.length; e++) pSum += examGroup.percents[e];
+examPercentAverage = pSum / examGroup.percents.length;
+}
+if (examGroup.points.length) {
+var ptSum = 0;
+for (var q = 0; q < examGroup.points.length; q++) ptSum += examGroup.points[q];
+examPointsAverage = ptSum / examGroup.points.length;
+}
+if (examPointsAverage !== null) {
+examLetterAverage = (opts.examMethod || 'points') === 'points'
+? CALC.letterFromPoints(examPointsAverage)
+: CALC.letterOf(examPercentAverage);
+} else if (examPercentAverage !== null) {
+examLetterAverage = CALC.letterOf(examPercentAverage);
+}
+}
+finalize(total, method);
+finalize(totalNumeric, method);
+finalize(byCategory.homework, method);
+finalize(byCategory.test, method);
+finalize(byCategory.project, method);
+finalize(byCategory.exam, method);
+Object.keys(bySubject).forEach(function (k) { finalize(bySubject[k], method); });
+Object.keys(byMonth).forEach(function (k) { finalize(byMonth[k], method); });
+return {
+total: total,
+totalNumeric: totalNumeric,
+byCategory: byCategory,
+bySubject: bySubject,
+byMonth: byMonth,
+examLetterAverage: examLetterAverage,
+examPercentAverage: examPercentAverage,
+examPointsAverage: examPointsAverage,
+midAverage: midAverage,
+finalAverage: finalAverage,
+distribution: distribution,
+counted: kept.length,
+skipped: skipped,
+cutoff: cutoff,
+method: method,
+letterValue: letterPolicy
+};
+};
+CALC.rawParts = function (res, overrides) {
+var parts = {
+test: res && res.byCategory.test ? res.byCategory.test.numberAverage : null,
+homework: res && res.byCategory.homework ? res.byCategory.homework.numberAverage : null,
+project: res && res.byCategory.project ? res.byCategory.project.numberAverage : null,
+daily: CALC.DAILY_DEFAULT,
+mid: res ? res.midAverage : null,
+final: res ? res.finalAverage : null
+};
+Object.keys(overrides || {}).forEach(function (k) {
+var v = overrides[k];
+if (v === null || v === undefined || v === '') return;
+var n = Number(v);
+if (!isNaN(n)) parts[k] = Math.min(100, Math.max(0, n));
+});
+return parts;
+};
+CALC.latestProject = function (items, subjectId) {
+var best = null;
+(items || []).forEach(function (it) {
+if (!it || it.category !== 'project') return;
+if (!CALC.isScored(it)) return;
+if (subjectId && it.subjectId !== subjectId) return;
+var when = it.completedAt || it.dueDate || it.assignedDate || '';
+var bestWhen = best ? (best.completedAt || best.dueDate || best.assignedDate || '') : '';
+if (!best || String(when) > String(bestWhen)) best = it;
+});
+return best;
+};
+CALC.whatIf = function (currentPercents, target, n) {
+n = n || 1;
+if (!currentPercents || !currentPercents.length) return { need: target, achievable: target <= 100 };
+var sum = 0;
+for (var i = 0; i < currentPercents.length; i++) sum += currentPercents[i];
+var need = (target * (currentPercents.length + n) - sum) / n;
+return { need: need, achievable: need <= 100 };
+};
+CALC.weightedCourse = function (catAverages, weights) {
+var keys = ['homework', 'test', 'project', 'exam'];
+var num = 0, den = 0, missing = [];
+keys.forEach(function (k) {
+var w = Number(weights && weights[k]);
+if (!w || !isFinite(w) || w < 0) return;
+var avg = catAverages[k] && catAverages[k].numberAverage;
+if (avg === null || avg === undefined) { missing.push(k); return; }
+num += avg * w;
+den += w;
+});
+if (!den) return { percent: null, letter: null, missing: missing, scaled: false };
+return {
+percent: num / den,
+letter: CALC.letterOf(num / den),
+missing: missing,
+scaled: den !== 100
+};
+};
+CALC.RAW_WEIGHTS_DEFAULT = { test: 15, homework: 10, daily: 5, mid: 30, final: 40 };
+CALC.RAW_TERMS = ['test', 'homework', 'project', 'daily', 'mid', 'final'];
+CALC.DAILY_DEFAULT = 100;
+CALC.RAW_DATA_TERMS = ['test', 'homework', 'project', 'mid', 'final'];
+CALC.normaliseRawWeights = function (w) {
+var out = {};
+CALC.RAW_TERMS.forEach(function (k) {
+var raw = w ? w[k] : undefined;
+var v = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
+out[k] = isNaN(v) ? (CALC.RAW_WEIGHTS_DEFAULT[k] || 0) : Math.min(100, Math.max(0, v));
+});
+return out;
+};
+CALC.rawGpaScore = function (parts, weights) {
+var w = CALC.normaliseRawWeights(weights);
+parts = parts || {};
+var num = 0, den = 0, used = [], missing = [];
+CALC.RAW_TERMS.forEach(function (k) {
+var weight = Number(w[k]) || 0;
+if (!weight) return;
+var v = parts[k];
+if (v === null || v === undefined || isNaN(Number(v))) { missing.push(k); return; }
+num += Number(v) * weight;
+den += weight;
+used.push(k);
+});
+var total = 0;
+CALC.RAW_TERMS.forEach(function (k) { total += Number(w[k]) || 0; });
+var hasEvidence = CALC.RAW_DATA_TERMS.some(function (k) { return used.indexOf(k) >= 0; });
+if (!den || !hasEvidence) {
+return {
+percent: null, letter: null, points: null,
+used: used, missing: missing, total: total, counted: 0, hasEvidence: false
+};
+}
+var pct = num / den;
+var letter = CALC.letterOf(pct);
+return {
+percent: pct,
+letter: letter,
+points: CALC.POINTS[letter],
+used: used,
+missing: missing,
+total: total,
+counted: den,
+hasEvidence: true
+};
+};
+CALC.SHSID_LEVELS = [
+{ id: 'regular', bonus: 0.0, label: { en: 'Regular', zh: '\u666e\u901a' } },
+{ id: 'honors', bonus: 0.5, label: { en: 'Honors', zh: '\u8363\u8a89' } },
+{ id: 'ap', bonus: 1.0, label: { en: 'AP / IB HL', zh: 'AP / IB HL' } }
+];
+CALC.levelOf = function (id) {
+for (var i = 0; i < CALC.SHSID_LEVELS.length; i++) {
+if (CALC.SHSID_LEVELS[i].id === id) return CALC.SHSID_LEVELS[i];
+}
+return CALC.SHSID_LEVELS[0];
+};
+CALC.resolveTermScore = function (course, weights) {
+var w = CALC.normaliseRawWeights(weights);
+var term = Number(course && course.term);
+var mid = course && !isBlank(course.mid) ? Number(course.mid) : NaN;
+var fin = course && !isBlank(course.final) ? Number(course.final) : NaN;
+var hasMid = !isNaN(mid), hasFin = !isNaN(fin);
+var score = null, source = 'none';
+if (!isNaN(term) && !isBlank(course.term)) {
+score = term; source = 'term';
+} else if (hasMid && hasFin) {
+var wm = Number(w.mid) || 0, wf = Number(w.final) || 0;
+if (wm + wf <= 0) { wm = 30; wf = 40; }
+score = (mid * wm + fin * wf) / (wm + wf);
+source = 'mid+final';
+} else if (hasMid) {
+score = mid; source = 'mid';
+} else if (hasFin) {
+score = fin; source = 'final';
+}
+if (score === null) return { termScore: null, letter: null, points: null, weighted: null, source: 'none' };
+score = Math.max(0, Math.min(100, score));
+var letter = CALC.letterOf(score);
+var base = CALC.POINTS[letter];
+var level = CALC.levelOf(course && course.level);
+return {
+termScore: score,
+letter: letter,
+points: base,
+weighted: base + level.bonus,
+level: level.id,
+source: source
+};
+};
+CALC.shsidGpa = function (courses, weights) {
+var rows = [], skipped = [];
+var numW = 0, numU = 0, den = 0;
+(courses || []).forEach(function (c) {
+var r = CALC.resolveTermScore(c, weights);
+if (r.termScore === null) { skipped.push(c); return; }
+var cr = Number(c && c.credits);
+if (isNaN(cr) || cr <= 0) cr = 1;
+var row = {
+name: (c && c.name) || '',
+termScore: r.termScore,
+letter: r.letter,
+points: r.points,
+weighted: r.weighted,
+credits: cr,
+level: r.level,
+source: r.source
+};
+rows.push(row);
+numW += row.weighted * cr;
+numU += row.points * cr;
+den += cr;
+});
+var letters = rows.map(function (r) { return r.letter; });
+return {
+gpa: den ? numW / den : null,
+unweighted: den ? numU / den : null,
+credits: den,
+rows: rows,
+letters: letters,
+skipped: skipped
+};
+};
+CALC.bandTable = function () {
+return CALC.BANDS.map(function (b) {
+return { letter: b.letter, lo: b.lo, hi: b.hi, points: b.points, label: CALC.bandLabel(b) };
+});
+};
+CALC.bandLabel = function (b) {
+if (b.lo === null) return '< ' + b.hi + '%';
+if (b.hi === null) return '\u2265 ' + b.lo + '%';
+return b.lo + '% \u2013 <' + b.hi + '%';
+};
+global.CALC = CALC;
+Object.defineProperty(__exp, "CALC", { enumerable: true, get: () => CALC });
+});
 __def("engines/shsid-gpa.js", function(__req, __exp) {
 const { CALC } = __req("engines/calc.js");
 const { Store } = __req("engines/store.js");
@@ -1707,6 +2213,300 @@ return median(p < 0.5 ? s.slice(0, half) : s.slice(s.length - half));
 global.SCICALC = SC;
 const SCICALC = SC;
 Object.defineProperty(__exp, "SCICALC", { enumerable: true, get: () => SCICALC });
+});
+__def("core/valley-state.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
+
+const VALLEY_SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const LS_VALLEY_SEASON = 'sp.v10.valley_season';
+function getValleySeasonPref() {
+try {
+const s = localStorage.getItem(LS_VALLEY_SEASON);
+if (VALLEY_SEASONS.includes(s)) return s;
+} catch (_) {}
+return 'auto';
+}
+function setValleySeasonOverride(mode) {
+const clean = VALLEY_SEASONS.includes(mode) ? mode : 'auto';
+try {
+if (clean === 'auto') localStorage.removeItem(LS_VALLEY_SEASON);
+else localStorage.setItem(LS_VALLEY_SEASON, clean);
+} catch (_) {}
+return clean;
+}
+const LS_QUEST_BONUS = 'sp.v10.quest_bonus';
+function claimQuestBonus(storeOverride) {
+const store = storeOverride || getStore();
+const st = store?.settings?.() || {};
+const nextBonus = Math.min(4, (Number(st.valleyQuestBonus) || 0) + 1);
+const curFloor = Number(st.valleyFloor) || 0;
+const nextFloor = Math.min(4, Math.max(curFloor + 1, nextBonus));
+try { localStorage.setItem(LS_QUEST_BONUS, '1'); } catch (_) {}
+try {
+store?.setSettings?.({
+valleyQuestBonus: nextBonus,
+valleyFloor: nextFloor,
+valleyLushTrees: true
+});
+} catch (_) {}
+const world = computeValleyState(store);
+return {
+prosperityTier: world.prosperityTier,
+lushTrees: world.lushTrees,
+questBonus: world.questBonus
+};
+}
+function getActiveValleySeason(date = new Date()) {
+const ov = getValleySeasonPref();
+if (ov !== 'auto') return ov;
+const d = date instanceof Date ? date : new Date();
+const dayNum = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+return VALLEY_SEASONS[((dayNum % 4) + 4) % 4];
+}
+function parseHm(hhmm) {
+const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+function dayKeyFromNow(now) {
+const d = new Date(now);
+const y = d.getFullYear();
+const m = String(d.getMonth() + 1).padStart(2, '0');
+const day = String(d.getDate()).padStart(2, '0');
+return `${y}-${m}-${day}`;
+}
+function daysBetweenKeys(aKey, bKey) {
+if (!aKey || !bKey) return 999;
+const t1 = Date.parse(`${aKey}T00:00:00Z`);
+const t2 = Date.parse(`${bKey}T00:00:00Z`);
+if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 999;
+return Math.round((t2 - t1) / 86400000);
+}
+function resolveSubjMeta(store, rawId, fallbackName = '', fallbackColor = '#3b82f6') {
+const sid = String(rawId || '');
+if (!sid) return null;
+const sub = store?.subjectById?.(sid);
+return {
+id: sid,
+name: (store?.subjectName?.(sid) || sub?.name || fallbackName || 'Study').trim(),
+color: (store?.subjectColor?.(sid) || sub?.color || fallbackColor || '#3b82f6')
+};
+}
+function computeValleyState(store, focusState = null, now = Date.now()) {
+const today = dayKeyFromNow(now);
+const nowMin = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+const ttRows = (store?.all?.('timetable') || []).filter((r) => r && !r._del);
+const activeSubjects = store?.activeSubjects?.() || [];
+const cur = store?.currentPeriod?.();
+const nxt = store?.nextPeriod?.();
+let currentSubject = null;
+let upcomingSubject = null;
+let minsUntil = null;
+let clockStatus = ttRows.length ? 'calm' : 'waiting';
+if (cur?.entry) {
+currentSubject = resolveSubjMeta(store, cur.subjectId || cur.entry.subjectId, cur.entry.subjectName);
+clockStatus = 'in_class';
+}
+if (nxt?.entry) {
+const startMin = parseHm(nxt.start || nxt.period?.start);
+const diff = Number.isFinite(startMin) ? (startMin - nowMin) : NaN;
+if (Number.isFinite(diff) && diff >= 0 && diff <= 20) {
+upcomingSubject = resolveSubjMeta(store, nxt.subjectId || nxt.entry.subjectId, nxt.entry.subjectName);
+minsUntil = Math.max(1, diff);
+if (diff <= 15 && clockStatus !== 'in_class') clockStatus = 'class_soon';
+}
+}
+const focusRunning = Boolean(focusState?.active && focusState?.running);
+const computedElapsed = Number.isFinite(focusState?.elapsedMin)
+? Math.max(0, Number(focusState.elapsedMin))
+: (focusState?.totalSec
+? Math.max(0, Math.floor((Number(focusState.totalSec) - Number(focusState.remainSec ?? focusState.totalSec)) / 60))
+: 0);
+const hearthStage = !focusRunning ? 0 : (computedElapsed >= 25 ? 3 : computedElapsed >= 10 ? 2 : 1);
+const companionPosture = focusRunning ? 'reading_together' : 'ambient';
+const hw = (store?.all?.('homework') || []).filter((x) => x && !x._del);
+const td = (store?.all?.('todos') || []).filter((x) => x && !x._del);
+const sess = (store?.all?.('studySessions') || []).filter((x) => x && !x._del);
+let openTasks = 0;
+let overdueTasks = 0;
+let doneRecent = 0;
+let doneLifetime = 0;
+let focusMinsWeek = 0;
+const perSubj = {};
+const ensureSubj = (sid) => {
+const k = String(sid || '');
+if (!k) return null;
+if (!perSubj[k]) {
+perSubj[k] = { openTasks: 0, doneWeek: 0, overdueTasks: 0, focusMins: 0, nextClassMins: null, state: 'resting' };
+}
+return perSubj[k];
+};
+for (const s of activeSubjects) ensureSubj(s.id);
+for (const h of hw) {
+const isDone = h.status === 'done';
+const b = ensureSubj(h.subjectId);
+if (isDone) {
+doneLifetime++;
+const dk = String(h.completedAt || h.updatedAt || h.createdAt || '').slice(0, 10);
+if (daysBetweenKeys(dk, today) <= 14) {
+doneRecent++;
+if (b && daysBetweenKeys(dk, today) <= 7) b.doneWeek++;
+} else if (!dk) {
+doneRecent++;
+if (b) b.doneWeek++;
+}
+} else {
+openTasks++;
+if (b) b.openTasks++;
+if (h.dueDate && h.dueDate < today) {
+overdueTasks++;
+if (b) b.overdueTasks++;
+}
+}
+}
+for (const item of td) {
+const isDone = Boolean(item.done);
+const b = ensureSubj(item.subjectId);
+if (isDone) {
+doneLifetime++;
+const dk = String(item.completedAt || item.updatedAt || item.createdAt || '').slice(0, 10);
+if (!dk || daysBetweenKeys(dk, today) <= 14) {
+doneRecent++;
+if (b && (!dk || daysBetweenKeys(dk, today) <= 7)) b.doneWeek++;
+}
+} else {
+openTasks++;
+if (b) b.openTasks++;
+if (item.dueDate && item.dueDate < today) {
+overdueTasks++;
+if (b) b.overdueTasks++;
+}
+}
+}
+for (const ss of sess) {
+const mins = Math.max(0, Number(ss.minutes) || 0);
+const dk = String(ss.date || ss.createdAt || '').slice(0, 10);
+if (!dk || daysBetweenKeys(dk, today) <= 7) {
+focusMinsWeek += mins;
+const b = ensureSubj(ss.subjectId);
+if (b) b.focusMins += mins;
+}
+if (mins >= 10) doneLifetime++;
+}
+const effortMood = focusRunning ? 'focused' : (overdueTasks >= 2 ? 'busy' : 'calm');
+const rollingScore = doneRecent * 2 + Math.floor(focusMinsWeek / 20);
+const rawTier = rollingScore >= 24 ? 4 : rollingScore >= 14 ? 3 : rollingScore >= 6 ? 2 : rollingScore >= 1 ? 1 : 0;
+const st = store?.settings?.() || {};
+const questBonus = Number(st.valleyQuestBonus) || 0;
+let lsLush = false;
+try { lsLush = localStorage.getItem(LS_QUEST_BONUS) === '1'; } catch (_) {}
+const lushTrees = Boolean(st.valleyLushTrees || questBonus > 0 || lsLush);
+const savedFloor = Number(st.valleyFloor) || 0;
+const earnedFloor = doneLifetime >= 12 ? 2 : doneLifetime >= 4 ? 1 : 0;
+const lifetimeFloor = Math.min(4, Math.max(savedFloor, earnedFloor, questBonus));
+const prosperityTier = Math.min(4, Math.max(lifetimeFloor, rawTier));
+const subjectVitality = {};
+for (const [sid, bucket] of Object.entries(perSubj)) {
+if (upcomingSubject && upcomingSubject.id === sid) bucket.nextClassMins = minsUntil;
+else if (currentSubject && currentSubject.id === sid) bucket.nextClassMins = 0;
+if (bucket.nextClassMins !== null && bucket.nextClassMins <= 20) bucket.state = 'upcoming';
+else if (bucket.doneWeek > 0 || bucket.focusMins >= 25) bucket.state = 'thriving';
+else if (bucket.overdueTasks > 0) bucket.state = 'busy';
+else bucket.state = 'resting';
+subjectVitality[sid] = bucket;
+subjectVitality[`ps_${sid}`] = bucket;
+}
+const milo = {
+name: 'Milo',
+scarfColor: upcomingSubject?.color || currentSubject?.color || '#3b82f6',
+posture: companionPosture === 'reading_together'
+? 'reading_together'
+: clockStatus === 'class_soon'
+? 'waiting_gate'
+: effortMood === 'busy'
+? 'book_stack'
+: 'ambient'
+};
+const pip = {
+name: 'Pip',
+posture: companionPosture === 'reading_together' ? 'reading_together' : 'gardening'
+};
+const nori = {
+name: 'Nori',
+unlocked: prosperityTier >= 4
+};
+let activeCottage = currentSubject || upcomingSubject || null;
+if (!activeCottage && activeSubjects.length) {
+const busySub = activeSubjects.find((s) => (perSubj[s.id]?.openTasks || 0) > 0) || activeSubjects[0];
+activeCottage = resolveSubjMeta(store, busySub.id);
+}
+return {
+clocktower: {
+status: clockStatus,
+currentSubject,
+upcomingSubject,
+minsUntil
+},
+hearthStage,
+companionPosture,
+effortMood,
+prosperityTier,
+lifetimeFloor,
+questBonus,
+lushTrees,
+rollingScore,
+openTasks,
+overdueTasks,
+doneRecent,
+doneLifetime,
+focusMinsWeek,
+companions: { milo, pip, nori },
+activeCottage,
+subjectVitality
+};
+}
+function formatValleyStatus(vState, zh = false) {
+if (!vState) return '';
+if (vState.companionPosture === 'reading_together') {
+return zh
+? 'Milo 和 Pip 正安静地在炉火旁陪你自习。'
+: 'Milo & Pip are studying quietly beside you by the hearth.';
+}
+if (vState.clocktower?.status === 'class_soon' && vState.clocktower.upcomingSubject) {
+const { name } = vState.clocktower.upcomingSubject;
+const m = vState.clocktower.minsUntil ?? 10;
+return zh
+? `Milo 戴上了${name}围巾 — ${m}分钟后上课。`
+: `Milo put on a ${name} scarf — class starts in ${m}m.`;
+}
+if (vState.prosperityTier >= 4) {
+return zh
+? '山谷繁荣 4 阶 · 小猫 Nori 正在暮色灯笼旁打盹。'
+: 'Valley Hearth Tier 4 · Valley cat Nori is napping by the dusk lanterns.';
+}
+if (vState.prosperityTier >= 3) {
+return zh
+? '山谷繁荣 3 阶 · 季节手作小摊已温暖开张。'
+: 'Valley Hearth Tier 3 · Seasonal craft stall is open.';
+}
+if (vState.effortMood === 'busy') {
+return zh
+? 'Milo 正抱着一叠课本稳稳前行 — 可在上方轻松顺延任务。'
+: 'Milo is carrying a neat book stack — forgive or defer overdue tasks anytime.';
+}
+return zh
+? `山谷繁荣 ${vState.prosperityTier} 阶 · 小镇安宁静候。`
+: `Valley Hearth Tier ${vState.prosperityTier} · The village waits calmly at your pace.`;
+}
+Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
+Object.defineProperty(__exp, "setValleySeasonOverride", { enumerable: true, get: () => setValleySeasonOverride });
+Object.defineProperty(__exp, "claimQuestBonus", { enumerable: true, get: () => claimQuestBonus });
+Object.defineProperty(__exp, "getActiveValleySeason", { enumerable: true, get: () => getActiveValleySeason });
+Object.defineProperty(__exp, "computeValleyState", { enumerable: true, get: () => computeValleyState });
+Object.defineProperty(__exp, "formatValleyStatus", { enumerable: true, get: () => formatValleyStatus });
+Object.defineProperty(__exp, "VALLEY_SEASONS", { enumerable: true, get: () => VALLEY_SEASONS });
+Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
+Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
 });
 __def("features/study/focus-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -3440,6 +4240,109 @@ el('span', { className: 'cmdk__meta', text: t(st.descKey) }))))
 );
 }
 Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
+});
+__def("ui/reward-pacing.js", function(__req, __exp) {
+const GLOBAL_EMOTE_COOLDOWN_MS = 15000;
+const ENTITY_EMOTE_COOLDOWN_MS = 30000;
+const ACTIVE_EMOTE_WINDOW_MS = 2200;
+const POKE_WINDOW_MS = 3000;
+const CALM_REST_COOLDOWN_MS = 45000;
+const TIER1_EMOTE_PROB = 0.28;
+const state = {
+lastEmoteAt: 0,
+activeEmoteUntil: 0,
+perEntityCooldowns: {},
+pokes: {},
+suppressedCount: 0,
+grantedByTier: { 0: 0, 1: 0, 2: 0, 3: 0 }
+};
+function resetRewardPacing() {
+state.lastEmoteAt = 0;
+state.activeEmoteUntil = 0;
+state.perEntityCooldowns = {};
+state.pokes = {};
+state.suppressedCount = 0;
+state.grantedByTier = { 0: 0, 1: 0, 2: 0, 3: 0 };
+}
+function getRewardPacingState() {
+return {
+lastEmoteAt: state.lastEmoteAt,
+activeEmoteUntil: state.activeEmoteUntil,
+perEntityCooldowns: { ...state.perEntityCooldowns },
+suppressedCount: state.suppressedCount,
+grantedByTier: { ...state.grantedByTier }
+};
+}
+function requestSensoryReward(opts = {}) {
+const tier = Math.max(0, Math.min(3, Number(opts.tier ?? 1)));
+const entityId = String(opts.entityId || 'global');
+const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+const focusActive = Boolean(opts.focusActive);
+if (tier === 0) {
+state.suppressedCount++;
+return { allowed: true, showEmote: false, showSparkle: false, reason: 'ambient_quiet' };
+}
+if (tier >= 2) {
+state.lastEmoteAt = now;
+state.activeEmoteUntil = now + ACTIVE_EMOTE_WINDOW_MS;
+state.perEntityCooldowns[entityId] = now + ENTITY_EMOTE_COOLDOWN_MS;
+state.grantedByTier[tier] = (state.grantedByTier[tier] || 0) + 1;
+return {
+allowed: true,
+showEmote: true,
+showSparkle: true,
+reason: tier >= 3 ? 'peak_capstone' : 'milestone_lift'
+};
+}
+if (focusActive) {
+state.suppressedCount++;
+return { allowed: true, showEmote: false, showSparkle: false, reason: 'deep_focus_shield' };
+}
+const entityCooldownUntil = state.perEntityCooldowns[entityId] || 0;
+if (
+now < state.activeEmoteUntil
+|| (state.lastEmoteAt > 0 && now - state.lastEmoteAt < GLOBAL_EMOTE_COOLDOWN_MS)
+|| now < entityCooldownUntil
+) {
+state.suppressedCount++;
+return { allowed: true, showEmote: false, showSparkle: false, reason: 'cooldown' };
+}
+const roll = typeof opts.roll === 'number' ? opts.roll : Math.random();
+if (roll > TIER1_EMOTE_PROB) {
+state.suppressedCount++;
+return { allowed: true, showEmote: false, showSparkle: false, reason: 'prob_restraint' };
+}
+state.lastEmoteAt = now;
+state.activeEmoteUntil = now + ACTIVE_EMOTE_WINDOW_MS;
+state.perEntityCooldowns[entityId] = now + ENTITY_EMOTE_COOLDOWN_MS;
+state.grantedByTier[1] = (state.grantedByTier[1] || 0) + 1;
+return { allowed: true, showEmote: true, showSparkle: false, reason: 'micro_tactile' };
+}
+function recordPoke(entityId, now = Date.now()) {
+const key = String(entityId || 'npc');
+const prev = state.pokes[key];
+const count = (prev && now - prev.lastAt <= POKE_WINDOW_MS) ? prev.count + 1 : 1;
+state.pokes[key] = { count, lastAt: now };
+if (count === 1) {
+const res = requestSensoryReward({ source: 'poke', entityId: key, tier: 1, now, roll: 0 });
+return { count: 1, stage: 'first', showEmote: res.showEmote };
+}
+if (count === 2) {
+return { count: 2, stage: 'trip', showEmote: false };
+}
+state.perEntityCooldowns[key] = now + CALM_REST_COOLDOWN_MS;
+return { count, stage: 'calm_rest', showEmote: false };
+}
+Object.defineProperty(__exp, "resetRewardPacing", { enumerable: true, get: () => resetRewardPacing });
+Object.defineProperty(__exp, "getRewardPacingState", { enumerable: true, get: () => getRewardPacingState });
+Object.defineProperty(__exp, "requestSensoryReward", { enumerable: true, get: () => requestSensoryReward });
+Object.defineProperty(__exp, "recordPoke", { enumerable: true, get: () => recordPoke });
+Object.defineProperty(__exp, "GLOBAL_EMOTE_COOLDOWN_MS", { enumerable: true, get: () => GLOBAL_EMOTE_COOLDOWN_MS });
+Object.defineProperty(__exp, "ENTITY_EMOTE_COOLDOWN_MS", { enumerable: true, get: () => ENTITY_EMOTE_COOLDOWN_MS });
+Object.defineProperty(__exp, "ACTIVE_EMOTE_WINDOW_MS", { enumerable: true, get: () => ACTIVE_EMOTE_WINDOW_MS });
+Object.defineProperty(__exp, "POKE_WINDOW_MS", { enumerable: true, get: () => POKE_WINDOW_MS });
+Object.defineProperty(__exp, "CALM_REST_COOLDOWN_MS", { enumerable: true, get: () => CALM_REST_COOLDOWN_MS });
+Object.defineProperty(__exp, "TIER1_EMOTE_PROB", { enumerable: true, get: () => TIER1_EMOTE_PROB });
 });
 __def("ui/study-valley.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -5564,6 +6467,1883 @@ Object.defineProperty(__exp, "destroyOnboarding", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "openFinaleCelebration", { enumerable: true, get: () => openFinaleCelebration });
 Object.defineProperty(__exp, "startOnboarding", { enumerable: true, get: () => startOnboarding });
 Object.defineProperty(__exp, "maybeLaunchOnboarding", { enumerable: true, get: () => maybeLaunchOnboarding });
+});
+__def("ui/kairios-egg.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { playKairiosBoom, playKairiosBoop } = __req("core/audio.js");
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let kClicks = 0;
+let kExploded = false;
+function resetKairiosEggState() {
+kClicks = 0;
+kExploded = false;
+}
+const GOSSIP_EN = [
+'Pip alphabetizes the autumn pumpkins by stem curvature every Tuesday.',
+'Milo secretly knits a matching scarf for every single course in your timetable.',
+'Valley cat Nori refuses to wake up unless Prosperity lanterns hit Tier 4.',
+'Mayor Thomas insists Fairhaven turnip stew has zero sugar, yet Pip spots honey jars.',
+'Bella claims her strawberry seeds whisper formulas before physics quizzes.',
+'Robin measured every cottage porch with a three-pixel wooden ruler twice.',
+'Pip keeps a backup feather behind his straw hat just in case ink runs dry.',
+'At midnight, the Valley clocktower chimes once softly so sleepers never wake.',
+'Milo tried stacking seven chemistry textbooks and invented a portable stool.',
+'Someone hung miniature fairy lanterns inside the spring blossom trees.',
+'Legend says writing notes by candlelight grows brighter flowers on North Hill.',
+'Nori only chases shooting stars when overdue tasks are forgiven cleanly.',
+'Mayor Thomas once raced Pip down Main Street on a shipping crate.',
+'Bella traded two prize sunflowers for a rare 16-bit inkwell.',
+'Pip swears the birch trees lean slightly closer whenever you start a 25m sprint.',
+'The bridge planks play an exact C-major pentatonic scale if you hop slowly.',
+'Everyone in the Valley agrees: resting well builds tomorrow faster than panic.'
+];
+const GOSSIP_ZH = [
+'小道消息：Pip 每周二都会按瓜蒂弯曲度给南瓜排队。',
+'Milo 悄悄为你课表里的每一门课都织了一条对应色围巾。',
+'山谷猫 Nori 非要四阶灯笼亮起才肯睁眼伸懒腰。',
+'Thomas 镇长嘴上说萝卜汤不放糖，厨房里却藏着三罐蜂蜜。',
+'Bella 说她家的草莓苗在物理小测前会偷偷背公式。',
+'木匠 Robin 用三像素木尺把每座小屋门廊量了两遍。',
+'Pip 的草帽里永远备着第二支羽毛笔，以防墨水告急。',
+'午夜钟楼只会轻敲半声，生怕吵醒已经睡下的旅人。',
+'Milo 试着摞七本化学书，结果发明了一张便携矮凳。',
+'听说有人在春樱树梢里偷偷挂上了暖金色像素小灯笼。',
+'传说在烛火下记笔记，北山坡的花朵会开得更旺。',
+'只有当你温和顺延逾期任务时，Nori 才会出门追流星。',
+'Thomas 镇长曾经坐在木箱上和 Pip 在主街飙车。',
+'Bella 用两朵金奖向日葵换了一瓶限量 16-bit 金墨水。',
+'Pip 发誓每当你开启 25 分钟专注，桦树枝就会悄悄鼓掌。',
+'慢慢走过木桥时，木板会依次奏出五声音阶。',
+'全村公认的秘密：睡个好觉比连夜慌张更能建好明天。'
+];
+const K_MAIN_RECTS = [
+[1, 1, 14, 2],
+[4, 3, 8, 12],
+[1, 15, 14, 2],
+[29, 1, 16, 2],
+[30, 15, 15, 2],
+[29, 3, 12, 2],
+[24, 4, 11, 2],
+[19, 5, 11, 2],
+[14, 6, 10, 2],
+[12, 7, 7, 3],
+[14, 9, 8, 2],
+[18, 10, 9, 2],
+[23, 11, 9, 2],
+[27, 12, 10, 2],
+[31, 13, 10, 2]
+];
+const K_HI_RECTS = [
+[1, 1, 14, 1],
+[4, 3, 2, 12],
+[29, 1, 16, 1],
+[30, 15, 14, 1],
+[29, 3, 11, 1],
+[24, 4, 9, 1]
+];
+function svgRect(x, y, w, h, fill) {
+const r = document.createElementNS(SVG_NS, 'rect');
+r.setAttribute('x', String(x));
+r.setAttribute('y', String(y));
+r.setAttribute('width', String(w));
+r.setAttribute('height', String(h));
+r.setAttribute('fill', fill);
+return r;
+}
+function buildFashionBigKSvg() {
+const svg = document.createElementNS(SVG_NS, 'svg');
+svg.setAttribute('viewBox', '0 0 46 18');
+svg.setAttribute('class', 'kairios-k-svg');
+svg.setAttribute('shape-rendering', 'crispEdges');
+svg.setAttribute('aria-hidden', 'true');
+for (const [x, y, w, h] of K_MAIN_RECTS) svg.appendChild(svgRect(x + 1, y + 1, w, h, '#1a110a'));
+for (const [x, y, w, h] of K_MAIN_RECTS) svg.appendChild(svgRect(x, y, w, h, '#e9d8a6'));
+for (const [x, y, w, h] of K_HI_RECTS) svg.appendChild(svgRect(x, y, w, h, '#fff7dc'));
+svg.appendChild(svgRect(12, 8, 4, 2, '#f5b841'));
+return svg;
+}
+function spawnPixelExplosion(btn) {
+const rect = btn.getBoundingClientRect?.();
+if (!rect || (!rect.width && !rect.height) || !document.body?.appendChild) return;
+const cx = rect.left + rect.width * 0.5;
+const cy = rect.top + rect.height * 0.5;
+const palette = ['#f5b841', '#e9d8a6', '#fff7dc', '#ef4444', '#22c55e', '#38bdf8'];
+for (let i = 0; i < 26; i++) {
+const shard = el('div', { className: 'kairios-shard', 'aria-hidden': 'true' });
+shard.style.background = palette[i % palette.length];
+document.body.appendChild(shard);
+const angle = (Math.PI * 2 * i) / 26 + (i % 3) * 0.14;
+const dist = 48 + (i % 5) * 28;
+const sx = Math.round(cx + ((i % 7) - 3) * 14);
+const sy = Math.round(cy + ((i % 5) - 2) * 8);
+const ex = Math.round(sx + Math.cos(angle) * dist);
+const ey = Math.round(sy + Math.sin(angle) * dist + 24);
+if (typeof shard.animate === 'function') {
+const anim = shard.animate(
+[
+{ transform: `translate3d(${sx}px, ${sy}px, 0) scale(1.2)`, opacity: 1 },
+{ transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.25)`, opacity: 0 }
+],
+{ duration: 520 + (i % 4) * 90, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' }
+);
+const rm = () => { try { shard.remove(); } catch (_) {} };
+if (anim?.finished?.then) anim.finished.then(rm, rm);
+else setTimeout(rm, 640);
+} else {
+shard.remove();
+}
+}
+}
+function getBubbleMessage(clicks, zh) {
+if (clicks <= 1) return zh ? '本应用由 Kairios 打造' : 'The app is by Kairios';
+if (clicks === 2) return zh ? '没有他们，山谷永远不会被建成' : 'Without them, the Valley will never be built';
+if (clicks >= 20) {
+return zh
+? '轰！大 K 炸成像素星尘了——重新打开应用即可再次召唤。'
+: 'BOOM! The K exploded into pixel dust — reopen the app to summon it again.';
+}
+const pool = zh ? GOSSIP_ZH : GOSSIP_EN;
+return pool[(clicks - 3) % pool.length];
+}
+function renderKairiosAboutCard() {
+const zh = isZh();
+const bubble = el('div', {
+className: 'kairios-bubble',
+'data-testid': 'kairios-bubble'
+});
+bubble.hidden = !kClicks && !kExploded;
+if (kClicks > 0 || kExploded) {
+bubble.textContent = getBubbleMessage(kClicks || 20, zh);
+}
+const stage = el('div', {
+className: 'kairios-stage',
+'data-testid': 'kairios-stage',
+'data-exploded': String(kExploded)
+});
+const kBtn = el('button', {
+type: 'button',
+className: 'kairios-k-btn',
+'data-testid': 'kairios-big-k',
+'aria-label': 'Kairios',
+onClick: () => {
+if (kExploded) return;
+kClicks++;
+bubble.hidden = false;
+bubble.textContent = getBubbleMessage(kClicks, isZh());
+if (kClicks >= 20) {
+kExploded = true;
+playKairiosBoom();
+spawnPixelExplosion(kBtn);
+kBtn.hidden = true;
+kBtn.style.display = 'none';
+stage.setAttribute('data-exploded', 'true');
+return;
+}
+playKairiosBoop(kClicks);
+kBtn.animate?.(
+[
+{ transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)' },
+{ transform: 'translate3d(-4px, -2px, 0) rotate(-3deg) scale(1.04)' },
+{ transform: 'translate3d(4px, 1px, 0) rotate(3deg) scale(1.03)' },
+{ transform: 'translate3d(-2px, 0, 0) rotate(-1.5deg) scale(1.01)' },
+{ transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)' }
+],
+{ duration: 240, easing: 'steps(4, end)' }
+);
+}
+}, buildFashionBigKSvg());
+kBtn.hidden = kExploded;
+if (kExploded) kBtn.style.display = 'none';
+stage.appendChild(bubble);
+stage.appendChild(kBtn);
+return el('div', { className: 'card kairios-about', 'data-testid': 'settings-about-card' },
+el('div', 'card__head',
+el('div', 'card__title', el('span', { text: t('set_about') })),
+el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.10-XMAS'}` })
+),
+el('div', 'card__body', stage)
+);
+}
+Object.defineProperty(__exp, "resetKairiosEggState", { enumerable: true, get: () => resetKairiosEggState });
+Object.defineProperty(__exp, "renderKairiosAboutCard", { enumerable: true, get: () => renderKairiosAboutCard });
+});
+__def("ui/privacy-charter.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { isZh } = __req("core/i18n.js");
+const { getStore, getSync } = __req("core/env.js");
+function clauseRow(label, text) {
+return el('p', { style: { margin: '4px 0' } },
+el('strong', { text: `${label} ` }),
+el('span', { text })
+);
+}
+function sectionBlock(heading, clauses) {
+return el('div', { className: 'stack', style: { gap: '4px' } },
+el('div', null, el('strong', { text: heading })),
+...clauses.map(([label, text]) => clauseRow(label, text))
+);
+}
+function renderPrivacyCard() {
+const zh = isZh();
+const syncSt = getSync()?.state?.() || {};
+const paired = Boolean(syncSt.code);
+const count = Number(getStore()?.countRecords?.() || 0);
+const statusText = zh
+? (paired ? '同步已开启 · 已配对房间' : '离线 · 仅保存在本设备')
+: (paired ? 'Sync Active — Paired Room' : 'Offline / On-Device Only');
+const countText = zh ? `本设备共 ${count} 条记录` : `${count} records on this device`;
+const sections = zh
+? [
+[
+'第一条 · 数据的保存位置',
+[
+['(a) 仅保存在本设备：', '你输入的全部内容——任务、作业、成绩、课程表、笔记、随手悬浮记、闹钟与你的称呼——均仅保存在当前设备。'],
+['(b) 防中断备份副本：', '应用会在同一台设备上自动保留几份恢复副本，防止保存过程被意外中断时丢失记录。'],
+['(c) 无账号与无追踪：', '本应用不设注册登录，不含统计分析、广告或任何后台使用情况上报。']
+]
+],
+[
+'第二条 · 内置功能如何处理你的输入',
+[
+['(a) 快速输入栏与自动归类：', '识别日期、时间、预计耗时并整理智能标签均通过随应用打包的文件在本设备完成。你输入的文字不会发送到外部。'],
+['(b) 课表图片与 PDF 导入：', '识别课表图片和 PDF 文件全部在本设备运行。你的文件不会被上传。'],
+['(c) 字体、图标与声音：', '全部界面图形、字体及提示音效均随应用内置打包，不从外部网站加载。']
+]
+],
+[
+'第三条 · 唯一例外：你主动开启的同步功能',
+[
+['(a) 默认关闭：', '除非你在上方「同步与备份」中主动生成或输入配对码，否则没有任何数据会离开这台设备。'],
+['(b) 开启后的透明说明：', '一旦配对成功，你的记录会按配对码发送到托管本应用的同步服务器，以便你的其他设备读取。任何持有同一配对码的人都能查看和修改该同步房间的内容。同步服务器上的记录未进行端到端加密。'],
+['(c) 停止与清除：', '你可随时点击上方「解除配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
+]
+],
+[
+'第四条 · 如何亲自验证',
+[
+['(1) 断开网络测试：', '关闭 Wi-Fi 或打开飞行模式。照常添加任务、使用快速输入栏、写笔记、导入课表并重新打开应用。所有功能仍会正常运行且数据完好保留。'],
+['(2) 查看实时网络请求：', '右键点击页面 ->「检查」->「Network（网络）」标签页。在未配对同步时输入任务与笔记，观察请求列表：不会有任何包含你文字内容的对外请求发出。'],
+['(3) 导出并检查个人文件：', '点击上方「同步与备份」中的「导出 JSON」，即可下载并直接查看当前保存在本设备上的每一条明文记录。']
+]
+]
+]
+: [
+[
+'SECTION 1. WHERE YOUR DATA IS STORED',
+[
+['(a) On This Device Only:', 'Everything typed—tasks, homework, grades, class schedule, notes, instant notes, alarms, and display name—is saved only on this device.'],
+['(b) Crash Safety Copies:', 'The app keeps automatic backup copies on this same device to recover your records if a save is interrupted.'],
+['(c) No Accounts or Tracking:', 'No sign-up, no analytics, no ads, and no background usage reports exist in this app.']
+]
+],
+[
+'SECTION 2. HOW BUILT-IN FEATURES PROCESS YOUR INPUT',
+[
+['(a) Quick Bar & Sorting:', 'Reading dates, times, durations, and sorting tags happens completely inside this device using files packed into the app. Nothing typed is sent out.'],
+['(b) Schedule Photo & PDF Import:', 'Reading schedule photos and PDFs happens on this device. Your files are never uploaded.'],
+['(c) Fonts, Icons & Audio:', 'All visuals, fonts, and sounds are stored inside the app rather than loaded from outside websites.']
+]
+],
+[
+'SECTION 3. THE ONLY EXCEPTION — OPTIONAL SYNC',
+[
+['(a) Off by Default:', 'Zero data leaves this device unless you explicitly create or enter a Pairing Code in Sync & Backup above.'],
+['(b) Plain Disclosure When Enabled:', 'When paired, your records are sent to the sync server hosting this app under your Pairing Code so your other devices can load them. Anyone with that exact Pairing Code can read and edit that shared room. Records on the sync server are not end-to-end encrypted.'],
+['(c) Stopping & Deleting:', 'Click Disconnect above at any time to stop sending updates. Using Reset local data clears this device only; it does not wipe copies already on other paired devices or the sync room.']
+]
+],
+[
+'SECTION 4. HOW TO VERIFY THIS YOURSELF',
+[
+['(1) Turn Off Your Internet:', 'Switch off Wi-Fi or turn on Airplane Mode. Add tasks, type in the quick bar, write notes, import a schedule file, and reopen the app. Everything will still work and stay saved.'],
+['(2) Watch Live Network Activity:', 'Right-click this page -> Inspect -> Network tab. While Sync is disconnected, type tasks and notes and watch the list: zero outgoing messages will be sent with your text.'],
+['(3) Inspect Your Own File:', 'Click Export JSON in Sync & Backup above to download a plain readable file of every record currently stored on this device.']
+]
+]
+];
+const subtitle = zh
+? '关于 Landscape 如何处理你所输入的每一个字的实情说明。'
+: 'Factual statement of how Landscape handles every word entered.';
+return el('div', { className: 'card', 'data-testid': 'settings-privacy-card' },
+el('div', 'card__head',
+el('div', 'card__title', el('span', { text: zh ? '数据与隐私法案' : 'Data & Privacy Act' })),
+el('span', { className: `chip${paired ? ' is-active' : ''}`, 'data-testid': 'privacy-live-badge', text: statusText })
+),
+el('div', {
+className: 'card__body stack',
+style: {
+fontFamily: 'var(--font-note)',
+lineHeight: '1.6',
+fontSize: '13.5px',
+WebkitFontSmoothing: 'antialiased'
+}
+},
+el('div', { className: 'row row--between row--wrap', 'data-testid': 'privacy-live-status' },
+el('span', { className: 'cmdk__meta', text: subtitle }),
+el('span', { className: 'chip mono', text: `${zh ? '当前状态' : 'Current Mode'}: ${statusText} · ${countText}` })
+),
+...sections.map(([heading, clauses]) => sectionBlock(heading, clauses))
+)
+);
+}
+Object.defineProperty(__exp, "renderPrivacyCard", { enumerable: true, get: () => renderPrivacyCard });
+});
+__def("ui/npc-perch.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { isZh } = __req("core/i18n.js");
+const { getActiveValleySeason, getValleyPref } = __req("core/valley-state.js");
+const { recordPoke } = __req("ui/reward-pacing.js");
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const BASE_PALETTE = {
+K: '#18141c',
+W: '#ffffff',
+S: '#f8cba6',
+P: '#f48fb1',
+H: '#eab308',
+Y: '#facc15',
+R: '#e12d39',
+B: '#2563eb',
+G: '#22c55e',
+M: '#15803d',
+T: '#8f5633',
+N: '#d97706',
+O: '#f97316',
+C: '#70d6ff',
+D: '#452312',
+A: '#3b82f6'
+};
+const PERCH_SPRITES = {
+pip: {
+idleA: [
+'....HHHHH...',
+'...HYYYYYH..',
+'...HRRRRRH..',
+'..KKKKKKKK..',
+'..KSSSSSSK..',
+'..KSKSKSKK..',
+'..KSPSSPKS..',
+'...KGGGGK...',
+'..KSBBBBSK..',
+'...KBBBBK...',
+'...KBBBBK...',
+'..KDD..DDK..'
+],
+idleB: [
+'....HHHHH...',
+'...HYYYYYH..',
+'...HRRRRRH..',
+'..KKKKKKKK..',
+'..KSSSSSSK..',
+'..KSKSKSKK..',
+'..KSPSSPKS..',
+'..SKGGGGKS..',
+'..KKBBBBSK..',
+'...KBBBBK...',
+'...KBBBBK...',
+'...KDDKDDK..'
+],
+wave: [
+'..SKHHHHH...',
+'.SSKYYYYYH..',
+'..SKRRRRRH..',
+'..KKKKKKKK..',
+'..KSSSSSSK..',
+'..KSKSKSKK..',
+'..KSPSSPKS..',
+'...KGGGGK...',
+'...KBBBBKS..',
+'...KBBBBK...',
+'...KBBBBK...',
+'..KDD..DDK..'
+],
+rest: [
+'............',
+'............',
+'....HHHHH...',
+'...HYYYYYH..',
+'...HRRRRRH..',
+'..KKKKKKKK..',
+'..KSKSSKSK..',
+'..KGGGGGGK..',
+'..KBBBBBBK..',
+'..KBBBBBBK..',
+'.KDDD..DDDK.',
+'............'
+]
+},
+milo: {
+idleA: [
+'...TTTTTT...',
+'..TTTTTTTT..',
+'..KSSSSSSK..',
+'..KSKSKSKK..',
+'..KAAAAAAK..',
+'..KAAAAKAK..',
+'..KSBBBBKS..',
+'...KBBBBK...',
+'..WWBBBBK...',
+'..WWBBBBK...',
+'...KDDKDDK..',
+'............'
+],
+idleB: [
+'...TTTTTT...',
+'..TTTTTTTT..',
+'..KSSSSSSK..',
+'..KSKSKSKK..',
+'..KAAAAAAK..',
+'..KAAAAKAK..',
+'..KSBBBBKS..',
+'...KBBBBK...',
+'..WWBBBBK...',
+'..WWBBBBK...',
+'..KDD..DDK..',
+'............'
+],
+wave: [
+'..SKTTTTT...',
+'.SSKTTTTTT..',
+'..SKSSSSSK..',
+'..KSKSKSKK..',
+'..KAAAAAAK..',
+'...KAAAKAK..',
+'...KBBBBKS..',
+'..WWBBBBK...',
+'..WWBBBBK...',
+'...KDDKDDK..',
+'............',
+'............'
+],
+rest: [
+'............',
+'............',
+'...TTTTTT...',
+'..TTTTTTTT..',
+'..KSKSSKSK..',
+'..KAAAAAAK..',
+'..KBBBBBBK..',
+'..WWBBBBK...',
+'..KDD..DDK..',
+'............',
+'............',
+'............'
+]
+},
+nori: {
+idleA: [
+'............',
+'............',
+'............',
+'..K..K......',
+'.KNNNNK.....',
+'.KNKNKNKKKK.',
+'.KNNNNNNNNNK',
+'.KNOOOOOONNK',
+'.KNNNNNNNNK.',
+'..KKKKKKKKK.',
+'............',
+'............'
+],
+idleB: [
+'............',
+'............',
+'............',
+'..K..K......',
+'.KNNNNK.....',
+'.KNSNSNKKKK.',
+'.KNNNNNNNNNK',
+'.KNOOOOOONNK',
+'.KNNNNNNNNK.',
+'..KKKKKKKKK.',
+'............',
+'............'
+],
+wave: [
+'............',
+'..K..K......',
+'.KNNNNK.....',
+'.KNKNKNK....',
+'.KNNNNNNKK..',
+'..KNNNNNNNK.',
+'..KNOOOONNK.',
+'.KNN..NNK...',
+'.KK....KK...',
+'............',
+'............',
+'............'
+],
+rest: [
+'............',
+'............',
+'............',
+'..K..K......',
+'.KNNNNK.....',
+'.KNSNSNKKKK.',
+'.KNNNNNNNNNK',
+'.KNOOOOOONNK',
+'.KNNNNNNNNK.',
+'..KKKKKKKKK.',
+'............',
+'............'
+]
+}
+};
+const TRACE_SPRITES = {
+spring: [
+'....PP....',
+'..PPLLPP..',
+'.PPLWWLPP.',
+'..PPLLPP..',
+'....PP....',
+'..........',
+'..PP......',
+'.PLLP.....',
+'..PP......',
+'..........'
+],
+summer: [
+'....GG....',
+'..GGMMGG..',
+'..GWWWWG..',
+'..GGMMGG..',
+'....MM....',
+'....M.....',
+'...MM.....',
+'..........',
+'..........',
+'..........'
+],
+autumn: [
+'....RR....',
+'..RORROR..',
+'RROOYYOORR',
+'.RROYYORR.',
+'...ROOR...',
+'....TT....',
+'....TT....',
+'..........',
+'..........',
+'..........'
+],
+winter: [
+'.CC....CC.',
+'CCCC..CCCC',
+'.CC....CC.',
+'..........',
+'.....CC...',
+'....CCCC..',
+'.....CC...',
+'..........',
+'..CC......',
+'..........'
+]
+};
+const perchState = {
+active: [],
+pokes: 0,
+whispers: 0
+};
+function renderMatrixSvg(rows, sizePx, accentColor = '', cls = '') {
+const doc = globalThis.document;
+const n = rows.length;
+const svg = doc.createElementNS(SVG_NS, 'svg');
+svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
+svg.setAttribute('width', String(sizePx));
+svg.setAttribute('height', String(sizePx));
+svg.setAttribute('shape-rendering', 'crispEdges');
+svg.setAttribute('aria-hidden', 'true');
+if (cls) svg.setAttribute('class', cls);
+const pal = accentColor ? { ...BASE_PALETTE, A: accentColor } : BASE_PALETTE;
+for (let y = 0; y < n; y++) {
+const row = rows[y];
+let x = 0;
+while (x < row.length) {
+const ch = row[x];
+if (ch === '.' || !pal[ch]) { x++; continue; }
+let span = 1;
+while (x + span < row.length && row[x + span] === ch) span++;
+const rect = doc.createElementNS(SVG_NS, 'rect');
+rect.setAttribute('x', String(x));
+rect.setAttribute('y', String(y));
+rect.setAttribute('width', String(span));
+rect.setAttribute('height', '1');
+rect.setAttribute('fill', pal[ch]);
+svg.appendChild(rect);
+x += span;
+}
+}
+return svg;
+}
+function redrawSvg(svg, rows, accentColor) {
+while (svg.firstChild) svg.removeChild(svg.firstChild);
+const next = renderMatrixSvg(rows, Number(svg.getAttribute('width') || 24), accentColor);
+for (const ch of Array.from(next.children)) svg.appendChild(ch);
+}
+function resolveWhisperText(character, slot, resting, vState, zh) {
+if (resting) return zh ? '休息一下…' : 'Resting a moment...';
+if (slot === 'focus') return zh ? '正安静地陪你自习。' : 'Studying right beside you.';
+if (character === 'nori') return zh ? '安静的喘息角落。' : 'Quiet space to breathe.';
+if (character === 'milo') {
+const up = vState?.clocktower?.upcomingSubject;
+const m = vState?.clocktower?.minsUntil;
+if (up && m) {
+return zh ? `${up.name} ${m}分钟后上课，围巾已备好。` : `${up.name} in ${m}m - scarf ready.`;
+}
+return zh ? '课程开始时我会帮你盯紧时钟。' : "Whenever classes start, I'll watch the clock.";
+}
+return zh ? '记下一小行就够啦。' : 'One small line is enough.';
+}
+function destroyNpcPerches(preserveFocus = false) {
+const kept = [];
+for (const entry of perchState.active) {
+if (preserveFocus && entry.slot === 'focus' && entry.btn?.isConnected) {
+kept.push(entry);
+continue;
+}
+if (entry.idleTimer) clearInterval(entry.idleTimer);
+if (entry.whisperTimer) clearTimeout(entry.whisperTimer);
+if (entry.hopTimer) clearTimeout(entry.hopTimer);
+entry.btn?.remove?.();
+}
+perchState.active = kept;
+}
+function getNpcPerchState() {
+const viewEntry = perchState.active.find((x) => x.slot !== 'focus') || perchState.active[0] || null;
+return {
+activeSlot: viewEntry?.slot || null,
+character: viewEntry?.character || null,
+count: perchState.active.length,
+pokes: perchState.pokes,
+whispers: perchState.whispers
+};
+}
+function mountNpcPerch(hostEl, opts = {}) {
+if (!hostEl || !getValleyPref()) return null;
+const character = PERCH_SPRITES[opts.character] ? opts.character : 'pip';
+const slot = String(opts.slot || 'tasks');
+const accentColor = String(opts.accentColor || '');
+if (slot === 'focus') {
+for (let i = perchState.active.length - 1; i >= 0; i--) {
+if (perchState.active[i].slot === 'focus') {
+const old = perchState.active.splice(i, 1)[0];
+if (old.idleTimer) clearInterval(old.idleTimer);
+old.btn?.remove?.();
+}
+}
+} else {
+destroyNpcPerches(true);
+}
+hostEl.classList?.add('npc-perch-host');
+const sprites = PERCH_SPRITES[character];
+const svg = renderMatrixSvg(sprites.idleA, 24, accentColor, 'npc-perch__svg');
+const whisperEl = el('span', { className: 'npc-perch__whisper', 'data-testid': 'npc-perch-whisper', role: 'status' });
+whisperEl.hidden = true;
+const entry = {
+slot,
+character,
+btn: null,
+svg,
+whisperEl,
+whisperTimer: 0,
+hopTimer: 0,
+idleTimer: 0,
+frameIdx: 0,
+accentColor
+};
+const label = character.charAt(0).toUpperCase() + character.slice(1);
+const btn = el('button', {
+type: 'button',
+className: 'npc-perch',
+'data-testid': `npc-perch-${character}`,
+'data-character': character,
+'data-slot': slot,
+'aria-label': label,
+onClick: (e) => {
+e.stopPropagation?.();
+perchState.pokes++;
+const poke = recordPoke(`perch_${character}`);
+const resting = poke.stage === 'calm_rest';
+redrawSvg(svg, resting ? sprites.rest : sprites.wave, accentColor);
+btn.setAttribute('data-hop', resting ? '0' : '1');
+if (entry.hopTimer) clearTimeout(entry.hopTimer);
+entry.hopTimer = setTimeout(() => {
+btn.setAttribute('data-hop', '0');
+redrawSvg(svg, resting ? sprites.rest : sprites.idleA, accentColor);
+}, 360);
+whisperEl.textContent = resolveWhisperText(character, slot, resting, opts.state, isZh());
+whisperEl.hidden = false;
+perchState.whispers++;
+if (entry.whisperTimer) clearTimeout(entry.whisperTimer);
+entry.whisperTimer = setTimeout(() => {
+whisperEl.hidden = true;
+}, 2600);
+opts.onPoke?.({ ...poke, whisper: whisperEl.textContent });
+}
+}, svg, whisperEl);
+entry.btn = btn;
+hostEl.appendChild(btn);
+perchState.active.push(entry);
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (!reduced && slot !== 'focus' && typeof globalThis.setInterval === 'function') {
+entry.idleTimer = setInterval(() => {
+if (!btn.isConnected || globalThis.document?.hidden) {
+if (!btn.isConnected) {
+clearInterval(entry.idleTimer);
+entry.idleTimer = 0;
+}
+return;
+}
+entry.frameIdx = 1 - entry.frameIdx;
+if (btn.getAttribute('data-hop') !== '1') {
+redrawSvg(svg, entry.frameIdx ? sprites.idleB : sprites.idleA, accentColor);
+}
+}, 420);
+}
+return btn;
+}
+function mountSeasonalTrace(hostEl, season) {
+if (!hostEl || !getValleyPref()) return null;
+const active = TRACE_SPRITES[season] ? season : getActiveValleySeason();
+hostEl.classList?.add('npc-perch-host');
+const svg = renderMatrixSvg(TRACE_SPRITES[active], 10, '', 'npc-trace');
+hostEl.appendChild(svg);
+return svg;
+}
+Object.defineProperty(__exp, "destroyNpcPerches", { enumerable: true, get: () => destroyNpcPerches });
+Object.defineProperty(__exp, "getNpcPerchState", { enumerable: true, get: () => getNpcPerchState });
+Object.defineProperty(__exp, "mountNpcPerch", { enumerable: true, get: () => mountNpcPerch });
+Object.defineProperty(__exp, "mountSeasonalTrace", { enumerable: true, get: () => mountSeasonalTrace });
+});
+__def("ui/seasonal.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { createPixelLandscapeMark } = __req("ui/pixel-icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getSeasonalPref } = __req("core/theme.js");
+
+const createPixelBookQuill = createPixelLandscapeMark;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PALETTE = {
+K: '#18141c',
+R: '#e12d39',
+D: '#a61b29',
+W: '#ffffff',
+C: '#dce4ef',
+S: '#ffd4ac',
+P: '#f48fb1',
+E: '#14151a',
+G: '#f6c445',
+Y: '#fde68a',
+B: '#26242c',
+T: '#2dd4bf',
+L: '#22c55e',
+F: '#15803d',
+M: '#0d4a26',
+N: '#784421',
+O: '#542c12'
+};
+const HAT_14X10 = [
+'..........KK..',
+'.........KWWK.',
+'.......KKKWWK.',
+'......KRRRRK..',
+'.....KRRRRRDK.',
+'....KRRRRRRRK.',
+'...KRRRRRRRDK.',
+'..KWWWWWWWWWWK',
+'..KCCCCCCCCCCK',
+'..KKKKKKKKKKKK'
+];
+const TREE_FRAMES = {
+a: [
+'.....GY.....',
+'....KGGK....',
+'....KLFK....',
+'...KLFFMK...',
+'...KLRFMK...',
+'..KLFGTFMK..',
+'...KFFMFK...',
+'..KLRFFMFK..',
+'.KLFFGYFFMK.',
+'..KFFTFMFK..',
+'.KLFRFFRFMK.',
+'.KKKKKKKKKK.',
+'....KNOK....',
+'....KKKK....'
+],
+b: [
+'.....YG.....',
+'....KYGK....',
+'....KLFK....',
+'...KLFFMK...',
+'...KLYFMK...',
+'..KLFRTFMK..',
+'...KFFMFK...',
+'..KLTFFMFK..',
+'.KLFFGRFFMK.',
+'..KFFYFMFK..',
+'.KLFGFFTFMK.',
+'.KKKKKKKKKK.',
+'....KNOK....',
+'....KKKK....'
+]
+};
+const HOLLY_12X8 = [
+'..KK....KK..',
+'.KLFK..KFLK.',
+'KLFMFKKFMFLK',
+'KFMKRRRRKMFK',
+'.KKKRWRRKKK.',
+'...KRDRRK...',
+'....KRRK....',
+'.....KK.....'
+];
+const SANTA_FRAMES = {
+idleA: [
+'.....KKKKKK.....',
+'....KRRRRRRK....',
+'...KRRRRRDWWK...',
+'..KWWWWWWWWWWK..',
+'..KSSSSSSSSSSK..',
+'..KSESSSSSSESK..',
+'..KPWWWWWWWWPK..',
+'...KWWWWWWWWK...',
+'...KRRRRRRRRK...',
+'..KWRRRRRRRRWK..',
+'..KWRKKGGKKRWK..',
+'...KRRRRDRRRK...',
+'...KWWWWWWWWK...',
+'....KBBKKBBK....',
+'...KBBBK.KBBBK..',
+'...KKKK...KKKK..'
+],
+idleB: [
+'................',
+'.....KKKKKK.....',
+'....KRRRRRRK....',
+'...KRRRRRDWWK...',
+'..KWWWWWWWWWWK..',
+'..KSSSSSSSSSSK..',
+'..KSESSSSSSESK..',
+'..KPWWWWWWWWPK..',
+'..KWWWWWWWWWWK..',
+'.KWRRRRRRRRRRWK.',
+'..KWRKKGGKKRWK..',
+'...KRRRRDRRRK...',
+'...KWWWWWWWWK...',
+'....KBBKKBBK....',
+'...KBBBK.KBBBK..',
+'...KKKK...KKKK..'
+],
+scuttle: [
+'................',
+'.....KKKKKK.....',
+'....KRRRRRRK....',
+'...KRRRRRDWWK...',
+'..KWWWWWWWWWWK..',
+'..KSSSSSSSSSSK..',
+'..KSESSSSSSESK..',
+'..KPWWWWWWWWPK..',
+'...KWWWWWWWWK...',
+'..KWRRRRRRRRWK..',
+'..KWRKKGGKKRWK..',
+'...KRRRRDRRRK...',
+'...KWWWWWWWWK...',
+'....KBBKKBBK....',
+'..KBBBK...KBBBK.',
+'..KKKK.....KKKK.'
+],
+jump: [
+'..G..........G..',
+'.....KKKKKK.....',
+'.T..KRRRRRRK..T.',
+'.KKKRRRRRDWWKKK.',
+'KWKKWWWWWWWWKKWK',
+'KW.KSSSSSSSSK.WK',
+'...KSESSSSESK...',
+'...KWWWWWWWWK...',
+'...KRRRRRRRRK...',
+'...KRKKGGKKRK...',
+'...KRRRRDRRRK...',
+'...KWWWWWWWWK...',
+'....KBBKKBBK....',
+'...KBBBK.KBBBK..',
+'...KKKK...KKKK..',
+'................'
+],
+wave: [
+'............G...',
+'.....KKKKKK..KK.',
+'....KRRRRRRKKWK.',
+'...KRRRRRDWWKRK.',
+'..KWWWWWWWWWWK..',
+'..KSSSSSSSSSSK..',
+'..KSESSSSSSESK..',
+'..KPWWWWWWWWPK..',
+'...KWWWWWWWWK...',
+'..KWRRRRRRRRK...',
+'..KWRKKGGKKRK...',
+'...KRRRRDRRRK...',
+'...KWWWWWWWWK...',
+'....KBBKKBBK....',
+'...KBBBK.KBBBK..',
+'...KKKK...KKKK..'
+]
+};
+const QUIPS_EN = [
+'Ho ho ho! Stay sharp ✦',
+'Crisp focus, warm cocoa',
+'Finish 1 task → gift unlocked',
+'Calm sleigh pacing on ✦'
+];
+const QUIPS_ZH = [
+'圣诞快乐，保持专注 ✦',
+'稳住节奏，效率拉满',
+'完成一项任务再休息 ✦',
+'冬日专注模式已开启'
+];
+let idleTimer = null;
+let reactTimers = [];
+let visHandler = null;
+function createPixelSprite(rows, widthPx, heightPx, cls = '', palette = PALETTE) {
+const doc = globalThis.document;
+const h = rows.length;
+const w = rows[0]?.length || 16;
+const svg = doc.createElementNS(SVG_NS, 'svg');
+svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+svg.setAttribute('width', String(widthPx));
+svg.setAttribute('height', String(heightPx));
+svg.setAttribute('shape-rendering', 'crispEdges');
+svg.setAttribute('aria-hidden', 'true');
+if (cls) svg.setAttribute('class', cls);
+for (let y = 0; y < h; y++) {
+const line = rows[y];
+let x = 0;
+while (x < line.length) {
+const ch = line[x];
+const fill = palette[ch];
+if (!fill) {
+x++;
+continue;
+}
+let end = x + 1;
+while (end < line.length && line[end] === ch) end++;
+const rect = doc.createElementNS(SVG_NS, 'rect');
+rect.setAttribute('x', String(x));
+rect.setAttribute('y', String(y));
+rect.setAttribute('width', String(end - x));
+rect.setAttribute('height', '1');
+rect.setAttribute('fill', fill);
+svg.appendChild(rect);
+x = end;
+}
+}
+return svg;
+}
+function destroySeasonalLoop() {
+if (idleTimer !== null) {
+clearInterval(idleTimer);
+idleTimer = null;
+}
+for (const tid of reactTimers) clearTimeout(tid);
+reactTimers = [];
+if (visHandler && typeof globalThis.document?.removeEventListener === 'function') {
+globalThis.document.removeEventListener('visibilitychange', visHandler);
+}
+visHandler = null;
+}
+function createPixelSantaHat() {
+return el('span', { className: 'seasonal-hat', 'aria-hidden': 'true' },
+createPixelSprite(HAT_14X10, 26, 18, 'seasonal-hat__svg')
+);
+}
+function createPixelTree() {
+return el('span', { className: 'seasonal-tree', 'data-testid': 'pixel-tree', 'aria-hidden': 'true' },
+createPixelSprite(TREE_FRAMES.a, 24, 28, 'seasonal-tree__svg')
+);
+}
+function createPixelHolly() {
+return el('span', { className: 'seasonal-holly', 'aria-hidden': 'true' },
+createPixelSprite(HOLLY_12X8, 24, 16, 'seasonal-holly__svg')
+);
+}
+function createPixelSantaWidget() {
+destroySeasonalLoop();
+let tickStep = 0;
+let reacting = false;
+let quipIdx = -1;
+const captionEl = el('span', { className: 'seasonal-caption', text: t('santa_hint') });
+const treeEl = createPixelTree();
+const santaBtn = el('button', {
+type: 'button',
+className: 'seasonal-santa',
+'data-testid': 'pixel-santa',
+'data-state': 'idle',
+'aria-label': t('santa_hint'),
+title: t('santa_hint')
+});
+const setPose = (frameKey, dx = 0, dy = 0) => {
+clear(santaBtn);
+santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 34, 34));
+santaBtn.style.transform = (dx || dy) ? `translate3d(${dx}px, ${dy}px, 0)` : 'none';
+};
+const setTreeFrame = (frameKey) => {
+clear(treeEl);
+treeEl.appendChild(createPixelSprite(TREE_FRAMES[frameKey] || TREE_FRAMES.a, 24, 28, 'seasonal-tree__svg'));
+};
+setPose('idleA', 0, 0);
+const reducedMotion = () => {
+try {
+return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+} catch (_) {
+return false;
+}
+};
+const stepIdle = () => {
+if (reacting || !getSeasonalPref()) return;
+if (globalThis.document?.hidden) return;
+tickStep = (tickStep + 1) % 8;
+if (tickStep === 5) setPose('scuttle', -3, 0);
+else if (tickStep === 6) setPose('scuttle', 3, 0);
+else if (tickStep === 7) setPose('wave', 0, 0);
+else if (tickStep % 2 === 1) setPose('idleB', 0, 0);
+else setPose('idleA', 0, 0);
+setTreeFrame(tickStep % 2 === 1 ? 'b' : 'a');
+};
+const startIdle = () => {
+if (idleTimer !== null || !getSeasonalPref() || reducedMotion()) return;
+if (typeof globalThis.setInterval === 'function') {
+idleTimer = globalThis.setInterval(stepIdle, 420);
+}
+};
+let lastReactAt = 0;
+santaBtn.addEventListener('click', () => {
+const now = Date.now();
+if (lastReactAt && now - lastReactAt < 8000) return;
+lastReactAt = now;
+for (const tid of reactTimers) clearTimeout(tid);
+reactTimers = [];
+reacting = true;
+santaBtn.setAttribute('data-state', 'react');
+setTreeFrame('b');
+const quips = isZh() ? QUIPS_ZH : QUIPS_EN;
+quipIdx = (quipIdx + 1) % quips.length;
+captionEl.textContent = quips[quipIdx];
+if (reducedMotion()) {
+setPose('wave', 0, 0);
+reactTimers.push(setTimeout(() => {
+reacting = false;
+santaBtn.setAttribute('data-state', 'idle');
+setPose('idleA', 0, 0);
+setTreeFrame('a');
+}, 900));
+return;
+}
+const seq = [
+[0, 'idleB', 0, 1],
+[140, 'jump', 0, -5],
+[340, 'wave', 2, -2],
+[560, 'jump', -2, -4],
+[780, 'wave', 0, 0],
+[1050, 'idleA', 0, 0]
+];
+for (let i = 0; i < seq.length; i++) {
+const [delay, frame, dx, dy] = seq[i];
+const isLast = i === seq.length - 1;
+const tid = setTimeout(() => {
+setPose(frame, dx, dy);
+if (isLast) {
+reacting = false;
+santaBtn.setAttribute('data-state', 'idle');
+setTreeFrame('a');
+}
+}, delay);
+reactTimers.push(tid);
+}
+});
+if (typeof globalThis.document?.addEventListener === 'function') {
+visHandler = () => {
+if (globalThis.document?.hidden) {
+if (idleTimer !== null) {
+clearInterval(idleTimer);
+idleTimer = null;
+}
+} else {
+startIdle();
+}
+};
+globalThis.document.addEventListener('visibilitychange', visHandler);
+}
+startIdle();
+return el('div', { className: 'seasonal-stage', 'data-testid': 'seasonal-stage' },
+el('div', 'seasonal-diorama', santaBtn, treeEl),
+el('div', 'seasonal-stage__text',
+el('strong', { className: 'seasonal-stage__title', text: '★ Pixel Xmas' }),
+captionEl
+)
+);
+}
+Object.defineProperty(__exp, "destroySeasonalLoop", { enumerable: true, get: () => destroySeasonalLoop });
+Object.defineProperty(__exp, "createPixelSantaHat", { enumerable: true, get: () => createPixelSantaHat });
+Object.defineProperty(__exp, "createPixelTree", { enumerable: true, get: () => createPixelTree });
+Object.defineProperty(__exp, "createPixelHolly", { enumerable: true, get: () => createPixelHolly });
+Object.defineProperty(__exp, "createPixelSantaWidget", { enumerable: true, get: () => createPixelSantaWidget });
+Object.defineProperty(__exp, "createPixelBookQuill", { enumerable: true, get: () => createPixelBookQuill });
+Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
+});
+__def("ui/pixel-snow.js", function(__req, __exp) {
+const { getPixelPref, getSnowPref, registerThemeHook, resolveEffectiveTheme } = __req("core/theme.js");
+const CANVAS_ID = 'pixel-snow-canvas';
+const STEP_MS = 50;
+const TINTS_DARK = {
+hearth: ['#ffffff', '#e2e8f0', '#bae6fd', '#fef3c7'],
+pine: ['#ffffff', '#dcfce7', '#bae6fd', '#fef9c3'],
+ginger: ['#fffaf0', '#fde68a', '#fed7aa', '#e2e8f0'],
+frost: ['#ffffff', '#e0f2fe', '#bae6fd', '#cbd5e1']
+};
+const TINTS_LIGHT = ['#64748b', '#94a3b8', '#0284c7', '#475569'];
+let canvasEl = null;
+let ctx = null;
+let width = 640;
+let height = 400;
+let particles = [];
+let tickTimer = null;
+let resizeTimer = null;
+let tickCount = 0;
+let resizeHandler = null;
+let visHandler = null;
+let unsubTheme = null;
+let motionMq = null;
+let motionHandler = null;
+function isReducedMotion() {
+try {
+return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+} catch (_) {
+return false;
+}
+}
+function isGalaxyActive() {
+const b = globalThis.document?.body;
+return b?.getAttribute?.('data-view') === 'notes' && b?.getAttribute?.('data-notes-mode') === 'galaxy';
+}
+function targetParticleCount() {
+const vw = Number(globalThis.innerWidth || width * 2);
+return vw < 900 ? 28 : 54;
+}
+function pickKind() {
+const r = Math.random();
+if (r < 0.44) return 'dot1';
+if (r < 0.74) return 'dot2';
+if (r < 0.90) return 'chunk';
+return 'plus';
+}
+function makeParticle(spawnTop = false) {
+const kind = pickKind();
+let vy = 0.32 + Math.random() * 0.24;
+let alpha = 0.28 + Math.random() * 0.22;
+if (kind === 'dot2') {
+vy = 0.48 + Math.random() * 0.36;
+alpha = 0.44 + Math.random() * 0.24;
+} else if (kind === 'chunk') {
+vy = 0.70 + Math.random() * 0.42;
+alpha = 0.56 + Math.random() * 0.24;
+} else if (kind === 'plus') {
+vy = 0.54 + Math.random() * 0.36;
+alpha = 0.64 + Math.random() * 0.24;
+}
+return {
+x: Math.random() * Math.max(1, width),
+y: spawnTop ? -4 - Math.random() * 14 : Math.random() * Math.max(1, height),
+vy,
+vxDrift: -0.06 + Math.random() * 0.14,
+phase: Math.random() * Math.PI * 2,
+swayAmp: kind === 'dot1' ? 0.12 + Math.random() * 0.16 : 0.18 + Math.random() * 0.28,
+swayFreq: 0.045 + Math.random() * 0.055,
+alpha,
+tintIdx: Math.floor(Math.random() * 4),
+variant: Math.random() < 0.5 ? 0 : 1,
+kind
+};
+}
+function paletteForTheme() {
+const eff = resolveEffectiveTheme();
+if (eff === 'light') return TINTS_LIGHT;
+return TINTS_DARK[getPixelPref()] || TINTS_DARK.hearth;
+}
+function syncCanvasDimensions() {
+if (!canvasEl) return;
+const vw = Math.max(320, Number(globalThis.innerWidth || 1280));
+const vh = Math.max(240, Number(globalThis.innerHeight || 800));
+width = Math.max(160, Math.ceil(vw / 2));
+height = Math.max(120, Math.ceil(vh / 2));
+if (canvasEl.width !== width) canvasEl.width = width;
+if (canvasEl.height !== height) canvasEl.height = height;
+}
+function ensureParticlesSeeded() {
+const target = targetParticleCount();
+while (particles.length < target) particles.push(makeParticle(false));
+if (particles.length > target) particles.length = target;
+}
+function drawFrame() {
+if (!ctx) return;
+ctx.clearRect?.(0, 0, width, height);
+const colors = paletteForTheme();
+for (let i = 0; i < particles.length; i++) {
+const p = particles[i];
+const px = Math.round(p.x);
+const py = Math.round(p.y);
+const twinkle = p.kind === 'plus' ? 0.85 + 0.15 * Math.sin(tickCount * 0.18 + p.phase) : 1;
+ctx.globalAlpha = Math.max(0.1, Math.min(1, p.alpha * twinkle));
+ctx.fillStyle = colors[p.tintIdx % colors.length];
+if (p.kind === 'dot1') {
+ctx.fillRect?.(px, py, 1, 1);
+} else if (p.kind === 'dot2') {
+ctx.fillRect?.(px, py, 2, 2);
+} else if (p.kind === 'chunk') {
+if (p.variant === 0) {
+ctx.fillRect?.(px, py, 2, 1);
+ctx.fillRect?.(px + 1, py + 1, 2, 1);
+} else {
+ctx.fillRect?.(px, py - 1, 1, 1);
+ctx.fillRect?.(px - 1, py, 3, 1);
+ctx.fillRect?.(px, py + 1, 1, 1);
+}
+} else if (p.variant === 0) {
+ctx.fillRect?.(px - 1, py, 3, 1);
+ctx.fillRect?.(px, py - 1, 1, 3);
+} else {
+ctx.fillRect?.(px - 2, py, 5, 1);
+ctx.fillRect?.(px, py - 2, 1, 5);
+ctx.fillRect?.(px - 1, py - 1, 1, 1);
+ctx.fillRect?.(px + 1, py + 1, 1, 1);
+}
+}
+ctx.globalAlpha = 1;
+}
+function stepFrame() {
+tickCount += 1;
+for (let i = 0; i < particles.length; i++) {
+const p = particles[i];
+p.y += p.vy;
+p.x += p.vxDrift + Math.sin(tickCount * p.swayFreq + p.phase) * p.swayAmp;
+if (p.x < -5) p.x = width + 4;
+else if (p.x > width + 5) p.x = -4;
+if (p.y > height + 5) {
+particles[i] = makeParticle(true);
+}
+}
+drawFrame();
+}
+function stopLoop() {
+if (tickTimer !== null) {
+clearInterval(tickTimer);
+tickTimer = null;
+}
+}
+function syncPixelSnow() {
+if (!canvasEl) return;
+const enabled = getSnowPref();
+const visible = enabled && !isGalaxyActive();
+canvasEl.hidden = !visible;
+if (!visible || globalThis.document?.hidden) {
+stopLoop();
+if (!visible && ctx) ctx.clearRect?.(0, 0, width, height);
+return;
+}
+syncCanvasDimensions();
+ensureParticlesSeeded();
+drawFrame();
+if (isReducedMotion()) {
+stopLoop();
+return;
+}
+if (tickTimer === null && typeof globalThis.setInterval === 'function') {
+tickTimer = globalThis.setInterval(stepFrame, STEP_MS);
+}
+}
+function initPixelSnow() {
+const doc = globalThis.document;
+if (!doc?.body) return null;
+if (!canvasEl || canvasEl.parentNode !== doc.body) {
+canvasEl = doc.getElementById?.(CANVAS_ID) || null;
+if (!canvasEl) {
+canvasEl = doc.createElement('canvas');
+canvasEl.id = CANVAS_ID;
+canvasEl.setAttribute('aria-hidden', 'true');
+doc.body.appendChild(canvasEl);
+}
+ctx = canvasEl.getContext?.('2d') || null;
+}
+if (!unsubTheme) {
+unsubTheme = registerThemeHook(syncPixelSnow);
+}
+if (!resizeHandler && typeof globalThis.addEventListener === 'function') {
+resizeHandler = () => {
+if (resizeTimer !== null) clearTimeout(resizeTimer);
+resizeTimer = globalThis.setTimeout(() => {
+resizeTimer = null;
+syncPixelSnow();
+}, 120);
+};
+globalThis.addEventListener('resize', resizeHandler);
+}
+if (!visHandler && typeof doc.addEventListener === 'function') {
+visHandler = () => syncPixelSnow();
+doc.addEventListener('visibilitychange', visHandler);
+}
+if (!motionHandler && typeof globalThis.matchMedia === 'function') {
+try {
+motionMq = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
+if (motionMq?.addEventListener) {
+motionHandler = () => syncPixelSnow();
+motionMq.addEventListener('change', motionHandler);
+}
+} catch (_) {}
+}
+syncPixelSnow();
+return canvasEl;
+}
+function destroyPixelSnow() {
+stopLoop();
+if (resizeTimer !== null) {
+clearTimeout(resizeTimer);
+resizeTimer = null;
+}
+if (resizeHandler && typeof globalThis.removeEventListener === 'function') {
+globalThis.removeEventListener('resize', resizeHandler);
+}
+resizeHandler = null;
+if (visHandler && typeof globalThis.document?.removeEventListener === 'function') {
+globalThis.document.removeEventListener('visibilitychange', visHandler);
+}
+visHandler = null;
+if (motionMq?.removeEventListener && motionHandler) {
+motionMq.removeEventListener('change', motionHandler);
+}
+motionMq = null;
+motionHandler = null;
+if (unsubTheme) {
+unsubTheme();
+unsubTheme = null;
+}
+if (ctx) ctx.clearRect?.(0, 0, width, height);
+if (canvasEl?.parentNode) canvasEl.parentNode.removeChild(canvasEl);
+canvasEl = null;
+ctx = null;
+particles = [];
+}
+function getPixelSnowState() {
+return {
+active: getSnowPref() && !isGalaxyActive(),
+running: tickTimer !== null,
+count: particles.length,
+canvasPresent: Boolean(canvasEl && canvasEl.parentNode)
+};
+}
+Object.defineProperty(__exp, "syncPixelSnow", { enumerable: true, get: () => syncPixelSnow });
+Object.defineProperty(__exp, "initPixelSnow", { enumerable: true, get: () => initPixelSnow });
+Object.defineProperty(__exp, "destroyPixelSnow", { enumerable: true, get: () => destroyPixelSnow });
+Object.defineProperty(__exp, "getPixelSnowState", { enumerable: true, get: () => getPixelSnowState });
+});
+__def("ui/alarm-ui.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { initAudioUnlock, playAlarmChime } = __req("core/audio.js");
+const { checkDueAlarms, completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, saveCustomAlarm, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
+let chimeTimer = 0;
+let chimeStopAt = 0;
+let pollTimer = 0;
+let ringTimer = 0;
+let activeRingOverlay = null;
+let storeUnsub = null;
+let onGlobalRefresh = null;
+function startPixelChime() {
+stopPixelChime();
+const prefs = getAlarmPrefs();
+if (!prefs.sound) return false;
+playAlarmChime();
+chimeStopAt = Date.now() + 60000;
+chimeTimer = setInterval(() => {
+if (Date.now() >= chimeStopAt) {
+stopPixelChime();
+return;
+}
+playAlarmChime();
+}, 2200);
+return true;
+}
+function stopPixelChime() {
+if (chimeTimer) {
+clearInterval(chimeTimer);
+chimeTimer = 0;
+}
+}
+function sendOsNotification(alarm, onFocusClick) {
+try {
+const N = globalThis.Notification;
+if (typeof N !== 'function' || N.permission !== 'granted') return false;
+const n = new N(alarm.shortTitle || alarm.title || 'Landscape Alarm', {
+body: alarm.title || alarm.meta || '',
+tag: alarm.occurrenceKey || alarm.id || 'sp-alarm',
+requireInteraction: true,
+icon: 'icons/icon-192.png'
+});
+n.onclick = () => {
+try { globalThis.focus?.(); } catch (_) {}
+try { onFocusClick?.(); } catch (_) {}
+try { n.close?.(); } catch (_) {}
+};
+return true;
+} catch (_) {
+return false;
+}
+}
+function maybeRequestNotifications() {
+try {
+const N = globalThis.Notification;
+if (typeof N === 'function' && N.permission === 'default' && typeof N.requestPermission === 'function') {
+return N.requestPermission().catch(() => 'default');
+}
+} catch (_) {}
+return Promise.resolve('unsupported');
+}
+function formatCountdownBadge(alarm, now = new Date()) {
+if (!alarm) return '';
+const mins = Math.max(0, Math.round(((alarm.triggerAt || 0) - now.getTime()) / 60000));
+if (alarm.dayKey && alarm.dayKey !== formatDayKeyLocal(now)) return isZh() ? '明日' : 'Tmrw';
+if (mins <= 1) return isZh() ? '即将' : 'Now';
+if (mins < 60) return `${mins}m`;
+const h = Math.floor(mins / 60);
+const m = mins % 60;
+return m ? `${h}h${m}m` : `${h}h`;
+}
+function renderPixelSwitch(checked, label, onToggle) {
+const sw = el('button', {
+type: 'button',
+role: 'switch',
+'aria-checked': String(Boolean(checked)),
+'aria-label': label,
+className: `px-switch${checked ? ' is-on' : ''}`,
+onClick: (e) => {
+e.stopPropagation();
+onToggle(!checked);
+}
+}, el('span', 'px-switch__knob'));
+return sw;
+}
+function closeRingingAlarm() {
+stopPixelChime();
+if (ringTimer) {
+clearInterval(ringTimer);
+ringTimer = 0;
+}
+if (activeRingOverlay) {
+activeRingOverlay.remove?.();
+activeRingOverlay = null;
+}
+}
+function showRingingAlarm(alarm, options = {}) {
+const doc = globalThis.document;
+if (!alarm || !doc?.body) return null;
+closeRingingAlarm();
+try { globalThis.focus?.(); } catch (_) {}
+startPixelChime();
+if (!options.skipOsNotify) {
+sendOsNotification(alarm);
+}
+let ringFlip = false;
+const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 44));
+const snoozeBtn = el('button', {
+type: 'button',
+className: 'btn btn--primary',
+'data-testid': 'alarm-snooze-btn',
+text: t('alarm_snooze'),
+onClick: () => {
+snoozeAlarm(alarm, 5);
+closeRingingAlarm();
+updateAlarmBadge();
+showToast(`${t('alarm_snooze')} (${alarm.time})`, 'ok');
+}
+});
+const stopBtn = el('button', {
+type: 'button',
+className: 'btn btn--soft',
+'data-testid': 'alarm-stop-btn',
+text: t('alarm_stop'),
+onClick: () => {
+dismissAlarm(alarm.occurrenceKey);
+closeRingingAlarm();
+updateAlarmBadge();
+}
+});
+const handInBtn = alarm.taskRef
+? el('button', {
+type: 'button',
+className: 'btn btn--primary',
+'data-testid': 'alarm-handin-btn',
+text: t('alarm_hand_in_done'),
+onClick: () => {
+completeAlarmTask(alarm);
+closeRingingAlarm();
+updateAlarmBadge();
+getChunk('core')?.updateAlarmBadge?.();
+onGlobalRefresh?.();
+getChunk('core')?.refresh?.();
+showToast(t('toast_saved'), 'ok');
+}
+})
+: null;
+const overlay = el('div', {
+className: 'alarm-ring-overlay',
+role: 'alertdialog',
+'aria-modal': 'true',
+'data-testid': 'alarm-ring-popup'
+},
+el('div', 'card card--pad alarm-ring-card',
+bellWrap,
+el('div', { className: 'alarm-ring__time mono', text: alarm.time || '--:--' }),
+el('div', { className: 'alarm-ring__title', text: alarm.shortTitle || alarm.title || t('alarm_title') }),
+el('div', { className: 'alarm-ring__meta', text: alarm.title || alarm.meta || '' }),
+el('div', 'row row--center row--wrap', handInBtn, snoozeBtn, stopBtn)
+));
+doc.body.appendChild(overlay);
+activeRingOverlay = overlay;
+if (typeof globalThis.setInterval === 'function' && !options.staticPreview) {
+ringTimer = setInterval(() => {
+if (!overlay.isConnected) {
+closeRingingAlarm();
+return;
+}
+ringFlip = !ringFlip;
+clear(bellWrap);
+bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 44));
+}, 160);
+}
+return overlay;
+}
+function openAlarmEditor(existing, onDone) {
+const store = getStore();
+const subjects = store?.activeSubjects?.() || [];
+const dayNames = isZh()
+? ['一', '二', '三', '四', '五', '六', '日']
+: ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const timeInp = el('input', {
+type: 'time',
+className: 'input',
+value: existing?.time || '07:30'
+});
+const labelInp = el('input', {
+type: 'text',
+className: 'input',
+value: existing?.label || '',
+placeholder: t('alarm_label_ph')
+});
+let selectedDays = new Set(Array.isArray(existing?.days) ? existing.days : [0, 1, 2, 3, 4]);
+const dayBtns = dayNames.map((nm, idx) => {
+const b = el('button', {
+type: 'button',
+className: `chip${selectedDays.has(idx) ? ' is-active' : ''}`,
+text: nm,
+onClick: () => {
+if (selectedDays.has(idx)) selectedDays.delete(idx);
+else selectedDays.add(idx);
+b.classList.toggle('is-active', selectedDays.has(idx));
+}
+});
+return b;
+});
+const subjSel = el('select', 'select',
+el('option', { value: '', text: t('alarm_none_link') }),
+...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+subjSel.value = existing?.subjectId || '';
+const actions = [];
+if (existing?.id) {
+actions.push({
+label: t('alarm_delete'),
+kind: 'danger',
+apart: true,
+onClick: () => {
+deleteCustomAlarm(existing.id);
+updateAlarmBadge();
+onDone?.();
+}
+});
+}
+actions.push({ label: t('cancel') });
+actions.push({
+label: t('alarm_save'),
+kind: 'primary',
+submit: true,
+onClick: () => {
+if (!timeInp.value) return false;
+maybeRequestNotifications();
+saveCustomAlarm({
+id: existing?.id,
+time: timeInp.value,
+label: labelInp.value.trim() || t('alarm_title'),
+days: Array.from(selectedDays).sort(),
+subjectId: subjSel.value || '',
+enabled: true
+});
+updateAlarmBadge();
+showToast(t('toast_saved'), 'ok');
+onDone?.();
+return true;
+}
+});
+openDialog({
+title: existing ? t('edit') : t('alarm_add'),
+size: 'sm',
+body: el('div', 'formgrid',
+el('label', 'field', el('span', { className: 'field__label', text: t('alarm_time_label') }), timeInp),
+el('label', 'field', el('span', { className: 'field__label', text: t('alarm_link_label') }), subjSel),
+el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), labelInp),
+el('div', 'field field--wide',
+el('span', { className: 'field__label', text: t('alarm_days_label') }),
+el('div', 'chips', ...dayBtns)
+)
+),
+actions
+});
+}
+function openAlarmPanel() {
+initAudioUnlock();
+const body = el('div', { className: 'stack', 'data-testid': 'alarm-panel' });
+const renderPanel = () => {
+clear(body);
+const prefs = getAlarmPrefs();
+const now = new Date();
+const { synced, custom } = getAllArmedAlarms(now);
+const notifPerm = typeof globalThis.Notification === 'function' ? globalThis.Notification.permission : 'unsupported';
+const addBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'alarm-add-btn',
+text: t('alarm_add'),
+onClick: () => openAlarmEditor(null, renderPanel)
+});
+const testBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'alarm-test-btn',
+text: t('alarm_test'),
+onClick: () => {
+maybeRequestNotifications();
+const sample = synced.find((x) => x.enabled) || {
+id: 'preview',
+time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+shortTitle: isZh() ? '学习闹钟预览' : 'Study Bell Preview',
+title: isZh()
+? `课前 ${prefs.hwLeadMins}m 自动提醒作业上交与测验`
+: `Auto-synced ${prefs.hwLeadMins}m before class · ICTA & Hand-Ins ready`,
+occurrenceKey: `preview@${Date.now()}`
+};
+showRingingAlarm(sample, { skipOsNotify: notifPerm !== 'granted' });
+}
+});
+const notifBtn = notifPerm === 'default'
+? el('button', {
+type: 'button',
+className: 'chip',
+text: t('alarm_notif_enable'),
+onClick: () => maybeRequestNotifications().then(() => renderPanel())
+})
+: (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: t('alarm_notif_on') }) : null);
+body.appendChild(el('div', 'row row--between row--wrap',
+el('div', { className: 'cmdk__meta', text: `${t('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${t('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
+el('div', 'row', notifBtn, testBtn, addBtn)
+));
+body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_synced_head')} (${synced.length})` }));
+if (!synced.length) {
+body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: t('alarm_empty') }));
+} else {
+const list = el('div', 'alarm-list');
+for (const a of synced) {
+const badge = formatCountdownBadge(a, now);
+list.appendChild(el('div', {
+className: `alarm-row${a.enabled ? '' : ' is-off'}`,
+'data-testid': 'alarm-synced-row'
+},
+el('div', 'alarm-row__timewrap',
+el('strong', { className: 'alarm-row__time mono', text: a.time }),
+el('span', { className: 'alarm-row__badge', text: badge || a.badgeText })
+),
+el('div', 'alarm-row__copy',
+el('div', { className: 'alarm-row__title', text: a.shortTitle || a.title }),
+el('div', { className: 'cmdk__meta', text: a.meta || a.title })
+),
+renderPixelSwitch(a.enabled, a.shortTitle || a.title, (nextOn) => {
+toggleSyncedAlarmMute(a.muteKey, !nextOn);
+updateAlarmBadge();
+renderPanel();
+})));
+}
+body.appendChild(list);
+}
+body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_custom_head')} (${custom.length})` }));
+if (!custom.length) {
+body.appendChild(el('div', { className: 'cmdk__meta', text: t('alarm_custom_empty') }));
+} else {
+const cList = el('div', 'alarm-list');
+for (const ca of custom) {
+const repLabel = ca.days.length === 7 ? t('alarm_repeat_daily')
+: (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? t('alarm_repeat_weekdays')
+: ca.days.length === 0 ? t('alarm_repeat_once')
+: ca.meta;
+const row = el('div', {
+className: `alarm-row${ca.enabled ? '' : ' is-off'}`,
+'data-testid': 'alarm-custom-row',
+onClick: () => openAlarmEditor(ca, renderPanel)
+},
+el('div', 'alarm-row__timewrap',
+el('strong', { className: 'alarm-row__time mono', text: ca.time }),
+el('span', { className: 'alarm-row__badge', text: repLabel })
+),
+el('div', 'alarm-row__copy',
+el('div', { className: 'alarm-row__title', text: ca.label })
+),
+renderPixelSwitch(ca.enabled, ca.label, (nextOn) => {
+toggleCustomAlarm(ca.id, nextOn);
+updateAlarmBadge();
+renderPanel();
+}));
+cList.appendChild(row);
+}
+body.appendChild(cList);
+}
+const leadChips = [10, 15, 20, 30].map((m) => el('button', {
+type: 'button',
+className: `chip${prefs.hwLeadMins === m ? ' is-active' : ''}`,
+text: `${m}m`,
+onClick: () => {
+setAlarmPrefs({ hwLeadMins: m });
+updateAlarmBadge();
+renderPanel();
+}
+}));
+const eveInp = el('input', {
+type: 'time',
+className: 'input alarm-eve-inp',
+value: prefs.ictaEveTime,
+'aria-label': t('alarm_icta_eve_label'),
+onChange: () => {
+if (eveInp.value) {
+setAlarmPrefs({ ictaEveTime: eveInp.value });
+updateAlarmBadge();
+renderPanel();
+}
+}
+});
+const sndBtn = el('button', {
+type: 'button',
+className: `chip${prefs.sound ? ' is-active' : ''}`,
+text: `${t('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
+onClick: () => {
+const nextSound = !prefs.sound;
+setAlarmPrefs({ sound: nextSound });
+if (nextSound) playAlarmChime();
+renderPanel();
+}
+});
+body.appendChild(el('div', 'card card--pad row row--between row--wrap',
+el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_lead_label') }), ...leadChips),
+el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_icta_eve_label') }), eveInp, sndBtn)
+));
+};
+renderPanel();
+openDialog({
+title: t('alarm_title'),
+size: 'md',
+body,
+actions: [{ label: t('close'), kind: 'primary', submit: true }]
+});
+}
+function updateAlarmBadge() {
+const btn = globalThis.document?.getElementById('alarm-btn');
+if (!btn) return;
+const badge = btn.querySelector('[data-testid="alarm-badge"]');
+const next = getNextUpcomingAlarm(new Date());
+if (!badge) return;
+if (!next) {
+badge.hidden = true;
+badge.textContent = '';
+btn.classList.remove('is-alarm-hot');
+btn.title = t('alarm_title');
+return;
+}
+const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
+badge.hidden = !showQuick;
+badge.textContent = showQuick ? formatCountdownBadge(next) : '';
+btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
+btn.title = `${next.time} · ${next.shortTitle || next.title}`;
+}
+function createTopbarAlarmButton() {
+const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
+const next = getNextUpcomingAlarm(new Date());
+const hot = Boolean(next && next.minsUntil <= 30);
+if (next) {
+const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
+if (showQuick) {
+badge.hidden = false;
+badge.textContent = formatCountdownBadge(next);
+}
+}
+return el('button', {
+type: 'button',
+id: 'alarm-btn',
+'data-testid': 'alarm-btn',
+className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
+'aria-label': t('alarm_title'),
+title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
+onClick: () => openAlarmPanel()
+}, createPixelIcon('alarm', 16), badge);
+}
+function initAlarmEngine(options = {}) {
+destroyAlarmEngine();
+onGlobalRefresh = options.onRefresh || null;
+initAudioUnlock();
+const tick = () => {
+updateAlarmBadge();
+const due = checkDueAlarms(new Date());
+if (due.length) {
+showRingingAlarm(due[0]);
+}
+};
+tick();
+if (typeof globalThis.setInterval === 'function') {
+pollTimer = setInterval(tick, 15000);
+}
+const store = getStore();
+if (typeof store?.on === 'function') {
+storeUnsub = store.on(() => updateAlarmBadge());
+}
+}
+function destroyAlarmEngine() {
+if (pollTimer) {
+clearInterval(pollTimer);
+pollTimer = 0;
+}
+if (typeof storeUnsub === 'function') {
+try { storeUnsub(); } catch (_) {}
+storeUnsub = null;
+}
+closeRingingAlarm();
+}
+Object.defineProperty(__exp, "startPixelChime", { enumerable: true, get: () => startPixelChime });
+Object.defineProperty(__exp, "stopPixelChime", { enumerable: true, get: () => stopPixelChime });
+Object.defineProperty(__exp, "closeRingingAlarm", { enumerable: true, get: () => closeRingingAlarm });
+Object.defineProperty(__exp, "showRingingAlarm", { enumerable: true, get: () => showRingingAlarm });
+Object.defineProperty(__exp, "openAlarmPanel", { enumerable: true, get: () => openAlarmPanel });
+Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
+Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
+Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
+Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
 });
 __def("features/timetable/pdf-engine.js", function(__req, __exp) {
 const { withRelayUrl } = __req("core/env.js");
@@ -8150,24 +10930,53 @@ Object.defineProperty(__exp, "commitTimetableImport", { enumerable: true, get: (
 Object.defineProperty(__exp, "openTimetableImport", { enumerable: true, get: () => openTimetableImport });
 });
 __def("study-entry.js", function(__req, __exp) {
+const { CALC } = __req("engines/calc.js");
 const { SHSIDGPA } = __req("engines/shsid-gpa.js");
 const { SCICALC } = __req("engines/scicalc.js");
+const { registerChunk } = __req("core/chunks.js");
+const { computeValleyState } = __req("core/valley-state.js");
 const { renderStudyFeature } = __req("features/study/study-hub.js");
 const { renderValleyView } = __req("features/valley/valley-view.js");
 const { destroyStudyValley } = __req("ui/study-valley.js");
 const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
+const { renderKairiosAboutCard } = __req("ui/kairios-egg.js");
+const { renderPrivacyCard } = __req("ui/privacy-charter.js");
+const { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } = __req("ui/npc-perch.js");
+const { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
+const { initPixelSnow, syncPixelSnow } = __req("ui/pixel-snow.js");
+const { closeRingingAlarm, openAlarmPanel, showRingingAlarm, startPixelChime, stopPixelChime } = __req("ui/alarm-ui.js");
 const { openTimetableImport, commitTimetableImport } = __req("features/timetable/timetable-import-ui.js");
 const { readPdfDocument } = __req("features/timetable/pdf-engine.js");
 const { recognizeImageFile, recognizeCanvas, closeOcrWorker } = __req("features/timetable/ocr-engine.js");
 const { parsePages, parseText, dayOf } = __req("features/timetable/layout-parser.js");
+globalThis.CALC = CALC;
 globalThis.SHSIDGPA = SHSIDGPA;
 globalThis.SCICALC = SCICALC;
-globalThis.__V10_RENDER_STUDY__ = renderStudyFeature;
-globalThis.__V10_RENDER_VALLEY__ = renderValleyView;
-globalThis.__V10_DESTROY_VALLEY__ = destroyStudyValley;
-globalThis.__V10_MAYBE_ONBOARD__ = maybeLaunchOnboarding;
-globalThis.__V10_START_ONBOARD__ = startOnboarding;
 globalThis.__SP_V10_STUDY__ = true;
+registerChunk('study', {
+renderStudy: renderStudyFeature,
+renderValley: renderValleyView,
+destroyValley: destroyStudyValley,
+maybeOnboard: maybeLaunchOnboarding,
+startOnboard: startOnboarding,
+renderKairiosAboutCard,
+renderPrivacyCard,
+mountNpcPerch,
+mountSeasonalTrace,
+destroyNpcPerches,
+computeValleyState,
+createPixelSantaHat,
+createPixelHolly,
+createPixelSantaWidget,
+destroySeasonalLoop,
+initPixelSnow,
+syncPixelSnow,
+openAlarmPanel,
+showRingingAlarm,
+closeRingingAlarm,
+startPixelChime,
+stopPixelChime
+});
 globalThis.TimetableImport = {
 open: openTimetableImport,
 readPdf: readPdfDocument,

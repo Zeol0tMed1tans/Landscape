@@ -9,20 +9,18 @@ import { icon } from './ui/icons.js';
 import { initLang, isZh, setLang, t, installLegacyI18nBridge } from './core/i18n.js';
 import { initAudioUnlock } from './core/audio.js';
 import { getFolioHost, getStore, getSync, getU, withRelayUrl } from './core/env.js';
+import { getChunk, registerChunk } from './core/chunks.js';
 import { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initThemeWatcher, setSnow, setTheme } from './core/theme.js';
-import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
-import { createPixelIcon } from './ui/pixel-icons.js';
+import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
-import { scheduleIdlePreload } from './core/loader.js';
+import { ensureNotesDeskLoaded, scheduleIdlePreload } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
 import { openCommandPalette } from './ui/command-palette.js';
 import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
-import { createTopbarAlarmButton, initAlarmEngine } from './ui/alarm-ui.js';
-import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
-import { computeValleyState } from './core/valley-state.js';
-import { destroyNpcPerches } from './ui/npc-perch.js';
+import { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } from './ui/alarm-stub.js';
+import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } from './ui/ambient-bridge.js';
 import { renderHomeView } from './features/home/home-view.js';
 import { renderTodayView, resetTodayState } from './features/today/today-view.js';
 import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
@@ -83,7 +81,7 @@ function installCompatibilityGlobals() {
     refresh: () => renderCurrentView(),
     startFocusTask
   };
-  globalThis.__computeValleyState = () => computeValleyState(getStore(), getFocusState());
+  globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
 
 function setDrawer(open) {
@@ -95,6 +93,11 @@ function setDrawer(open) {
 }
 
 function navigate(view, sub = '', historyMode = 'push') {
+  const desk = getChunk('notes');
+  if (desk?.hasDirtyOfficialNote?.()) {
+    desk.requestCloseDirtyGuard(() => navigate(view, sub, historyMode));
+    return;
+  }
   const normalized = parseHash(formatHash(view, sub));
   const changed = normalized.view !== route.view || normalized.sub !== route.sub;
   route.view = normalized.view;
@@ -121,7 +124,7 @@ function onNavTabClick(id) {
 function renderSidebar() {
   const sb = document.getElementById('sidebar');
   if (!sb) return;
-  destroySeasonalLoop();
+  destroySeasonalLoopLazy();
   clear(sb);
   const store = getStore();
   const st = store.stats();
@@ -135,9 +138,9 @@ function renderSidebar() {
   }
 
   const brandMark = el('span', { className: 'brand__mark' },
-    createPixelLandscapeMark(32),
-    seasonalOn ? createPixelSantaHat() : null
+    createPixelLandscapeMark(32)
   );
+  if (seasonalOn) mountSeasonalSlot(brandMark, 'hat');
 
   sb.appendChild(el('div', 'row row--between',
     el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
@@ -179,7 +182,7 @@ function renderSidebar() {
   ));
 
   if (seasonalOn) {
-    sb.appendChild(createPixelSantaWidget());
+    mountSeasonalSlot(sb, 'santa');
   }
 }
 
@@ -284,11 +287,19 @@ function renderTopbar() {
     onClick: () => setDrawer(!drawerOpen)
   }, icon('menu', 18)));
 
-  bar.appendChild(el('div', 'topbar__titles',
+  const titlesEl = el('div', 'topbar__titles',
     el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.view}`) }),
-    getSeasonalPref() ? createPixelHolly() : null,
     el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
-  ));
+  );
+  if (getSeasonalPref()) {
+    const study = getChunk('study');
+    if (study?.createPixelHolly) {
+      const holly = study.createPixelHolly();
+      holly.setAttribute('data-seasonal-mounted', 'holly');
+      titlesEl.insertBefore(holly, titlesEl.lastChild);
+    }
+  }
+  bar.appendChild(titlesEl);
 
   const alarmBtn = createTopbarAlarmButton();
 
@@ -306,9 +317,9 @@ function renderCurrentView() {
   document.body.setAttribute('data-view', route.view);
   if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
   else document.body.removeAttribute('data-notes-mode');
-  syncPixelSnow();
-  destroyNpcPerches(true);
-  if (route.view !== 'valley') globalThis.__V10_DESTROY_VALLEY__?.();
+  syncSnowLazy();
+  destroyNpcPerchesLazy(true);
+  if (route.view !== 'valley') getChunk('study')?.destroyValley?.();
 
   // Remove old view containers while keeping #folio-stage cached if present
   for (const ch of Array.from(root.children)) {
@@ -414,7 +425,67 @@ function boot() {
   store.init();
   initLang();
   initThemeWatcher();
-  initPixelSnow();
+
+  registerChunk('core', {
+    el,
+    clear,
+    icon,
+    createPixelIcon,
+    t,
+    isZh,
+    showToast,
+    openDialog,
+    confirmDialog,
+    storeRef: store,
+    syncRef: sync,
+    getStore,
+    getSync,
+    getU,
+    navigate: (v, sub) => navigate(v, sub),
+    refresh: () => renderShell(),
+    getFocusState,
+    updateAlarmBadge,
+    ensureNotesDesk: ensureNotesDeskLoaded
+  });
+
+  const finishBoot = () => {
+    globalThis.__spBooted = true;
+    if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
+  };
+
+  globalThis.addEventListener?.('beforeunload', (e) => {
+    const desk = getChunk('notes');
+    desk?.flushInstantNotes?.();
+    if (desk?.hasDirtyOfficialNote?.()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+  globalThis.__onTauriCloseRequested = () => {
+    const desk = getChunk('notes');
+    desk?.flushInstantNotes?.();
+    desk?.requestCloseDirtyGuard?.(() => {
+      try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
+    });
+  };
+
+  // Standalone Window Mode (?window=note&noteId=...)
+  try {
+    const winParams = new URLSearchParams(globalThis.location?.search || '');
+    if (winParams.get('window') === 'note' && winParams.get('noteId')) {
+      document.documentElement.setAttribute('data-window-mode', 'note');
+      const noteId = winParams.get('noteId');
+      ensureNotesDeskLoaded().then(() => {
+        getChunk('notes')?.openOfficialEditor?.({
+          noteId,
+          standalone: true,
+          allowEmpty: true
+        });
+        finishBoot();
+      });
+      return;
+    }
+  } catch (_) {}
 
   // Ensure #sidebar-scrim exists and closes drawer on tap
   let scrim = document.getElementById('sidebar-scrim');
@@ -522,13 +593,15 @@ function boot() {
   });
 
   renderShell();
-  const finishBoot = () => {
-    globalThis.__spBooted = true;
-    if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
-  };
   const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell() });
   if (obWait && typeof obWait.then === 'function') obWait.then(finishBoot, finishBoot);
   else finishBoot();
+
+  hydrateAmbientStudy();
+  try {
+    const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
+    if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
+  } catch (_) {}
 
   registerServiceWorker();
   scheduleIdlePreload();

@@ -3,6 +3,7 @@
  * Pure ES module (runnable directly in Node tests and bundled browser build).
  */
 import { getStore, getU } from './env.js';
+import { getChunk } from './chunks.js';
 import { isZh } from './i18n.js';
 
 export const HW_PRIORITIES = ['ui', 'i', 'u', 'normal', 'low'];
@@ -99,7 +100,7 @@ export function parseQuickLine(rawText, deps = {}) {
     badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
   }
 
-  const nlp = globalThis.__LANDSCAPE_NLP__;
+  const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
   if (nlp?.parseTemporal) {
     const temp = nlp.parseTemporal(rest, { baseDay, now: deps.now, zh, disambigChoice: deps.disambigChoice });
     rest = temp.rest;

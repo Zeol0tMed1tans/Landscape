@@ -4,12 +4,14 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
+import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getFolioHost, getStore, getSync } from '../../core/env.js';
-import { ensureFolioLoaded } from '../../core/loader.js';
+import { getChunk } from '../../core/chunks.js';
+import { ensureFolioLoaded, ensureNotesDeskLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
-import { mountNpcPerch, mountSeasonalTrace } from '../../ui/npc-perch.js';
+import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 
 const LS_NOTES_MODE = 'sp_notes_mode';
 let filterQ = '';
@@ -57,46 +59,15 @@ export function resetNotesFilterState() {
   filterSubject = 'all';
 }
 
-export function openNoteModalById(noteId, onSaved) {
-  const store = getStore();
-  const existing = store?.get?.('folio_note', noteId);
-  if (!existing || existing._del) return false;
-  const note = existing;
-  const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: note.title || '', placeholder: t('title_label') });
-  const subjSel = el('select', 'select',
-    el('option', { value: '', text: t('unfiled') }),
-    ...store.activeSubjects().map((s) => el('option', { value: `ps_${s.id}`, text: store.subjectName(s.id) }))
-  );
-  if (note.subjectId && !Array.from(subjSel.options).some((o) => o.value === note.subjectId)) {
-    const m = resolveSubjectMeta(note.subjectId);
-    if (m) subjSel.appendChild(el('option', { value: m.id, text: m.name }));
-  }
-  subjSel.value = note.subjectId || '';
-  const starChk = el('input', { type: 'checkbox', checked: Boolean(note.starred) });
-  const bodyArea = el('textarea', { className: 'textarea', value: note.body || '', placeholder: t('notes_body') });
-  bodyArea.rows = 8;
-
+function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
+  const isNew = !existing;
+  const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existing?.title || '', placeholder: t('title_label') });
+  const bodyArea = el('textarea', { className: 'textarea', value: existing?.body || '', placeholder: t('notes_body') });
   openDialog({
-    title: note.title || t('nav_notes'),
-    body: el('div', 'formgrid',
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-      el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-      el('label', { className: 'field', style: { justifyContent: 'center' } }, el('span', 'row', starChk, el('span', { text: `★ ${t('notes_starred')}` }))),
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('notes_body') }), bodyArea)
-    ),
+    title: isNew ? t('notes_new') : (existing.title || t('nav_notes')),
+    body: el('div', 'formgrid', titleInp, bodyArea),
     size: 'md',
     actions: [
-      {
-        label: t('delete'),
-        kind: 'danger',
-        apart: true,
-        onClick: () => {
-          store.remove('folio_note', existing.id);
-          getSync()?.now?.();
-          showToast(t('toast_deleted'), 'ok');
-          onSaved?.();
-        }
-      },
       { label: t('cancel') },
       {
         label: t('save'),
@@ -104,142 +75,52 @@ export function openNoteModalById(noteId, onSaved) {
         submit: true,
         onClick: () => {
           const title = titleInp.value.trim();
-          const bodyTxt = bodyArea.value.trim();
-          if (!title && !bodyTxt) { showToast(t('task_title_req'), 'warn'); return false; }
-          store.put('folio_note', {
-            ...existing,
-            title: title || existing.title || 'Untitled',
-            body: bodyTxt,
-            subjectId: subjSel.value || '',
-            starred: starChk.checked,
-            updated: Date.now()
-          });
-          getSync()?.now?.();
-          showToast(t('toast_saved'), 'ok');
+          const bodyTxt = bodyArea.value;
+          if (!title && !bodyTxt.trim()) return false;
+          const now = Date.now();
+          if (isNew) store.add('folio_note', { id: `fn_${now.toString(36)}`, title: title || 'Untitled', body: bodyTxt, subjectId: defaultSubjectId || '', tags: [], starred: false, created: now, updated: now });
+          else store.put('folio_note', { ...existing, title: title || existing.title, body: bodyTxt, updated: now });
           onSaved?.();
           return true;
         }
       }
     ]
   });
+}
+
+function openWithNotesDesk(opts, fallbackArgs) {
+  const loaded = getChunk('notes');
+  if (loaded?.openOfficialEditor) {
+    loaded.openOfficialEditor(opts);
+    return;
+  }
+  ensureNotesDeskLoaded().then((ok) => {
+    const desk = ok ? getChunk('notes') : null;
+    if (desk?.openOfficialEditor) desk.openOfficialEditor(opts);
+    else openNoteFallback(...fallbackArgs);
+  });
+}
+
+export function openNoteModalById(noteId, onSaved) {
+  const store = getStore();
+  const existing = store?.get?.('folio_note', noteId);
+  if (!existing || existing._del) return false;
+  openWithNotesDesk({ existing, onSaved }, [store, existing, '', onSaved]);
   return true;
 }
 
 export function renderFastNotesList(onToggleGalaxy) {
   const store = getStore();
+  ensureNotesDeskLoaded();
   const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
   const chipsSlot = el('div', 'chips chips--scroll');
   const listSlot = el('div', 'notes-list');
   const subTitle = el('div', { className: 'cmdk__meta' });
 
   const openNoteModal = (existing) => {
-    const isNew = !existing;
-    const note = existing || {
-      title: '',
-      body: '',
-      subjectId: (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '',
-      starred: false
-    };
-
-    const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: note.title || '', placeholder: t('title_label') });
-    const subjSel = el('select', 'select',
-      el('option', { value: '', text: t('unfiled') }),
-      ...store.activeSubjects().map((s) => el('option', { value: `ps_${s.id}`, text: store.subjectName(s.id) }))
-    );
-    if (note.subjectId && !Array.from(subjSel.options).some((o) => o.value === note.subjectId)) {
-      const m = resolveSubjectMeta(note.subjectId);
-      if (m) subjSel.appendChild(el('option', { value: m.id, text: m.name }));
-    }
-    subjSel.value = note.subjectId || '';
-
-    const starChk = el('input', { type: 'checkbox', checked: Boolean(note.starred) });
-    const bodyArea = el('textarea', { className: 'textarea', value: note.body || '', placeholder: t('notes_body') });
-    bodyArea.rows = 8;
-
-    const wordsEl = el('div', { className: 'cmdk__meta mono' });
-    const updateWords = () => {
-      const txt = bodyArea.value;
-      const chars = txt.replace(/\s+/g, '').length;
-      wordsEl.textContent = isZh() ? `${chars} 字符` : `${chars} chars`;
-    };
-    bodyArea.addEventListener('input', updateWords);
-    updateWords();
-
-    const body = el('div', 'formgrid',
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
-      el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-      el('label', { className: 'field', style: { justifyContent: 'center' } },
-        el('span', 'row', starChk, el('span', { text: `★ ${t('notes_starred')}` }))
-      ),
-      el('label', 'field field--wide',
-        el('div', 'row row--between', el('span', { className: 'field__label', text: t('notes_body') }), wordsEl),
-        bodyArea
-      )
-    );
-
-    const actions = [];
-    if (!isNew) {
-      actions.push({
-        label: t('delete'),
-        kind: 'danger',
-        apart: true,
-        onClick: () => {
-          store.remove('folio_note', existing.id);
-          getSync()?.now?.();
-          showToast(t('toast_deleted'), 'ok');
-          drawChips();
-          drawCards();
-        }
-      });
-    }
-    actions.push({ label: t('cancel') });
-    actions.push({
-      label: t('save'),
-      kind: 'primary',
-      submit: true,
-      onClick: () => {
-        const title = titleInp.value.trim();
-        const bodyTxt = bodyArea.value.trim();
-        if (!title && !bodyTxt) {
-          showToast(t('task_title_req'), 'warn');
-          return false;
-        }
-        const now = Date.now();
-        if (isNew) {
-          store.add('folio_note', {
-            id: `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-            title: title || bodyTxt.split('\n')[0].slice(0, 60) || 'Untitled',
-            body: bodyTxt,
-            subjectId: subjSel.value || '',
-            tags: [],
-            starred: starChk.checked,
-            created: now,
-            updated: now
-          });
-        } else {
-          store.put('folio_note', {
-            ...existing,
-            title: title || existing.title || 'Untitled',
-            body: bodyTxt,
-            subjectId: subjSel.value || '',
-            starred: starChk.checked,
-            updated: now
-          });
-        }
-        getSync()?.now?.();
-        showToast(t('toast_saved'), 'ok');
-        drawChips();
-        drawCards();
-        return true;
-      }
-    });
-
-    openDialog({
-      title: isNew ? t('notes_new') : (note.title || t('nav_notes')),
-      body,
-      size: 'md',
-      actions
-    });
+    const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
+    const refreshList = () => { drawChips(); drawCards(); };
+    openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refreshList }, [store, existing, defaultSubjectId, refreshList]);
   };
 
   function drawChips() {
@@ -305,6 +186,20 @@ export function renderFastNotesList(onToggleGalaxy) {
         }
       }, icon(n.starred ? 'starFilled' : 'star', 16));
 
+      const popBtn = el('button', {
+        type: 'button',
+        className: 'iconbtn',
+        'data-testid': 'note-card-popout',
+        'aria-label': t('note_popout'),
+        title: t('note_popout'),
+        onClick: (e) => {
+          e.stopPropagation();
+          ensureNotesDeskLoaded().then((ok) => {
+            if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
+          });
+        }
+      }, createPixelIcon('popout', 13));
+
       listSlot.appendChild(el('div', {
         className: 'note-card',
         role: 'button',
@@ -317,9 +212,9 @@ export function renderFastNotesList(onToggleGalaxy) {
           sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color } }) : null,
           el('strong', { className: 'truncate', text: n.title || 'Untitled' })
         ),
-        starBtn
+        el('div', 'row', popBtn, starBtn)
       ),
-      excerpt ? el('div', { className: 'cmdk__meta', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
+      excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
       el('div', 'row row--between',
         sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
         n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
@@ -348,9 +243,9 @@ export function renderFastNotesList(onToggleGalaxy) {
     chipsSlot
   );
   if (store.all('folio_note').filter((n) => n && !n._del).length === 0) {
-    mountNpcPerch(headerCard, { character: 'nori', slot: 'notes_empty' });
+    mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
   } else {
-    mountSeasonalTrace(headerCard);
+    mountSeasonalTraceLazy(headerCard);
   }
   root.appendChild(headerCard);
   root.appendChild(listSlot);

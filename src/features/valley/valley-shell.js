@@ -3,6 +3,7 @@
  * Loads dist/study.js on demand when navigating to #valley.
  */
 import { clear, el } from '../../ui/dom.js';
+import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded, isStudyLoaded } from '../../core/loader.js';
 
 export function renderValleyShellView(ctx) {
@@ -10,8 +11,9 @@ export function renderValleyShellView(ctx) {
 
   const mount = () => {
     clear(wrap);
-    if (typeof globalThis.__V10_RENDER_VALLEY__ === 'function') {
-      wrap.appendChild(globalThis.__V10_RENDER_VALLEY__(ctx));
+    const fn = getChunk('study')?.renderValley;
+    if (typeof fn === 'function') {
+      wrap.appendChild(fn(ctx));
       return true;
     }
     return false;

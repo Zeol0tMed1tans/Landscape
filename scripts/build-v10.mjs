@@ -11,8 +11,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.256-landscape';
-export const SW_VERSION = 'sp-v10110-xmas-20261212256';
+export const BUILD = '2026-12-12.258-landscape';
+export const SW_VERSION = 'sp-v10110-xmas-20261212258';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -78,7 +78,17 @@ function buildCss() {
   assert.equal(opens, closes, `Balanced braces check failed: ${opens} vs ${closes}`);
   fs.mkdirSync(DIST, { recursive: true });
   fs.writeFileSync(path.join(DIST, 'v10.css'), combined + '\n', 'utf8');
-  return combined;
+
+  const notesDeskRaw = fs.readFileSync(path.join(SRC, 'notes-desk/notes-desk.css'), 'utf8');
+  const notesCss = minifyCss(notesDeskRaw) + '\n';
+  assert.equal(/!important\b/i.test(notesCss), false, 'notes-desk.css must contain 0 !important declarations');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(notesCss), false, 'notes-desk.css must contain 0 backdrop-filter blur');
+  const ndOpens = (notesCss.match(/\{/g) || []).length;
+  const ndCloses = (notesCss.match(/\}/g) || []).length;
+  assert.equal(ndOpens, ndCloses, `Balanced braces check failed in notes-desk.css: ${ndOpens} vs ${ndCloses}`);
+  fs.writeFileSync(path.join(DIST, 'notes-desk.css'), notesCss, 'utf8');
+
+  return { css: combined, notesCss };
 }
 
 /* ------------------------------------------------------------------ */
@@ -440,7 +450,18 @@ function buildBundles() {
     nlpChunks
   );
 
-  return { coreBundle, studyBundle, nlpBundle };
+  const notesEntry = path.join(SRC, 'notes-desk-entry.js');
+  const notesModules = resolveGraph(notesEntry).filter((m) => !coreSet.has(m));
+  const notesChunks = notesModules.map(transformModule);
+
+  const notesBundle = emitBundleWithSourceMap(
+    path.join(DIST, 'notes-desk.js'),
+    path.join(DIST, 'notes-desk.js.map'),
+    'notes-desk-entry.js',
+    notesChunks
+  );
+
+  return { coreBundle, studyBundle, nlpBundle, notesBundle };
 }
 
 function updateAppShell() {
@@ -477,12 +498,13 @@ function updateAppShell() {
   'index.html',
   'manifest.webmanifest',
   'dist/v10.css',
+  'dist/notes-desk.css',
   'dist/nlp.js',
+  'dist/notes-desk.js',
   'dist/core.js',
   'dist/study.js',
   'folio/folio-bundle.js',
   'folio/galaxy.html',
-  'folio/galaxy-engine.js',
   'folio/sprites/pip-walk.png',
   'folio/sprites/pip-portrait.png',
   'folio/sprites/milo-walk.png',
@@ -496,6 +518,7 @@ function updateAppShell() {
   'fonts/pixelify-sans.woff2',
   'fonts/silkscreen-400.woff2',
   'fonts/silkscreen-700.woff2',
+  'fonts/pixel-zh.woff2',
   'icons/icon.svg',
   'icons/favicon.svg',
   'icons/icon-192.png'
@@ -514,7 +537,6 @@ function updateAppShell() {
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${BUILD}">
 <link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=${BUILD}">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=${BUILD}">
-<link rel="preload" href="dist/nlp.js?v=${BUILD}" as="script">
 <link rel="preload" href="dist/core.js?v=${BUILD}" as="script">
 <link rel="stylesheet" href="dist/v10.css?v=${BUILD}">
 <style>
@@ -550,7 +572,6 @@ try{
 </div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
-<script src="dist/nlp.js?v=${BUILD}" defer></script>
 <script src="dist/core.js?v=${BUILD}" defer></script>
 <script>
 (function(){
@@ -567,17 +588,21 @@ try{
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   updateAppShell();
-  const css = buildCss();
-  const { coreBundle, studyBundle, nlpBundle } = buildBundles();
+  const { css, notesCss } = buildCss();
+  const { coreBundle, studyBundle, nlpBundle, notesBundle } = buildBundles();
 
   const cssGz = zlib.gzipSync(css).length;
+  const notesCssGz = zlib.gzipSync(notesCss).length;
   const nlpGz = zlib.gzipSync(nlpBundle).length;
+  const notesJsGz = zlib.gzipSync(notesBundle).length;
   const coreGz = zlib.gzipSync(coreBundle).length;
   const studyGz = zlib.gzipSync(studyBundle).length;
 
   console.log(`Built ${VERSION} (${BUILD}):`);
-  console.log(`  app/dist/v10.css:  ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
-  console.log(`  app/dist/nlp.js:   ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
-  console.log(`  app/dist/core.js:  ${coreBundle.length} bytes (${coreGz} bytes gz) + core.js.map`);
-  console.log(`  app/dist/study.js: ${studyBundle.length} bytes (${studyGz} bytes gz) + study.js.map`);
+  console.log(`  app/dist/v10.css:        ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/notes-desk.css: ${notesCss.length} bytes (${notesCssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/nlp.js:         ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
+  console.log(`  app/dist/notes-desk.js:  ${notesBundle.length} bytes (${notesJsGz} bytes gz) + notes-desk.js.map`);
+  console.log(`  app/dist/core.js:        ${coreBundle.length} bytes (${coreGz} bytes gz) + core.js.map`);
+  console.log(`  app/dist/study.js:       ${studyBundle.length} bytes (${studyGz} bytes gz) + study.js.map`);
 }

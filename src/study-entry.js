@@ -1,25 +1,57 @@
 /**
  * @fileoverview Lazy Study Chunk entry point (compiled into app/dist/study.js).
+ * Registers study engines, ambient pixel companions/snow/seasonal UI, and full alarm modals
+ * onto `__NOEMA_CHUNKS__.study` so `dist/core.js` stays strictly < 100KB gz.
  */
+import { CALC } from './engines/calc.js';
 import { SHSIDGPA } from './engines/shsid-gpa.js';
 import { SCICALC } from './engines/scicalc.js';
+import { registerChunk } from './core/chunks.js';
+import { computeValleyState } from './core/valley-state.js';
 import { renderStudyFeature } from './features/study/study-hub.js';
 import { renderValleyView } from './features/valley/valley-view.js';
 import { destroyStudyValley } from './ui/study-valley.js';
 import { maybeLaunchOnboarding, startOnboarding } from './ui/onboarding.js';
+import { renderKairiosAboutCard } from './ui/kairios-egg.js';
+import { renderPrivacyCard } from './ui/privacy-charter.js';
+import { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } from './ui/npc-perch.js';
+import { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
+import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
+import { closeRingingAlarm, openAlarmPanel, showRingingAlarm, startPixelChime, stopPixelChime } from './ui/alarm-ui.js';
 import { openTimetableImport, commitTimetableImport } from './features/timetable/timetable-import-ui.js';
 import { readPdfDocument } from './features/timetable/pdf-engine.js';
 import { recognizeImageFile, recognizeCanvas, closeOcrWorker } from './features/timetable/ocr-engine.js';
 import { parsePages, parseText, dayOf } from './features/timetable/layout-parser.js';
 
+globalThis.CALC = CALC;
 globalThis.SHSIDGPA = SHSIDGPA;
 globalThis.SCICALC = SCICALC;
-globalThis.__V10_RENDER_STUDY__ = renderStudyFeature;
-globalThis.__V10_RENDER_VALLEY__ = renderValleyView;
-globalThis.__V10_DESTROY_VALLEY__ = destroyStudyValley;
-globalThis.__V10_MAYBE_ONBOARD__ = maybeLaunchOnboarding;
-globalThis.__V10_START_ONBOARD__ = startOnboarding;
 globalThis.__SP_V10_STUDY__ = true;
+
+registerChunk('study', {
+  renderStudy: renderStudyFeature,
+  renderValley: renderValleyView,
+  destroyValley: destroyStudyValley,
+  maybeOnboard: maybeLaunchOnboarding,
+  startOnboard: startOnboarding,
+  renderKairiosAboutCard,
+  renderPrivacyCard,
+  mountNpcPerch,
+  mountSeasonalTrace,
+  destroyNpcPerches,
+  computeValleyState,
+  createPixelSantaHat,
+  createPixelHolly,
+  createPixelSantaWidget,
+  destroySeasonalLoop,
+  initPixelSnow,
+  syncPixelSnow,
+  openAlarmPanel,
+  showRingingAlarm,
+  closeRingingAlarm,
+  startPixelChime,
+  stopPixelChime
+});
 
 globalThis.TimetableImport = {
   open: openTimetableImport,

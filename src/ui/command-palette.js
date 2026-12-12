@@ -8,7 +8,7 @@ import { getStore } from '../core/env.js';
 import { openDialog } from './dialog.js';
 import { openTaskEditor } from '../features/tasks/task-ui.js';
 import { openNoteModalById } from '../features/notes/notes-view.js';
-import { openAlarmPanel } from './alarm-ui.js';
+import { openAlarmPanelLazy } from './alarm-stub.js';
 
 /**
  * Open the Command Palette overlay.
@@ -34,7 +34,7 @@ export function openCommandPalette(navigate) {
     [t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
     [t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
     [t('studio_utils'), t('nav_study'), () => navigate('study', 'utilities')],
-    [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanel()],
+    [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')]
   ];
   for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });

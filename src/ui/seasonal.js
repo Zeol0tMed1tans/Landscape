@@ -3,8 +3,12 @@
  * (Santa hat, Christmas tree, holly sprig, and stepped 2.4 FPS Santa companion).
  */
 import { clear, el } from './dom.js';
+import { createPixelLandscapeMark } from './pixel-icons.js';
 import { isZh, t } from '../core/i18n.js';
 import { getSeasonalPref } from '../core/theme.js';
+
+export { createPixelLandscapeMark };
+export const createPixelBookQuill = createPixelLandscapeMark;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -27,59 +31,6 @@ const PALETTE = {
   N: '#784421', // warm wood trunk
   O: '#542c12'  // dark wood trunk
 };
-
-const LANDSCAPE_MARK_PALETTE = {
-  a: '#21140e',
-  b: '#e9d8a6',
-  c: '#15100e',
-  d: '#241b17',
-  e: '#f5b841',
-  f: '#d68c2f',
-  g: '#38261e',
-  h: '#543628',
-  i: '#fff4d4',
-  j: '#824226',
-  k: '#b36229',
-  l: '#7d9458',
-  m: '#516942',
-  n: '#334730',
-  o: '#1f2b1f'
-};
-
-const LANDSCAPE_MARK_32X32 = [
-  '................................',
-  '................................',
-  '................................',
-  '........aaaaaaaaaaaaaaaa........',
-  '......aabbbbbbbbbbbbbbbbaa......',
-  '.....abbccccccccccccccccbba.....',
-  '....abccddddddddddddddddccba....',
-  '....abcdddbddddddddddddddcba....',
-  '...aecddddddddddddddfefdddcea...',
-  '...aeddddgdddddddddfeeefdddea...',
-  '...aedddddhdddddddfebbiefddea...',
-  '...aegggggggggggggeebiibeggea...',
-  '...aeggggggjggggggfebbbbfggea...',
-  '...aegggggjjkkkkfhhfeeefhhhea...',
-  '...aehhhhjjjkkkkffhhfefhhhhea...',
-  '...aehhhjjjkkkkkkffllllllhhea...',
-  '...aehhhhagggggggahllmmmmmlea...',
-  '...aellllageiieegalmmmmmmmmea...',
-  '...aemmmmageeeiegammmmmmnmmea...',
-  '...afmmmmaggfffggammmmmnnnmfa...',
-  '...afmmmmmlllllllmmmmmmnnnmfa...',
-  '...afmmllmmmmmmmmlllllnnnnnfa...',
-  '...afnnnnmmmmmmmmmmmmmmmommfa...',
-  '...afnnnnnnnnnnnnnnnnnnnnnnfa...',
-  '....afnnnnoooooooooooonnnnfa....',
-  '....affooooooooooooooooooffa....',
-  '.....affooooooooooooooooffa.....',
-  '......aaffffffffffffffffaa......',
-  '........aaaaaaaaaaaaaaaa........',
-  '................................',
-  '................................',
-  '................................'
-];
 
 const HAT_14X10 = [
   '..........KK..',
@@ -310,17 +261,6 @@ export function destroySeasonalLoop() {
   }
   visHandler = null;
 }
-
-/**
- * Crisp 32x32 golden-framed pixel-art Landscape mark for `.brand__mark`.
- * @param {number} [sizePx]
- */
-export function createPixelLandscapeMark(sizePx = 32) {
-  return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
-    createPixelSprite(LANDSCAPE_MARK_32X32, sizePx, sizePx, 'brand__icon-svg', LANDSCAPE_MARK_PALETTE)
-  );
-}
-export const createPixelBookQuill = createPixelLandscapeMark;
 
 /**
  * Crisp 14x10 pixel-art Christmas hat perched on `.brand__mark`.

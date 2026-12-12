@@ -2175,6 +2175,7 @@ Object.defineProperty(__exp, "renderOmnibarAfterCommit", { enumerable: true, get
 Object.defineProperty(__exp, "renderOmnibarPreview", { enumerable: true, get: () => renderOmnibarPreview });
 });
 __def("nlp-entry.js", function(__req, __exp) {
+const { registerChunk } = __req("core/chunks.js");
 const { EXTENDED_SUBJECT_ALIASES, TAG_META, addMinutesToClock } = __req("nlp/temporal-db.js");
 const { parseTemporalEntities } = __req("nlp/temporal-parser.js");
 const { predictOmnibarAI } = __req("nlp/ai-classifier.js");
@@ -2194,6 +2195,7 @@ addMinutesToClock,
 SUBJECT_ALIASES: EXTENDED_SUBJECT_ALIASES,
 TAG_META
 };
+registerChunk('nlp', NLP_ENGINE);
 globalThis.__LANDSCAPE_NLP__ = NLP_ENGINE;
 Object.defineProperty(__exp, "NLP_ENGINE", { enumerable: true, get: () => NLP_ENGINE });
 });

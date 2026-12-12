@@ -85,8 +85,12 @@ class CdpClient {
 async function waitFor(fn, timeoutMs = 8000, stepMs = 50) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    const val = await fn();
-    if (val) return val;
+    try {
+      const val = await fn();
+      if (val) return val;
+    } catch (err) {
+      if (!/navigated|context was destroyed/i.test(err?.message || '')) throw err;
+    }
     await new Promise((r) => setTimeout(r, stepMs));
   }
   throw new Error('Timed out waiting for condition');
@@ -190,9 +194,28 @@ try {
     await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
   }
 
-  // Navigate to #home Claude/Notion Launchpad & verify greeting + Offline Micro-NLU + Step 2 + Disambiguation
+  // Navigate to #home Claude/Notion Launchpad & verify greeting + lazy chunks + Offline Micro-NLU + Instant Notes
   await cdp.evalJs('location.hash = "#home"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-greeting]")?.textContent?.includes("Sam") && window.__LANDSCAPE_NLP__)'));
+  assert.equal(await cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes)'), false, 'notes-desk chunk must be lazy on initial #home boot');
+
+  // Instant Note from Omnibar -> lazy load -> clear typing font -> auto-save across reload
+  await cdp.evalJs('document.querySelector("[data-testid=omni-instant-note-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(window.__NOEMA_CHUNKS__?.notes && document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  const instFont = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=instant-note-body]")).fontFamily');
+  assert.ok(instFont.includes('Atkinson Hyperlegible Next') && !instFont.includes('Pixel'), `Instant Note textarea must use clear note font, got: ${instFont}`);
+  await cdp.evalJs(`(() => {
+    const tInp = document.querySelector('[data-testid="instant-note-title"]');
+    const bInp = document.querySelector('[data-testid="instant-note-body"]');
+    if (tInp) { tInp.value = 'Live Pad'; tInp.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (bInp) { bInp.value = 'Persistent scratch'; bInp.dispatchEvent(new Event('input', { bubbles: true })); }
+  })()`);
+  await new Promise((r) => setTimeout(r, 200));
+  await cdp.evalJs('window.__spPreReload = true');
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await waitFor(() => cdp.evalJs('Boolean(!window.__spPreReload && window.__spBooted && document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  assert.equal(await cdp.evalJs('document.querySelector("[data-testid=instant-note-title]")?.value'), 'Live Pad', 'Hovering Instant Note must restore across reload');
+  await waitFor(() => cdp.evalJs('Boolean(window.__LANDSCAPE_NLP__)'));
   // 1) Bare duration disambiguation check ("Phy hw 50min")
   await cdp.evalJs(`(() => {
     const inp = document.querySelector('[data-testid="omnibar-input"]');
@@ -222,9 +245,10 @@ try {
   })()`);
   await new Promise((r) => setTimeout(r, 100));
 
-  // Navigate to #today and verify Study Valley is NOT embedded inside #today
+  // Navigate to #today, wait for lazy ambient study widgets, and verify Study Valley is NOT embedded inside #today
   await cdp.evalJs('location.hash = "#today"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".hero-now"))'));
+  await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.getElementById("pixel-snow-canvas") && document.querySelector("[data-testid=pixel-santa]"))'), 8000);
   assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]"))'), false, '#today must not embed Study Valley strip');
 
   const bootSnap = await cdp.evalJs(`(async () => {
@@ -419,17 +443,47 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table"))'));
   assert.equal(await cdp.evalJs('document.body.textContent.includes("tt_err_rolled_back")'), false);
 
-  // 3c. Notes Village Framing Check (must fit cleanly beside topbar/sidebar without occlusion!)
-  await cdp.evalJs('localStorage.setItem("sp_notes_mode", "galaxy"); location.hash = "#notes";');
+  // 3c. Notes Fast List -> Full-Window Official Editor -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font
+  await cdp.evalJs('localStorage.setItem("sp_notes_mode", "list"); location.hash = "#notes";');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fast-notes-list] .note-card"))'), 8000);
+  await cdp.evalJs('document.querySelector("[data-testid=fast-notes-list] .note-card")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]") && document.querySelector("[data-testid=instant-notes-parked-pill]"))'), 8000);
+  const deskFont = await cdp.evalJs('({ title: getComputedStyle(document.querySelector("[data-testid=note-desk-title]")).fontFamily, body: getComputedStyle(document.querySelector("[data-testid=note-desk-body]")).fontFamily })');
+  assert.ok(deskFont.body.includes('Atkinson Hyperlegible Next') && !deskFont.body.includes('Pixel'), `Official Note body must use clear note font: ${deskFont.body}`);
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value = 'edited';
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+    body.selectionStart = 0; body.selectionEnd = body.value.length;
+    document.querySelector('[data-testid="fmt-btn-bold"]')?.click();
+  })()`);
+  await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-preview]")?.hidden === false'));
+  await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
+  await cdp.evalJs('document.querySelector("[data-testid=note-desk-close]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=note-guard-cancel]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-guard-cancel]")?.click()');
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]"))'), true, 'Guard Cancel must keep editor open');
+  await cdp.evalJs('document.querySelector("[data-testid=note-desk-close]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=note-guard-save]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-guard-save]")?.click()');
+  await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=official-note-desk]") && Boolean(document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
+  await cdp.evalJs('document.querySelector("[data-testid=instant-note-close-btn]")?.click()');
+
+  // Notes Village Framing Check (must fit cleanly beside topbar/sidebar without occlusion + clear #nvEditor font)
+  await cdp.evalJs('document.getElementById("notes-mode-btn")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("#folio-host")?.shadowRoot?.querySelector("iframe.galaxy-frame")?.contentWindow?.__galaxyBooted)'), 10000);
   const frameBounds = await cdp.evalJs(`(() => {
     const fr = document.querySelector('#folio-host').shadowRoot.querySelector('iframe.galaxy-frame').getBoundingClientRect();
     const sb = document.getElementById('sidebar').getBoundingClientRect();
     const tb = document.getElementById('topbar').getBoundingClientRect();
-    return { fLeft: Math.round(fr.left), fTop: Math.round(fr.top), fW: Math.round(fr.width), fH: Math.round(fr.height), sbRight: Math.round(sb.right), tbBottom: Math.round(tb.bottom) };
+    const doc = document.querySelector('#folio-host').shadowRoot.querySelector('iframe.galaxy-frame').contentDocument;
+    const nvEd = doc?.getElementById('nvEditor');
+    return { fLeft: Math.round(fr.left), fTop: Math.round(fr.top), fW: Math.round(fr.width), fH: Math.round(fr.height), sbRight: Math.round(sb.right), tbBottom: Math.round(tb.bottom), nvFont: nvEd ? getComputedStyle(nvEd).fontFamily : '' };
   })()`);
   assert.ok(frameBounds.fLeft >= frameBounds.sbRight - 1, `Embedded village iframe (${frameBounds.fLeft}) overlaps sidebar (${frameBounds.sbRight})`);
   assert.ok(frameBounds.fTop >= frameBounds.tbBottom - 1, `Embedded village iframe (${frameBounds.fTop}) overlaps topbar (${frameBounds.tbBottom})`);
+  assert.ok(frameBounds.nvFont.includes('Atkinson Hyperlegible Next') && !frameBounds.nvFont.includes('Pixel'), `Village #nvEditor must use clear note font: ${frameBounds.nvFont}`);
 
   // 3d. Dedicated Top-Level #valley Route Check
   await cdp.evalJs('location.hash = "#valley"');
@@ -452,9 +506,29 @@ try {
   })()`);
   await waitFor(() => cdp.evalJs('document.querySelectorAll(".math-frac").length > 0'), 8000);
 
-  // 3e. Settings + Pixel Christmas Style Switching + Seasonal Toggle
+  // 3e. Settings + Privacy Charter + Pixel ZH font verification + Pixel Christmas Style Switching + Seasonal Toggle
   await cdp.evalJs('location.hash = "#settings"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
+  const privOrderOk = await cdp.evalJs(`(() => {
+    const p = document.querySelector('[data-testid="settings-privacy-card"]');
+    const a = document.querySelector('[data-testid="settings-about-card"]');
+    return Boolean(p && a && p.nextElementSibling === a && p.textContent.includes('SECTION 1'));
+  })()`);
+  assert.equal(privOrderOk, true, 'Settings Privacy Charter card must appear directly above About card');
+
+  // Switch language to ZH -> confirm Pixel ZH font loads and Privacy Charter updates to ZH -> switch back to EN
+  await cdp.evalJs(`Array.from(document.querySelectorAll('.seg__btn')).find((b) => b.textContent.trim() === '中文')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.lang === "zh-CN" && document.body.textContent.includes("数据与隐私法案")'));
+  const zhFontOk = await cdp.evalJs(`(async () => {
+    await document.fonts.ready;
+    return {
+      ff: getComputedStyle(document.body).fontFamily,
+      loaded: document.fonts.check('16px "Pixel ZH"', '笔记')
+    };
+  })()`);
+  assert.ok(zhFontOk.ff.includes('Pixel ZH') && zhFontOk.loaded, `ZH UI must use loaded Pixel ZH font: ${JSON.stringify(zhFontOk)}`);
+  await cdp.evalJs(`Array.from(document.querySelectorAll('.seg__btn')).find((b) => b.textContent.trim() === 'English')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.lang === "en"'));
   for (const [label, styleId] of [
     ['Evergreen', 'pine'],
     ['Gingerbread', 'ginger'],

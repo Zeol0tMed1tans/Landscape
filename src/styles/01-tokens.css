@@ -23,6 +23,15 @@
 }
 
 @font-face {
+  font-family: "Pixel ZH";
+  src: url("../fonts/pixel-zh.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
   font-family: "Atkinson Hyperlegible Next";
   src: url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");
   font-weight: 200 800;
@@ -40,9 +49,11 @@
 
 @layer tokens {
   :root {
-    --font-pixel: "Silkscreen", "Pixelify Sans", "Atkinson Hyperlegible Mono", "PingFang SC", monospace;
-    --font-sans: "Pixelify Sans", "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
-    --font-mono: "Pixelify Sans", "Atkinson Hyperlegible Mono", ui-monospace, Menlo, monospace;
+    --font-pixel: "Silkscreen", "Pixelify Sans", "Pixel ZH", "Atkinson Hyperlegible Mono", monospace;
+    --font-sans: "Pixelify Sans", "Pixel ZH", "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+    --font-mono: "Pixelify Sans", "Pixel ZH", "Atkinson Hyperlegible Mono", ui-monospace, Menlo, monospace;
+    --font-note: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    --font-note-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
     --fs-xs: 0.875rem;
     --fs-sm: 0.9375rem;

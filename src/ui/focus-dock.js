@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 import { getStore, getU } from '../core/env.js';
 import { showToast } from './toast.js';
 import { setTaskDone } from '../core/tasks.js';
-import { mountNpcPerch } from './npc-perch.js';
+import { mountNpcPerchLazy } from './ambient-bridge.js';
 import { playSuccessChime } from '../core/audio.js';
 
 const SS_KEY = 'sp.v10.focus';
@@ -292,7 +292,7 @@ function renderDock() {
     el('div', 'focusdock__info', state.dotEl, state.titleEl, state.timeEl),
     el('div', 'focusdock__actions', state.toggleBtn, doneBtn, closeBtn));
 
-    mountNpcPerch(state.dockEl, { character: 'milo', slot: 'focus' });
+    mountNpcPerchLazy(state.dockEl, { character: 'milo', slot: 'focus' });
     document.body.appendChild(state.dockEl);
   }
   document.body?.setAttribute('data-focus-open', '1');

@@ -4,6 +4,7 @@
  * lazily inside dist/study.js so core.js stays strictly below 120KB gz.
  */
 import { ensureStudyLoaded } from '../core/loader.js';
+import { getChunk } from '../core/chunks.js';
 import { getStore } from '../core/env.js';
 
 const LS_ONBOARDED = 'sp.v10.onboarded';
@@ -37,7 +38,7 @@ function needsOnboardingFast(storeOverride) {
 export function maybeLaunchOnboardingLazy(opts = {}) {
   if (!needsOnboardingFast(opts.store)) return false;
   return ensureStudyLoaded().then((ok) => {
-    if (ok) return globalThis.__V10_MAYBE_ONBOARD__?.(opts);
+    if (ok) return getChunk('study')?.maybeOnboard?.(opts);
     return false;
   });
 }
@@ -48,7 +49,7 @@ export function maybeLaunchOnboardingLazy(opts = {}) {
  */
 export function startOnboardingLazy(opts = {}) {
   return ensureStudyLoaded().then((ok) => {
-    if (ok) return globalThis.__V10_START_ONBOARD__?.(opts);
+    if (ok) return getChunk('study')?.startOnboard?.(opts);
     return false;
   });
 }

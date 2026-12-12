@@ -1064,26 +1064,9 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     phase: "storage",
                     at: performance.now()
                 }), i = Promise.resolve().then(function() {
-                    var d = p(m, "galaxy.html"), s = p(m, "galaxy-engine.js"), u = p(m, "andromeda-m31.bin");
-                    /* On mobile skip the 1.4MB andromeda-m31.bin and IndexedDB blob serialization;
-                       plain fetch() lets the service worker cache galaxy.html + galaxy-engine.js
-                       without blocking iframe boot. */
-                    if (mobile) {
-                        return Promise.all([
-                            e.fetch ? e.fetch(d, { credentials: "same-origin" }).catch(function() {}) : null,
-                            e.fetch ? e.fetch(s, { credentials: "same-origin" }).catch(function() {}) : null
-                        ]).then(function() {
-                            n = { build: l(), fromCache: !1, mobile: !0 };
-                            g({ loaded: 1, total: 1, pct: 100, phase: "ready", at: performance.now() });
-                            return n;
-                        });
-                    }
-                    return u && e.fetch ? Promise.all([
-                        e.fetch(d, { credentials: "same-origin" }).catch(function() {}),
-                        e.fetch(s, { credentials: "same-origin" }).catch(function() {}),
-                        e.fetch(u, { credentials: "same-origin" }).catch(function() {})
-                    ]).then(function() {
-                        n = { build: l(), fromCache: !1, mobile: !1 };
+                    var d = p(m, "galaxy.html");
+                    return e.fetch ? e.fetch(d, { credentials: "same-origin" }).catch(function() {}).then(function() {
+                        n = { build: l(), fromCache: !1, mobile: mobile };
                         g({ loaded: 1, total: 1, pct: 100, phase: "ready", at: performance.now() });
                         return n;
                     }) : (n = { build: l(), fromCache: !1 }, g({ loaded: 1, total: 1, pct: 100, phase: "ready", at: performance.now() }), n);
@@ -1551,8 +1534,8 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     var a = e.Folio, r = n.data || {};
                     if ("orbit-ready" === r.type && D(), "orbit-error" === r.type && O(r.message || ""), 
                     "orbit-modal" === r.type && e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-modal", "true") : e.document.body.removeAttribute("data-orbit-modal")), 
-                    "orbit-note" === r.type && e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-note", "true") : e.document.body.removeAttribute("data-orbit-note"), 
-                    B()), "orbit-fullscreen" === r.type && e.document.body && e.document.body.classList.toggle("is-village-fullscreen", !!r.active), "orbit-save" === r.type && applyGalaxySave(r.db), "orbit-subject-edit" === r.type && a && a.requestSubjectEdit) {
+                    "orbit-note" === r.type && (e.document.body && (r.open ? e.document.body.setAttribute("data-orbit-note", "true") : e.document.body.removeAttribute("data-orbit-note"), 
+                    B()), e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState && e.__NOEMA_CHUNKS__.notes.setOfficialEditorState(!!r.open, r.noteId || null)), "orbit-popout-note" === r.type && (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow ? e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id) : (e.__NOEMA_CHUNKS__ && e.__NOEMA_CHUNKS__.core && e.__NOEMA_CHUNKS__.core.ensureNotesDesk && e.__NOEMA_CHUNKS__.core.ensureNotesDesk().then(function(ok) { ok && e.__NOEMA_CHUNKS__.notes && e.__NOEMA_CHUNKS__.notes.openNoteWindow && e.__NOEMA_CHUNKS__.notes.openNoteWindow(r.id); }))), "orbit-fullscreen" === r.type && e.document.body && e.document.body.classList.toggle("is-village-fullscreen", !!r.active), "orbit-save" === r.type && applyGalaxySave(r.db), "orbit-subject-edit" === r.type && a && a.requestSubjectEdit) {
                         var o = a.subject(r.id);
                         o && a.requestSubjectEdit(o);
                     }

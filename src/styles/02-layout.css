@@ -101,8 +101,6 @@
 
   .seasonal-hat {
     position: absolute;
-    top: -11px;
-    right: -8px;
     pointer-events: none;
     line-height: 0;
   }
@@ -113,30 +111,15 @@
   }
 
   .seasonal-stage {
-    margin-top: 16px;
-    padding: 8px 10px;
-    border-radius: 12px;
     display: flex;
-    align-items: center;
-    gap: 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
   }
 
   .seasonal-santa {
     position: relative;
-    width: 44px;
-    height: 44px;
     display: grid;
     place-items: center;
     flex: 0 0 auto;
-    border-radius: 10px;
     cursor: pointer;
-    transition: none;
-  }
-
-  .seasonal-santa:hover {
-    background: var(--accent-soft);
   }
 
   .seasonal-santa svg {
@@ -161,11 +144,6 @@
     font-size: 12px;
     color: var(--text-dim);
     line-height: 1.25;
-  }
-
-  html[data-seasonal="0"] .seasonal-hat,
-  html[data-seasonal="0"] .seasonal-stage {
-    display: none;
   }
 
   .brand__text {

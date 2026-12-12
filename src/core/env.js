@@ -6,7 +6,6 @@
 import { Store } from '../engines/store.js';
 import { SYNC } from '../engines/sync.js';
 import { U } from '../engines/util.js';
-import { CALC } from '../engines/calc.js';
 
 export function getStore() {
   return globalThis.Store || Store;
@@ -21,7 +20,7 @@ export function getU() {
 }
 
 export function getCalc() {
-  return globalThis.CALC || CALC;
+  return globalThis.CALC || null;
 }
 
 export function getSciCalc() {
