@@ -600,6 +600,11 @@ fn resize_quick_capture(app: tauri::AppHandle, height: f64) -> Result<(), String
     Ok(())
 }
 
+#[tauri::command]
+fn compute_kernel_exec(op: String, payload: serde_json::Value) -> Result<serde_json::Value, String> {
+    landscape_compute::execute_kernel(&op, &payload)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -732,7 +737,8 @@ fn main() {
             configure_quick_capture_shortcut,
             get_quick_capture_shortcut_status,
             hide_quick_capture,
-            resize_quick_capture
+            resize_quick_capture,
+            compute_kernel_exec
         ])
         .on_window_event(|window, event| {
             let label = window.label().to_string();

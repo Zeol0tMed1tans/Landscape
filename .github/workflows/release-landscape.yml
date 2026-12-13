@@ -29,10 +29,11 @@ jobs:
       - name: Install build tooling (esbuild)
         run: npm ci
 
-      - name: Stage 1 — Run Original Dev Build, Typecheck & Verify Gates
+      - name: Stage 1 — Run Original Dev Build, Typecheck, Fuzz & Verify Gates
         run: |
           npm run build
           npm run typecheck
+          npm run fuzz
           npm run verify
 
       - name: Stage 2 — Compile Hardened Production Release (AST Minified + 0 Maps + SRI)
@@ -41,10 +42,15 @@ jobs:
       - name: Stage 3 — Run Headless Chrome E2E Against Hardened release-out/app
         run: npm run test:e2e:release
 
-      - name: Install Rust stable (Apple Silicon)
+      - name: Install Rust stable (Apple Silicon + wasm32)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin, wasm32-unknown-unknown
+
+      - name: Test & check shared pure-Rust compute crate (native + wasm32)
+        run: |
+          cargo test --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml
+          cargo check --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml --target wasm32-unknown-unknown
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2

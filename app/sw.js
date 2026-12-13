@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'ls-v10110-pixel-20261212267';
-var BUILD = '2026-12-12.267-landscape';
+var VERSION = 'ls-v10110-pixel-20261212268';
+var BUILD = '2026-12-12.268-landscape';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -153,6 +153,7 @@ var SHELL = [
   'dist/notes-desk.css',
   'dist/nlp.js',
   'dist/notes-desk.js',
+  'dist/compute-worker.js',
   'dist/core.js',
   'dist/study.js',
   'folio/folio-bundle.js',

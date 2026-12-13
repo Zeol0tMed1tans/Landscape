@@ -22,7 +22,7 @@ const REL_APP = path.join(REL_ROOT, 'app');
 const REL_SYMS = path.join(REL_ROOT, 'private-symbols');
 const REL_ASSETS = path.join(ROOT, 'release-assets');
 
-const CHUNK_FILES = ['dist/core.js', 'dist/study.js', 'dist/nlp.js', 'dist/notes-desk.js'];
+const CHUNK_FILES = ['dist/core.js', 'dist/study.js', 'dist/nlp.js', 'dist/notes-desk.js', 'dist/compute-worker.js'];
 const STANDALONE_JS = ['sw.js', 'js/build.js', 'folio/folio-bundle.js'];
 
 const BASE54_ALPHA = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$';
@@ -646,7 +646,7 @@ export async function packageRelease(opts = {}) {
   }
   for (const rel of CHUNK_FILES) {
     const txt = fs.readFileSync(path.join(REL_APP, rel), 'utf8');
-    const pathLeak = txt.match(/["'](?:core|engines|features|notes-desk|ui|nlp)\/[A-Za-z0-9_/-]+\.js["']/);
+    const pathLeak = txt.match(/["'](?:core|engines|features|notes-desk|ui|nlp|cas)\/[A-Za-z0-9_/-]+\.(?:js|ts)["']/);
     assert.equal(pathLeak, null, `Zero-Leak Audit FAILED: internal module path ${pathLeak?.[0]} leaked in ${rel}`);
     for (const tok of forbiddenReleaseTokens) {
       assert.equal(txt.includes(tok), false, `Zero-Leak Audit FAILED: forbidden symbol '${tok}' found in release ${rel}`);
@@ -672,6 +672,7 @@ export async function packageRelease(opts = {}) {
   const relV10CssSize = fs.statSync(path.join(REL_APP, 'dist/v10.css')).size;
   assert.ok(relV10CssSize < 50 * 1024, `Release v10.css too big: ${relV10CssSize}`);
   assert.ok(relSizes['dist/core.js'].gz < 90 * 1024, `Release core.js gz too big (>90KB): ${relSizes['dist/core.js'].gz}`);
+  assert.ok(relSizes['dist/compute-worker.js'].gz < 35 * 1024, `Release compute-worker.js gz too big (>35KB): ${relSizes['dist/compute-worker.js'].gz}`);
 
   // 9. Build Minified Web Release .zip & SHA256SUMS.txt in release-assets/
   let webZipName = '';

@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 dev-unrestricted = ["tauri/devtools"]
 
 [dependencies]
+landscape-compute = { path = "../crates/landscape-compute" }
 tauri = { version = "2", features = [] }
 tauri-plugin-global-shortcut = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }

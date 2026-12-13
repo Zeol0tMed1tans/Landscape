@@ -8,6 +8,7 @@
  *  5) Zero unsafe DOM/eval sinks (.innerHTML, .outerHTML, document.write, eval(, new Function()
  */
 import { execFileSync } from 'node:child_process';
+import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -172,7 +173,7 @@ const STANDARD_GLOBALS = new Set([
   'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback',
   'queueMicrotask', 'structuredClone', 'matchMedia', 'getComputedStyle', 'postMessage',
   'scrollTo', 'scrollBy', 'print', 'open', 'close', 'focus', 'blur', 'createImageBitmap',
-  'Option', 'EventSource',
+  'Option', 'EventSource', 'DOMException', 'performance', 'MessageChannel', 'MessageEvent',
   'eval', 'Function', 'globalThis', 'window', 'document', 'navigator', 'console', 'self'
 ]);
 
@@ -410,25 +411,56 @@ function collectEngineProps(filePath, objNames) {
 
 export function runTypecheck() {
   const errors = [];
-  const srcJs = listFiles(SRC, ['.js']);
+  const srcFiles = listFiles(SRC, ['.js', '.ts']).filter((f) => !f.endsWith('.d.ts'));
   const rootMjs = [
     path.join(ROOT, 'server.js'),
     ...listFiles(path.join(ROOT, 'scripts'), ['.mjs'])
   ].filter((p) => fs.existsSync(p));
 
-  // 1. V8 Syntax Check across all source, scripts, and server.js
-  for (const f of [...srcJs, ...rootMjs]) {
+  const transpiledCache = new Map();
+  const loadCheckedCode = (filePath) => {
+    const abs = path.resolve(filePath);
+    if (transpiledCache.has(abs)) return transpiledCache.get(abs);
+    const raw = fs.readFileSync(abs, 'utf8');
+    if (!abs.endsWith('.ts')) {
+      transpiledCache.set(abs, raw);
+      return raw;
+    }
+    try {
+      const res = esbuild.transformSync(raw, { loader: 'ts', format: 'esm', target: 'es2022' });
+      transpiledCache.set(abs, res.code);
+      return res.code;
+    } catch (e) {
+      errors.push(`TS transform error in ${path.relative(ROOT, abs)}: ${e.message}`);
+      transpiledCache.set(abs, '');
+      return '';
+    }
+  };
+
+  // 1. V8 Syntax Check across JS/MJS & esbuild TS syntax + strict tsc --noEmit
+  for (const f of [...srcFiles.filter((p) => p.endsWith('.js')), ...rootMjs]) {
     try {
       execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });
     } catch (e) {
       errors.push(`Syntax error in ${path.relative(ROOT, f)}: ${e.stderr?.toString() || e.message}`);
     }
   }
+  const tscBin = path.join(ROOT, 'node_modules/typescript/bin/tsc');
+  if (fs.existsSync(tscBin)) {
+    try {
+      execFileSync(process.execPath, [tscBin, '--noEmit', '-p', path.join(ROOT, 'tsconfig.json')], { cwd: ROOT, stdio: 'pipe' });
+    } catch (e) {
+      const out = (e.stdout?.toString() || '') + (e.stderr?.toString() || '');
+      errors.push(`tsc --noEmit failed:\n${out.trim() || e.message}`);
+    }
+  } else {
+    errors.push('Missing typescript compiler at node_modules/typescript/bin/tsc');
+  }
 
   // 2. Build module export table
   const exportMap = new Map();
-  for (const f of srcJs) {
-    exportMap.set(path.resolve(f), collectExports(fs.readFileSync(f, 'utf8')));
+  for (const f of srcFiles) {
+    exportMap.set(path.resolve(f), collectExports(loadCheckedCode(f)));
   }
 
   // 3. Engine property contracts extracted from all 6 src/engines/*.js
@@ -446,9 +478,9 @@ export function runTypecheck() {
   const ARRAY_METHODS = ['slice', 'map', 'filter', 'forEach', 'find', 'some', 'every', 'reduce', 'flatMap'];
   const HTMLCOL_RE = new RegExp(`\\.(?:children|getElementsBy(?:ClassName|TagName))\\s*\\.\\s*(?:${ARRAY_METHODS.join('|')})\\s*\\(`, 'g');
 
-  for (const f of srcJs) {
+  for (const f of srcFiles) {
     const rel = path.relative(ROOT, f).replace(/\\/g, '/');
-    const raw = fs.readFileSync(f, 'utf8');
+    const raw = loadCheckedCode(f);
     const clean = stripStringsAndComments(raw);
 
     // 3a. Verify relative named imports resolve
@@ -522,7 +554,7 @@ export function runTypecheck() {
   }
 
   return {
-    checkedFiles: srcJs.length + rootMjs.length,
+    checkedFiles: srcFiles.length + rootMjs.length,
     engineSymbols: {
       Store: engineProps.store.size,
       SYNC: engineProps.sync.size,

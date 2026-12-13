@@ -32,15 +32,21 @@ jobs:
         run: |
           node scripts/build-v10.mjs
           node scripts/typecheck.mjs
+          node scripts/fuzz-noema.ts
           node scripts/verify-v10.mjs
 
       - name: Compile Hardened User Production Release
         run: npm run build:release
 
-      - name: Install Rust stable (Apple Silicon)
+      - name: Install Rust stable (Apple Silicon + wasm32)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin, wasm32-unknown-unknown
+
+      - name: Test & check shared pure-Rust compute crate (native + wasm32)
+        run: |
+          cargo test --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml
+          cargo check --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml --target wasm32-unknown-unknown
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2

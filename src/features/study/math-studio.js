@@ -4,6 +4,7 @@
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getSciCalc } from '../../core/env.js';
+import { getComputeClient } from '../../core/compute-client.ts';
 
 let mathTab = 'calc';
 let expr = '';
@@ -375,6 +376,95 @@ function renderConvertersPane() {
   );
 }
 
+let casExprStr = '12 N * 4.5 m';
+
+function renderCasPane() {
+  const zh = isZh();
+  const client = getComputeClient();
+  const root = el('div', 'card card--pad stack');
+  const inp = el('input', {
+    type: 'text',
+    className: 'input mono',
+    value: casExprStr,
+    'data-testid': 'cas-input',
+    placeholder: zh ? '输入符号、微积分、矩阵、分数或单位表达式' : 'Symbolic, calculus, matrix, fraction, or SI unit expression'
+  });
+  const evalBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--primary',
+    'data-testid': 'cas-eval-btn',
+    text: zh ? '计算' : 'Evaluate'
+  });
+  const workerBadge = el('span', {
+    className: 'chip',
+    'data-testid': 'cas-worker-badge',
+    text: client.isWorkerActive() ? 'Worker Ready' : 'Compute Worker'
+  });
+  const outEl = el('div', { className: 'stack', 'data-testid': 'cas-output' });
+
+  let evalSeq = 0;
+  let activeCtrl = null;
+  const runCas = async () => {
+    const src = inp.value.trim();
+    casExprStr = inp.value;
+    if (!src) {
+      clear(outEl);
+      return;
+    }
+    const seq = ++evalSeq;
+    try { activeCtrl?.abort(); } catch (_) {}
+    activeCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+    try {
+      const res = await client.casEval(src, activeCtrl?.signal);
+      if (seq !== evalSeq) return;
+      clear(outEl);
+      workerBadge.textContent = client.isWorkerActive() ? 'Worker Active' : 'Sync Fallback';
+      if (!res || !res.ok) {
+        outEl.appendChild(el('span', { className: 'cmdk__meta', text: res?.formatted || (zh ? '无法解析表达式' : 'Unsupported expression') }));
+        return;
+      }
+      outEl.appendChild(el('div', 'kv-row', el('strong', { text: zh ? '结果' : 'Result' }), el('span', { className: 'mono', text: res.formatted })));
+      if (res.exact && res.exact !== res.formatted) {
+        outEl.appendChild(el('div', 'kv-row', el('strong', { text: zh ? '精确值' : 'Exact' }), el('span', { className: 'mono', text: res.exact })));
+      }
+      if (res.unit) {
+        outEl.appendChild(el('div', 'kv-row', el('strong', { text: zh ? '量纲' : 'Unit' }), el('span', { className: 'mono', text: res.unit })));
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      clear(outEl);
+      outEl.appendChild(el('span', { className: 'cmdk__meta', text: err?.message || 'Error' }));
+    }
+  };
+
+  evalBtn.addEventListener('click', runCas);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runCas(); }
+  });
+
+  const EXAMPLES = [
+    '12 N * 4.5 m',
+    'diff(3x^2 + 2x, x)',
+    'integrate(x^2, x, 0, 3)',
+    'solve(x^2 - 5x + 6 = 0, x)',
+    'det([[1,2],[3,4]])',
+    '1/3 + 1/6'
+  ];
+  const exRow = el('div', 'row row--wrap', ...EXAMPLES.map((ex) => el('button', {
+    type: 'button',
+    className: 'btn btn--ghost',
+    text: ex,
+    onClick: () => { inp.value = ex; runCas(); }
+  })));
+
+  root.appendChild(el('div', 'row', el('strong', { text: zh ? '符号微积分与 SI 单位实验室' : 'Symbolic CAS & SI Units' }), workerBadge));
+  root.appendChild(el('div', 'row', inp, evalBtn));
+  root.appendChild(outEl);
+  root.appendChild(exRow);
+  runCas();
+  return root;
+}
+
 export function renderMathLabStudio() {
   const root = el('div', 'stack');
   const slot = el('div', 'stack');
@@ -383,21 +473,25 @@ export function renderMathLabStudio() {
     if (mathTab === 'calc') slot.appendChild(renderCalcPane());
     else if (mathTab === 'solver') slot.appendChild(renderSolverPane());
     else if (mathTab === 'graph') slot.appendChild(renderGrapherPane());
+    else if (mathTab === 'cas') slot.appendChild(renderCasPane());
     else slot.appendChild(renderConvertersPane());
   };
 
+  const tabIds = ['calc', 'solver', 'graph', 'conv', 'cas'];
   const tabs = el('div', 'seg', ...[
     ['calc', isZh() ? '科学计算器' : 'Calculator'],
     ['solver', isZh() ? '方程求解' : 'Solver'],
     ['graph', isZh() ? '函数绘图' : 'Grapher'],
-    ['conv', isZh() ? '进制换算' : 'Base-N']
+    ['conv', isZh() ? '进制换算' : 'Base-N'],
+    ['cas', isZh() ? '符号与单位' : 'CAS & Units']
   ].map(([id, lbl]) => el('button', {
     type: 'button',
     className: `seg__btn${mathTab === id ? ' is-active' : ''}`,
+    'data-testid': `math-tab-${id}`,
     text: lbl,
     onClick: () => {
       mathTab = id;
-      Array.from(tabs.children).forEach((b, i) => b.classList.toggle('is-active', ['calc', 'solver', 'graph', 'conv'][i] === id));
+      Array.from(tabs.children).forEach((b, i) => b.classList.toggle('is-active', tabIds[i] === id));
       draw();
     }
   })));

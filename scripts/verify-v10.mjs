@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,6 +64,8 @@ import { isZh } from '../src/core/i18n.js';
 import { renderMarkdownDom } from '../src/notes-desk/markdown-dom.js';
 import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
 import { stripAndTrackLines } from './build-v10.mjs';
+import { evaluateCasExpression } from '../src/cas/index.ts';
+import { evaluateCalcExpression } from '../src/notes-desk/calc-expr.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -745,7 +747,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.267-landscape';
+  const BUILD = '2026-12-12.268-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3208,6 +3210,115 @@ await asyncTest('Gate W: Safe Desync E2EE Downgrade Lock, Tamper Cursor Freeze, 
       await new Promise((r) => srvProc.once('exit', r));
     }
     fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+// Gate X: Strict TypeScript (tsc --noEmit), .ts AST bundling, worker isolation & 2-hop .ts VLQ symbolication
+test('Gate X: Strict tsc --noEmit, .ts AST bundling, compute-worker isolation & .ts VLQ maps', () => {
+  const tscBin = path.join(ROOT, 'node_modules/typescript/bin/tsc');
+  assert.equal(fs.existsSync(tscBin), true, 'Missing TypeScript compiler binary');
+  execFileSync(process.execPath, [tscBin, '--noEmit', '-p', path.join(ROOT, 'tsconfig.json')], { cwd: ROOT, stdio: 'pipe' });
+
+  const coreJs = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
+  assert.equal(/__def\(["']cas\//.test(coreJs), false, 'dist/core.js must contain 0 CAS modules');
+  assert.equal(coreJs.includes('compute-client.ts'), false, 'dist/core.js must contain 0 compute-client.ts');
+
+  const workerPath = path.join(ROOT, 'app/dist/compute-worker.js');
+  const workerMapPath = path.join(ROOT, 'app/dist/compute-worker.js.map');
+  assert.equal(fs.existsSync(workerPath) && fs.existsSync(workerMapPath), true, 'Missing dist/compute-worker.js or .map');
+  const workerGz = zlib.gzipSync(fs.readFileSync(workerPath, 'utf8'), { level: 9 }).length;
+  assert.ok(workerGz < 35 * 1024, `compute-worker.js gz too big: ${workerGz}`);
+
+  const workerTxt = fs.readFileSync(workerPath, 'utf8');
+  assert.equal(/__def\(["']ui\//.test(workerTxt), false, 'compute-worker.js must not bundle ui/*');
+  assert.equal(/__def\(["']notes-desk\//.test(workerTxt), false, 'compute-worker.js must not bundle notes-desk/*');
+
+  const wMap = JSON.parse(fs.readFileSync(workerMapPath, 'utf8'));
+  assert.ok(wMap.sources.includes('../../src/compute-worker-entry.ts'), 'compute-worker.js.map must preserve .ts path');
+  assert.ok(wMap.sources.includes('../../src/cas/index.ts'), 'compute-worker.js.map must include cas/index.ts');
+
+  const sMap = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/dist/study.js.map'), 'utf8'));
+  assert.ok(sMap.sources.some((s) => s.endsWith('.ts')), 'study.js.map must preserve .ts sources');
+
+  // When hardened release private symbols exist, verify live 2-hop VLQ symbolication back to .ts
+  const minWorkerPath = path.join(ROOT, 'release-out/app/dist/compute-worker.js');
+  const minWorkerMap = path.join(ROOT, 'release-out/private-symbols/compute-worker.min.map');
+  if (fs.existsSync(minWorkerPath) && fs.existsSync(minWorkerMap)) {
+    const minWorkerTxt = fs.readFileSync(minWorkerPath, 'utf8');
+    const codeLine = minWorkerTxt.startsWith('/*!') ? 2 : 1;
+    const lineText = minWorkerTxt.split('\n')[codeLine - 1] || minWorkerTxt;
+    const hitIdx = lineText.indexOf('Dimension mismatch');
+    const sampleCol = hitIdx > 0 ? hitIdx : Math.floor(lineText.length / 4);
+    const sym = symbolicateSeal({ app: 'Landscape', entries: [{ file: 'compute-worker.js', line: codeLine, col: sampleCol }] });
+    assert.equal(sym.resolved[0]?.resolved?.ok, true, `2-hop .ts symbolication failed: ${JSON.stringify(sym)}`);
+    assert.equal(sym.resolved[0]?.resolved?.source, 'src/cas/units.ts', `Expected src/cas/units.ts, got: ${JSON.stringify(sym.resolved[0]?.resolved)}`);
+    assert.ok((sym.resolved[0]?.resolved?.line || 0) > 10, '2-hop symbolication must point to original .ts source line');
+  }
+});
+
+// Gate Y: Unit-Aware Symbolic CAS, Rationals, Matrices & @calculator: Compatibility
+test('Gate Y: Symbolic CAS, Exact Rationals, Matrices, SI Units & @calculator: compatibility', () => {
+  assert.equal(evaluateCasExpression('1/3 + 1/6').formatted, '1/2 (0.5)');
+  assert.equal(evaluateCasExpression('50!').formatted, '30414093201713378043612608166064768844377641568960512000000000000');
+  assert.equal(evaluateCasExpression('gcd(48, 18)').formatted, '6');
+  assert.equal(evaluateCasExpression('nCr(10, 3)').formatted, '120');
+
+  assert.equal(evaluateCasExpression('12 N * 4.5 m').formatted, '54 J');
+  assert.equal(evaluateCasExpression('240 J / 12 s').formatted, '20 W');
+  assert.equal(evaluateCasExpression('18 V / 6 ohm').formatted, '3 A');
+  assert.equal(evaluateCasExpression('90 km/h to m/s').formatted, '25 m/s');
+  assert.equal(evaluateCasExpression('100 degC to K').formatted, '373.15 K');
+
+  const dimErr = evaluateCasExpression('5 N + 3 m');
+  assert.equal(dimErr.ok, false);
+  assert.equal(dimErr.errorCode, 'DIMENSION_MISMATCH');
+  assert.ok(Boolean(dimErr.dimensionError));
+
+  assert.equal(evaluateCasExpression('diff(3x^2 + 2x, x)').formatted, '6x + 2');
+  assert.equal(evaluateCasExpression('expand((x+2)^2)').formatted, 'x^2 + 4x + 4');
+  assert.equal(evaluateCasExpression('integrate(2x + 1, x)').formatted, 'x^2 + x + C');
+  assert.equal(evaluateCasExpression('integrate(x^2, x, 0, 3)').formatted, '9');
+  assert.equal(evaluateCasExpression('solve(x^2 - 5x + 6 = 0, x)').formatted, 'x = 2, 3');
+
+  assert.equal(evaluateCasExpression('det([[1,2],[3,4]])').formatted, '-2');
+  assert.equal(evaluateCasExpression('trace([[1,2],[3,4]])').formatted, '5');
+  assert.equal(evaluateCasExpression('transpose([[1,2],[3,4]])').formatted, '[[1, 3], [2, 4]]');
+  assert.equal(evaluateCasExpression('inv([[1,2],[3,4]])').formatted, '[[-2, 1], [3/2, -1/2]]');
+
+  // Gate O backward compatibility + upgraded @calculator:
+  assert.equal(evaluateCalcExpression('1+1').formatted, '2');
+  assert.equal(evaluateCalcExpression('1x34').formatted, '34');
+  assert.equal(evaluateCalcExpression('12 N * 4.5 m').formatted, '54 J');
+  assert.equal(evaluateCalcExpression('42').ok, false);
+});
+
+// Gate Z: 10,000-Trial Property-Based Fuzzer & Pure-Rust Crate Contract
+test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate contract', () => {
+  const fuzzOut = execFileSync(process.execPath, [path.join(ROOT, 'scripts/fuzz-noema.ts')], {
+    cwd: ROOT,
+    env: { ...process.env, FUZZ_SEED: '0x268c0ffee' },
+    encoding: 'utf8',
+    stdio: 'pipe'
+  });
+  assert.ok(fuzzOut.includes('10000 trials'), `Expected 10000 trials in fuzzer output, got: ${fuzzOut}`);
+  const elM = fuzzOut.match(/elapsed=(\d+)ms/);
+  assert.ok(elM && Number(elM[1]) < 5000, `Fuzzer exceeded 5000ms budget: ${fuzzOut}`);
+
+  const crateCargo = fs.readFileSync(path.join(ROOT, 'desktop-tauri/crates/landscape-compute/Cargo.toml'), 'utf8');
+  assert.ok(crateCargo.includes('name = "landscape-compute"') && crateCargo.includes('crate-type = ["rlib"]'));
+  assert.equal(/rusqlite|tokio|reqwest|std::fs/.test(crateCargo), false);
+
+  const crateLib = fs.readFileSync(path.join(ROOT, 'desktop-tauri/crates/landscape-compute/src/lib.rs'), 'utf8');
+  assert.ok(crateLib.includes('pub fn cas_eval_fast') && crateLib.includes('pub fn rank_notes_fast') && crateLib.includes('pub fn execute_kernel') && crateLib.includes('#[cfg(test)]'));
+
+  const tauriCargo = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
+  assert.ok(tauriCargo.includes('landscape-compute = { path = "../crates/landscape-compute" }'));
+  const tauriMain = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  assert.ok(tauriMain.includes('fn compute_kernel_exec') && tauriMain.includes('landscape_compute::execute_kernel'));
+
+  for (const wf of ['.github/workflows/build-neo-windows.yml', '.github/workflows/release-landscape.yml']) {
+    const yml = fs.readFileSync(path.join(ROOT, wf), 'utf8');
+    assert.ok(yml.includes('wasm32-unknown-unknown') && yml.includes('cargo test') && yml.includes('cargo check'), `${wf} missing Rust/wasm32 CI steps`);
   }
 });
 

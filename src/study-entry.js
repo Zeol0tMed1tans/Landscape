@@ -7,6 +7,7 @@ import { CALC } from './engines/calc.js';
 import { SHSIDGPA } from './engines/shsid-gpa.js';
 import { SCICALC } from './engines/scicalc.js';
 import { registerChunk } from './core/chunks.js';
+import { getComputeClient } from './core/compute-client.ts';
 import { computeValleyState } from './core/valley-state.js';
 import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { renderStudyFeature } from './features/study/study-hub.js';
@@ -38,6 +39,7 @@ globalThis.CALC = CALC;
 globalThis.SHSIDGPA = SHSIDGPA;
 globalThis.SCICALC = SCICALC;
 globalThis.__SP_V10_STUDY__ = true;
+globalThis.__NOEMA_COMPUTE__ = getComputeClient();
 
 try {
   const curModel = globalThis.Store?.settings?.()?.gpaModel;

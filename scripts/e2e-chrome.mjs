@@ -538,6 +538,13 @@ try {
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-body]")?.value === "@calculator: 1x34=34"'));
   await cdp.evalJs(`(() => {
     const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value = '@calculator: 12 N * 4.5 m';
+    body.selectionStart = body.value.length; body.selectionEnd = body.value.length;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-calc-ghost]")?.textContent === "=54 J"'));
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
     body.value = '**edited**\\n- bullet item';
     body.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
@@ -575,11 +582,19 @@ try {
   await cdp.evalJs('location.hash = "#valley"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]") && document.querySelector("[data-testid=valley-open-village-btn]"))'));
 
-  // 3d. Study Lazy Chunk + SHSID GPA + SciCalc + Formula Reference
+  // 3d. Study Lazy Chunk + SHSID GPA + SciCalc + CAS Web Worker + Formula Reference
   await cdp.evalJs('location.hash = "#study/math"');
   await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.querySelector(".calc-keys"))'), 10000);
   const sciOk = await cdp.evalJs('Boolean(window.SCICALC && Math.abs(window.SCICALC.tryEvaluate("2+3*4").value - 14) < 1e-9)');
   assert.equal(sciOk, true, 'Scientific Calculator engine must evaluate 2+3*4 === 14');
+  await cdp.evalJs('document.querySelector("[data-testid=math-tab-cas]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean((document.querySelector("[data-testid=cas-output]")?.textContent || "").includes("54 J") && window.__NOEMA_COMPUTE__?.isWorkerActive?.() === true)'), 10000);
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="cas-input"]');
+    inp.value = 'diff(3x^2 + 2x, x)';
+    document.querySelector('[data-testid="cas-eval-btn"]')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=cas-output]")?.textContent || "").includes("6x + 2")'), 8000);
 
   await cdp.evalJs('location.hash = "#study/records"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".gpa-slot"))'), 8000);

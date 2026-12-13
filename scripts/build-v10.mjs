@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.267-landscape';
-export const SW_VERSION = 'ls-v10110-pixel-20261212267';
+export const BUILD = '2026-12-12.268-landscape';
+export const SW_VERSION = 'ls-v10110-pixel-20261212268';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -286,13 +287,90 @@ function scanModuleImports(src) {
   return specs;
 }
 
+function decodeVlqValue(str, posRef) {
+  let shift = 0;
+  let val = 0;
+  while (posRef.i < str.length) {
+    const idx = VLQ_CHARS.indexOf(str[posRef.i++]);
+    if (idx < 0) break;
+    val += (idx & 31) << shift;
+    if ((idx & 32) === 0) {
+      const neg = (val & 1) === 1;
+      const mag = val >>> 1;
+      return neg ? -mag : mag;
+    }
+    shift += 5;
+  }
+  return 0;
+}
+
+function buildLineRemapTable(mappings, totalGenLines) {
+  const lines = String(mappings || '').split(';');
+  const out = new Array(Math.max(totalGenLines, lines.length));
+  let srcLine = 0;
+  let lastKnown = 0;
+  for (let l = 0; l < out.length; l++) {
+    const segStr = lines[l] || '';
+    if (!segStr) {
+      out[l] = lastKnown;
+      continue;
+    }
+    const pos = { i: 0 };
+    let firstLineForRow = -1;
+    while (pos.i < segStr.length) {
+      if (segStr[pos.i] === ',') { pos.i++; continue; }
+      decodeVlqValue(segStr, pos); // genCol
+      if (pos.i < segStr.length && segStr[pos.i] !== ',') {
+        decodeVlqValue(segStr, pos); // srcIdx
+        srcLine += decodeVlqValue(segStr, pos);
+        decodeVlqValue(segStr, pos); // srcCol
+        if (firstLineForRow < 0) firstLineForRow = srcLine;
+        if (pos.i < segStr.length && segStr[pos.i] !== ',') {
+          decodeVlqValue(segStr, pos); // nameIdx
+        }
+      }
+    }
+    if (firstLineForRow >= 0) lastKnown = firstLineForRow;
+    out[l] = lastKnown;
+  }
+  return out;
+}
+
+const tsTranspileCache = new Map();
+
+function loadModuleSource(fileAbs) {
+  const real = path.resolve(fileAbs);
+  if (tsTranspileCache.has(real)) return tsTranspileCache.get(real);
+  const raw = fs.readFileSync(real, 'utf8');
+  if (!real.endsWith('.ts')) {
+    const entry = { code: raw, lineRemap: null };
+    tsTranspileCache.set(real, entry);
+    return entry;
+  }
+  const relId = path.relative(SRC, real).replace(/\\/g, '/');
+  const res = esbuild.transformSync(raw, {
+    loader: 'ts',
+    format: 'esm',
+    target: 'es2022',
+    sourcemap: 'external',
+    sourcefile: relId,
+    sourcesContent: false
+  });
+  const jsLineCount = res.code.split('\n').length;
+  const mapObj = JSON.parse(res.map);
+  const lineRemap = buildLineRemapTable(mapObj.mappings, jsLineCount);
+  const entry = { code: res.code, lineRemap };
+  tsTranspileCache.set(real, entry);
+  return entry;
+}
+
 function resolveGraph(entryAbs, visited = new Set(), order = []) {
   const real = path.resolve(entryAbs);
   if (visited.has(real)) return order;
   visited.add(real);
 
-  const src = fs.readFileSync(real, 'utf8');
-  for (const spec of scanModuleImports(src)) {
+  const { code } = loadModuleSource(real);
+  for (const spec of scanModuleImports(code)) {
     const target = path.resolve(path.dirname(real), spec);
     resolveGraph(target, visited, order);
   }
@@ -327,8 +405,11 @@ function rewriteImports(code, fileAbs) {
 
 function transformModule(fileAbs) {
   const relId = path.relative(SRC, fileAbs).replace(/\\/g, '/');
-  const raw = fs.readFileSync(fileAbs, 'utf8');
-  const { code: stripped, lineNums } = stripAndTrackLines(raw);
+  const { code: loadedCode, lineRemap } = loadModuleSource(fileAbs);
+  const { code: stripped, lineNums: rawLineNums } = stripAndTrackLines(loadedCode);
+  const lineNums = lineRemap
+    ? rawLineNums.map((l) => lineRemap[l] ?? l)
+    : rawLineNums;
 
   let code = rewriteImports(stripped, fileAbs);
   const exported = [];
@@ -441,6 +522,10 @@ function emitBundleWithSourceMap(outFile, mapFile, entryId, moduleChunks) {
 function buildBundles() {
   const coreEntry = path.join(SRC, 'main.js');
   const coreModules = resolveGraph(coreEntry);
+  for (const m of coreModules) {
+    const rel = path.relative(SRC, m).replace(/\\/g, '/');
+    assert.equal(rel.startsWith('cas/') || rel === 'core/compute-client.ts', false, `Core bundle must exclude lazy module: ${rel}`);
+  }
   const coreSet = new Set(coreModules);
   const coreChunks = coreModules.map(transformModule);
 
@@ -484,7 +569,22 @@ function buildBundles() {
     notesChunks
   );
 
-  return { coreBundle, studyBundle, nlpBundle, notesBundle };
+  const workerEntry = path.join(SRC, 'compute-worker-entry.ts');
+  const workerModules = resolveGraph(workerEntry);
+  for (const m of workerModules) {
+    const rel = path.relative(SRC, m).replace(/\\/g, '/');
+    const badDom = rel.startsWith('ui/') || (rel.startsWith('features/') && rel !== 'features/timetable/layout-parser.js') || rel.startsWith('notes-desk/');
+    assert.equal(badDom, false, `compute-worker bundle must stay DOM-free (disallowed import: ${rel})`);
+  }
+  const workerChunks = workerModules.map(transformModule);
+  const workerBundle = emitBundleWithSourceMap(
+    path.join(DIST, 'compute-worker.js'),
+    path.join(DIST, 'compute-worker.js.map'),
+    'compute-worker-entry.ts',
+    workerChunks
+  );
+
+  return { coreBundle, studyBundle, nlpBundle, notesBundle, workerBundle };
 }
 
 function updateAppShell() {
@@ -524,6 +624,7 @@ function updateAppShell() {
   'dist/notes-desk.css',
   'dist/nlp.js',
   'dist/notes-desk.js',
+  'dist/compute-worker.js',
   'dist/core.js',
   'dist/study.js',
   'folio/folio-bundle.js',
@@ -614,20 +715,22 @@ try{
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   updateAppShell();
   const { css, notesCss } = buildCss();
-  const { coreBundle, studyBundle, nlpBundle, notesBundle } = buildBundles();
+  const { coreBundle, studyBundle, nlpBundle, notesBundle, workerBundle } = buildBundles();
 
   const cssGz = zlib.gzipSync(css, { level: 9 }).length;
   const notesCssGz = zlib.gzipSync(notesCss, { level: 9 }).length;
   const nlpGz = zlib.gzipSync(nlpBundle, { level: 9 }).length;
   const notesJsGz = zlib.gzipSync(notesBundle, { level: 9 }).length;
+  const workerGz = zlib.gzipSync(workerBundle, { level: 9 }).length;
   const coreGz = zlib.gzipSync(coreBundle, { level: 9 }).length;
   const studyGz = zlib.gzipSync(studyBundle, { level: 9 }).length;
 
   console.log(`Built ${VERSION} (${BUILD}):`);
-  console.log(`  app/dist/v10.css:        ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
-  console.log(`  app/dist/notes-desk.css: ${notesCss.length} bytes (${notesCssGz} bytes gz), 0 !important`);
-  console.log(`  app/dist/nlp.js:         ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
-  console.log(`  app/dist/notes-desk.js:  ${notesBundle.length} bytes (${notesJsGz} bytes gz) + notes-desk.js.map`);
-  console.log(`  app/dist/core.js:        ${coreBundle.length} bytes (${coreGz} bytes gz) + core.js.map`);
-  console.log(`  app/dist/study.js:       ${studyBundle.length} bytes (${studyGz} bytes gz) + study.js.map`);
+  console.log(`  app/dist/v10.css:           ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/notes-desk.css:    ${notesCss.length} bytes (${notesCssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/nlp.js:            ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
+  console.log(`  app/dist/notes-desk.js:     ${notesBundle.length} bytes (${notesJsGz} bytes gz) + notes-desk.js.map`);
+  console.log(`  app/dist/compute-worker.js: ${workerBundle.length} bytes (${workerGz} bytes gz) + compute-worker.js.map`);
+  console.log(`  app/dist/core.js:           ${coreBundle.length} bytes (${coreGz} bytes gz) + core.js.map`);
+  console.log(`  app/dist/study.js:          ${studyBundle.length} bytes (${studyGz} bytes gz) + study.js.map`);
 }

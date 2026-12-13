@@ -2635,6 +2635,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
     function evalExpr(raw) {
       const s0 = String(raw || '').trim();
+      try {
+        const casRes = window.parent?.__LANDSCAPE_NOTES_DESK__?.evaluateCalcExpression?.(s0);
+        if (casRes && casRes.ok && casRes.formatted) return String(casRes.formatted);
+      } catch (_) {}
       if (!/[+\-*/^%xX×÷]/.test(s0)) return null;
       const expr = s0.replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/(\d|\))\s*[xX]\s*(?=[+\-]?\d|\(|\.)/g, '$1*');
       const toks = []; let i = 0;

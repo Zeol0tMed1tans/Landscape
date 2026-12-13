@@ -5,6 +5,7 @@
  * (+ compatibility alias `globalThis.__LANDSCAPE_NOTES_DESK__`).
  */
 import { getChunk, registerChunk } from './core/chunks.js';
+import { getComputeClient } from './core/compute-client.ts';
 import { createInstantNotesManager } from './notes-desk/instant-notes.js';
 import { createOfficialNoteController } from './notes-desk/official-note-editor.js';
 import { applyMarkdownFormat, renderMarkdownDom } from './notes-desk/markdown-dom.js';
@@ -88,7 +89,8 @@ export const NOTES_DESK = {
   renderMarkdownDom,
   filterAtCandidates,
   extractCalcPrediction,
-  evaluateCalcExpression
+  evaluateCalcExpression,
+  compute: getComputeClient
 };
 
 registerChunk('notes', NOTES_DESK);
