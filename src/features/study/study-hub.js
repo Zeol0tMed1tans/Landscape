@@ -3,7 +3,7 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { t } from '../../core/i18n.js';
+import { st } from './study-i18n.js';
 import { renderFocusStudio } from './focus-studio.js';
 import { renderRecordsStudio } from './records-studio.js';
 import { renderMathLabStudio } from './math-studio.js';
@@ -36,7 +36,7 @@ export function renderStudyFeature(ctx) {
       el('button', {
         type: 'button',
         className: 'btn btn--sm btn--ghost',
-        text: t('back_to_study'),
+        text: st('back_to_study'),
         onClick: () => ctx.navigate('study', '')
       })
     );
@@ -57,15 +57,15 @@ export function renderStudyFeature(ctx) {
   const drawHub = () => {
     clear(root);
     root.appendChild(renderAtelierTopSection(ctx, drawHub));
-    root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
-    root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
+    root.appendChild(el('p', { className: 'cmdk__meta', text: st('study_hub_sub') }));
+    root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((sd) => el('button', {
       type: 'button',
       className: 'studio-card',
-      'data-studio': st.id,
-      onClick: () => ctx.navigate('study', st.id)
+      'data-studio': sd.id,
+      onClick: () => ctx.navigate('study', sd.id)
     },
-    el('div', 'row', icon(st.icon, 20), el('strong', { text: t(st.titleKey) })),
-    el('span', { className: 'cmdk__meta', text: t(st.descKey) })))));
+    el('div', 'row', icon(sd.icon, 20), el('strong', { text: st(sd.titleKey) })),
+    el('span', { className: 'cmdk__meta', text: st(sd.descKey) })))));
   };
   drawHub();
   return root;

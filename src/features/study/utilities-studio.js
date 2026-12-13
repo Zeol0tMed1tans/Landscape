@@ -4,6 +4,7 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from './study-i18n.js';
 import { getStore, getSync, getU } from '../../core/env.js';
 import { openSubjectsManager } from '../settings/settings-view.js';
 import { showToast } from '../../ui/toast.js';
@@ -410,7 +411,7 @@ export function renderUtilitiesStudio(initialSub = '') {
 
   // 5. Subjects Manager quick button
   root.appendChild(el('div', 'card card--pad row row--between',
-    el('strong', { text: t('set_subjects') }),
+    el('strong', { text: st('set_subjects') }),
     el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('edit'), onClick: () => openSubjectsManager() })
   ));
 

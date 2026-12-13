@@ -5631,6 +5631,164 @@ Object.defineProperty(__exp, "startUsageTracker", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "LS_USAGE_LOG", { enumerable: true, get: () => LS_USAGE_LOG });
 Object.defineProperty(__exp, "LS_USAGE_OUTBOX", { enumerable: true, get: () => LS_USAGE_OUTBOX });
 });
+__def("features/study/study-i18n.js", function(__req, __exp) {
+const { isZh, t } = __req("core/i18n.js");
+const STUDY_DICT = {
+en: {
+set_appearance: 'Appearance & Language',
+set_accent: 'Accent',
+set_pixel: 'Pixel Palette',
+set_density: 'Density',
+set_seasonal: 'Winter Solstice Decor',
+set_snow: 'Pixel Snow',
+set_valley: 'The Hollow',
+set_sfx: 'Sound Effects',
+set_about: 'About',
+set_replay_guide: 'Let My Past Be Forgotten',
+set_lang: 'Language',
+set_academic: 'Academic Preferences',
+set_daily_cap: 'Evening Effort Cap (min)',
+set_def_est: 'Default Task Estimate (min)',
+set_cutoff: 'Semester Cutoff Date',
+set_method: 'Grade Averaging',
+set_subjects: 'Manage Subjects',
+set_pair_code: 'Relay / Pairing Code',
+set_pair_ph: 'Enter 8+ char code…',
+set_gen_code: 'Generate code',
+set_copy_link: 'Copy pair link',
+set_link_copied: 'Pairing link copied',
+set_code_short: 'Pairing code must be at least 8 characters.',
+set_sync_devices: '{n} devices',
+set_import_mode: 'Choose how to fold this JSON archive into local memory:',
+set_import_merge: 'Weave Into Memory',
+set_import_replace: 'Overwrite & Forget Old',
+set_reset_data: 'Let All Local Records Be Forgotten',
+set_reset_confirm: 'Create a silent local snapshot and let all Landscape records on this device be forgotten? Paired sync rooms stay untouched.',
+set_sync_now: 'Sync now',
+set_unpair: 'Disconnect',
+set_export: 'Export JSON',
+set_import: 'Import JSON',
+set_display_name: 'Name in Ledger',
+tt_week_a: 'Week A',
+tt_week_b: 'Week B',
+tt_import: 'Import OCR/PDF',
+tt_periods: 'Edit periods',
+tt_clear: 'Clear slot',
+tt_room: 'Room',
+tt_teacher: 'Teacher',
+tt_week_scope: 'Rotation',
+tt_both: 'Every week',
+tt_err_rolled_back: 'Import failed and changes were safely rolled back: {msg}',
+tt_err_pdf_engine: 'Offline PDF engine could not be loaded.',
+tt_err_ocr_engine: 'Offline OCR engine could not be loaded.',
+tt_err_image: 'This image file could not be decoded.',
+tt_err_pdf: 'This PDF could not be read or may be password-protected.',
+tt_imp_title: 'Import Timetable (Offline PDF & OCR)',
+tt_imp_drop: 'Drop PDF / Photo / Screenshot, click to browse, or press Ctrl+V',
+tt_imp_paste_toggle: 'Paste text or Excel / Sheets table',
+tt_imp_apply: 'Import timetable',
+tt_imp_sync_periods: 'Sync detected period times',
+tt_imp_replace: 'Replace occupied slots instead of skipping',
+tt_set_week: 'Set current week',
+tt_subj_req: 'Choose a subject first (or tap Clear slot).',
+studio_focus: 'Vigil',
+studio_focus_desc: 'Keeping watch over an hour, stopwatch, log & silent cadence',
+studio_records: 'Standing',
+studio_records_desc: 'Institutional standing breakdown, SHSID GPA (Art=1) & veilable ledger',
+studio_math: 'Principia',
+studio_math_desc: '6-col scientific evaluator, equation solver, grapher & units',
+studio_recall: 'Remembrance',
+studio_recall_desc: 'FSRS spaced recall against forgetting, vocabulary & mistake scars',
+studio_writing: 'Fable & Prose',
+studio_writing_desc: 'Manuscript outline, CJK + word count & MLA/APA citations',
+studio_utils_desc: 'Countdown horizons, attendance, reading, formulas, elements & subjects'
+},
+zh: {
+set_appearance: '外观与语言',
+set_accent: '强调色',
+set_pixel: '像素配色',
+set_density: '界面密度',
+set_seasonal: '冬至像素装饰',
+set_snow: '像素飘雪',
+set_valley: '寂谷',
+set_sfx: '像素音效',
+set_about: '关于',
+set_replay_guide: '任过往归于遗忘',
+set_lang: '语言',
+set_academic: '学习与成绩偏好',
+set_daily_cap: '晚间精力上限 (分钟)',
+set_def_est: '默认任务耗时 (分钟)',
+set_cutoff: '学期统计起始日',
+set_method: '均分方式',
+set_subjects: '管理科目',
+set_pair_code: '配对码 / Relay 房间码',
+set_pair_ph: '输入 8 位以上同步码…',
+set_gen_code: '生成同步码',
+set_copy_link: '复制配对链接',
+set_link_copied: '已复制配对链接',
+set_code_short: '同步码至少需要 8 位字符。',
+set_sync_devices: '{n} 台设备',
+set_import_mode: '请选择如何将此 JSON 档案织入记忆：',
+set_import_merge: '织入现有记忆',
+set_import_replace: '覆盖并遗忘旧录',
+set_reset_data: '任本机所有记录归于遗忘',
+set_reset_confirm: '创建本地恢复点并任此设备上的全部记录归于遗忘？已配对的同步房间不受影响。',
+set_sync_now: '立即同步',
+set_unpair: '断开配对',
+set_export: '导出 JSON',
+set_import: '导入 JSON',
+set_display_name: '账册署名',
+tt_week_a: '单周 (A)',
+tt_week_b: '双周 (B)',
+tt_import: '识别导入课表',
+tt_periods: '编辑作息节次',
+tt_clear: '清空该节',
+tt_room: '教室',
+tt_teacher: '教师',
+tt_week_scope: '单双周',
+tt_both: '每周',
+tt_err_rolled_back: '导入失败，已安全回滚全部更改：{msg}',
+tt_err_pdf_engine: '离线 PDF 引擎未能加载。',
+tt_err_ocr_engine: '离线文字识别引擎未能加载。',
+tt_err_image: '无法解码此图片文件。',
+tt_err_pdf: '无法读取此 PDF（可能已损坏或受密码保护）。',
+tt_imp_title: '离线课表识别与导入',
+tt_imp_drop: '拖放 PDF / 照片 / 截图、点击选择文件，或按 Ctrl/⌘+V 粘贴图片',
+tt_imp_paste_toggle: '粘贴文本或 Excel / 表格内容',
+tt_imp_apply: '确认导入课表',
+tt_imp_sync_periods: '同步识别到的节次作息时间',
+tt_imp_replace: '覆盖已有冲突课程（默认跳过）',
+tt_set_week: '设为本周',
+tt_subj_req: '请先选择科目（或点击清除时段）。',
+studio_focus: '守夜',
+studio_focus_desc: '守望一小时、秒表、时辰录与静默节律',
+studio_records: '位阶与衡度',
+studio_records_desc: '成绩位阶、SHSID GPA (Art=1 与自定义学分) 及可缄默成绩单',
+studio_math: '公理与推演',
+studio_math_desc: '6 列科学计算器、方程求解、函数绘图与换算',
+studio_recall: '回响 · 抗遗忘',
+studio_recall_desc: 'FSRS 间隔回响、词汇本与错题伤痕',
+studio_writing: '寓言与篇章',
+studio_writing_desc: '手稿大纲、中英字数统计与引用体例',
+studio_utils_desc: '远期倒计时、考勤、阅读录、公式表、元素周期表与科目'
+}
+};
+function st(key, vars) {
+const table = isZh() ? STUDY_DICT.zh : STUDY_DICT.en;
+if (Object.prototype.hasOwnProperty.call(table, key)) {
+let str = table[key];
+if (vars) {
+for (const k of Object.keys(vars)) {
+str = str.split(`{${k}}`).join(String(vars[k]));
+}
+}
+return str;
+}
+return t(key, vars);
+}
+Object.defineProperty(__exp, "st", { enumerable: true, get: () => st });
+Object.defineProperty(__exp, "STUDY_DICT", { enumerable: true, get: () => STUDY_DICT });
+});
 __def("features/study/focus-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
@@ -7835,6 +7993,7 @@ const { ensureStudyLoaded } = __req("core/loader.js");
 const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
 const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
 const { renderPhilosophyCard } = __req("ui/philosophy-charter.js");
+const { st: stTr } = __req("features/study/study-i18n.js");
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -7883,7 +8042,7 @@ onClick: () => { store.deleteSubject(s.id); draw(); }
 };
 draw();
 openDialog({
-title: t('set_subjects'),
+title: stTr('set_subjects'),
 body: wrap,
 size: 'md',
 actions: [{ label: t('done'), kind: 'primary', onClick: () => onDone?.() }]
@@ -7996,10 +8155,10 @@ store.setSettings({ displayName: nameInp.value.trim().slice(0, 40) });
 onGlobalRefresh?.();
 });
 root.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
+el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_appearance') }))),
 el('div', 'card__body',
 el('div', 'kv-row',
-el('span', { text: t('set_display_name') }),
+el('span', { text: stTr('set_display_name') }),
 el('div', 'row row--wrap',
 nameInp,
 el('button', {
@@ -8017,13 +8176,13 @@ onGlobalRefresh?.();
 )
 ),
 el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
-el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
-el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
-el('div', 'kv-row', el('span', { text: t('set_density') }), denSeg),
-el('div', 'kv-row', el('span', { text: t('set_seasonal') }), seasonalSeg),
-el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
-el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
-el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
+el('div', 'kv-row', el('span', { text: stTr('set_accent') }), accRow),
+el('div', 'kv-row', el('span', { text: stTr('set_pixel') }), pixelSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_density') }), denSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_seasonal') }), seasonalSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_snow') }), snowSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_sfx') }), sfxSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_valley') }), valleySeg),
 (() => {
 const scSel = el('select', {
 className: 'select',
@@ -8062,7 +8221,7 @@ el('div', 'row row--wrap', scSel, scMsg)
 );
 })(),
 el('div', 'kv-row',
-el('span', { text: t('set_replay_guide') }),
+el('span', { text: stTr('set_replay_guide') }),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--soft',
@@ -8075,7 +8234,7 @@ refresh: onGlobalRefresh
 })
 })
 ),
-el('div', 'kv-row', el('span', { text: t('set_lang') }), langSeg)
+el('div', 'kv-row', el('span', { text: stTr('set_lang') }), langSeg)
 )
 ));
 const capInp = el('input', { type: 'number', className: 'input', min: 30, max: 360, step: 15, value: s.dailyCapMins || 90 });
@@ -8096,12 +8255,12 @@ text: label,
 onClick: () => { store.setSettings({ method: m }); onGlobalRefresh?.(); }
 })));
 root.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_academic') }))),
+el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_academic') }))),
 el('div', 'card__body',
-el('div', 'kv-row', el('span', { text: t('set_daily_cap') }), capInp),
-el('div', 'kv-row', el('span', { text: t('set_def_est') }), estInp),
-el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
-el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_daily_cap') }), capInp),
+el('div', 'kv-row', el('span', { text: stTr('set_def_est') }), estInp),
+el('div', 'kv-row', el('span', { text: stTr('set_cutoff') }), cutInp),
+el('div', 'kv-row', el('span', { text: stTr('set_method') }), methodSeg),
 el('div', 'kv-row',
 el('span', { text: isZh() ? '分数与绩点缄默幕' : 'Institutional Score Veil' }),
 el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-score-veil-seg' },
@@ -8137,15 +8296,15 @@ onClick: () => { store.setSettings({ foresightHorizonDays: d }); onGlobalRefresh
 )
 ),
 el('div', 'kv-row',
-el('span', { text: t('set_subjects') }),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
+el('span', { text: stTr('set_subjects') }),
+el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
 )
 )
 ));
 const sync = getSync();
 const st = sync?.state?.() || {};
 const health = store.dataHealth?.() || {};
-const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: t('set_pair_ph') });
+const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: stTr('set_pair_ph') });
 codeInp.style.maxWidth = '235px';
 const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
 fileInp.addEventListener('change', async () => {
@@ -8160,13 +8319,13 @@ showToast(t('toast_saved'), 'ok');
 onGlobalRefresh?.();
 };
 openDialog({
-title: t('set_import'),
-body: t('set_import_mode'),
+title: stTr('set_import'),
+body: stTr('set_import_mode'),
 size: 'sm',
 actions: [
 { label: t('cancel') },
-{ label: t('set_import_merge'), onClick: () => doImport('merge') },
-{ label: t('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
+{ label: stTr('set_import_merge'), onClick: () => doImport('merge') },
+{ label: stTr('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
 ]
 });
 } catch (_) {
@@ -8178,7 +8337,7 @@ fileInp.value = '';
 const syncStatusChip = st.code
 ? el('span', {
 className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`,
-text: `${st.phase || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
+text: `${st.phase || 'idle'} · ${stTr('set_sync_devices', { n: st.deviceCount || 1 })}`
 })
 : null;
 const e2eeChip = st.code
@@ -8263,7 +8422,7 @@ el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.0
 el('div', 'card__body',
 qBanner,
 el('div', 'kv-row',
-el('span', { text: t('set_pair_code') }),
+el('span', { text: stTr('set_pair_code') }),
 el('div', 'row row--wrap',
 codeInp,
 el('button', {
@@ -8272,7 +8431,7 @@ className: 'btn btn--sm btn--primary',
 text: t('set_connect'),
 onClick: async () => {
 const code = codeInp.value.trim();
-if (code.length < 8) { showToast(t('set_code_short'), 'warn'); return; }
+if (code.length < 8) { showToast(stTr('set_code_short'), 'warn'); return; }
 try {
 await sync.pair(code);
 showToast(t('toast_saved'), 'ok');
@@ -8285,7 +8444,7 @@ showToast(err?.message || t('toast_error'), 'error');
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
-text: t('set_gen_code'),
+text: stTr('set_gen_code'),
 onClick: async () => {
 const fresh = sync?.newPairCode?.();
 if (!fresh) return;
@@ -8299,20 +8458,20 @@ showToast(err?.message || t('toast_error'), 'error');
 }
 }
 }),
-st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: t('set_sync_now'), onClick: () => sync?.now?.() }) : null,
+st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_sync_now'), onClick: () => sync?.now?.() }) : null,
 st.code ? el('button', {
 type: 'button',
 className: 'btn btn--sm',
-text: t('set_copy_link'),
+text: stTr('set_copy_link'),
 onClick: async () => {
 const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
 try {
 await globalThis.navigator?.clipboard?.writeText(link);
-showToast(t('set_link_copied'), 'ok');
+showToast(stTr('set_link_copied'), 'ok');
 } catch (_) {
 codeInp.value = link;
 codeInp.select();
-showToast(t('set_link_copied'), 'ok');
+showToast(stTr('set_link_copied'), 'ok');
 }
 }
 }) : null,
@@ -8331,7 +8490,7 @@ showToast(err?.message || t('toast_error'), 'error');
 }
 }
 }) : null,
-st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: t('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
+st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
 )
 ),
 el('div', 'kv-row',
@@ -8380,10 +8539,10 @@ onClick: () => icsInp.click()
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
-text: t('set_export'),
+text: stTr('set_export'),
 onClick: () => getU().download(`landscape-backup-${getU().today()}.json`, store.exportText(), 'application/json')
 }),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
+el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_import'), onClick: () => fileInp.click() }),
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
@@ -8403,12 +8562,12 @@ onGlobalRefresh?.();
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--danger',
-text: t('set_reset_data'),
+text: stTr('set_reset_data'),
 onClick: async () => {
 const ok = await confirmDialog({
-title: t('set_reset_data'),
-message: t('set_reset_confirm'),
-confirmLabel: t('set_reset_data'),
+title: stTr('set_reset_data'),
+message: stTr('set_reset_confirm'),
+confirmLabel: stTr('set_reset_data'),
 kind: 'danger'
 });
 if (!ok) return;
@@ -8492,6 +8651,7 @@ Object.defineProperty(__exp, "renderSettingsView", { enumerable: true, get: () =
 __def("features/study/utilities-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
 const { openSubjectsManager } = __req("features/settings/settings-view.js");
 const { showToast } = __req("ui/toast.js");
@@ -8860,7 +9020,7 @@ box.appendChild(grid);
 return box;
 }));
 root.appendChild(el('div', 'card card--pad row row--between',
-el('strong', { text: t('set_subjects') }),
+el('strong', { text: st('set_subjects') }),
 el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('edit'), onClick: () => openSubjectsManager() })
 ));
 return root;
@@ -9147,7 +9307,7 @@ Object.defineProperty(__exp, "OPUS_STAGES", { enumerable: true, get: () => OPUS_
 __def("features/study/study-hub.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
-const { t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { renderFocusStudio } = __req("features/study/focus-studio.js");
 const { renderRecordsStudio } = __req("features/study/records-studio.js");
 const { renderMathLabStudio } = __req("features/study/math-studio.js");
@@ -9172,7 +9332,7 @@ const backBar = el('div', 'row row--between',
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--ghost',
-text: t('back_to_study'),
+text: st('back_to_study'),
 onClick: () => ctx.navigate('study', '')
 })
 );
@@ -9190,15 +9350,15 @@ const root = el('div', 'stack');
 const drawHub = () => {
 clear(root);
 root.appendChild(renderAtelierTopSection(ctx, drawHub));
-root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
-root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
+root.appendChild(el('p', { className: 'cmdk__meta', text: st('study_hub_sub') }));
+root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((sd) => el('button', {
 type: 'button',
 className: 'studio-card',
-'data-studio': st.id,
-onClick: () => ctx.navigate('study', st.id)
+'data-studio': sd.id,
+onClick: () => ctx.navigate('study', sd.id)
 },
-el('div', 'row', icon(st.icon, 20), el('strong', { text: t(st.titleKey) })),
-el('span', { className: 'cmdk__meta', text: t(st.descKey) })))));
+el('div', 'row', icon(sd.icon, 20), el('strong', { text: st(sd.titleKey) })),
+el('span', { className: 'cmdk__meta', text: st(sd.descKey) })))));
 };
 drawHub();
 return root;
@@ -11450,6 +11610,7 @@ const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
 const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
 const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
+const { st: stTr } = __req("features/study/study-i18n.js");
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 function findLesson(day, periodId, weekView) {
@@ -11473,21 +11634,21 @@ subjSel.value = existing?.subjectId || '';
 const roomInp = el('input', { type: 'text', className: 'input', value: existing?.room || '' });
 const teacherInp = el('input', { type: 'text', className: 'input', value: existing?.teacher || '' });
 const weekSel = el('select', 'select',
-el('option', { value: 'all', text: t('tt_both') }),
-el('option', { value: 'A', text: t('tt_week_a') }),
-el('option', { value: 'B', text: t('tt_week_b') })
+el('option', { value: 'all', text: stTr('tt_both') }),
+el('option', { value: 'A', text: stTr('tt_week_a') }),
+el('option', { value: 'B', text: stTr('tt_week_b') })
 );
 weekSel.value = existing?.week || 'all';
 const body = el('div', 'formgrid',
 el('label', 'field field--wide', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-el('label', 'field', el('span', { className: 'field__label', text: t('tt_room') }), roomInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('tt_teacher') }), teacherInp),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('tt_week_scope') }), weekSel)
+el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_room') }), roomInp),
+el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_teacher') }), teacherInp),
+el('label', 'field field--wide', el('span', { className: 'field__label', text: stTr('tt_week_scope') }), weekSel)
 );
 const actions = [];
 if (existing) {
 actions.push({
-label: t('tt_clear'),
+label: stTr('tt_clear'),
 kind: 'danger',
 apart: true,
 onClick: () => {
@@ -11504,7 +11665,7 @@ kind: 'primary',
 submit: true,
 onClick: () => {
 if (!subjSel.value) {
-showToast(t('tt_subj_req'), 'warn');
+showToast(stTr('tt_subj_req'), 'warn');
 return false;
 }
 const patch = {
@@ -11563,7 +11724,7 @@ delBtn
 };
 draw();
 openDialog({
-title: t('tt_periods'),
+title: stTr('tt_periods'),
 body: el('div', 'stack', listEl, el('button', {
 type: 'button',
 className: 'btn btn--sm btn--soft',
@@ -11598,7 +11759,7 @@ type: 'button',
 role: 'tab',
 'aria-selected': String(weekView === 'A'),
 className: `seg__btn${weekView === 'A' ? ' is-active' : ''}`,
-text: t('tt_week_a'),
+text: stTr('tt_week_a'),
 onClick: () => { weekView = 'A'; rerender(); }
 }),
 el('button', {
@@ -11606,7 +11767,7 @@ type: 'button',
 role: 'tab',
 'aria-selected': String(weekView === 'B'),
 className: `seg__btn${weekView === 'B' ? ' is-active' : ''}`,
-text: t('tt_week_b'),
+text: stTr('tt_week_b'),
 onClick: () => { weekView = 'B'; rerender(); }
 })
 );
@@ -11614,7 +11775,7 @@ const setActualBtn = actualWeek !== weekView
 ? el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
-text: t('tt_set_week'),
+text: stTr('tt_set_week'),
 onClick: () => {
 store.setRotationWeek(weekView, today);
 showToast(t('toast_saved'), 'ok');
@@ -11652,7 +11813,7 @@ await ensureStudyLoaded();
 const imp = getTimetableImport();
 if (imp?.open) imp.open(rerender);
 }
-}, icon('upload', 16), el('span', { text: t('tt_import') })),
+}, icon('upload', 16), el('span', { text: stTr('tt_import') })),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--soft',
@@ -11673,7 +11834,7 @@ onClick: () => icsInp.click()
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--ghost',
-text: t('tt_periods'),
+text: stTr('tt_periods'),
 onClick: () => openPeriodEditor(rerender)
 })
 )
@@ -12896,7 +13057,8 @@ Object.defineProperty(__exp, "maybeLaunchOnboarding", { enumerable: true, get: (
 });
 __def("ui/kairios-egg.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
-const { isZh, t } = __req("core/i18n.js");
+const { isZh } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { playKairiosBoom, playKairiosBoop } = __req("core/audio.js");
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let kClicks = 0;
@@ -13085,7 +13247,7 @@ stage.appendChild(bubble);
 stage.appendChild(kBtn);
 return el('div', { className: 'card kairios-about', 'data-testid': 'settings-about-card' },
 el('div', 'card__head',
-el('div', 'card__title', el('span', { text: t('set_about') })),
+el('div', 'card__title', el('span', { text: st('set_about') })),
 el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.10-XMAS'}` })
 ),
 el('div', 'card__body', stage)
@@ -15344,6 +15506,7 @@ Object.defineProperty(__exp, "setNotesModePref", { enumerable: true, get: () => 
 __def("ui/command-palette.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore } = __req("core/env.js");
 const { openDialog } = __req("ui/dialog.js");
 const { openTaskEditor } = __req("features/tasks/task-ui.js");
@@ -15358,14 +15521,14 @@ const shortcuts = [
 [t('nav_tasks'), t('task_open'), () => navigate('tasks', 'list')],
 [t('task_tab_forecast'), t('nav_tasks'), () => navigate('tasks', 'forecast')],
 [t('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
-[t('nav_timetable'), t('tt_week_a') + ' / ' + t('tt_week_b'), () => navigate('timetable')],
+[t('nav_timetable'), st('tt_week_a') + ' / ' + st('tt_week_b'), () => navigate('timetable')],
 [t('nav_notes'), t('notes_fast_list'), () => navigate('notes')],
 [t('nav_valley'), t('valley_title'), () => navigate('valley')],
-[t('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
-[t('studio_records'), t('nav_study'), () => navigate('study', 'records')],
-[t('studio_math'), t('nav_study'), () => navigate('study', 'math')],
-[t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
-[t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
+[st('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
+[st('studio_records'), t('nav_study'), () => navigate('study', 'records')],
+[st('studio_math'), t('nav_study'), () => navigate('study', 'math')],
+[st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
+[st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
 [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
 [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
 [t('nav_settings'), t('set_sync'), () => navigate('settings')]
@@ -17688,6 +17851,7 @@ const { showToast } = __req("ui/toast.js");
 const { readPdfDocument } = __req("features/timetable/pdf-engine.js");
 const { recognizeCanvas, recognizeImageFile } = __req("features/timetable/ocr-engine.js");
 const { normalizeText, parsePages, parseText } = __req("features/timetable/layout-parser.js");
+const { st: stTr } = __req("features/study/study-i18n.js");
 const PALETTE = ['#2563eb', '#0d9488', '#d97706', '#e11d48', '#7c3aed', '#0284c7', '#16a34a', '#ea580c'];
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -17703,13 +17867,13 @@ return out.replace(/\s+/g, ' ').toLowerCase();
 }
 function formatImportError(err) {
 const msg = String(err?.message || err || '');
-if (/PDF engine could not load/i.test(msg)) return t('tt_err_pdf_engine');
-if (/offline recognition engine could not load/i.test(msg)) return t('tt_err_ocr_engine');
-if (/image could not be opened/i.test(msg)) return t('tt_err_image');
+if (/PDF engine could not load/i.test(msg)) return stTr('tt_err_pdf_engine');
+if (/offline recognition engine could not load/i.test(msg)) return stTr('tt_err_ocr_engine');
+if (/image could not be opened/i.test(msg)) return stTr('tt_err_image');
 if (err && /^(InvalidPDFException|MissingPDFException|UnexpectedResponseException|FormatError)$/.test(err.name)) {
-return t('tt_err_pdf');
+return stTr('tt_err_pdf');
 }
-if (/invalid pdf|pdf structure|password/i.test(msg)) return t('tt_err_pdf');
+if (/invalid pdf|pdf structure|password/i.test(msg)) return stTr('tt_err_pdf');
 return msg;
 }
 function blankLesson(day = 0, periodIndex = 1, week = 'all') {
@@ -17976,7 +18140,7 @@ const progWrap = el('div', 'progress', progFill);
 progWrap.style.display = 'none';
 const dropzone = el('label', 'ttimp__dropzone',
 icon('upload', 20),
-el('strong', { text: t('tt_imp_drop') }),
+el('strong', { text: stTr('tt_imp_drop') }),
 el('span', { className: 'cmdk__meta', text: 'PDF · PNG · JPG · WEBP · 100% On-Device' }),
 fileInp
 );
@@ -18008,7 +18172,7 @@ pasteBody.style.display = 'none';
 const pasteToggle = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
-text: t('tt_imp_paste_toggle'),
+text: stTr('tt_imp_paste_toggle'),
 onClick: () => {
 pasteOpen = !pasteOpen;
 pasteBody.style.display = pasteOpen ? 'flex' : 'none';
@@ -18035,10 +18199,10 @@ const tableWrap = el('div', 'ttimp__tablewrap', subjDatalist, tableEl);
 const subjectSyncSlot = el('div', 'stack');
 const gridBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: loc('Grid', '表格视图'), onClick: () => { viewMode = 'grid'; renderEditor(); } });
 const listBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: loc('List', '列表视图'), onClick: () => { viewMode = 'list'; renderEditor(); } });
-const wkSel = el('select', { className: 'select ttimp__wk', 'aria-label': t('tt_week_scope') },
-el('option', { value: 'all', text: t('tt_both') }),
-el('option', { value: 'A', text: t('tt_week_a') }),
-el('option', { value: 'B', text: t('tt_week_b') })
+const wkSel = el('select', { className: 'select ttimp__wk', 'aria-label': stTr('tt_week_scope') },
+el('option', { value: 'all', text: stTr('tt_both') }),
+el('option', { value: 'A', text: stTr('tt_week_a') }),
+el('option', { value: 'B', text: stTr('tt_week_b') })
 );
 wkSel.addEventListener('change', () => { weekFilter = wkSel.value; renderEditor(); });
 const reviewBtn = el('button', {
@@ -18074,8 +18238,8 @@ syncPerChk.addEventListener('change', () => { syncPeriodTimes = syncPerChk.check
 const replaceChk = el('input', { type: 'checkbox', checked: false });
 replaceChk.addEventListener('change', () => { conflictMode = replaceChk.checked ? 'replace' : 'skip'; });
 const optionsRow = el('div', 'row row--between row--wrap card card--pad',
-el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_sync_periods') })),
-el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_replace') }))
+el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_sync_periods') })),
+el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_replace') }))
 );
 function refreshDatalist() {
 clear(subjDatalist);
@@ -18179,9 +18343,9 @@ const head = el('tr', null,
 el('th', { text: loc('Day', '星期') }),
 el('th', { text: loc('Period', '节次') }),
 el('th', { text: t('subject_label') }),
-el('th', { text: t('tt_room') }),
-el('th', { text: t('tt_teacher') }),
-el('th', { text: t('tt_week_scope') }),
+el('th', { text: stTr('tt_room') }),
+el('th', { text: stTr('tt_teacher') }),
+el('th', { text: stTr('tt_week_scope') }),
 el('th', { text: '' })
 );
 tableEl.appendChild(el('thead', null, head));
@@ -18198,13 +18362,13 @@ pInp.addEventListener('change', () => { r.periodIndex = Math.min(12, Math.max(1,
 const subInp = el('input', { type: 'text', className: 'input', list: 'ttimp-subj-list', value: r.subject || '', placeholder: t('subject_label') });
 subInp.addEventListener('input', () => { r.subject = subInp.value.trim(); r.confirmed = Boolean(r.subject); });
 subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
-const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: t('tt_room') });
+const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: stTr('tt_room') });
 rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
 rmInp.addEventListener('change', () => renderStats());
-const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: t('tt_teacher') });
+const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: stTr('tt_teacher') });
 tcInp.addEventListener('input', () => { r.teacher = tcInp.value.trim(); });
 const wSel = el('select', 'select',
-el('option', { value: 'all', text: t('tt_both') }),
+el('option', { value: 'all', text: stTr('tt_both') }),
 el('option', { value: 'A', text: 'A' }),
 el('option', { value: 'B', text: 'B' })
 );
@@ -18271,7 +18435,7 @@ const card = el('div', `ttimp__lesson${item.subject && !item.confirmed ? ' needs
 const wkBadge = el('span', {
 className: 'chip',
 style: { fontSize: '10px', padding: '1px 6px' },
-text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : t('tt_both'))
+text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : stTr('tt_both'))
 });
 const confirmBtn = item.subject
 ? el('button', {
@@ -18299,9 +18463,9 @@ subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); })
 const rmInp = el('input', {
 type: 'text',
 className: 'input ttimp__mini',
-placeholder: t('tt_room'),
+placeholder: stTr('tt_room'),
 value: item.room || '',
-'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_room')}`
+'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_room')}`
 });
 rmInp.addEventListener('input', () => {
 if (!rows.includes(item)) rows.push(item);
@@ -18311,9 +18475,9 @@ rmInp.addEventListener('change', () => renderStats());
 const tcInp = el('input', {
 type: 'text',
 className: 'input ttimp__mini',
-placeholder: t('tt_teacher'),
+placeholder: stTr('tt_teacher'),
 value: item.teacher || '',
-'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_teacher')}`
+'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_teacher')}`
 });
 tcInp.addEventListener('input', () => {
 if (!rows.includes(item)) rows.push(item);
@@ -18458,13 +18622,13 @@ root.appendChild(optionsRow);
 root.appendChild(subjectSyncSlot);
 renderEditor();
 openDialog({
-title: t('tt_imp_title'),
+title: stTr('tt_imp_title'),
 body: root,
 size: 'lg',
 actions: [
 { label: t('cancel'), onClick: () => { ac.abort(); } },
 {
-label: t('tt_imp_apply'),
+label: stTr('tt_imp_apply'),
 kind: 'primary',
 onClick: () => {
 const res = commitTimetableImport(rows, {
@@ -18476,7 +18640,7 @@ conflictMode
 });
 if (!res.ok) {
 const errText = res.rolledBack
-? t('tt_err_rolled_back').replace('{msg}', res.message || '')
+? stTr('tt_err_rolled_back').replace('{msg}', res.message || '')
 : (res.validationError || res.message || 'Import failed');
 statusText.textContent = errText;
 showToast(errText, 'error');

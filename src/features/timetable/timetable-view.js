@@ -11,6 +11,7 @@ import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy } from '../../ui/ambient-bridge.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
+import { st as stTr } from '../study/study-i18n.js';
 
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -39,23 +40,23 @@ function openCellDialog(day, period, weekView, onSaved) {
   const roomInp = el('input', { type: 'text', className: 'input', value: existing?.room || '' });
   const teacherInp = el('input', { type: 'text', className: 'input', value: existing?.teacher || '' });
   const weekSel = el('select', 'select',
-    el('option', { value: 'all', text: t('tt_both') }),
-    el('option', { value: 'A', text: t('tt_week_a') }),
-    el('option', { value: 'B', text: t('tt_week_b') })
+    el('option', { value: 'all', text: stTr('tt_both') }),
+    el('option', { value: 'A', text: stTr('tt_week_a') }),
+    el('option', { value: 'B', text: stTr('tt_week_b') })
   );
   weekSel.value = existing?.week || 'all';
 
   const body = el('div', 'formgrid',
     el('label', 'field field--wide', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
-    el('label', 'field', el('span', { className: 'field__label', text: t('tt_room') }), roomInp),
-    el('label', 'field', el('span', { className: 'field__label', text: t('tt_teacher') }), teacherInp),
-    el('label', 'field field--wide', el('span', { className: 'field__label', text: t('tt_week_scope') }), weekSel)
+    el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_room') }), roomInp),
+    el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_teacher') }), teacherInp),
+    el('label', 'field field--wide', el('span', { className: 'field__label', text: stTr('tt_week_scope') }), weekSel)
   );
 
   const actions = [];
   if (existing) {
     actions.push({
-      label: t('tt_clear'),
+      label: stTr('tt_clear'),
       kind: 'danger',
       apart: true,
       onClick: () => {
@@ -72,7 +73,7 @@ function openCellDialog(day, period, weekView, onSaved) {
     submit: true,
     onClick: () => {
       if (!subjSel.value) {
-        showToast(t('tt_subj_req'), 'warn');
+        showToast(stTr('tt_subj_req'), 'warn');
         return false;
       }
       const patch = {
@@ -135,7 +136,7 @@ function openPeriodEditor(onSaved) {
   draw();
 
   openDialog({
-    title: t('tt_periods'),
+    title: stTr('tt_periods'),
     body: el('div', 'stack', listEl, el('button', {
       type: 'button',
       className: 'btn btn--sm btn--soft',
@@ -173,7 +174,7 @@ export function renderTimetableView() {
         role: 'tab',
         'aria-selected': String(weekView === 'A'),
         className: `seg__btn${weekView === 'A' ? ' is-active' : ''}`,
-        text: t('tt_week_a'),
+        text: stTr('tt_week_a'),
         onClick: () => { weekView = 'A'; rerender(); }
       }),
       el('button', {
@@ -181,7 +182,7 @@ export function renderTimetableView() {
         role: 'tab',
         'aria-selected': String(weekView === 'B'),
         className: `seg__btn${weekView === 'B' ? ' is-active' : ''}`,
-        text: t('tt_week_b'),
+        text: stTr('tt_week_b'),
         onClick: () => { weekView = 'B'; rerender(); }
       })
     );
@@ -190,7 +191,7 @@ export function renderTimetableView() {
       ? el('button', {
         type: 'button',
         className: 'btn btn--xs btn--soft',
-        text: t('tt_set_week'),
+        text: stTr('tt_set_week'),
         onClick: () => {
           store.setRotationWeek(weekView, today);
           showToast(t('toast_saved'), 'ok');
@@ -230,7 +231,7 @@ export function renderTimetableView() {
             const imp = getTimetableImport();
             if (imp?.open) imp.open(rerender);
           }
-        }, icon('upload', 16), el('span', { text: t('tt_import') })),
+        }, icon('upload', 16), el('span', { text: stTr('tt_import') })),
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--soft',
@@ -251,7 +252,7 @@ export function renderTimetableView() {
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--ghost',
-          text: t('tt_periods'),
+          text: stTr('tt_periods'),
           onClick: () => openPeriodEditor(rerender)
         })
       )

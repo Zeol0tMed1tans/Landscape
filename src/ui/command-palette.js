@@ -4,6 +4,7 @@
  */
 import { clear, el } from './dom.js';
 import { t } from '../core/i18n.js';
+import { st } from '../features/study/study-i18n.js';
 import { getStore } from '../core/env.js';
 import { openDialog } from './dialog.js';
 import { openTaskEditor } from '../features/tasks/task-ui.js';
@@ -25,14 +26,14 @@ export function openCommandPalette(navigate) {
     [t('nav_tasks'), t('task_open'), () => navigate('tasks', 'list')],
     [t('task_tab_forecast'), t('nav_tasks'), () => navigate('tasks', 'forecast')],
     [t('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
-    [t('nav_timetable'), t('tt_week_a') + ' / ' + t('tt_week_b'), () => navigate('timetable')],
+    [t('nav_timetable'), st('tt_week_a') + ' / ' + st('tt_week_b'), () => navigate('timetable')],
     [t('nav_notes'), t('notes_fast_list'), () => navigate('notes')],
     [t('nav_valley'), t('valley_title'), () => navigate('valley')],
-    [t('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
-    [t('studio_records'), t('nav_study'), () => navigate('study', 'records')],
-    [t('studio_math'), t('nav_study'), () => navigate('study', 'math')],
-    [t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
-    [t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
+    [st('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
+    [st('studio_records'), t('nav_study'), () => navigate('study', 'records')],
+    [st('studio_math'), t('nav_study'), () => navigate('study', 'math')],
+    [st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
+    [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
     [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
     [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')]

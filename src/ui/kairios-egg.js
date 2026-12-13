@@ -4,7 +4,8 @@
  * the app naturally summons the Big K again.
  */
 import { el } from './dom.js';
-import { isZh, t } from '../core/i18n.js';
+import { isZh } from '../core/i18n.js';
+import { st } from '../features/study/study-i18n.js';
 import { playKairiosBoom, playKairiosBoop } from '../core/audio.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -218,7 +219,7 @@ export function renderKairiosAboutCard() {
 
   return el('div', { className: 'card kairios-about', 'data-testid': 'settings-about-card' },
     el('div', 'card__head',
-      el('div', 'card__title', el('span', { text: t('set_about') })),
+      el('div', 'card__title', el('span', { text: st('set_about') })),
       el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.10-XMAS'}` })
     ),
     el('div', 'card__body', stage)

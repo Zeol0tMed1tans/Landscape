@@ -18,6 +18,7 @@ import { ensureStudyLoaded } from '../../core/loader.js';
 import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
 import { renderPhilosophyCard } from '../../ui/philosophy-charter.js';
+import { st as stTr } from '../study/study-i18n.js';
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -70,7 +71,7 @@ export function openSubjectsManager(onDone) {
   draw();
 
   openDialog({
-    title: t('set_subjects'),
+    title: stTr('set_subjects'),
     body: wrap,
     size: 'md',
     actions: [{ label: t('done'), kind: 'primary', onClick: () => onDone?.() }]
@@ -196,10 +197,10 @@ export function renderSettingsView(onGlobalRefresh) {
   });
 
   root.appendChild(el('div', 'card',
-    el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
+    el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_appearance') }))),
     el('div', 'card__body',
       el('div', 'kv-row',
-        el('span', { text: t('set_display_name') }),
+        el('span', { text: stTr('set_display_name') }),
         el('div', 'row row--wrap',
           nameInp,
           el('button', {
@@ -217,13 +218,13 @@ export function renderSettingsView(onGlobalRefresh) {
         )
       ),
       el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
-      el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
-      el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
-      el('div', 'kv-row', el('span', { text: t('set_density') }), denSeg),
-      el('div', 'kv-row', el('span', { text: t('set_seasonal') }), seasonalSeg),
-      el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
-      el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
-      el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_accent') }), accRow),
+      el('div', 'kv-row', el('span', { text: stTr('set_pixel') }), pixelSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_density') }), denSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_seasonal') }), seasonalSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_snow') }), snowSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_sfx') }), sfxSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_valley') }), valleySeg),
       (() => {
         const scSel = el('select', {
           className: 'select',
@@ -262,7 +263,7 @@ export function renderSettingsView(onGlobalRefresh) {
         );
       })(),
       el('div', 'kv-row',
-        el('span', { text: t('set_replay_guide') }),
+        el('span', { text: stTr('set_replay_guide') }),
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--soft',
@@ -275,7 +276,7 @@ export function renderSettingsView(onGlobalRefresh) {
           })
         })
       ),
-      el('div', 'kv-row', el('span', { text: t('set_lang') }), langSeg)
+      el('div', 'kv-row', el('span', { text: stTr('set_lang') }), langSeg)
     )
   ));
 
@@ -302,12 +303,12 @@ export function renderSettingsView(onGlobalRefresh) {
   })));
 
   root.appendChild(el('div', 'card',
-    el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_academic') }))),
+    el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_academic') }))),
     el('div', 'card__body',
-      el('div', 'kv-row', el('span', { text: t('set_daily_cap') }), capInp),
-      el('div', 'kv-row', el('span', { text: t('set_def_est') }), estInp),
-      el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
-      el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
+      el('div', 'kv-row', el('span', { text: stTr('set_daily_cap') }), capInp),
+      el('div', 'kv-row', el('span', { text: stTr('set_def_est') }), estInp),
+      el('div', 'kv-row', el('span', { text: stTr('set_cutoff') }), cutInp),
+      el('div', 'kv-row', el('span', { text: stTr('set_method') }), methodSeg),
       el('div', 'kv-row',
         el('span', { text: isZh() ? '分数与绩点缄默幕' : 'Institutional Score Veil' }),
         el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-score-veil-seg' },
@@ -343,8 +344,8 @@ export function renderSettingsView(onGlobalRefresh) {
         )
       ),
       el('div', 'kv-row',
-        el('span', { text: t('set_subjects') }),
-        el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
+        el('span', { text: stTr('set_subjects') }),
+        el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
       )
     )
   ));
@@ -353,7 +354,7 @@ export function renderSettingsView(onGlobalRefresh) {
   const sync = getSync();
   const st = sync?.state?.() || {};
   const health = store.dataHealth?.() || {};
-  const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: t('set_pair_ph') });
+  const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: stTr('set_pair_ph') });
   codeInp.style.maxWidth = '235px';
 
   const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
@@ -369,13 +370,13 @@ export function renderSettingsView(onGlobalRefresh) {
         onGlobalRefresh?.();
       };
       openDialog({
-        title: t('set_import'),
-        body: t('set_import_mode'),
+        title: stTr('set_import'),
+        body: stTr('set_import_mode'),
         size: 'sm',
         actions: [
           { label: t('cancel') },
-          { label: t('set_import_merge'), onClick: () => doImport('merge') },
-          { label: t('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
+          { label: stTr('set_import_merge'), onClick: () => doImport('merge') },
+          { label: stTr('set_import_replace'), kind: 'danger', submit: true, onClick: () => doImport('replace') }
         ]
       });
     } catch (_) {
@@ -388,7 +389,7 @@ export function renderSettingsView(onGlobalRefresh) {
   const syncStatusChip = st.code
     ? el('span', {
       className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`,
-      text: `${st.phase || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
+      text: `${st.phase || 'idle'} · ${stTr('set_sync_devices', { n: st.deviceCount || 1 })}`
     })
     : null;
   const e2eeChip = st.code
@@ -475,7 +476,7 @@ export function renderSettingsView(onGlobalRefresh) {
     el('div', 'card__body',
       qBanner,
       el('div', 'kv-row',
-        el('span', { text: t('set_pair_code') }),
+        el('span', { text: stTr('set_pair_code') }),
         el('div', 'row row--wrap',
           codeInp,
           el('button', {
@@ -484,7 +485,7 @@ export function renderSettingsView(onGlobalRefresh) {
             text: t('set_connect'),
             onClick: async () => {
               const code = codeInp.value.trim();
-              if (code.length < 8) { showToast(t('set_code_short'), 'warn'); return; }
+              if (code.length < 8) { showToast(stTr('set_code_short'), 'warn'); return; }
               try {
                 await sync.pair(code);
                 showToast(t('toast_saved'), 'ok');
@@ -497,7 +498,7 @@ export function renderSettingsView(onGlobalRefresh) {
           el('button', {
             type: 'button',
             className: 'btn btn--sm',
-            text: t('set_gen_code'),
+            text: stTr('set_gen_code'),
             onClick: async () => {
               const fresh = sync?.newPairCode?.();
               if (!fresh) return;
@@ -511,20 +512,20 @@ export function renderSettingsView(onGlobalRefresh) {
               }
             }
           }),
-          st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: t('set_sync_now'), onClick: () => sync?.now?.() }) : null,
+          st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_sync_now'), onClick: () => sync?.now?.() }) : null,
           st.code ? el('button', {
             type: 'button',
             className: 'btn btn--sm',
-            text: t('set_copy_link'),
+            text: stTr('set_copy_link'),
             onClick: async () => {
               const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
               try {
                 await globalThis.navigator?.clipboard?.writeText(link);
-                showToast(t('set_link_copied'), 'ok');
+                showToast(stTr('set_link_copied'), 'ok');
               } catch (_) {
                 codeInp.value = link;
                 codeInp.select();
-                showToast(t('set_link_copied'), 'ok');
+                showToast(stTr('set_link_copied'), 'ok');
               }
             }
           }) : null,
@@ -543,7 +544,7 @@ export function renderSettingsView(onGlobalRefresh) {
               }
             }
           }) : null,
-          st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: t('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
+          st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
         )
       ),
       el('div', 'kv-row',
@@ -592,10 +593,10 @@ export function renderSettingsView(onGlobalRefresh) {
           el('button', {
             type: 'button',
             className: 'btn btn--sm',
-            text: t('set_export'),
+            text: stTr('set_export'),
             onClick: () => getU().download(`landscape-backup-${getU().today()}.json`, store.exportText(), 'application/json')
           }),
-          el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
+          el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_import'), onClick: () => fileInp.click() }),
           el('button', {
             type: 'button',
             className: 'btn btn--sm',
@@ -615,12 +616,12 @@ export function renderSettingsView(onGlobalRefresh) {
           el('button', {
             type: 'button',
             className: 'btn btn--sm btn--danger',
-            text: t('set_reset_data'),
+            text: stTr('set_reset_data'),
             onClick: async () => {
               const ok = await confirmDialog({
-                title: t('set_reset_data'),
-                message: t('set_reset_confirm'),
-                confirmLabel: t('set_reset_data'),
+                title: stTr('set_reset_data'),
+                message: stTr('set_reset_confirm'),
+                confirmLabel: stTr('set_reset_data'),
                 kind: 'danger'
               });
               if (!ok) return;

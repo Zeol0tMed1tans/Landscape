@@ -13,6 +13,7 @@ import { showToast } from '../../ui/toast.js';
 import { readPdfDocument } from './pdf-engine.js';
 import { recognizeCanvas, recognizeImageFile } from './ocr-engine.js';
 import { normalizeText, parsePages, parseText } from './layout-parser.js';
+import { st as stTr } from '../study/study-i18n.js';
 
 const PALETTE = ['#2563eb', '#0d9488', '#d97706', '#e11d48', '#7c3aed', '#0284c7', '#16a34a', '#ea580c'];
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -32,13 +33,13 @@ function normKey(s) {
 
 export function formatImportError(err) {
   const msg = String(err?.message || err || '');
-  if (/PDF engine could not load/i.test(msg)) return t('tt_err_pdf_engine');
-  if (/offline recognition engine could not load/i.test(msg)) return t('tt_err_ocr_engine');
-  if (/image could not be opened/i.test(msg)) return t('tt_err_image');
+  if (/PDF engine could not load/i.test(msg)) return stTr('tt_err_pdf_engine');
+  if (/offline recognition engine could not load/i.test(msg)) return stTr('tt_err_ocr_engine');
+  if (/image could not be opened/i.test(msg)) return stTr('tt_err_image');
   if (err && /^(InvalidPDFException|MissingPDFException|UnexpectedResponseException|FormatError)$/.test(err.name)) {
-    return t('tt_err_pdf');
+    return stTr('tt_err_pdf');
   }
-  if (/invalid pdf|pdf structure|password/i.test(msg)) return t('tt_err_pdf');
+  if (/invalid pdf|pdf structure|password/i.test(msg)) return stTr('tt_err_pdf');
   return msg;
 }
 
@@ -350,7 +351,7 @@ export function openTimetableImport(onImported) {
 
   const dropzone = el('label', 'ttimp__dropzone',
     icon('upload', 20),
-    el('strong', { text: t('tt_imp_drop') }),
+    el('strong', { text: stTr('tt_imp_drop') }),
     el('span', { className: 'cmdk__meta', text: 'PDF · PNG · JPG · WEBP · 100% On-Device' }),
     fileInp
   );
@@ -385,7 +386,7 @@ export function openTimetableImport(onImported) {
   const pasteToggle = el('button', {
     type: 'button',
     className: 'btn btn--xs btn--ghost',
-    text: t('tt_imp_paste_toggle'),
+    text: stTr('tt_imp_paste_toggle'),
     onClick: () => {
       pasteOpen = !pasteOpen;
       pasteBody.style.display = pasteOpen ? 'flex' : 'none';
@@ -417,10 +418,10 @@ export function openTimetableImport(onImported) {
   // Controls toolbar
   const gridBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: loc('Grid', '表格视图'), onClick: () => { viewMode = 'grid'; renderEditor(); } });
   const listBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: loc('List', '列表视图'), onClick: () => { viewMode = 'list'; renderEditor(); } });
-  const wkSel = el('select', { className: 'select ttimp__wk', 'aria-label': t('tt_week_scope') },
-    el('option', { value: 'all', text: t('tt_both') }),
-    el('option', { value: 'A', text: t('tt_week_a') }),
-    el('option', { value: 'B', text: t('tt_week_b') })
+  const wkSel = el('select', { className: 'select ttimp__wk', 'aria-label': stTr('tt_week_scope') },
+    el('option', { value: 'all', text: stTr('tt_both') }),
+    el('option', { value: 'A', text: stTr('tt_week_a') }),
+    el('option', { value: 'B', text: stTr('tt_week_b') })
   );
   wkSel.addEventListener('change', () => { weekFilter = wkSel.value; renderEditor(); });
 
@@ -460,8 +461,8 @@ export function openTimetableImport(onImported) {
   const replaceChk = el('input', { type: 'checkbox', checked: false });
   replaceChk.addEventListener('change', () => { conflictMode = replaceChk.checked ? 'replace' : 'skip'; });
   const optionsRow = el('div', 'row row--between row--wrap card card--pad',
-    el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_sync_periods') })),
-    el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: t('tt_imp_replace') }))
+    el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_sync_periods') })),
+    el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_replace') }))
   );
 
   function refreshDatalist() {
@@ -578,9 +579,9 @@ export function openTimetableImport(onImported) {
         el('th', { text: loc('Day', '星期') }),
         el('th', { text: loc('Period', '节次') }),
         el('th', { text: t('subject_label') }),
-        el('th', { text: t('tt_room') }),
-        el('th', { text: t('tt_teacher') }),
-        el('th', { text: t('tt_week_scope') }),
+        el('th', { text: stTr('tt_room') }),
+        el('th', { text: stTr('tt_teacher') }),
+        el('th', { text: stTr('tt_week_scope') }),
         el('th', { text: '' })
       );
       tableEl.appendChild(el('thead', null, head));
@@ -601,15 +602,15 @@ export function openTimetableImport(onImported) {
         subInp.addEventListener('input', () => { r.subject = subInp.value.trim(); r.confirmed = Boolean(r.subject); });
         subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
 
-        const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: t('tt_room') });
+        const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: stTr('tt_room') });
         rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
         rmInp.addEventListener('change', () => renderStats());
 
-        const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: t('tt_teacher') });
+        const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: stTr('tt_teacher') });
         tcInp.addEventListener('input', () => { r.teacher = tcInp.value.trim(); });
 
         const wSel = el('select', 'select',
-          el('option', { value: 'all', text: t('tt_both') }),
+          el('option', { value: 'all', text: stTr('tt_both') }),
           el('option', { value: 'A', text: 'A' }),
           el('option', { value: 'B', text: 'B' })
         );
@@ -686,7 +687,7 @@ export function openTimetableImport(onImported) {
           const wkBadge = el('span', {
             className: 'chip',
             style: { fontSize: '10px', padding: '1px 6px' },
-            text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : t('tt_both'))
+            text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : stTr('tt_both'))
           });
           const confirmBtn = item.subject
             ? el('button', {
@@ -716,9 +717,9 @@ export function openTimetableImport(onImported) {
           const rmInp = el('input', {
             type: 'text',
             className: 'input ttimp__mini',
-            placeholder: t('tt_room'),
+            placeholder: stTr('tt_room'),
             value: item.room || '',
-            'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_room')}`
+            'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_room')}`
           });
           rmInp.addEventListener('input', () => {
             if (!rows.includes(item)) rows.push(item);
@@ -729,9 +730,9 @@ export function openTimetableImport(onImported) {
           const tcInp = el('input', {
             type: 'text',
             className: 'input ttimp__mini',
-            placeholder: t('tt_teacher'),
+            placeholder: stTr('tt_teacher'),
             value: item.teacher || '',
-            'aria-label': `Day ${d + 1} P${pIdx} ${t('tt_teacher')}`
+            'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_teacher')}`
           });
           tcInp.addEventListener('input', () => {
             if (!rows.includes(item)) rows.push(item);
@@ -896,13 +897,13 @@ export function openTimetableImport(onImported) {
   renderEditor();
 
   openDialog({
-    title: t('tt_imp_title'),
+    title: stTr('tt_imp_title'),
     body: root,
     size: 'lg',
     actions: [
       { label: t('cancel'), onClick: () => { ac.abort(); } },
       {
-        label: t('tt_imp_apply'),
+        label: stTr('tt_imp_apply'),
         kind: 'primary',
         onClick: () => {
           const res = commitTimetableImport(rows, {
@@ -914,7 +915,7 @@ export function openTimetableImport(onImported) {
           });
           if (!res.ok) {
             const errText = res.rolledBack
-              ? t('tt_err_rolled_back').replace('{msg}', res.message || '')
+              ? stTr('tt_err_rolled_back').replace('{msg}', res.message || '')
               : (res.validationError || res.message || 'Import failed');
             statusText.textContent = errText;
             showToast(errText, 'error');
