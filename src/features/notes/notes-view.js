@@ -189,6 +189,7 @@ export function renderFastNotesList(onToggleGalaxy) {
       const starBtn = el('button', {
         type: 'button',
         className: 'iconbtn',
+        style: { flexShrink: '0' },
         'aria-label': st('notes_starred'),
         onClick: (e) => {
           e.stopPropagation();
@@ -205,6 +206,7 @@ export function renderFastNotesList(onToggleGalaxy) {
         'data-testid': 'note-card-popout',
         'aria-label': isZh() ? '在新窗口打开' : 'Open in New Window',
         title: isZh() ? '在新窗口打开' : 'Open in New Window',
+        style: { flexShrink: '0', maxWidth: '100%' },
         onClick: (e) => {
           e.stopPropagation();
           const loaded = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
@@ -222,19 +224,42 @@ export function renderFastNotesList(onToggleGalaxy) {
         className: 'note-card',
         role: 'button',
         tabIndex: 0,
+        style: { minWidth: 0, maxWidth: '100%', overflow: 'hidden', boxSizing: 'border-box' },
         onClick: () => openNoteModal(n),
         onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteModal(n); } }
       },
-      el('div', 'row row--between',
-        el('div', 'row',
-          sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color } }) : null,
-          el('strong', { className: 'truncate', text: n.title || 'Untitled' })
-        ),
-        el('div', 'row', popBtn, starBtn)
+      el('div', {
+        'data-testid': 'note-card-header',
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%', minWidth: 0, overflow: 'hidden' }
+      },
+      el('div', {
+        style: { display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 0', minWidth: 0, overflow: 'hidden' }
+      },
+      sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color, flexShrink: '0' } }) : null,
+      el('strong', {
+        'data-testid': 'note-card-title',
+        title: n.title || 'Untitled',
+        text: n.title || 'Untitled',
+        style: { display: 'block', flex: '1 1 0', minWidth: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+      })
       ),
-      excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
-      n.attachment?.id ? el('div', 'row row--wrap',
-        el('span', { className: 'chip mono', text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+      starBtn
+      ),
+      el('div', {
+        'data-testid': 'note-card-actions',
+        style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%', minWidth: 0, maxWidth: '100%' }
+      }, popBtn),
+      excerpt ? el('div', {
+        className: 'cmdk__meta note-card__excerpt',
+        style: { overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', maxWidth: '100%' },
+        text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt
+      }) : null,
+      n.attachment?.id ? el('div', { className: 'row row--wrap', style: { minWidth: 0, width: '100%' } },
+        el('span', {
+          className: 'chip mono',
+          style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}`
+        }),
         el('button', {
           type: 'button',
           className: 'btn btn--xs btn--primary',
@@ -256,9 +281,13 @@ export function renderFastNotesList(onToggleGalaxy) {
           }
         })
       ) : null,
-      el('div', 'row row--between',
-        sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
-        n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
+      el('div', { className: 'row row--between', style: { gap: '6px', flexWrap: 'wrap', minWidth: 0, width: '100%' } },
+        sm ? el('span', {
+          className: 'chip',
+          style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          text: sm.name
+        }) : el('span'),
+        n.updated ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: new Date(n.updated).toLocaleDateString() }) : null
       )));
     }
   }
@@ -305,7 +334,7 @@ export function renderFastNotesList(onToggleGalaxy) {
       const zh = isZh();
       const pages = getUnspokenPages(store);
       const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
-      const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不入典册，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Opuses. Release to winter ash anytime.' });
+      const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不计入学科进度，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Subject Progress. Release to winter ash anytime.' });
       const ashCanvas = el('canvas', { width: 220, height: 72, className: 'unspoken-canvas', hidden: true });
       const notice = el('div', { className: 'chip', hidden: !lastForgottenNotice, text: lastForgottenNotice || '' });
 
@@ -365,18 +394,19 @@ export function renderFastNotesList(onToggleGalaxy) {
       bodyHost.appendChild(compCard);
 
       for (const pg of pages) {
-        bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack', 'data-unspoken-id': pg.id },
-          el('div', 'row row--between',
-            el('strong', { text: pg.title }),
+        bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack unspoken-card-item', 'data-unspoken-id': pg.id, style: { minWidth: 0, overflow: 'hidden' } },
+          el('div', { className: 'row row--between', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+            el('strong', { style: { minWidth: 0, overflowWrap: 'anywhere' }, text: pg.title }),
             el('button', {
               type: 'button',
               className: 'btn btn--xs btn--ghost',
               'data-testid': 'unspoken-forget-btn',
+              style: { flexShrink: '0' },
               text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
               onClick: () => burnEntry(pg.id)
             })
           ),
-          pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap' }, text: pg.body }) : null
+          pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }, text: pg.body }) : null
         ));
       }
       return;

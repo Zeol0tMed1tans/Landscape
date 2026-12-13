@@ -77,7 +77,7 @@ export const DICT = {
     notes_to_list: 'Fast List',
 
     /* Study Hub & Studios */
-    study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
+    study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
 
     /* Settings */
     set_theme: 'Theme',
@@ -209,7 +209,7 @@ export const DICT = {
     notes_to_list: '静录列表',
 
     /* Study Hub & Studios */
-    study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
+    study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
 
     /* Settings */
     set_theme: '主题模式',

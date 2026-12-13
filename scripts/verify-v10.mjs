@@ -771,7 +771,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.271-landscape';
+  const BUILD = '2026-12-13.272-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3767,9 +3767,9 @@ test('Gate AI: The Unspoken stays isolated from @refs, dissolves completely, Mem
 test('Gate AJ: Builder Atelier Active Arrangement, Opus progression, Hollow Stewardship & G9 geometry', () => {
   Store.wipe();
   const s = Store.addSubject({ name: 'Calculus', code: 'Calc', color: '#a78bfa' }).subject;
-  assert.deepEqual(OPUS_STAGES, ['Trace', 'Fragment', 'Sonnet', 'Opus']);
+  assert.deepEqual(OPUS_STAGES, ['Draft', 'Notes', 'Guide', 'Complete']);
   let opuses = computeCourseOpuses(Store);
-  assert.equal(opuses[0].stage, 'Trace');
+  assert.equal(opuses[0].stage, 'Draft');
 
   Store.add('folio_note', { title: 'Limits', body: 'epsilon delta', subjectId: `ps_${s.id}` });
   Store.add('folio_note', { title: 'Derivatives', body: 'chain rule', subjectId: `ps_${s.id}` });
@@ -3778,17 +3778,19 @@ test('Gate AJ: Builder Atelier Active Arrangement, Opus progression, Hollow Stew
   Store.add('studySessions', { subjectId: s.id, minutes: 50, date: '2026-12-12' });
 
   opuses = computeCourseOpuses(Store);
-  assert.equal(opuses[0].stage, 'Opus', 'Weight >= 8 must advance course to Opus');
+  assert.equal(opuses[0].stage, 'Complete', 'Weight >= 8 must advance course to Complete');
 
   const broad = compileSubjectBroadsheet(s.id, { store: Store });
-  assert.ok(broad.ok && broad.note.title.includes('Opus Broadsheet'));
+  assert.ok(broad.ok && broad.note.title.includes('Study Summary'));
   broad.undo();
-  assert.equal(Store.all('folio_note').filter((n) => !n._del && n.title.includes('Opus Broadsheet')).length, 0);
+  assert.equal(Store.all('folio_note').filter((n) => !n._del && n.title.includes('Study Summary')).length, 0);
 
   const hubHost = mockDoc.createElement('div');
   hubHost.appendChild(renderAtelierTopSection({ navigate: () => {} }, () => {}));
   assert.ok(hubHost.querySelector('[data-testid="atelier-arrangement-table"]'));
-  assert.ok(hubHost.querySelector('[data-testid="atelier-opus-shelf"]'));
+  const shelfEl = hubHost.querySelector('[data-testid="atelier-opus-shelf"]');
+  assert.ok(shelfEl);
+  assert.equal(/Sonnet|\bOpus\b/.test(shelfEl.textContent || ''), false, 'Atelier shelf must not use Opus/Sonnet naming');
   Store.setToolFlag(ATELIER_INSTRUMENTS[0].id, 'hidden', true);
   assert.equal(Store.toolState(ATELIER_INSTRUMENTS[0].id)?.hidden, true, 'Active Arrangement must persist via Store.toolLayout');
 
@@ -4024,10 +4026,13 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   resetHomeDeskDismissState(true);
   const deskHost = mockDoc.createElement('div');
   renderHomeDesk(deskHost, {});
-  assert.ok(deskHost.querySelector('[data-testid="home-hw-dues"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must display HW dues below Omnibar');
-  assert.ok(deskHost.querySelector('[data-testid="home-start-focus-btn"]'), 'Home desk must allow starting Focus on homework');
+  const duesCardEl = deskHost.querySelector('[data-testid="home-hw-dues"]');
+  assert.ok(duesCardEl?.textContent.includes('Electromagnetism Problems'), 'Combined HW Dues & Focus card must display homework below Omnibar');
+  assert.equal(deskHost.querySelector('[data-testid="home-hw-focus"]'), null, 'HW Focus must be combined into the double-lined HW Dues & Focus card');
+  assert.ok(duesCardEl?.querySelector('[data-testid="home-desk-line1"]') && duesCardEl?.querySelector('[data-testid="home-desk-line2"]'), 'Combined card must render double-lined rows');
+  assert.ok(duesCardEl?.querySelector('[data-testid="home-start-focus-btn"]'), 'Combined card must allow starting Focus on homework');
   assert.ok(deskHost.querySelector('[data-testid="home-important"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must highlight important/urgent items');
-  assert.ok(deskHost.querySelector('[data-testid="home-hw-attach-btn"]'), 'Home HW desk must expose + Attach button');
+  assert.ok(duesCardEl?.querySelector('[data-testid="home-hw-attach-btn"]'), 'Combined Home HW desk must expose + Attach button');
 
   // Verify X ("Hide this time") -> 2nd reopen -> "Never show" lifecycle without mutating Store
   const hwDismissKey = `homework:${hw.id}`;
@@ -4146,8 +4151,11 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   resetNotesFilterState();
   const noteRec = Store.add('folio_note', { id: 'fn_al_pop', title: 'Popout Check', body: 'Window body', subjectId: `ps_${phy.id}`, created: Date.now(), updated: Date.now() });
   const fastNotesTree = renderFastNotesList(() => {});
-  const cardPopBtn = fastNotesTree.querySelector('[data-testid="note-card-popout"]');
-  assert.ok(cardPopBtn && cardPopBtn.textContent.includes('New Window'), 'Fast Notes card must display New Window button');
+  const cardHeaderEl = fastNotesTree.querySelector('[data-testid="note-card-header"]');
+  const cardActionsEl = fastNotesTree.querySelector('[data-testid="note-card-actions"]');
+  const cardPopBtn = cardActionsEl?.querySelector('[data-testid="note-card-popout"]');
+  assert.ok(cardPopBtn && cardPopBtn.textContent.includes('New Window'), 'Fast Notes card must place New Window on its dedicated second line actions row');
+  assert.equal(cardHeaderEl?.querySelector('[data-testid="note-card-popout"]'), null, 'Fast Notes card header must keep New Window off the title line');
   const notesDesk = getChunk('notes');
   const newSession = notesDesk.openOfficialEditor({ allowEmpty: true });
   const deskPopBtn = mockDoc.querySelector('[data-testid="note-desk-popout"]');

@@ -5771,7 +5771,7 @@ alarm_link_label: 'Subject (optional)',
 alarm_none_link: 'General',
 alarm_next_bell: 'Next Bell',
 alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
-study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
+study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
 back_to_study: '← Atelier',
 math_invalid_base: 'Invalid number for selected base.',
 prev_month: 'Previous month',
@@ -5957,7 +5957,7 @@ alarm_link_label: '关联科目（可选）',
 alarm_none_link: '通用',
 alarm_next_bell: '下一响铃',
 alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
-study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
+study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
 back_to_study: '← 返回研习斋',
 math_invalid_base: '当前进制下数字格式无效。',
 prev_month: '上个月',
@@ -9355,7 +9355,7 @@ const ATELIER_INSTRUMENTS = [
 { id: 'inst_vigil', order: 2, hidden: false, en: 'Vigil Watch', zh: '守夜计时' },
 { id: 'inst_omen', order: 3, hidden: false, en: 'Long-Horizon Omen', zh: '远期推演' }
 ];
-const OPUS_STAGES = ['Trace', 'Fragment', 'Sonnet', 'Opus'];
+const OPUS_STAGES = ['Draft', 'Notes', 'Guide', 'Complete'];
 function subjMatches(recSubjId, sid) {
 const r = String(recSubjId || '');
 return r === sid || r === `ps_${sid}`;
@@ -9379,7 +9379,7 @@ const focusMins = sessions
 .filter((ss) => subjMatches(ss.subjectId, sid))
 .reduce((acc, ss) => acc + Math.max(0, Number(ss.minutes) || 0), 0);
 const weight = notesCount * 2 + cardsCount + mistakesCount + Math.floor(focusMins / 25);
-const stage = weight >= 8 ? 'Opus' : weight >= 4 ? 'Sonnet' : weight >= 2 ? 'Fragment' : 'Trace';
+const stage = weight >= 8 ? 'Complete' : weight >= 4 ? 'Guide' : weight >= 2 ? 'Notes' : 'Draft';
 return {
 subjectId: sid,
 name: store.subjectName?.(sid) || s.name || sid,
@@ -9404,7 +9404,7 @@ const notes = [
 const cards = (store.all?.('flashcards') || []).filter((c) => c && !c._del && subjMatches(c.subjectId, subjectId));
 const mistakes = (store.all?.('mistakes') || []).filter((m) => m && !m._del && subjMatches(m.subjectId, subjectId));
 const lines = [
-`# ${sName} — Opus Broadsheet`,
+`# ${sName} — Study Summary`,
 '',
 `## Preserved Memories (${notes.length})`,
 ...(notes.length
@@ -9423,11 +9423,11 @@ const lines = [
 ];
 const nowIso = new Date().toISOString();
 const added = store.add?.('folio_note', {
-title: `${sName} — Opus Broadsheet`,
+title: `${sName} — Study Summary`,
 body: lines.join('\n'),
 subjectId: `ps_${subjectId}`,
 category: 'summary',
-tags: ['opus', 'broadsheet'],
+tags: ['summary', 'guide'],
 updatedAt: nowIso,
 createdAt: nowIso
 });
@@ -9579,23 +9579,27 @@ className: 'card card--quiet card--pad stack',
 el('div', 'row row--between row--wrap',
 el('div', 'card__title',
 createPixelIcon('preserve', 10),
-el('span', { text: zh ? '学科典册架 · 微痕至典册' : 'Opus Shelf · Trace → Fragment → Sonnet → Opus' })
+el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
 ),
-el('span', { className: 'cmdk__meta', text: zh ? '来自留存记忆、回响与错题印记' : 'Grown from preserved Memories, Echoes & Scars' })
+el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' })
 ),
 opuses.length
-? el('div', 'stack', ...opuses.map((op) => el('div', 'kv-row',
-el('div', 'row',
-el('span', { className: 'taskrow__dot', style: { background: op.color } }),
-el('strong', { text: op.name }),
-el('span', { className: 'chip opus-pill', text: op.stage }),
-el('span', { className: 'cmdk__meta mono', text: `${op.notesCount}n · ${op.cardsCount}c · ${op.focusMins}m` })
+? el('div', 'stack', ...opuses.map((op) => el('div', {
+className: 'kv-row',
+style: { gap: '8px', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }
+},
+el('div', { className: 'row', style: { minWidth: 0, flex: '1 1 200px', flexWrap: 'wrap', gap: '6px' } },
+el('span', { className: 'taskrow__dot', style: { background: op.color, flexShrink: '0' } }),
+el('strong', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }, text: op.name }),
+el('span', { className: 'chip opus-pill', style: { flexShrink: '0' }, text: op.stage }),
+el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: `${op.notesCount}n · ${op.cardsCount}c · ${op.focusMins}m` })
 ),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'opus-compile-broadsheet',
-text: zh ? '汇纂并留存大页' : 'Preserve Broadsheet',
+style: { flexShrink: '0', maxWidth: '100%' },
+text: zh ? '保存汇总页' : 'Save Summary',
 onClick: () => {
 const res = compileSubjectBroadsheet(op.subjectId, { store, u });
 if (res.ok) {
@@ -9608,7 +9612,7 @@ onRefresh?.();
 }
 })
 )))
-: el('p', { className: 'cmdk__meta', text: zh ? '先于设置或时序中添加学科，即可生长典册。' : 'Add subjects in Settings or Hours to grow course Opuses.' })
+: el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' })
 );
 return el('div', 'stack', arrangementCard, opusShelf);
 }
@@ -12733,10 +12737,10 @@ const shortSubj = sName.length > 16 ? `${sName.slice(0, 14)}...` : sName;
 return el('span', {
 className: 'row',
 title: sName,
-style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol }
+style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol, maxWidth: '148px', overflow: 'hidden', minWidth: 0 }
 },
-el('span', { className: 'taskrow__dot', style: { background: sCol } }),
-el('span', { text: shortSubj })
+el('span', { className: 'taskrow__dot', style: { background: sCol, flexShrink: '0' } }),
+el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, text: shortSubj })
 );
 }
 function makeFocusBtn(task, zh, testId) {
@@ -12854,7 +12858,9 @@ border: '1px solid var(--px-edge)',
 background: 'var(--px-panel-2)',
 minWidth: 0,
 width: '100%',
-overflow: 'hidden'
+maxWidth: '100%',
+overflow: 'hidden',
+boxSizing: 'border-box'
 }
 },
 el('div', {
@@ -12862,7 +12868,7 @@ style: {
 display: 'flex',
 alignItems: 'center',
 gap: '8px',
-flex: '1 1 200px',
+flex: '1 1 140px',
 minWidth: 0,
 maxWidth: '100%',
 overflow: 'hidden'
@@ -12880,6 +12886,97 @@ maxWidth: '100%',
 minWidth: 0
 }
 }, ...rightNodes));
+}
+function makeDoubleLineDeskRow(line1Left, line1Right, line2Left, line2Right) {
+return el('div', {
+'data-testid': 'home-desk-row',
+style: {
+display: 'flex',
+flexDirection: 'column',
+gap: '6px',
+padding: '8px 10px',
+border: '1px solid var(--px-edge)',
+background: 'var(--px-panel-2)',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden',
+boxSizing: 'border-box'
+}
+},
+el('div', {
+'data-testid': 'home-desk-line1',
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '8px',
+flexWrap: 'wrap',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden'
+}
+},
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+gap: '7px',
+flex: '1 1 140px',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden'
+}
+}, ...line1Left),
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'flex-end',
+gap: '6px',
+flexWrap: 'wrap',
+flex: '0 1 auto',
+maxWidth: '100%',
+minWidth: 0
+}
+}, ...line1Right)),
+el('div', {
+'data-testid': 'home-desk-line2',
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '6px',
+flexWrap: 'wrap',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+paddingTop: '6px',
+borderTop: '1px solid var(--px-edge)'
+}
+},
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+gap: '5px',
+flexWrap: 'wrap',
+minWidth: 0,
+maxWidth: '100%'
+}
+}, ...line2Left),
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'flex-end',
+gap: '5px',
+flexWrap: 'wrap',
+minWidth: 0,
+maxWidth: '100%'
+}
+}, ...line2Right)));
 }
 function makeDeskDismissBtn(key, label, zh, dismissState, redraw) {
 const dismissCount = Number(dismissState.counts[key]) || 0;
@@ -12975,88 +13072,57 @@ dueEventsAll.push({ ev, dayK });
 }
 }
 const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.id}`, dismissState));
-const cardStyle = { minWidth: 0, width: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px' };
+const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
 const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
-const duesCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
+const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
 el('div', { className: 'row row--between row--wrap', style: headStyle },
-el('strong', { text: zh ? '作业截止' : 'HW Dues' }),
+el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 style: { maxWidth: '100%' },
-text: zh ? `全部 (${hwOpenAll.length})` : `All (${hwOpenAll.length})`,
+text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
 onClick: () => ctx.navigate?.('tasks')
 })
 )
 );
 if (!hwOpen.length) {
-duesCard.appendChild(el('span', {
+duesFocusCard.appendChild(el('span', {
 className: 'cmdk__meta',
 text: hwOpenAll.length > 0
 ? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
-: (zh ? '暂无未完成作业。' : 'No pending homework due.')
+: (zh ? '暂无未完成作业。添加作业后即可在此处管理截止、附件并开始专注。' : 'No pending homework due. Add homework above to manage due dates, files, and Focus here.')
 }));
 } else {
-for (const hw of hwOpen.slice(0, 5)) {
+for (const hw of hwOpen.slice(0, 6)) {
 const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
-const tp = resolveDeskTitleParts(store, hw, 44);
+const tp = resolveDeskTitleParts(store, hw, 52);
 const key = deskItemKey(hw);
-duesCard.appendChild(makeDeskRow(
+duesFocusCard.appendChild(makeDoubleLineDeskRow(
 [
 makeDoneCheck(hw, store, redraw),
 makeSubjectBadge(store, hw.subjectId, tp.subjectName),
 hw.raw?.category && hw.raw.category !== 'homework'
-? el('span', { className: 'chip', style: { flexShrink: '0' }, text: catLabel(hw.raw.category, zh) })
+? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
 : null,
 makeDeskTitleSpan(tp.display, tp.full)
 ],
 [
 el('span', {
 className: diff < 0 || diff === 0 ? 'chip chip--danger' : 'chip',
-style: { flexShrink: '0' },
+style: chipTruncStyle,
 text: formatDueBadgeText(u, today, hw.dueDate, zh)
 }),
-...makeHomeAttachmentControls(hw, store, zh, redraw),
-makeFocusBtn(hw, zh),
 makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
-]
-));
-}
-}
-const hwFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-focus', style: cardStyle },
-el('div', { className: 'row row--between row--wrap', style: headStyle },
-el('strong', { text: zh ? '作业专注' : 'HW Focus' }),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-style: { maxWidth: '100%' },
-text: zh ? '全部任务 →' : 'Burdens →',
-onClick: () => ctx.navigate?.('tasks')
-})
-)
-);
-if (!hwOpen.length) {
-hwFocusCard.appendChild(el('span', {
-className: 'cmdk__meta',
-text: hwOpenAll.length > 0
-? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
-: (zh ? '添加作业后即可在此一键开始专注。' : 'Add homework above to launch Focus from here.')
-}));
-} else {
-for (const hw of hwOpen.slice(0, 5)) {
-const tp = resolveDeskTitleParts(store, hw, 38);
-const key = deskItemKey(hw);
-hwFocusCard.appendChild(makeDeskRow(
-[
-makeSubjectBadge(store, hw.subjectId, tp.subjectName),
-makeDeskTitleSpan(tp.display, tp.full)
 ],
 [
 hw.estMinutes ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: `${hw.estMinutes}m` }) : null,
-createTaskTimeAddControls(hw, redraw),
+createTaskTimeAddControls(hw, redraw)
+],
+[
 ...makeHomeAttachmentControls(hw, store, zh, redraw),
-makeFocusBtn(hw, zh, 'home-start-focus-btn'),
-makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
+makeFocusBtn(hw, zh, 'home-start-focus-btn')
 ]
 ));
 }
@@ -13085,7 +13151,7 @@ const key = deskItemKey(tk);
 impCard.appendChild(makeDeskRow(
 [
 makeDoneCheck(tk, store, redraw),
-el('span', { className: 'chip chip--danger', style: { flexShrink: '0' }, text: catTag }),
+el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
 makeSubjectBadge(store, tk.subjectId, tp.subjectName),
 makeDeskTitleSpan(tp.display, tp.full)
 ],
@@ -13144,7 +13210,7 @@ style: { width: '100%', minWidth: 0 }
 },
 el('div', {
 style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', minWidth: 0 }
-}, duesCard, hwFocusCard, impCard, restoreBar)));
+}, duesFocusCard, impCard, restoreBar)));
 }
 Object.defineProperty(__exp, "clearHomeDeskSessionHides", { enumerable: true, get: () => clearHomeDeskSessionHides });
 Object.defineProperty(__exp, "resetHomeDeskDismissState", { enumerable: true, get: () => resetHomeDeskDismissState });
@@ -15624,10 +15690,10 @@ zhBody: '账册里没有任何一条是不容置疑的训令。每一项未决�
 },
 {
 id: 'poiesis',
-enTitle: 'IV · Compounding Craft (Trace → Fragment → Sonnet → Opus)',
-zhTitle: '四 · 聚痕成册（微痕 → 残章 → 十四行 → 典册）',
-enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Trace to Fragment, Sonnet, and bound Opus — shaping The Hollow you keep against time.',
-zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题印记，皆自微痕而残章、而十四行、而典册，在寂谷之中筑起不被时间抹平的器物。'
+enTitle: 'IV · Steady Progress (Draft → Notes → Guide → Complete)',
+zhTitle: '四 · 循序积累（草稿 → 笔记 → 指南 → 完成）',
+enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Draft to Notes, Guide, and Complete — shaping The Hollow you keep against time.',
+zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题，皆自草稿而笔记、而指南、而完成，在寂谷之中筑起不被时间抹平的积累。'
 },
 {
 id: 'foresight',
@@ -17849,6 +17915,7 @@ const excerpt = String(n.body || '').replace(/\s+/g, ' ').trim();
 const starBtn = el('button', {
 type: 'button',
 className: 'iconbtn',
+style: { flexShrink: '0' },
 'aria-label': st('notes_starred'),
 onClick: (e) => {
 e.stopPropagation();
@@ -17864,6 +17931,7 @@ className: 'btn btn--xs btn--ghost',
 'data-testid': 'note-card-popout',
 'aria-label': isZh() ? '在新窗口打开' : 'Open in New Window',
 title: isZh() ? '在新窗口打开' : 'Open in New Window',
+style: { flexShrink: '0', maxWidth: '100%' },
 onClick: (e) => {
 e.stopPropagation();
 const loaded = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
@@ -17880,19 +17948,42 @@ listSlot.appendChild(el('div', {
 className: 'note-card',
 role: 'button',
 tabIndex: 0,
+style: { minWidth: 0, maxWidth: '100%', overflow: 'hidden', boxSizing: 'border-box' },
 onClick: () => openNoteModal(n),
 onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteModal(n); } }
 },
-el('div', 'row row--between',
-el('div', 'row',
-sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color } }) : null,
-el('strong', { className: 'truncate', text: n.title || 'Untitled' })
+el('div', {
+'data-testid': 'note-card-header',
+style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%', minWidth: 0, overflow: 'hidden' }
+},
+el('div', {
+style: { display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 0', minWidth: 0, overflow: 'hidden' }
+},
+sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color, flexShrink: '0' } }) : null,
+el('strong', {
+'data-testid': 'note-card-title',
+title: n.title || 'Untitled',
+text: n.title || 'Untitled',
+style: { display: 'block', flex: '1 1 0', minWidth: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+})
 ),
-el('div', 'row', popBtn, starBtn)
+starBtn
 ),
-excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
-n.attachment?.id ? el('div', 'row row--wrap',
-el('span', { className: 'chip mono', text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+el('div', {
+'data-testid': 'note-card-actions',
+style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%', minWidth: 0, maxWidth: '100%' }
+}, popBtn),
+excerpt ? el('div', {
+className: 'cmdk__meta note-card__excerpt',
+style: { overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', maxWidth: '100%' },
+text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt
+}) : null,
+n.attachment?.id ? el('div', { className: 'row row--wrap', style: { minWidth: 0, width: '100%' } },
+el('span', {
+className: 'chip mono',
+style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}`
+}),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
@@ -17914,9 +18005,13 @@ downloadAttachment(n.attachment, store);
 }
 })
 ) : null,
-el('div', 'row row--between',
-sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
-n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
+el('div', { className: 'row row--between', style: { gap: '6px', flexWrap: 'wrap', minWidth: 0, width: '100%' } },
+sm ? el('span', {
+className: 'chip',
+style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+text: sm.name
+}) : el('span'),
+n.updated ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: new Date(n.updated).toLocaleDateString() }) : null
 )));
 }
 }
@@ -17959,7 +18054,7 @@ if (notesSubTab === 'unspoken') {
 const zh = isZh();
 const pages = getUnspokenPages(store);
 const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
-const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不入典册，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Opuses. Release to winter ash anytime.' });
+const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不计入学科进度，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Subject Progress. Release to winter ash anytime.' });
 const ashCanvas = el('canvas', { width: 220, height: 72, className: 'unspoken-canvas', hidden: true });
 const notice = el('div', { className: 'chip', hidden: !lastForgottenNotice, text: lastForgottenNotice || '' });
 const burnEntry = (pageId) => {
@@ -18016,18 +18111,19 @@ onClick: () => burnEntry(pages[0].id)
 );
 bodyHost.appendChild(compCard);
 for (const pg of pages) {
-bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack', 'data-unspoken-id': pg.id },
-el('div', 'row row--between',
-el('strong', { text: pg.title }),
+bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack unspoken-card-item', 'data-unspoken-id': pg.id, style: { minWidth: 0, overflow: 'hidden' } },
+el('div', { className: 'row row--between', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+el('strong', { style: { minWidth: 0, overflowWrap: 'anywhere' }, text: pg.title }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 'data-testid': 'unspoken-forget-btn',
+style: { flexShrink: '0' },
 text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
 onClick: () => burnEntry(pg.id)
 })
 ),
-pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap' }, text: pg.body }) : null
+pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }, text: pg.body }) : null
 ));
 }
 return;

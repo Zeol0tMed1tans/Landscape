@@ -30,10 +30,10 @@ const LENSES = [
   },
   {
     id: 'poiesis',
-    enTitle: 'IV · Compounding Craft (Trace → Fragment → Sonnet → Opus)',
-    zhTitle: '四 · 聚痕成册（微痕 → 残章 → 十四行 → 典册）',
-    enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Trace to Fragment, Sonnet, and bound Opus — shaping The Hollow you keep against time.',
-    zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题印记，皆自微痕而残章、而十四行、而典册，在寂谷之中筑起不被时间抹平的器物。'
+    enTitle: 'IV · Steady Progress (Draft → Notes → Guide → Complete)',
+    zhTitle: '四 · 循序积累（草稿 → 笔记 → 指南 → 完成）',
+    enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Draft to Notes, Guide, and Complete — shaping The Hollow you keep against time.',
+    zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题，皆自草稿而笔记、而指南、而完成，在寂谷之中筑起不被时间抹平的积累。'
   },
   {
     id: 'foresight',

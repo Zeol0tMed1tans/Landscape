@@ -18,7 +18,7 @@ export const ATELIER_INSTRUMENTS = [
   { id: 'inst_omen', order: 3, hidden: false, en: 'Long-Horizon Omen', zh: '远期推演' }
 ];
 
-export const OPUS_STAGES = ['Trace', 'Fragment', 'Sonnet', 'Opus'];
+export const OPUS_STAGES = ['Draft', 'Notes', 'Guide', 'Complete'];
 
 function subjMatches(recSubjId, sid) {
   const r = String(recSubjId || '');
@@ -49,7 +49,7 @@ export function computeCourseOpuses(storeOverride) {
       .filter((ss) => subjMatches(ss.subjectId, sid))
       .reduce((acc, ss) => acc + Math.max(0, Number(ss.minutes) || 0), 0);
     const weight = notesCount * 2 + cardsCount + mistakesCount + Math.floor(focusMins / 25);
-    const stage = weight >= 8 ? 'Opus' : weight >= 4 ? 'Sonnet' : weight >= 2 ? 'Fragment' : 'Trace';
+    const stage = weight >= 8 ? 'Complete' : weight >= 4 ? 'Guide' : weight >= 2 ? 'Notes' : 'Draft';
     return {
       subjectId: sid,
       name: store.subjectName?.(sid) || s.name || sid,
@@ -80,7 +80,7 @@ export function compileSubjectBroadsheet(subjectId, deps = {}) {
   const mistakes = (store.all?.('mistakes') || []).filter((m) => m && !m._del && subjMatches(m.subjectId, subjectId));
 
   const lines = [
-    `# ${sName} — Opus Broadsheet`,
+    `# ${sName} — Study Summary`,
     '',
     `## Preserved Memories (${notes.length})`,
     ...(notes.length
@@ -100,11 +100,11 @@ export function compileSubjectBroadsheet(subjectId, deps = {}) {
 
   const nowIso = new Date().toISOString();
   const added = store.add?.('folio_note', {
-    title: `${sName} — Opus Broadsheet`,
+    title: `${sName} — Study Summary`,
     body: lines.join('\n'),
     subjectId: `ps_${subjectId}`,
     category: 'summary',
-    tags: ['opus', 'broadsheet'],
+    tags: ['summary', 'guide'],
     updatedAt: nowIso,
     createdAt: nowIso
   });
@@ -266,36 +266,40 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
   el('div', 'row row--between row--wrap',
     el('div', 'card__title',
       createPixelIcon('preserve', 10),
-      el('span', { text: zh ? '学科典册架 · 微痕至典册' : 'Opus Shelf · Trace → Fragment → Sonnet → Opus' })
+      el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
     ),
-    el('span', { className: 'cmdk__meta', text: zh ? '来自留存记忆、回响与错题印记' : 'Grown from preserved Memories, Echoes & Scars' })
+    el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' })
   ),
   opuses.length
-    ? el('div', 'stack', ...opuses.map((op) => el('div', 'kv-row',
-        el('div', 'row',
-          el('span', { className: 'taskrow__dot', style: { background: op.color } }),
-          el('strong', { text: op.name }),
-          el('span', { className: 'chip opus-pill', text: op.stage }),
-          el('span', { className: 'cmdk__meta mono', text: `${op.notesCount}n · ${op.cardsCount}c · ${op.focusMins}m` })
-        ),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--xs btn--soft',
-          'data-testid': 'opus-compile-broadsheet',
-          text: zh ? '汇纂并留存大页' : 'Preserve Broadsheet',
-          onClick: () => {
-            const res = compileSubjectBroadsheet(op.subjectId, { store, u });
-            if (res.ok) {
-              showToast(t('toast_saved'), 'ok', {
-                label: t('undo'),
-                onClick: () => { res.undo?.(); onRefresh?.(); }
-              });
-              onRefresh?.();
-            }
+    ? el('div', 'stack', ...opuses.map((op) => el('div', {
+        className: 'kv-row',
+        style: { gap: '8px', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }
+      },
+      el('div', { className: 'row', style: { minWidth: 0, flex: '1 1 200px', flexWrap: 'wrap', gap: '6px' } },
+        el('span', { className: 'taskrow__dot', style: { background: op.color, flexShrink: '0' } }),
+        el('strong', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }, text: op.name }),
+        el('span', { className: 'chip opus-pill', style: { flexShrink: '0' }, text: op.stage }),
+        el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: `${op.notesCount}n · ${op.cardsCount}c · ${op.focusMins}m` })
+      ),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'opus-compile-broadsheet',
+        style: { flexShrink: '0', maxWidth: '100%' },
+        text: zh ? '保存汇总页' : 'Save Summary',
+        onClick: () => {
+          const res = compileSubjectBroadsheet(op.subjectId, { store, u });
+          if (res.ok) {
+            showToast(t('toast_saved'), 'ok', {
+              label: t('undo'),
+              onClick: () => { res.undo?.(); onRefresh?.(); }
+            });
+            onRefresh?.();
           }
-        })
+        }
+      })
       )))
-    : el('p', { className: 'cmdk__meta', text: zh ? '先于设置或时序中添加学科，即可生长典册。' : 'Add subjects in Settings or Hours to grow course Opuses.' })
+    : el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' })
   );
 
   return el('div', 'stack', arrangementCard, opusShelf);

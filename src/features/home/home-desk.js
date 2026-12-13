@@ -241,10 +241,10 @@ function makeSubjectBadge(store, subjectId, cachedName) {
   return el('span', {
     className: 'row',
     title: sName,
-    style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol }
+    style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol, maxWidth: '148px', overflow: 'hidden', minWidth: 0 }
   },
-  el('span', { className: 'taskrow__dot', style: { background: sCol } }),
-  el('span', { text: shortSubj })
+  el('span', { className: 'taskrow__dot', style: { background: sCol, flexShrink: '0' } }),
+  el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, text: shortSubj })
   );
 }
 
@@ -371,7 +371,9 @@ function makeDeskRow(leftNodes, rightNodes) {
       background: 'var(--px-panel-2)',
       minWidth: 0,
       width: '100%',
-      overflow: 'hidden'
+      maxWidth: '100%',
+      overflow: 'hidden',
+      boxSizing: 'border-box'
     }
   },
   el('div', {
@@ -379,7 +381,7 @@ function makeDeskRow(leftNodes, rightNodes) {
       display: 'flex',
       alignItems: 'center',
       gap: '8px',
-      flex: '1 1 200px',
+      flex: '1 1 140px',
       minWidth: 0,
       maxWidth: '100%',
       overflow: 'hidden'
@@ -397,6 +399,98 @@ function makeDeskRow(leftNodes, rightNodes) {
       minWidth: 0
     }
   }, ...rightNodes));
+}
+
+function makeDoubleLineDeskRow(line1Left, line1Right, line2Left, line2Right) {
+  return el('div', {
+    'data-testid': 'home-desk-row',
+    style: {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      padding: '8px 10px',
+      border: '1px solid var(--px-edge)',
+      background: 'var(--px-panel-2)',
+      width: '100%',
+      minWidth: 0,
+      maxWidth: '100%',
+      overflow: 'hidden',
+      boxSizing: 'border-box'
+    }
+  },
+  el('div', {
+    'data-testid': 'home-desk-line1',
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '8px',
+      flexWrap: 'wrap',
+      width: '100%',
+      minWidth: 0,
+      maxWidth: '100%',
+      overflow: 'hidden'
+    }
+  },
+  el('div', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '7px',
+      flex: '1 1 140px',
+      minWidth: 0,
+      maxWidth: '100%',
+      overflow: 'hidden'
+    }
+  }, ...line1Left),
+  el('div', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: '6px',
+      flexWrap: 'wrap',
+      flex: '0 1 auto',
+      maxWidth: '100%',
+      minWidth: 0
+    }
+  }, ...line1Right)),
+  el('div', {
+    'data-testid': 'home-desk-line2',
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '6px',
+      flexWrap: 'wrap',
+      width: '100%',
+      minWidth: 0,
+      maxWidth: '100%',
+      paddingTop: '6px',
+      borderTop: '1px solid var(--px-edge)'
+    }
+  },
+  el('div', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '5px',
+      flexWrap: 'wrap',
+      minWidth: 0,
+      maxWidth: '100%'
+    }
+  }, ...line2Left),
+  el('div', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: '5px',
+      flexWrap: 'wrap',
+      minWidth: 0,
+      maxWidth: '100%'
+    }
+  }, ...line2Right)));
 }
 
 function makeDeskDismissBtn(key, label, zh, dismissState, redraw) {
@@ -505,98 +599,65 @@ export function renderHomeDesk(container, ctx = {}) {
   }
   const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.id}`, dismissState));
 
-  const cardStyle = { minWidth: 0, width: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px' };
+  const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
   const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
+  const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
-  // Row Group 1: HW Dues
-  const duesCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
+  // Row Group 1 (Combined): Homework · Dues & Focus (Double-lined row)
+  const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
     el('div', { className: 'row row--between row--wrap', style: headStyle },
-      el('strong', { text: zh ? '作业截止' : 'HW Dues' }),
+      el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
       el('button', {
         type: 'button',
         className: 'btn btn--xs btn--ghost',
         style: { maxWidth: '100%' },
-        text: zh ? `全部 (${hwOpenAll.length})` : `All (${hwOpenAll.length})`,
+        text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
         onClick: () => ctx.navigate?.('tasks')
       })
     )
   );
   if (!hwOpen.length) {
-    duesCard.appendChild(el('span', {
+    duesFocusCard.appendChild(el('span', {
       className: 'cmdk__meta',
       text: hwOpenAll.length > 0
         ? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
-        : (zh ? '暂无未完成作业。' : 'No pending homework due.')
+        : (zh ? '暂无未完成作业。添加作业后即可在此处管理截止、附件并开始专注。' : 'No pending homework due. Add homework above to manage due dates, files, and Focus here.')
     }));
   } else {
-    for (const hw of hwOpen.slice(0, 5)) {
+    for (const hw of hwOpen.slice(0, 6)) {
       const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
-      const tp = resolveDeskTitleParts(store, hw, 44);
+      const tp = resolveDeskTitleParts(store, hw, 52);
       const key = deskItemKey(hw);
-      duesCard.appendChild(makeDeskRow(
+      duesFocusCard.appendChild(makeDoubleLineDeskRow(
         [
           makeDoneCheck(hw, store, redraw),
           makeSubjectBadge(store, hw.subjectId, tp.subjectName),
           hw.raw?.category && hw.raw.category !== 'homework'
-            ? el('span', { className: 'chip', style: { flexShrink: '0' }, text: catLabel(hw.raw.category, zh) })
+            ? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
             : null,
           makeDeskTitleSpan(tp.display, tp.full)
         ],
         [
           el('span', {
             className: diff < 0 || diff === 0 ? 'chip chip--danger' : 'chip',
-            style: { flexShrink: '0' },
+            style: chipTruncStyle,
             text: formatDueBadgeText(u, today, hw.dueDate, zh)
           }),
-          ...makeHomeAttachmentControls(hw, store, zh, redraw),
-          makeFocusBtn(hw, zh),
           makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
-        ]
-      ));
-    }
-  }
-
-  // Row Group 2: Homework -> Start Focus (with +10m/+20m/custom + attachments)
-  const hwFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-focus', style: cardStyle },
-    el('div', { className: 'row row--between row--wrap', style: headStyle },
-      el('strong', { text: zh ? '作业专注' : 'HW Focus' }),
-      el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--ghost',
-        style: { maxWidth: '100%' },
-        text: zh ? '全部任务 →' : 'Burdens →',
-        onClick: () => ctx.navigate?.('tasks')
-      })
-    )
-  );
-  if (!hwOpen.length) {
-    hwFocusCard.appendChild(el('span', {
-      className: 'cmdk__meta',
-      text: hwOpenAll.length > 0
-        ? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
-        : (zh ? '添加作业后即可在此一键开始专注。' : 'Add homework above to launch Focus from here.')
-    }));
-  } else {
-    for (const hw of hwOpen.slice(0, 5)) {
-      const tp = resolveDeskTitleParts(store, hw, 38);
-      const key = deskItemKey(hw);
-      hwFocusCard.appendChild(makeDeskRow(
-        [
-          makeSubjectBadge(store, hw.subjectId, tp.subjectName),
-          makeDeskTitleSpan(tp.display, tp.full)
         ],
         [
           hw.estMinutes ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: `${hw.estMinutes}m` }) : null,
-          createTaskTimeAddControls(hw, redraw),
+          createTaskTimeAddControls(hw, redraw)
+        ],
+        [
           ...makeHomeAttachmentControls(hw, store, zh, redraw),
-          makeFocusBtn(hw, zh, 'home-start-focus-btn'),
-          makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
+          makeFocusBtn(hw, zh, 'home-start-focus-btn')
         ]
       ));
     }
   }
 
-  // Row Group 3: Important Stuff (Urgent/Important tasks, Exams/ICTA, Events)
+  // Row Group 2: Important Stuff (Urgent/Important tasks, Exams/ICTA, Events)
   const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
     el('div', { className: 'row row--between row--wrap', style: headStyle },
       el('strong', { text: zh ? '重要事项' : 'Important' }),
@@ -621,7 +682,7 @@ export function renderHomeDesk(container, ctx = {}) {
       impCard.appendChild(makeDeskRow(
         [
           makeDoneCheck(tk, store, redraw),
-          el('span', { className: 'chip chip--danger', style: { flexShrink: '0' }, text: catTag }),
+          el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
           makeSubjectBadge(store, tk.subjectId, tp.subjectName),
           makeDeskTitleSpan(tp.display, tp.full)
         ],
@@ -682,5 +743,5 @@ export function renderHomeDesk(container, ctx = {}) {
   },
   el('div', {
     style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', minWidth: 0 }
-  }, duesCard, hwFocusCard, impCard, restoreBar)));
+  }, duesFocusCard, impCard, restoreBar)));
 }

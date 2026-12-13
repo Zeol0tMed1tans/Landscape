@@ -535,14 +535,35 @@ try {
   const homeDeskLayoutOk = await cdp.evalJs(`(() => {
     const desk = document.querySelector('[data-testid="home-below-omnibar"]');
     if (!desk) return { ok: false, reason: 'missing desk' };
-    const duesR = desk.querySelector('[data-testid="home-hw-dues"]')?.getBoundingClientRect();
-    const focR = desk.querySelector('[data-testid="home-hw-focus"]')?.getBoundingClientRect();
-    if (!duesR || !focR || focR.top < duesR.bottom - 1 || duesR.width < 500) {
-      return { ok: false, reason: 'expected full-width stacked Claude-Code row cards' };
+    if (desk.querySelector('[data-testid="home-hw-focus"]')) {
+      return { ok: false, reason: 'home-hw-focus must be combined into home-hw-dues' };
+    }
+    const duesCard = desk.querySelector('[data-testid="home-hw-dues"]');
+    const impCard = desk.querySelector('[data-testid="home-important"]');
+    const duesR = duesCard?.getBoundingClientRect();
+    const impR = impCard?.getBoundingClientRect();
+    if (!duesR || !impR || impR.top < duesR.bottom - 1 || duesR.width < 500) {
+      return { ok: false, reason: 'expected full-width stacked Homework Dues+Focus and Important cards' };
+    }
+    for (const row of duesCard.querySelectorAll('[data-testid="home-desk-row"]')) {
+      const l1 = row.querySelector('[data-testid="home-desk-line1"]')?.getBoundingClientRect();
+      const l2 = row.querySelector('[data-testid="home-desk-line2"]')?.getBoundingClientRect();
+      if (!l1 || !l2 || l2.top < l1.bottom - 1) {
+        return { ok: false, reason: 'combined Dues+Focus row must be double-lined' };
+      }
+      const rr = row.getBoundingClientRect();
+      for (const elNode of row.querySelectorAll('button, span, [data-testid="home-desk-title"]')) {
+        const st = getComputedStyle(elNode);
+        const br = elNode.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.right > rr.right + 1 || br.left < rr.left - 1) {
+          return { ok: false, reason: 'row overflow node ' + elNode.textContent + ' br=' + br.right + ' rr=' + rr.right };
+        }
+      }
     }
     for (const card of desk.querySelectorAll('.card')) {
       const cr = card.getBoundingClientRect();
-      for (const elNode of card.querySelectorAll('button, [data-testid="home-desk-title"]')) {
+      for (const elNode of card.querySelectorAll('button, span, [data-testid="home-desk-title"]')) {
         const st = getComputedStyle(elNode);
         const br = elNode.getBoundingClientRect();
         if (st.display === 'none' || br.width === 0) continue;
@@ -613,6 +634,34 @@ try {
     return true;
   })()`);
   assert.equal(homeAttLayoutOk, true, 'Home HW desk Attach and Show File buttons must stay inside card borders');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await new Promise((r) => setTimeout(r, 80));
+  const homeMobileBounds = await cdp.evalJs(`(() => {
+    const desk = document.querySelector('[data-testid="home-below-omnibar"]');
+    const dues = document.querySelector('[data-testid="home-hw-dues"]');
+    if (!desk || !dues) return { ok: false, reason: 'missing home desk on mobile' };
+    const dr = desk.getBoundingClientRect();
+    const cr = dues.getBoundingClientRect();
+    const sw = document.documentElement.scrollWidth;
+    if (dr.right > 391 || cr.right > 391 || sw > 391) {
+      return { ok: false, reason: 'mobile overflow sw=' + sw + ' deskRight=' + dr.right + ' cardRight=' + cr.right };
+    }
+    for (const row of dues.querySelectorAll('[data-testid="home-desk-row"]')) {
+      const rr = row.getBoundingClientRect();
+      if (rr.right > cr.right + 1 || rr.right > 391) return { ok: false, reason: 'mobile row right=' + rr.right };
+      for (const elNode of row.querySelectorAll('button, span, [data-testid="home-desk-title"]')) {
+        const st = getComputedStyle(elNode);
+        const br = elNode.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.right > rr.right + 1 || br.left < rr.left - 1 || br.right > 391) {
+          return { ok: false, reason: 'mobile child overflow ' + elNode.textContent + ' right=' + br.right };
+        }
+      }
+    }
+    return { ok: true };
+  })()`);
+  assert.equal(homeMobileBounds.ok, true, `Mobile 390x844 #home width check failed: ${homeMobileBounds.reason || 'unknown'}`);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-show-file-btn]")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=attachment-viewer-modal]") && (document.querySelector("[data-testid=att-preview-text]")?.textContent || "").includes("Landscape HW Sheet 1"))'));
   await cdp.evalJs('document.querySelector(".dlg__foot .btn--primary")?.click()');
@@ -772,9 +821,39 @@ try {
   assert.ok(valleyScrollOk.tbTop >= -1 && valleyScrollOk.sbTop >= -1, `Topbar/sidebar shifted off-screen after switching from scrolled Hours to Hollow: ${JSON.stringify(valleyScrollOk)}`);
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
-  // 3c. Notes defaults to Fast List -> New Window button -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Detached Note Window -> Village Framing
-  await cdp.evalJs('localStorage.removeItem("sp_notes_mode"); location.hash = "#notes";');
+  // 3c. Notes defaults to Fast List -> Second-line New Window + Zero Overflow -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Detached Note Window -> Village Framing
+  await cdp.evalJs(`(() => {
+    window.Store.add('folio_note', { id: 'e2e_long_note', title: 'Introduction to A-Level Chemistry · 课程', body: '_Kept concise_ ## Lessons | Day 1', subjectId: '', created: Date.now(), updated: Date.now() });
+    localStorage.removeItem("sp_notes_mode");
+    location.hash = "#notes";
+  })()`);
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fast-notes-list] .note-card") && document.querySelector("[data-testid=note-card-popout]"))'), 8000);
+  const notesCardBoundsOk = await cdp.evalJs(`(() => {
+    const cards = Array.from(document.querySelectorAll('[data-testid="fast-notes-list"] .note-card'));
+    if (!cards.length) return { ok: false, reason: 'no note cards rendered' };
+    for (const card of cards) {
+      const cr = card.getBoundingClientRect();
+      const titleEl = card.querySelector('[data-testid="note-card-title"]');
+      const popBtn = card.querySelector('[data-testid="note-card-popout"]');
+      if (!titleEl || !popBtn) return { ok: false, reason: 'missing title or popout button on card' };
+      const tr = titleEl.getBoundingClientRect();
+      const pr = popBtn.getBoundingClientRect();
+      if (pr.top < tr.bottom - 1) {
+        return { ok: false, reason: 'New Window button must sit on second line below title: pop.top=' + pr.top + ' title.bottom=' + tr.bottom };
+      }
+      for (const ch of card.querySelectorAll('strong, button, .chip, .note-card__excerpt')) {
+        const st = getComputedStyle(ch);
+        const br = ch.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.left < cr.left - 1 || br.right > cr.right + 1 || br.bottom > cr.bottom + 1) {
+          return { ok: false, reason: 'note-card child overflow: ' + ch.textContent + ' br.right=' + br.right + ' cr.right=' + cr.right };
+        }
+      }
+    }
+    return { ok: true };
+  })()`);
+  assert.equal(notesCardBoundsOk.ok, true, `Memories note-card layout check failed: ${notesCardBoundsOk.reason || 'unknown'}`);
+  await cdp.evalJs('window.Store.remove("folio_note", "e2e_long_note")');
   await cdp.evalJs('document.querySelector("[data-testid=fast-notes-list] .note-card")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]") && document.querySelector("[data-testid=instant-notes-parked-pill]"))'), 8000);
   assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=note-desk-popout]") && !document.querySelector("[data-testid=note-desk-popout]").hidden)'), true, 'Official Note Desk must show Open in New Window button');
@@ -887,9 +966,33 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=hollow-plot-0]"))'));
   await cdp.evalJs('document.querySelector("[data-testid=hollow-plot-0]")?.click()');
 
-  // 3d-2. Builder's Atelier (#study hub) Active Arrangement & Opus Shelf Check
+  // 3d-2. Builder's Atelier (#study hub) Active Arrangement & Subject Progress Shelf Check
   await cdp.evalJs('location.hash = "#study"');
   await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.querySelector("[data-testid=atelier-arrangement-table]") && document.querySelector("[data-testid=atelier-opus-shelf]"))'), 10000);
+  const atelierShelfOk = await cdp.evalJs(`(() => {
+    const shelf = document.querySelector('[data-testid="atelier-opus-shelf"]');
+    if (!shelf) return { ok: false, reason: 'missing shelf' };
+    const txt = shelf.textContent || '';
+    if (!txt.includes('Draft') && !txt.includes('Notes') && !txt.includes('Guide') && !txt.includes('Complete')) {
+      return { ok: false, reason: 'expected simple Draft..Complete stage naming, got: ' + txt.slice(0, 140) };
+    }
+    if (/Sonnet|\bOpus\b/.test(txt)) {
+      return { ok: false, reason: 'stale Sonnet/Opus copy still visible' };
+    }
+    const sr = shelf.getBoundingClientRect();
+    for (const row of shelf.querySelectorAll('.kv-row')) {
+      for (const ch of row.querySelectorAll('strong, button, .chip, span')) {
+        const st = getComputedStyle(ch);
+        const br = ch.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.left < sr.left - 1 || br.right > sr.right + 1) {
+          return { ok: false, reason: 'atelier row overflow: ' + ch.textContent };
+        }
+      }
+    }
+    return { ok: true };
+  })()`);
+  assert.equal(atelierShelfOk.ok, true, `Atelier Subject Progress shelf check failed: ${atelierShelfOk.reason || 'unknown'}`);
 
   // 3d-3. #notes The Unspoken compose -> preserve -> forget flow (switch back from Folio Village to List if needed)
   await cdp.evalJs('location.hash = "#notes"');

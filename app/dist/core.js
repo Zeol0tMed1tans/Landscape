@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.271-landscape';
+const APP_BUILD = '2026-12-13.272-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -4575,7 +4575,7 @@ breath_exhale: 'Exhale & begin',
 breath_skip: 'Skip → Start now',
 notes_to_galaxy: 'The Hollow',
 notes_to_list: 'Fast List',
-study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
+study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
 set_theme: 'Theme',
 theme_auto: 'Auto',
 theme_light: 'Light',
@@ -4692,7 +4692,7 @@ breath_exhale: '慢慢呼气，开始专注',
 breath_skip: '跳过 → 立即开始',
 notes_to_galaxy: '寂谷',
 notes_to_list: '静录列表',
-study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
+study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
 set_theme: '主题模式',
 theme_auto: '跟随系统',
 theme_light: '浅色纸感',
@@ -8977,7 +8977,7 @@ el('option', { value: '', text: zh ? '自动' : 'Auto' }),
 );
 const disambigBox = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-disambig' });
 disambigBox.hidden = true;
-const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
+const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector', style: { flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 } });
 const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
 const isMacPlat = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
 const statusEl = el('div', {
@@ -9189,8 +9189,8 @@ handleSubmit();
 }
 });
 submitBtn.addEventListener('click', handleSubmit);
-const card = el('div', 'card card--pad stack home-omni',
-el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '160px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
+const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden' } },
+el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '120px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
 disambigBox,
 isCapture ? null : tagShelf.el,
 previewRow,
