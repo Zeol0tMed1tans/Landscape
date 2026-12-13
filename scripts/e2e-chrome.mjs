@@ -535,14 +535,19 @@ try {
   const homeDeskLayoutOk = await cdp.evalJs(`(() => {
     const desk = document.querySelector('[data-testid="home-below-omnibar"]');
     if (!desk) return { ok: false, reason: 'missing desk' };
+    const duesR = desk.querySelector('[data-testid="home-hw-dues"]')?.getBoundingClientRect();
+    const focR = desk.querySelector('[data-testid="home-hw-focus"]')?.getBoundingClientRect();
+    if (!duesR || !focR || focR.top < duesR.bottom - 1 || duesR.width < 500) {
+      return { ok: false, reason: 'expected full-width stacked Claude-Code row cards' };
+    }
     for (const card of desk.querySelectorAll('.card')) {
       const cr = card.getBoundingClientRect();
-      for (const btn of card.querySelectorAll('button')) {
-        const st = getComputedStyle(btn);
-        const br = btn.getBoundingClientRect();
+      for (const elNode of card.querySelectorAll('button, [data-testid="home-desk-title"]')) {
+        const st = getComputedStyle(elNode);
+        const br = elNode.getBoundingClientRect();
         if (st.display === 'none' || br.width === 0) continue;
         if (br.right > cr.right + 1 || br.left < cr.left - 1) {
-          return { ok: false, reason: 'overflow button ' + btn.textContent + ' br=' + br.right + ' cr=' + cr.right };
+          return { ok: false, reason: 'overflow node ' + elNode.textContent + ' br=' + br.right + ' cr=' + cr.right };
         }
       }
     }
@@ -553,6 +558,39 @@ try {
     return { ok: true };
   })()`);
   assert.equal(homeDeskLayoutOk.ok, true, `Home below-Omnibar desk layout issue: ${homeDeskLayoutOk.reason || 'unknown'}`);
+
+  // Verify title filter strips redundant subject/type + truncates with '...' without overflowing
+  await cdp.evalJs(`(() => {
+    const phySub = window.Store.activeSubjects().find((s) => /phys/i.test(s.name || '')) || window.Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+    const hwLong = window.Store.add('homework', {
+      title: 'Physics homework Handbook chapter 4 super long worksheet review section A through Z',
+      subjectId: phySub.id,
+      dueDate: window.U.today(),
+      estMinutes: 30,
+      status: 'todo'
+    });
+    window.__e2eLongHwId = hwLong.id;
+  })()`);
+  await cdp.evalJs('location.hash = "#tasks"; location.hash = "#home";');
+  await waitFor(() => cdp.evalJs('Array.from(document.querySelectorAll("[data-testid=home-below-omnibar] [data-testid=home-desk-title]")).some((el) => el.textContent.includes("Handbook") && el.textContent.endsWith("..."))'));
+  const longFilterOk = await cdp.evalJs(`(() => {
+    const desk = document.querySelector('[data-testid="home-below-omnibar"]');
+    const titles = Array.from(desk.querySelectorAll('[data-testid="home-desk-title"]'));
+    const hit = titles.find((n) => n.textContent.includes('Handbook'));
+    if (!hit) return { ok: false, reason: 'missing cleaned title' };
+    if (/physics|homework/i.test(hit.textContent)) return { ok: false, reason: 'failed to strip subject/type: ' + hit.textContent };
+    if (!hit.textContent.endsWith('...')) return { ok: false, reason: 'missing ellipsis: ' + hit.textContent };
+    const card = hit.closest('.card');
+    const cr = card.getBoundingClientRect();
+    const tr = hit.getBoundingClientRect();
+    if (tr.right > cr.right + 1) return { ok: false, reason: 'title overflowed card right border' };
+    window.Store.remove('homework', window.__e2eLongHwId);
+    delete window.__e2eLongHwId;
+    return { ok: true };
+  })()`);
+  assert.equal(longFilterOk.ok, true, `Long title filter/truncation check failed: ${longFilterOk.reason || 'unknown'}`);
+  await cdp.evalJs('location.hash = "#tasks"; location.hash = "#home";');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-attach-btn]"))'));
   assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-attach-btn]"))'), true, 'Home HW desk must expose + Attach button');
   await cdp.evalJs(`(() => {
     const inp = document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-hw-attach-input"]');
@@ -581,6 +619,58 @@ try {
   await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=attachment-viewer-modal]")'));
   await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-btn]")?.click()');
   await waitFor(() => cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-form]")).display !== "none"'));
+
+  // Verify X ("Hide this time") -> Restore -> 2x dismissed -> "Never show" inside card borders
+  const firstDismissTarget = await cdp.evalJs(`(() => {
+    localStorage.removeItem('landscape.home_desk_dismiss.v1');
+    const btn = document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-dismiss-btn"]');
+    const beforeRows = document.querySelectorAll('[data-testid="home-below-omnibar"] [data-testid="home-desk-row"]').length;
+    const key = btn?.getAttribute('data-desk-key') || '';
+    return { key, beforeRows };
+  })()`);
+  assert.ok(firstDismissTarget.key, 'Home desk must render X dismiss button with data-desk-key');
+  await cdp.evalJs(`document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-dismiss-btn"]')?.click()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-desk-restore-hidden]"))'));
+  const sessionDismissOk = await cdp.evalJs(`(() => {
+    const key = ${JSON.stringify(firstDismissTarget.key)};
+    const afterRows = document.querySelectorAll('[data-testid="home-below-omnibar"] [data-testid="home-desk-row"]').length;
+    const [kind, id] = key.split(':');
+    const col = kind === 'todo' ? 'todos' : 'homework';
+    const stillInStore = Boolean(window.Store.get(col, id));
+    const stillRendered = Boolean(document.querySelector('[data-testid="home-below-omnibar"] [data-desk-key="' + key + '"]'));
+    return { afterRows, stillInStore, stillRendered };
+  })()`);
+  assert.ok(sessionDismissOk.afterRows < firstDismissTarget.beforeRows && !sessionDismissOk.stillRendered && sessionDismissOk.stillInStore,
+    'Clicking X must hide row from Home desk while keeping task intact in Store');
+  await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-desk-restore-hidden]")?.click()');
+  await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-dismiss-btn"][data-desk-key="${firstDismissTarget.key}"]'))`));
+
+  await cdp.evalJs(`(() => {
+    const key = ${JSON.stringify(firstDismissTarget.key)};
+    localStorage.setItem('landscape.home_desk_dismiss.v1', JSON.stringify({ counts: { [key]: 2 }, never: {} }));
+    location.hash = '#tasks';
+    location.hash = '#home';
+  })()`);
+  await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-never-btn"][data-desk-key="${firstDismissTarget.key}"]'))`));
+  const neverBtnLayoutOk = await cdp.evalJs(`(() => {
+    const key = ${JSON.stringify(firstDismissTarget.key)};
+    if (document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-dismiss-btn"][data-desk-key="' + key + '"]')) return false;
+    const btn = document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-never-btn"][data-desk-key="' + key + '"]');
+    const card = btn?.closest('.card');
+    if (!btn || !card) return false;
+    const br = btn.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    return br.right <= cr.right + 1 && br.left >= cr.left - 1;
+  })()`);
+  assert.equal(neverBtnLayoutOk, true, 'After 2 dismissals, Never show must replace X and stay inside card borders');
+  await cdp.evalJs(`document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-never-btn"]')?.click()`);
+  await waitFor(() => cdp.evalJs(`!document.querySelector('[data-testid="home-below-omnibar"] [data-desk-key="${firstDismissTarget.key}"]')`));
+  await cdp.evalJs(`(() => {
+    document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-restore-hidden"]')?.click();
+    localStorage.removeItem('landscape.home_desk_dismiss.v1');
+  })()`);
+  await waitFor(() => cdp.evalJs(`Boolean(document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-desk-dismiss-btn"][data-desk-key="${firstDismissTarget.key}"]'))`));
+
   await cdp.evalJs('location.hash = "#tasks"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".taskrow [data-testid=task-time-add-group]") && document.querySelector(".taskrow [data-testid=task-focus-btn]"))'));
   const timeBeforeFocus = await cdp.evalJs(`(() => {

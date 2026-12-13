@@ -12,7 +12,7 @@ import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
 import { MAX_ATTACHMENT_BYTES, attachFileToTask, getAllBurdenAttachments, openAttachment, removeAttachmentFromTask, resolveAttachmentDataUrl } from '../src/core/attachments.js';
 import { drawGenderFigureCanvas, openUserProfileModal } from '../src/ui/user-profile.js';
-import { renderHomeDesk } from '../src/features/home/home-desk.js';
+import { clearHomeDeskSessionHides, formatDeskTaskTitle, renderHomeDesk, resetHomeDeskDismissState } from '../src/features/home/home-desk.js';
 import { renderTimetableView } from '../src/features/timetable/timetable-view.js';
 import { renderRecordsStudio } from '../src/features/study/records-studio.js';
 import { analyzeOmnibarInput } from '../src/nlp/omnibar-analyzer.js';
@@ -4012,12 +4012,59 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   assert.ok(vFiles && vFiles.textContent.includes('em_notes.pdf') && vFiles.textContent.includes('Physics'), 'Valley must display synced burden files grouped by subject');
   assert.ok(vFiles.querySelector('[data-testid="valley-file-show"]'), 'Valley files list must expose Show File button');
 
+  assert.equal(formatDeskTaskTitle('Physics homework Handbook chapter 4', { subjectName: 'Physics', kind: 'homework' }), 'Handbook chapter 4');
+  assert.equal(formatDeskTaskTitle('Art essay', { subjectName: 'Arts (限1)', kind: 'homework' }), 'Essay');
+  assert.equal(formatDeskTaskTitle('Hi history', { subjectName: 'History', kind: 'homework' }), 'Hi');
+  assert.ok(formatDeskTaskTitle('Physics homework', { subjectName: 'Physics', kind: 'homework' }).length > 0, 'Stripping both subject and type must fall back gracefully');
+  assert.equal(formatDeskTaskTitle('', { subjectName: 'Physics' }), 'Untitled', 'Empty title must fall back to Untitled');
+  const truncOut = formatDeskTaskTitle(`Physics homework ${'Handbook '.repeat(12)}`, { subjectName: 'Physics', maxChars: 30 });
+  assert.ok(truncOut.endsWith('...') && truncOut.length <= 30, `Truncated title must end with ... and stay <= 30 chars, got: ${truncOut}`);
+
+  resetHomeDeskDismissState(true);
   const deskHost = mockDoc.createElement('div');
   renderHomeDesk(deskHost, {});
   assert.ok(deskHost.querySelector('[data-testid="home-hw-dues"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must display HW dues below Omnibar');
   assert.ok(deskHost.querySelector('[data-testid="home-start-focus-btn"]'), 'Home desk must allow starting Focus on homework');
   assert.ok(deskHost.querySelector('[data-testid="home-important"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must highlight important/urgent items');
   assert.ok(deskHost.querySelector('[data-testid="home-hw-attach-btn"]'), 'Home HW desk must expose + Attach button');
+
+  // Verify X ("Hide this time") -> 2nd reopen -> "Never show" lifecycle without mutating Store
+  const hwDismissKey = `homework:${hw.id}`;
+  const findDismissBtn = (testid) => deskHost.querySelectorAll(`[data-testid="${testid}"]`)
+    .find((b) => b.getAttribute('data-desk-key') === hwDismissKey) || null;
+  const firstDismissBtn = findDismissBtn('home-desk-dismiss-btn');
+  assert.ok(firstDismissBtn, 'Home desk row must render X dismiss button initially');
+  assert.equal(findDismissBtn('home-desk-never-btn'), null, 'Never show must not render before 2 dismissals');
+  firstDismissBtn.click();
+  assert.equal(deskHost.querySelector(`[data-desk-key="${hwDismissKey}"]`), null, 'Clicking X once must hide item for this session');
+  assert.equal(Store.get('homework', hw.id)?.status, 'todo', 'Dismissing from Home desk must NOT delete or complete Store task');
+  assert.ok(deskHost.querySelector('[data-testid="home-desk-restore-hidden"]'), 'Hidden item must expose Restore hidden control');
+
+  clearHomeDeskSessionHides();
+  renderHomeDesk(deskHost, {});
+  const secondDismissBtn = findDismissBtn('home-desk-dismiss-btn');
+  assert.ok(secondDismissBtn, 'Session-hidden item must automatically reappear on next open with X');
+  secondDismissBtn.click();
+  assert.equal(deskHost.querySelector(`[data-desk-key="${hwDismissKey}"]`), null, 'Clicking X a 2nd time must hide item for this session');
+
+  clearHomeDeskSessionHides();
+  renderHomeDesk(deskHost, {});
+  assert.equal(findDismissBtn('home-desk-dismiss-btn'), null, 'After 2 dismissals, X must be replaced by Never show');
+  const neverBtn = findDismissBtn('home-desk-never-btn');
+  assert.ok(neverBtn, 'After 2 dismissals, item must offer Never show button');
+  neverBtn.click();
+  assert.equal(deskHost.querySelector(`[data-desk-key="${hwDismissKey}"]`), null, 'Clicking Never show must hide item');
+  clearHomeDeskSessionHides();
+  renderHomeDesk(deskHost, {});
+  assert.equal(deskHost.querySelector(`[data-desk-key="${hwDismissKey}"]`), null, 'Never show must persist across session clears');
+  assert.equal(Store.get('homework', hw.id)?.status, 'todo', 'Never show must still keep underlying task open in Store');
+  const restoreBtn = deskHost.querySelector('[data-testid="home-desk-restore-hidden"]');
+  assert.ok(restoreBtn, 'Restore hidden control must remain available after Never show');
+  restoreBtn.click();
+  assert.ok(findDismissBtn('home-desk-dismiss-btn'), 'Restore hidden must bring item back with fresh X button');
+  resetHomeDeskDismissState(true);
+  renderHomeDesk(deskHost, {});
+
   const homeShowFileBtn = deskHost.querySelector('[data-testid="home-hw-show-file-btn"]');
   assert.ok(homeShowFileBtn, 'Home HW desk must expose Show File button for attached files');
   homeShowFileBtn.click();
