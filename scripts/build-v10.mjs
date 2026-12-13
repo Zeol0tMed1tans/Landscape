@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-13.272-landscape';
-export const SW_VERSION = 'ls-v10110-pixel-20261213272';
+export const BUILD = '2026-12-13.273-landscape';
+export const SW_VERSION = 'ls-v10110-pixel-20261213273';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -688,7 +688,7 @@ try{
 <body>
 <div id="boot">
   <strong>Landscape</strong>
-  <span style="font-size:12px;opacity:.65">Noema Pixel Edition · ${VERSION}</span>
+  <span style="font-size:12px;opacity:.65">Landscape · 16-Bit Pixel Edition</span>
 </div>
 <div id="app" class="app">
   <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>

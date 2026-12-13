@@ -40,6 +40,18 @@ export function getTimetableImport() {
 }
 
 /**
+ * Safe access to `localStorage` across browser/SSR/restricted test environments.
+ * @returns {Storage | null}
+ */
+export function safeStorage() {
+  try {
+    return globalThis.localStorage || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Append active relay query params (if configured by sync transport).
  * @param {string} relOrAbs
  * @returns {string}

@@ -17,6 +17,7 @@ import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-vie
 import { renderValleyView } from './features/valley/valley-view.js';
 import { renderHomeDesk } from './features/home/home-desk.js';
 import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
+import { migrateInlineAttachmentsToBlobStore } from './core/attachments.js';
 import { renderTimetableView } from './features/timetable/timetable-view.js';
 import { destroyStudyValley } from './ui/study-valley.js';
 import { maybeLaunchOnboarding, startOnboarding } from './ui/onboarding.js';
@@ -54,6 +55,7 @@ try {
       globalThis.Store.setSettings({ gpaModel: cleanModel });
     }
   }
+  migrateInlineAttachmentsToBlobStore(globalThis.Store).catch(() => {});
 } catch (_) {}
 
 registerChunk('study', {

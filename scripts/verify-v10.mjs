@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,12 @@ import { DICT, t } from '../src/core/i18n.js';
 import { st } from '../src/features/study/study-i18n.js';
 import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
-import { MAX_ATTACHMENT_BYTES, attachFileToTask, getAllBurdenAttachments, openAttachment, removeAttachmentFromTask, resolveAttachmentDataUrl } from '../src/core/attachments.js';
+import {
+  INLINE_ATTACHMENT_MAX_BYTES, MAX_ATTACHMENT_BYTES, attachFileToTask, downloadAttachment,
+  getAllBurdenAttachments, migrateInlineAttachmentsToBlobStore, openAttachment, readFileAsAttachment,
+  removeAttachmentFromTask, resolveAttachmentBlob, resolveAttachmentDataUrl
+} from '../src/core/attachments.js';
+import { ATTACHMENT_BLOB_DB, clearAllAttachmentBlobs, getAttachmentBlob, getAttachmentStorageQuota, putAttachmentBlob } from '../src/core/attachment-blob-store.js';
 import { drawGenderFigureCanvas, openUserProfileModal } from '../src/ui/user-profile.js';
 import { clearHomeDeskSessionHides, formatDeskTaskTitle, renderHomeDesk, resetHomeDeskDismissState } from '../src/features/home/home-desk.js';
 import { renderTimetableView } from '../src/features/timetable/timetable-view.js';
@@ -33,7 +38,7 @@ import { showToast } from '../src/ui/toast.js';
 import { computeValleyState, formatValleyStatus, claimQuestBonus, resetValleyIntegrityState } from '../src/core/valley-state.js';
 import { getSoundPref, setSoundPref, playAlarmChime, playSuccessChime, playKairiosBoom } from '../src/core/audio.js';
 import { renderKairiosAboutCard, resetKairiosEggState } from '../src/ui/kairios-egg.js';
-import { renderSettingsView } from '../src/features/settings/settings-view.js';
+import { renderSettingsView, resetAllLocalData } from '../src/features/settings/settings-view.js';
 import {
   checkDueAlarms, clearAllNotifications, completeAlarmTask, completeNotificationTask,
   computeSyncedAlarms, deleteCustomAlarm, dismissAlarm, dismissNotification,
@@ -771,7 +776,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-13.272-landscape';
+  const BUILD = '2026-12-13.273-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3322,8 +3327,8 @@ test('Gate Y: Symbolic CAS, Exact Rationals, Matrices, SI Units & @calculator: c
 });
 
 // Gate Z: 10,000-Trial Property-Based Fuzzer & Pure-Rust Crate Contract
-test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate contract', () => {
-  const fuzzOut = execFileSync(process.execPath, [path.join(ROOT, 'scripts/fuzz-noema.ts')], {
+test('Gate Z: 10,000-trial fuzz-noema.mts & Pure-Rust landscape-compute crate contract', () => {
+  const fuzzOut = execFileSync(process.execPath, [path.join(ROOT, 'scripts/fuzz-noema.mts')], {
     cwd: ROOT,
     env: { ...process.env, FUZZ_SEED: '0x268c0ffee' },
     encoding: 'utf8',
@@ -4203,6 +4208,112 @@ test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI
   }
   const relPack = fs.readFileSync(path.join(ROOT, 'scripts/release-packager.mjs'), 'utf8');
   assert.equal(relPack.includes("execFileSync('zip'"), false, 'release-packager.mjs must not spawn POSIX zip (breaks Windows CI)');
+});
+
+// Gate AN: High-Quota Attachment Blob Vault, Reset All Data Hygiene, Branding & CSS Headroom
+await asyncTest('Gate AN: 10 MB attachment blob vault, Reset All Data hygiene, branding & CSS < 50 KB', async () => {
+  Store.wipe();
+  await clearAllAttachmentBlobs();
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const hw = Store.add('homework', {
+    id: 'hw_an_1',
+    title: 'Big Lab Report',
+    subjectId: phy.id,
+    dueDate: '2026-12-14',
+    estMinutes: 45,
+    status: 'todo'
+  });
+
+  // 1. 10 MB File stores raw Blob in attachment-blob-store, keeping Store & folio_note tiny (< 2 KB)
+  const tenMbSize = 10 * 1024 * 1024;
+  const sampleText = 'Landscape-Vault-Payload-12345';
+  const bigBlob = new Blob([sampleText, new Uint8Array(tenMbSize - sampleText.length)], { type: 'text/plain' });
+  bigBlob.name = 'big-lab-10mb.txt';
+  const att = await readFileAsAttachment(bigBlob);
+  assert.equal(att.storage, 'idb', 'Files > 128 KB must use IndexedDB Attachment Vault');
+  assert.equal(att.dataUrl, '', 'Large attachments must keep dataUrl empty in Store');
+  assert.equal(att.size, tenMbSize);
+
+  const attached = attachFileToTask({ id: hw.id, kind: 'homework', title: hw.title, subjectId: phy.id }, att, Store);
+  assert.ok(attached && attached.noteId);
+  const taskJsonBytes = Buffer.byteLength(JSON.stringify(Store.get('homework', hw.id)), 'utf8');
+  const noteJsonBytes = Buffer.byteLength(JSON.stringify(Store.get('folio_note', attached.noteId)), 'utf8');
+  assert.ok(taskJsonBytes < 2048, `Task JSON with 10 MB vault ref must stay < 2 KB, got ${taskJsonBytes}`);
+  assert.ok(noteJsonBytes < 2048, `Mirrored folio_note with 10 MB vault ref must stay < 2 KB, got ${noteJsonBytes}`);
+
+  const vaultRec = await getAttachmentBlob(att.id);
+  assert.ok(vaultRec && vaultRec.blob && vaultRec.blob.size === tenMbSize, 'Vault must retain exact 10 MB Blob');
+
+  const resolved = await resolveAttachmentBlob(attached, Store);
+  assert.ok(resolved && resolved.blob && resolved.blob.size === tenMbSize);
+  const opened = await openAttachment(attached, Store);
+  assert.equal(opened, true, 'openAttachment must resolve 10 MB vault blob cleanly');
+  const previewTxt = mockDoc.querySelector('[data-testid="att-preview-text"]')?.textContent || '';
+  assert.ok(previewTxt.includes(sampleText), 'Viewer preview must decode leading text from 10 MB vault blob');
+  closeAllDialogs();
+
+  const dlOk = await downloadAttachment(attached, Store);
+  assert.equal(dlOk, true, 'downloadAttachment must resolve 10 MB vault blob cleanly');
+
+  // 2. Migrate legacy > 128 KB inline base64 attachments out of Store
+  const legacyBytes = 'LEGACY_BIG_PAYLOAD_'.repeat(12000); // ~228 KB > 128 KB
+  const legacyUrl = `data:text/plain;base64,${Buffer.from(legacyBytes, 'utf8').toString('base64')}`;
+  const legacyAtt = attachFileToTask(
+    { id: hw.id, kind: 'homework', title: hw.title, subjectId: phy.id },
+    { id: 'att_legacy_1', name: 'legacy.txt', mime: 'text/plain', size: Buffer.byteLength(legacyBytes), dataUrl: legacyUrl, addedAt: Date.now() },
+    Store
+  );
+  const migRes = await migrateInlineAttachmentsToBlobStore(Store);
+  assert.ok(migRes.migrated >= 1, 'Migration must move >128 KB inline attachments into blob vault');
+  const postTaskAtt = Store.get('homework', hw.id).attachments.find((x) => x.id === legacyAtt.id);
+  assert.equal(postTaskAtt?.storage, 'idb');
+  assert.equal(postTaskAtt?.dataUrl, '');
+  const migVault = await getAttachmentBlob(legacyAtt.id);
+  assert.ok(migVault?.blob && (await migVault.blob.text()) === legacyBytes, 'Migrated blob bytes must match legacy payload');
+
+  // 3. Removing attachment deletes its Blob from vault
+  assert.equal(removeAttachmentFromTask({ id: hw.id, kind: 'homework' }, att.id, Store), true);
+  assert.equal(await getAttachmentBlob(att.id), null, 'Removing attachment must delete Blob from vault');
+
+  // 4. Settings -> Sync quota row & Complete Reset All Data key hygiene
+  const settingsSync = renderSettingsView(() => {}, { sub: 'sync' });
+  assert.ok(settingsSync.querySelector('[data-testid="settings-attachment-quota"]'), 'Settings Sync must expose Attachment Vault quota row');
+  assert.ok(settingsSync.querySelector('[data-testid="settings-request-persist-btn"]'), 'Settings Sync must expose Request Persistent Storage button');
+  assert.equal(typeof (await getAttachmentStorageQuota()).usage, 'number');
+  assert.equal(ATTACHMENT_BLOB_DB, 'landscape_att_blobs_v1');
+
+  localStorage.setItem('landscape.home_desk_dismiss.v1', '{"counts":{"a":1},"never":{}}');
+  localStorage.setItem('sp.v10.alarms', '[{"id":"a1"}]');
+  localStorage.setItem('sp.v10.notifs', '[{"id":"n1"}]');
+  localStorage.setItem('sp_notes_mode', 'list');
+  await putAttachmentBlob('att_reset_check', new Blob(['x']), { name: 'x.txt', size: 1 });
+  await resetAllLocalData(Store);
+  assert.equal(localStorage.getItem('landscape.home_desk_dismiss.v1'), null);
+  assert.equal(localStorage.getItem('sp.v10.alarms'), null);
+  assert.equal(localStorage.getItem('sp.v10.notifs'), null);
+  assert.equal(localStorage.getItem('sp_notes_mode'), null);
+  assert.equal(await getAttachmentBlob('att_reset_check'), null, 'Reset All Data must clear attachment blob vault');
+
+  // 5. Branding, CSS headroom (< 50,000 B), .mts warning-free check & Store immutability
+  const htmlStr = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
+  assert.equal(htmlStr.includes('Noema Pixel Edition'), false, 'app/index.html must not contain stale Noema Pixel Edition splash');
+  assert.ok(htmlStr.includes('Landscape · 16-Bit Pixel Edition'), 'app/index.html must show Landscape Pixel Edition splash');
+  const creditsStr = fs.readFileSync(path.join(ROOT, 'app/folio/sprites/CREDITS.txt'), 'utf8');
+  assert.equal(creditsStr.includes('S-Planner'), false, 'CREDITS.txt must not reference S-Planner');
+  const v10CssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10CssBytes < 50000, `app/dist/v10.css must be < 50000 B, got ${v10CssBytes}`);
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGz <= 96700, `app/dist/core.js Dev gz must stay <= 96700 B, got ${coreGz}`);
+
+  const fuzzRun = spawnSync(process.execPath, [path.join(ROOT, 'scripts/fuzz-noema.mts')], {
+    cwd: ROOT,
+    env: { ...process.env, FUZZ_SEED: '0x268c0ffee' },
+    encoding: 'utf8'
+  });
+  assert.equal(fuzzRun.status, 0, `fuzz-noema.mts failed: ${fuzzRun.stderr}`);
+  assert.equal(String(fuzzRun.stderr || '').includes('MODULE_TYPELESS_PACKAGE_JSON'), false, 'fuzz-noema.mts must emit zero MODULE_TYPELESS_PACKAGE_JSON warning');
+  assert.ok(INLINE_ATTACHMENT_MAX_BYTES === 128 * 1024);
+  Store.wipe();
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

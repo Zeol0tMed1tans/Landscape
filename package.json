@@ -1,7 +1,7 @@
 {
   "name": "landscape",
   "private": true,
-  "version": "10.1.10-pixel",
+  "version": "10.1.10",
   "author": "Sam Jiang",
   "description": "Landscape — 16-bit Pixel Academic Flow on the unified ES-module Noema architecture.",
   "main": "server.js",
@@ -12,7 +12,7 @@
     "build:release": "node scripts/release-packager.mjs",
     "typecheck": "node scripts/typecheck.mjs",
     "verify": "node scripts/verify-v10.mjs",
-    "fuzz": "node scripts/fuzz-noema.ts",
+    "fuzz": "node scripts/fuzz-noema.mts",
     "test:e2e": "node scripts/e2e-chrome.mjs",
     "test:e2e:release": "LANDSCAPE_APP_DIR=release-out/app LANDSCAPE_RELEASE=1 node scripts/e2e-chrome.mjs",
     "symbolicate": "node scripts/symbolicate-seal.mjs"

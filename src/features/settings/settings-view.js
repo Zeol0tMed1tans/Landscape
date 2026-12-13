@@ -18,6 +18,54 @@ import { ensureStudyLoaded } from '../../core/loader.js';
 import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
 import { st as stTr } from '../study/study-i18n.js';
+import {
+  clearAllAttachmentBlobs,
+  formatFileSize,
+  getAttachmentStorageQuota,
+  requestPersistentAttachmentQuota
+} from '../../core/attachments.js';
+import { resetHomeDeskDismissState } from '../home/home-desk.js';
+import { resetAlarmRuntime } from '../../core/alarms.js';
+
+const RESET_LS_KEYS = [
+  'landscape.home_desk_dismiss.v1',
+  'landscape.login_count.v1',
+  'sp.v10.alarms',
+  'sp.v10.alarmPrefs',
+  'sp.v10.notifs',
+  'sp.v10.notifDismissed',
+  'sp.v10.valley_season',
+  'sp.v10.quest_bonus',
+  'sp.v10.valley_salt',
+  'sp.v10.instant_notes.v1',
+  'sp.v10.quickcap_learned',
+  'sp.v10.onboarded',
+  'sp.v10.identity_done',
+  'sp_notes_mode',
+  'sp.v10.usage_log.v1',
+  'sp.v10.usage_outbox.v1',
+  'sp.v10.crash_seal.v1'
+];
+
+/**
+ * Wipe Store records, all feature/preference localStorage keys, runtime alarm/dismiss state,
+ * and IndexedDB attachment blobs (`Reset All Data`).
+ * @param {any} [storeOverride]
+ */
+export async function resetAllLocalData(storeOverride) {
+  const store = storeOverride || getStore();
+  store?.snapshot?.('pre-reset');
+  store?.wipe?.();
+  for (const k of RESET_LS_KEYS) {
+    try { globalThis.localStorage?.removeItem?.(k); } catch (_) {}
+  }
+  resetHomeDeskDismissState(true);
+  resetAlarmRuntime();
+  clearCrashSeals();
+  getChunk('notes')?.resetInstantNotes?.();
+  await clearAllAttachmentBlobs().catch(() => {});
+  return true;
+}
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -560,6 +608,43 @@ export function renderSettingsView(onGlobalRefresh, ctx = {}) {
           st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
         )
       ),
+      (() => {
+        const quotaLbl = el('span', {
+          'data-testid': 'settings-quota-label',
+          text: isZh() ? '附件存储库: 检测中…' : 'Attachment Vault: checking…'
+        });
+        const refreshQuota = () => {
+          getAttachmentStorageQuota().then((q) => {
+            const zh = isZh();
+            const usedStr = formatFileSize(q.usage || 0);
+            const quotaStr = q.quota > 0 ? formatFileSize(q.quota) : (zh ? '不限' : 'Unlimited');
+            const persStr = q.persisted ? (zh ? '已开启' : 'On') : (zh ? '未开启' : 'Off');
+            quotaLbl.textContent = zh
+              ? `附件存储库: ${usedStr} / ${quotaStr} · 持久存储: ${persStr}`
+              : `Attachment Vault: ${usedStr} / ${quotaStr} · Persistent: ${persStr}`;
+          }).catch(() => {});
+        };
+        refreshQuota();
+        return el('div', { className: 'kv-row', 'data-testid': 'settings-attachment-quota' },
+          quotaLbl,
+          el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--soft',
+            'data-testid': 'settings-request-persist-btn',
+            text: isZh() ? '启用持久存储配额' : 'Request Persistent Storage',
+            onClick: async () => {
+              const res = await requestPersistentAttachmentQuota();
+              refreshQuota();
+              showToast(
+                res.persisted
+                  ? (isZh() ? '已获浏览器持久存储权限。' : 'Persistent attachment storage granted.')
+                  : (isZh() ? '当前浏览器环境不支持或未授予持久存储。' : 'Persistent storage unavailable or declined by browser.'),
+                res.persisted ? 'ok' : 'warn'
+              );
+            }
+          })
+        );
+      })(),
       el('div', 'kv-row',
         el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
         el('div', 'row row--wrap',
@@ -638,14 +723,7 @@ export function renderSettingsView(onGlobalRefresh, ctx = {}) {
                 kind: 'danger'
               });
               if (!ok) return;
-              store.snapshot?.('pre-reset');
-              store.wipe();
-              try {
-                globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1');
-                globalThis.localStorage?.removeItem?.('sp.v10.quickcap_learned');
-                globalThis.localStorage?.removeItem?.('landscape.login_count.v1');
-              } catch (_) {}
-              getChunk('notes')?.resetInstantNotes?.();
+              await resetAllLocalData(store);
               showToast(t('toast_deleted'), 'ok');
               onGlobalRefresh?.();
             }

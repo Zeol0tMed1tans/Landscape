@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-13.272-landscape';
+const APP_BUILD = '2026-12-13.273-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -4493,6 +4493,13 @@ return globalThis.FolioHost || null;
 function getTimetableImport() {
 return globalThis.TimetableImport || null;
 }
+function safeStorage() {
+try {
+return globalThis.localStorage || null;
+} catch (_) {
+return null;
+}
+}
 function withRelayUrl(relOrAbs) {
 let href = String(relOrAbs || '');
 const sync = getSync();
@@ -4509,6 +4516,7 @@ Object.defineProperty(__exp, "getSciCalc", { enumerable: true, get: () => getSci
 Object.defineProperty(__exp, "getShsidGpa", { enumerable: true, get: () => getShsidGpa });
 Object.defineProperty(__exp, "getFolioHost", { enumerable: true, get: () => getFolioHost });
 Object.defineProperty(__exp, "getTimetableImport", { enumerable: true, get: () => getTimetableImport });
+Object.defineProperty(__exp, "safeStorage", { enumerable: true, get: () => safeStorage });
 Object.defineProperty(__exp, "withRelayUrl", { enumerable: true, get: () => withRelayUrl });
 });
 __def("core/i18n.js", function(__req, __exp) {
@@ -5008,7 +5016,7 @@ Object.defineProperty(__exp, "registerChunk", { enumerable: true, get: () => reg
 Object.defineProperty(__exp, "getChunk", { enumerable: true, get: () => getChunk });
 });
 __def("core/theme.js", function(__req, __exp) {
-const { getFolioHost, getStore } = __req("core/env.js");
+const { getFolioHost, getStore, safeStorage } = __req("core/env.js");
 const THEMES = ['auto', 'light', 'dark', 'oled'];
 const ACCENTS = [
 { id: 'amber', hex: '#f5b82e', hex2: '#e12d39', en: 'Gold Lantern', zh: '暖灯金' },
@@ -5079,10 +5087,6 @@ candy: mkCandy('#475569', '#e6dfd1', '#7a1c24', '#b89047'),
 lights: W_LIGHTS
 }
 };
-function safeStorage() {
-if (typeof globalThis.document === 'undefined') return null;
-try { return globalThis.localStorage || null; } catch (_) { return null; }
-}
 const SNOW_DOTS = {
 light: [[14, 16, 'rgba(36,64,92,.09)'], [42, 28, 'rgba(180,83,9,.08)'], [74, 12, 'rgba(36,64,92,.08)'], [88, 58, 'rgba(36,64,92,.09)'], [26, 74, 'rgba(36,64,92,.08)'], [62, 84, 'rgba(180,83,9,.07)']],
 dark: [[12, 14, 'rgba(255,250,240,.22)'], [34, 26, 'rgba(245,184,46,.2)'], [68, 10, 'rgba(255,255,255,.18)'], [86, 32, 'rgba(125,211,252,.18)'], [22, 68, 'rgba(255,255,255,.14)'], [56, 54, 'rgba(245,184,46,.16)'], [78, 78, 'rgba(255,250,240,.18)'], [92, 88, 'rgba(255,255,255,.14)']]
@@ -6984,7 +6988,7 @@ Object.defineProperty(__exp, "formatCapLabel", { enumerable: true, get: () => fo
 Object.defineProperty(__exp, "computeEffortBudget", { enumerable: true, get: () => computeEffortBudget });
 });
 __def("core/alarms.js", function(__req, __exp) {
-const { getStore, getU } = __req("core/env.js");
+const { getStore, getU, safeStorage } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
@@ -7008,13 +7012,6 @@ try {
 safeStorage()?.removeItem(LS_NOTIFS);
 safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
 } catch (_) {}
-}
-function safeStorage() {
-try {
-return globalThis.localStorage || null;
-} catch (_) {
-return null;
-}
 }
 function pad2(n) {
 return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');

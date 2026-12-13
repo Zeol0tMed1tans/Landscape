@@ -549,7 +549,7 @@ async function main(): Promise<void> {
   }
 
   const elapsedMs = Math.round(performance.now() - t0);
-  console.log(`PASS: fuzz-noema.ts (${totalTrials} trials across 8 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
+  console.log(`PASS: fuzz-noema.mts (${totalTrials} trials across 8 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
 }
 
 await main();

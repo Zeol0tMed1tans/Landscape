@@ -3,6 +3,7 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
+import { t } from '../../core/i18n.js';
 import { st } from './study-i18n.js';
 import { renderFocusStudio } from './focus-studio.js';
 import { renderRecordsStudio } from './records-studio.js';
@@ -57,7 +58,7 @@ export function renderStudyFeature(ctx) {
   const drawHub = () => {
     clear(root);
     root.appendChild(renderAtelierTopSection(ctx, drawHub));
-    root.appendChild(el('p', { className: 'cmdk__meta', text: st('study_hub_sub') }));
+    root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
     root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((sd) => el('button', {
       type: 'button',
       className: 'studio-card',

@@ -33,7 +33,7 @@ jobs:
         run: |
           node scripts/build-v10.mjs
           node scripts/typecheck.mjs
-          node scripts/fuzz-noema.ts
+          node scripts/fuzz-noema.mts
           node scripts/verify-v10.mjs
 
       - name: Compile Hardened User Production Release
@@ -134,7 +134,7 @@ jobs:
         run: |
           node scripts/build-v10.mjs
           node scripts/typecheck.mjs
-          node scripts/fuzz-noema.ts
+          node scripts/fuzz-noema.mts
           node scripts/verify-v10.mjs
 
       - name: Compile Hardened User Production Release

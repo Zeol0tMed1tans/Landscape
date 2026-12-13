@@ -15,6 +15,7 @@ import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 import { getNotesModePref, setNotesModePref } from './notes-shell.js';
 import { downloadAttachment, formatFileSize, openAttachment } from '../../core/attachments.js';
+import { resolveSubjectMeta } from '../../core/subject-meta.js';
 
 export { getNotesModePref, setNotesModePref };
 
@@ -47,22 +48,6 @@ export function forgetUnspokenPage(id, storeOverride) {
   const next = getUnspokenPages(store).filter((p) => p.id !== id);
   store.setSettings({ unspokenPages: next });
   return true;
-}
-
-function resolveSubjectMeta(sid) {
-  if (!sid) return null;
-  const store = getStore();
-  const raw = String(sid);
-  if (raw.startsWith('ps_')) {
-    const pid = raw.slice(3);
-    const sub = store.subjectById(pid);
-    if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor(pid) };
-  }
-  const fSub = store.get('folio_subject', raw);
-  if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
-  const direct = store.subjectById(raw);
-  if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor(direct.id) };
-  return null;
 }
 
 export function resetNotesFilterState() {
@@ -174,7 +159,7 @@ export function renderFastNotesList(onToggleGalaxy) {
           if (n.subjectId !== filterSubject && `ps_${n.subjectId}` !== filterSubject) return false;
         }
         if (!q) return true;
-        const sm = resolveSubjectMeta(n.subjectId);
+        const sm = resolveSubjectMeta(store, n.subjectId);
         return `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')} ${sm ? sm.name : ''}`.toLowerCase().includes(q);
       });
 

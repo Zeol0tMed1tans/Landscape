@@ -5771,7 +5771,6 @@ alarm_link_label: 'Subject (optional)',
 alarm_none_link: 'General',
 alarm_next_bell: 'Next Bell',
 alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
-study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
 back_to_study: '← Atelier',
 math_invalid_base: 'Invalid number for selected base.',
 prev_month: 'Previous month',
@@ -5957,7 +5956,6 @@ alarm_link_label: '关联科目（可选）',
 alarm_none_link: '通用',
 alarm_next_bell: '下一响铃',
 alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
-study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
 back_to_study: '← 返回研习斋',
 math_invalid_base: '当前进制下数字格式无效。',
 prev_month: '上个月',
@@ -8266,6 +8264,1951 @@ Object.defineProperty(__exp, "parseIcsCalendar", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "unescapeIcsText", { enumerable: true, get: () => unescapeIcsText });
 Object.defineProperty(__exp, "unfoldIcsLines", { enumerable: true, get: () => unfoldIcsLines });
 });
+__def("core/attachment-blob-store.js", function(__req, __exp) {
+const ATTACHMENT_BLOB_DB = 'landscape_att_blobs_v1';
+const BLOB_STORE = 'blobs';
+const memoryBlobs = new Map();
+let dbPromise = null;
+function openBlobDb() {
+const idb = globalThis.indexedDB;
+if (!idb || typeof idb.open !== 'function') return Promise.resolve(null);
+if (dbPromise) return dbPromise;
+dbPromise = new Promise((resolve) => {
+try {
+const req = idb.open(ATTACHMENT_BLOB_DB, 1);
+req.onupgradeneeded = () => {
+const db = req.result;
+if (!db.objectStoreNames.contains(BLOB_STORE)) {
+db.createObjectStore(BLOB_STORE, { keyPath: 'id' });
+}
+};
+req.onsuccess = () => {
+const db = req.result;
+db.onversionchange = () => {
+try { db.close(); } catch (_) {}
+dbPromise = null;
+};
+db.onclose = () => { dbPromise = null; };
+resolve(db);
+};
+req.onerror = () => {
+dbPromise = null;
+resolve(null);
+};
+req.onblocked = () => {
+dbPromise = null;
+resolve(null);
+};
+} catch (_) {
+dbPromise = null;
+resolve(null);
+}
+});
+return dbPromise;
+}
+async function putAttachmentBlob(id, blob, meta = {}) {
+if (!id || !blob) return false;
+const rec = {
+id: String(id),
+blob,
+name: String(meta.name || blob.name || 'attachment').slice(0, 140),
+mime: String(meta.mime || blob.type || 'application/octet-stream').slice(0, 120),
+size: Number(meta.size ?? blob.size) || 0,
+updatedAt: Date.now()
+};
+memoryBlobs.set(rec.id, rec);
+const db = await openBlobDb();
+if (!db) return true;
+return new Promise((resolve) => {
+try {
+const tx = db.transaction(BLOB_STORE, 'readwrite');
+tx.objectStore(BLOB_STORE).put(rec);
+tx.oncomplete = () => resolve(true);
+tx.onerror = () => resolve(true);
+tx.onabort = () => resolve(true);
+} catch (_) {
+resolve(true);
+}
+});
+}
+async function getAttachmentBlob(id) {
+if (!id) return null;
+const key = String(id);
+const db = await openBlobDb();
+if (db) {
+const found = await new Promise((resolve) => {
+try {
+const tx = db.transaction(BLOB_STORE, 'readonly');
+const req = tx.objectStore(BLOB_STORE).get(key);
+req.onsuccess = () => resolve(req.result || null);
+req.onerror = () => resolve(null);
+} catch (_) {
+resolve(null);
+}
+});
+if (found?.blob) return found;
+}
+return memoryBlobs.get(key) || null;
+}
+async function deleteAttachmentBlob(id) {
+if (!id) return false;
+const key = String(id);
+memoryBlobs.delete(key);
+const db = await openBlobDb();
+if (!db) return true;
+return new Promise((resolve) => {
+try {
+const tx = db.transaction(BLOB_STORE, 'readwrite');
+tx.objectStore(BLOB_STORE).delete(key);
+tx.oncomplete = () => resolve(true);
+tx.onerror = () => resolve(true);
+} catch (_) {
+resolve(true);
+}
+});
+}
+async function clearAllAttachmentBlobs() {
+memoryBlobs.clear();
+const db = await openBlobDb();
+if (!db) return true;
+return new Promise((resolve) => {
+try {
+const tx = db.transaction(BLOB_STORE, 'readwrite');
+tx.objectStore(BLOB_STORE).clear();
+tx.oncomplete = () => resolve(true);
+tx.onerror = () => resolve(true);
+} catch (_) {
+resolve(true);
+}
+});
+}
+async function requestPersistentAttachmentQuota() {
+const st = globalThis.navigator?.storage;
+if (!st || typeof st.persist !== 'function') {
+return { persisted: false, supported: false };
+}
+try {
+const persisted = Boolean(await st.persist());
+return { persisted, supported: true };
+} catch (_) {
+return { persisted: false, supported: true };
+}
+}
+async function getAttachmentStorageQuota() {
+const st = globalThis.navigator?.storage;
+let usage = 0;
+let quota = 0;
+let persisted = false;
+let supported = false;
+if (st && typeof st.estimate === 'function') {
+supported = true;
+try {
+const est = await st.estimate();
+usage = Number(est?.usage) || 0;
+quota = Number(est?.quota) || 0;
+} catch (_) {}
+}
+if (st && typeof st.persisted === 'function') {
+try {
+persisted = Boolean(await st.persisted());
+} catch (_) {}
+}
+if (!supported && memoryBlobs.size > 0) {
+for (const r of memoryBlobs.values()) usage += Number(r?.size) || 0;
+}
+return { usage, quota, persisted, supported };
+}
+Object.defineProperty(__exp, "putAttachmentBlob", { enumerable: true, get: () => putAttachmentBlob });
+Object.defineProperty(__exp, "getAttachmentBlob", { enumerable: true, get: () => getAttachmentBlob });
+Object.defineProperty(__exp, "deleteAttachmentBlob", { enumerable: true, get: () => deleteAttachmentBlob });
+Object.defineProperty(__exp, "clearAllAttachmentBlobs", { enumerable: true, get: () => clearAllAttachmentBlobs });
+Object.defineProperty(__exp, "requestPersistentAttachmentQuota", { enumerable: true, get: () => requestPersistentAttachmentQuota });
+Object.defineProperty(__exp, "getAttachmentStorageQuota", { enumerable: true, get: () => getAttachmentStorageQuota });
+Object.defineProperty(__exp, "ATTACHMENT_BLOB_DB", { enumerable: true, get: () => ATTACHMENT_BLOB_DB });
+});
+__def("core/attachments.js", function(__req, __exp) {
+const { getStore, getSync, getU } = __req("core/env.js");
+const { isZh, t } = __req("core/i18n.js");
+const { el } = __req("ui/dom.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const { clearAllAttachmentBlobs, deleteAttachmentBlob, getAttachmentBlob, getAttachmentStorageQuota, putAttachmentBlob, requestPersistentAttachmentQuota } = __req("core/attachment-blob-store.js");
+const MAX_ATTACHMENT_BYTES = Infinity;
+const INLINE_ATTACHMENT_MAX_BYTES = 128 * 1024;
+
+let activeViewerBlobUrl = '';
+function formatFileSize(bytes) {
+const n = Number(bytes) || 0;
+if (n < 1024) return `${n} B`;
+if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+function makeAttId() {
+const u = getU();
+return u?.uid ? u.uid('att') : `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+function readSmallFileAsDataUrl(file) {
+if (typeof FileReader === 'function') {
+return new Promise((resolve, reject) => {
+const reader = new FileReader();
+reader.onerror = () => reject(new Error('read_failed'));
+reader.onload = () => resolve(String(reader.result || ''));
+reader.readAsDataURL(file);
+});
+}
+return Promise.resolve(file.arrayBuffer?.()).then((buf) => {
+if (!buf) return '';
+const bytes = new Uint8Array(buf);
+const mime = String(file.type || 'application/octet-stream');
+if (typeof Buffer === 'function') {
+return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
+}
+let bin = '';
+for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+return `data:${mime};base64,${globalThis.btoa(bin)}`;
+});
+}
+async function readFileAsAttachment(file) {
+if (!file) throw new Error('no_file');
+const id = makeAttId();
+const name = String(file.name || 'file').slice(0, 140);
+const mime = String(file.type || 'application/octet-stream').slice(0, 120);
+const size = Number(file.size) || 0;
+const addedAt = Date.now();
+if (size > INLINE_ATTACHMENT_MAX_BYTES) {
+requestPersistentAttachmentQuota().catch(() => {});
+try {
+const q = await getAttachmentStorageQuota();
+if (q.quota > 0 && size > Math.max(0, q.quota - q.usage)) {
+const zh = isZh();
+showToast(zh ? '浏览器剩余空间可能不足，正在尝试写入附件存储库。' : 'Browser quota headroom is tight; attempting Attachment Vault write.', 'warn');
+}
+} catch (_) {}
+await putAttachmentBlob(id, file, { name, mime, size });
+return { id, name, mime, size, storage: 'idb', dataUrl: '', remoteFileId: '', addedAt };
+}
+const dataUrl = await readSmallFileAsDataUrl(file);
+return { id, name, mime, size, storage: 'inline', dataUrl, remoteFileId: '', addedAt };
+}
+function noteIdForAtt(att) {
+return att?.noteId || `fn_att_${att?.id || ''}`;
+}
+function patchAttachmentRemoteMeta(taskSpec, attId, patchFields, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !attId) return;
+const col = taskSpec?.kind === 'todo' ? 'todos' : 'homework';
+const cur = taskSpec?.id ? store.get?.(col, taskSpec.id) : null;
+let patchedAtt = null;
+if (cur && !cur._del && Array.isArray(cur.attachments)) {
+const nextList = cur.attachments.map((x) => {
+if (!x || x.id !== attId) return x;
+patchedAtt = { ...x, ...patchFields };
+return patchedAtt;
+});
+if (patchedAtt) store.patch(col, taskSpec.id, { attachments: nextList });
+}
+const nId = patchedAtt?.noteId || `fn_att_${attId}`;
+const note = store.get?.('folio_note', nId);
+if (note && !note._del && note.attachment?.id === attId) {
+store.put('folio_note', {
+...note,
+attachment: { ...note.attachment, ...patchFields },
+updated: Date.now()
+});
+}
+store.flush?.();
+getSync()?.now?.();
+}
+async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride) {
+if (!att?.id || att.remoteFileId || typeof globalThis.fetch !== 'function') return null;
+const sync = getSync();
+const code = sync?.state?.()?.code || '';
+if (!code) return null;
+const stored = await getAttachmentBlob(att.id);
+if (!stored?.blob) return null;
+const e2ee = Boolean(sync?.isE2ee?.());
+const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
+let upName = att.name || 'attachment';
+let upType = att.mime || 'application/octet-stream';
+let upBody = stored.blob;
+if (e2ee && typeof sync?.encryptFile === 'function') {
+const buf = await stored.blob.arrayBuffer();
+const packed = await sync.encryptFile(buf, { name: upName, type: upType });
+if (packed) {
+upName = `enc-${Date.now().toString(36)}.lzk`;
+upType = 'application/octet-stream';
+upBody = packed;
+}
+}
+const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
+method: 'POST',
+body: upBody
+});
+const j = await res.json();
+if (!j?.ok || !j?.file?.id) return null;
+patchAttachmentRemoteMeta(taskSpec, att.id, { remoteFileId: j.file.id, remoteEncrypted: e2ee }, storeOverride);
+return j.file.id;
+}
+async function downloadRemoteAttachmentBlob(att) {
+if (!att?.remoteFileId || typeof globalThis.fetch !== 'function') return null;
+const sync = getSync();
+const code = sync?.state?.()?.code || '';
+if (!code) return null;
+const e2ee = Boolean(sync?.isE2ee?.());
+const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
+const res = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(att.remoteFileId)}`);
+if (!res.ok) return null;
+const buf = await res.arrayBuffer();
+let blob = null;
+let mime = inferAttachmentMime(att, '');
+if ((att.remoteEncrypted || e2ee) && typeof sync?.decryptFile === 'function') {
+const dec = await sync.decryptFile(new Uint8Array(buf));
+if (!dec) return null;
+mime = dec.meta?.type || mime;
+blob = typeof Blob === 'function' ? new Blob([dec.bytes], { type: mime }) : null;
+} else {
+blob = typeof Blob === 'function' ? new Blob([buf], { type: mime }) : null;
+}
+if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime, size: blob.size || att.size });
+return blob ? { blob, mime } : null;
+}
+function syncAttachmentNote(taskSpec, att, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !att?.id) return null;
+const noteId = noteIdForAtt(att);
+att.noteId = noteId;
+const existing = store.get?.('folio_note', noteId);
+const subId = taskSpec?.subjectId ? (String(taskSpec.subjectId).startsWith('ps_') ? taskSpec.subjectId : `ps_${taskSpec.subjectId}`) : '';
+const now = Date.now();
+const sizeNum = Number(att.size) || 0;
+const storageMode = att.storage || (sizeNum > INLINE_ATTACHMENT_MAX_BYTES ? 'idb' : 'inline');
+const noteDataUrl = storageMode !== 'idb' && sizeNum <= INLINE_ATTACHMENT_MAX_BYTES ? (att.dataUrl || '') : '';
+const payload = {
+...(existing && !existing._del ? existing : {}),
+id: noteId,
+_del: false,
+title: `[${att.name}] ${taskSpec?.title || 'Burden'}`,
+body: `Attached to ${taskSpec?.title || 'burden'} (${formatFileSize(sizeNum)})`,
+subjectId: subId,
+tags: ['attachment', 'burden'],
+starred: Boolean(existing?.starred),
+attachment: {
+id: att.id,
+name: att.name,
+mime: att.mime || '',
+size: sizeNum,
+storage: storageMode,
+dataUrl: noteDataUrl,
+remoteFileId: att.remoteFileId || '',
+remoteEncrypted: Boolean(att.remoteEncrypted),
+taskId: taskSpec?.id || '',
+taskKind: taskSpec?.kind || 'homework',
+taskTitle: taskSpec?.title || '',
+subjectId: taskSpec?.subjectId || ''
+},
+created: existing?.created || now,
+updated: now
+};
+store.put('folio_note', payload);
+return payload;
+}
+function sanitizeAttRecord(att) {
+const clean = { ...att, noteId: noteIdForAtt(att) };
+delete clean._blob;
+delete clean.blob;
+return clean;
+}
+function attachFileToTask(taskSpec, att, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !taskSpec?.id || !att?.id) return null;
+const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
+const cur = store.get?.(col, taskSpec.id);
+if (!cur || cur._del) return null;
+if (att._blob || att.blob) {
+putAttachmentBlob(att.id, att._blob || att.blob, { name: att.name, mime: att.mime, size: att.size }).catch(() => {});
+}
+const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
+const stamped = sanitizeAttRecord(att);
+list.push(stamped);
+store.patch(col, taskSpec.id, { attachments: list });
+syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
+store.flush?.();
+getSync()?.now?.();
+if ((stamped.storage === 'idb' || (Number(stamped.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !stamped.remoteFileId) {
+uploadAttachmentBlobToRelay(taskSpec, stamped, store).catch(() => {});
+}
+return stamped;
+}
+function removeAttachmentFromTask(taskSpec, attId, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !taskSpec?.id || !attId) return false;
+const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
+const cur = store.get?.(col, taskSpec.id);
+const existingAtt = cur?.attachments?.find?.((x) => x && x.id === attId);
+if (cur && Array.isArray(cur.attachments)) {
+store.patch(col, taskSpec.id, { attachments: cur.attachments.filter((x) => x && x.id !== attId) });
+}
+const nId = existingAtt?.noteId || `fn_att_${attId}`;
+if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
+deleteAttachmentBlob(attId).catch(() => {});
+store.flush?.();
+getSync()?.now?.();
+return true;
+}
+function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachments, storeOverride) {
+const store = storeOverride || getStore();
+if (!store) return;
+const keepIds = new Set((nextAttachments || []).map((a) => a.id));
+for (const prev of (prevAttachments || [])) {
+if (prev?.id && !keepIds.has(prev.id)) {
+const nId = prev.noteId || `fn_att_${prev.id}`;
+if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
+deleteAttachmentBlob(prev.id).catch(() => {});
+}
+}
+const cleanNext = [];
+for (const rawAtt of (nextAttachments || [])) {
+const att = sanitizeAttRecord(rawAtt);
+cleanNext.push(att);
+syncAttachmentNote(taskSpec, att, store);
+if ((att.storage === 'idb' || (Number(att.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !att.remoteFileId) {
+uploadAttachmentBlobToRelay(taskSpec, att, store).catch(() => {});
+}
+}
+if (taskSpec?.id) {
+const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
+const cur = store.get?.(col, taskSpec.id);
+if (cur && !cur._del) store.patch(col, taskSpec.id, { attachments: cleanNext });
+}
+store.flush?.();
+getSync()?.now?.();
+}
+async function migrateInlineAttachmentsToBlobStore(storeOverride) {
+const store = storeOverride || getStore();
+if (!store) return { migrated: 0 };
+let migrated = 0;
+for (const col of ['homework', 'todos']) {
+for (const rec of (store.all?.(col) || [])) {
+if (!rec || rec._del || !Array.isArray(rec.attachments) || !rec.attachments.length) continue;
+let changed = false;
+const nextAtts = [];
+for (const att of rec.attachments) {
+const sizeNum = Number(att?.size) || 0;
+if (att?.id && att.dataUrl && (sizeNum > INLINE_ATTACHMENT_MAX_BYTES || att.dataUrl.length > INLINE_ATTACHMENT_MAX_BYTES)) {
+const blob = dataUrlToBlob(att.dataUrl, att.mime);
+if (blob) {
+await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+const stripped = { ...att, storage: 'idb', dataUrl: '', size: sizeNum || blob.size };
+nextAtts.push(stripped);
+syncAttachmentNote({ id: rec.id, kind: col === 'todos' ? 'todo' : 'homework', title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
+changed = true;
+migrated++;
+continue;
+}
+}
+nextAtts.push(att);
+}
+if (changed) store.patch(col, rec.id, { attachments: nextAtts });
+}
+}
+for (const n of (store.all?.('folio_note') || [])) {
+if (!n || n._del || !n.attachment?.id || !n.attachment.dataUrl) continue;
+const att = n.attachment;
+const sizeNum = Number(att.size) || 0;
+if (sizeNum > INLINE_ATTACHMENT_MAX_BYTES || att.dataUrl.length > INLINE_ATTACHMENT_MAX_BYTES) {
+const existing = await getAttachmentBlob(att.id);
+if (!existing?.blob) {
+const blob = dataUrlToBlob(att.dataUrl, att.mime);
+if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+}
+store.put('folio_note', {
+...n,
+attachment: { ...att, storage: 'idb', dataUrl: '' },
+updated: Date.now()
+});
+migrated++;
+}
+}
+if (migrated > 0) store.flush?.();
+return { migrated };
+}
+function getAllBurdenAttachments(storeOverride, subjectFilterId = '') {
+const store = storeOverride || getStore();
+if (!store) return [];
+const cleanFilter = String(subjectFilterId || '').replace(/^ps_/, '');
+const out = [];
+const seenIds = new Set();
+for (const col of ['homework', 'todos']) {
+const kind = col === 'todos' ? 'todo' : 'homework';
+for (const rec of (store.all?.(col) || [])) {
+if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
+const subId = String(rec.subjectId || '').replace(/^ps_/, '');
+if (cleanFilter && subId !== cleanFilter) continue;
+for (const att of rec.attachments) {
+if (!att?.id || seenIds.has(att.id)) continue;
+seenIds.add(att.id);
+out.push({
+att,
+taskId: rec.id,
+taskKind: kind,
+taskTitle: rec.title || '',
+subjectId: subId
+});
+}
+}
+}
+for (const n of (store.all?.('folio_note') || [])) {
+if (!n || n._del || !n.attachment?.id || seenIds.has(n.attachment.id)) continue;
+const ownerId = n.attachment.taskId;
+if (ownerId) {
+const ownerCol = n.attachment.taskKind === 'todo' ? 'todos' : 'homework';
+const owner = store.get?.(ownerCol, ownerId);
+if (!owner || owner._del) continue;
+}
+const subId = String(n.attachment.subjectId || n.subjectId || '').replace(/^ps_/, '');
+if (cleanFilter && subId !== cleanFilter) continue;
+seenIds.add(n.attachment.id);
+out.push({
+att: { ...n.attachment, noteId: n.id },
+taskId: n.attachment.taskId || '',
+taskKind: n.attachment.taskKind || 'homework',
+taskTitle: n.attachment.taskTitle || n.title || '',
+subjectId: subId
+});
+}
+out.sort((a, b) => (Number(b.att?.addedAt) || 0) - (Number(a.att?.addedAt) || 0));
+return out;
+}
+function resolveAttachmentDataUrl(att, storeOverride) {
+if (att?.dataUrl) return String(att.dataUrl);
+const store = storeOverride || getStore();
+if (!store || !att?.id) return '';
+if (att.taskId) {
+const col = att.taskKind === 'todo' ? 'todos' : 'homework';
+const rec = store.get?.(col, att.taskId);
+const hit = rec && !rec._del && Array.isArray(rec.attachments)
+? rec.attachments.find((x) => x && x.id === att.id && x.dataUrl)
+: null;
+if (hit?.dataUrl) return String(hit.dataUrl);
+}
+for (const col of ['homework', 'todos']) {
+for (const rec of (store.all?.(col) || [])) {
+if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
+const hit = rec.attachments.find((x) => x && x.id === att.id && x.dataUrl);
+if (hit?.dataUrl) return String(hit.dataUrl);
+}
+}
+return '';
+}
+function resolveAttachmentMetaRecord(att, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !att?.id) return att;
+if (att.taskId) {
+const col = att.taskKind === 'todo' ? 'todos' : 'homework';
+const rec = store.get?.(col, att.taskId);
+const hit = rec && !rec._del && Array.isArray(rec.attachments)
+? rec.attachments.find((x) => x && x.id === att.id)
+: null;
+if (hit) return { ...att, ...hit };
+}
+return att;
+}
+async function resolveAttachmentBlob(att, storeOverride) {
+if (!att) return null;
+const fullAtt = resolveAttachmentMetaRecord(att, storeOverride);
+const dataUrl = resolveAttachmentDataUrl(fullAtt, storeOverride);
+if (dataUrl) {
+const mime = inferAttachmentMime(fullAtt, dataUrl);
+return { blob: dataUrlToBlob(dataUrl, mime), mime, dataUrl };
+}
+if (fullAtt?.id) {
+const stored = await getAttachmentBlob(fullAtt.id);
+if (stored?.blob) {
+const mime = inferAttachmentMime({ ...fullAtt, mime: stored.mime || fullAtt.mime }, '');
+return { blob: stored.blob, mime, dataUrl: '' };
+}
+}
+if (fullAtt?.remoteFileId) {
+const remote = await downloadRemoteAttachmentBlob(fullAtt);
+if (remote?.blob) return { blob: remote.blob, mime: remote.mime, dataUrl: '' };
+}
+return null;
+}
+function inferAttachmentMime(att, dataUrl) {
+const m = String(att?.mime || '').trim().toLowerCase();
+if (m && m !== 'application/octet-stream') return m;
+const hdr = String(dataUrl || '').match(/^data:([^;,]+)/i);
+if (hdr?.[1] && hdr[1].toLowerCase() !== 'application/octet-stream') return hdr[1].toLowerCase();
+const ext = String(att?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+const map = {
+png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', pdf: 'application/pdf',
+txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+js: 'text/javascript', ts: 'text/typescript', py: 'text/x-python',
+html: 'text/html', css: 'text/css', tex: 'text/plain', xml: 'application/xml', log: 'text/plain',
+mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg',
+mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime'
+};
+return map[ext] || m || 'application/octet-stream';
+}
+function decodeBase64Bytes(b64) {
+if (typeof globalThis.atob !== 'function') return null;
+const bin = globalThis.atob(b64);
+const bytes = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+return bytes;
+}
+function dataUrlToBlob(dataUrl, fallbackMime) {
+try {
+const comma = dataUrl.indexOf(',');
+if (comma < 0) return null;
+const meta = dataUrl.slice(5, comma);
+const payload = dataUrl.slice(comma + 1);
+const mime = (meta.split(';')[0] || fallbackMime || 'application/octet-stream').trim();
+if (/;base64$/i.test(meta)) {
+const bytes = decodeBase64Bytes(payload);
+return bytes && typeof Blob === 'function' ? new Blob([bytes], { type: mime }) : null;
+}
+return typeof Blob === 'function' ? new Blob([decodeURIComponent(payload)], { type: mime }) : null;
+} catch (_) {
+return null;
+}
+}
+function dataUrlToBlobUrl(dataUrl, fallbackMime) {
+try {
+if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+const blob = dataUrlToBlob(dataUrl, fallbackMime);
+return blob ? URL.createObjectURL(blob) : '';
+} catch (_) {
+return '';
+}
+}
+function blobToObjectUrl(blob) {
+try {
+if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || !blob) return '';
+return URL.createObjectURL(blob);
+} catch (_) {
+return '';
+}
+}
+function decodeTextPreview(dataUrl) {
+try {
+const comma = dataUrl.indexOf(',');
+if (comma < 0) return '';
+const meta = dataUrl.slice(5, comma);
+const payload = dataUrl.slice(comma + 1);
+let txt = '';
+if (/;base64$/i.test(meta)) {
+const bytes = decodeBase64Bytes(payload);
+if (bytes) {
+const cap = Math.min(bytes.length, 262144);
+txt = typeof TextDecoder === 'function'
+? new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, cap))
+: Array.from(bytes.subarray(0, cap), (b) => String.fromCharCode(b)).join('');
+if (bytes.length > cap) txt += '\n\n… (preview truncated at 256 KB)';
+}
+} else {
+txt = decodeURIComponent(payload).slice(0, 262144);
+}
+return txt;
+} catch (_) {
+return '';
+}
+}
+async function decodeBlobTextPreview(blob) {
+if (!blob) return '';
+try {
+const cap = 262144;
+const chunk = typeof blob.slice === 'function' ? blob.slice(0, cap) : blob;
+let txt = '';
+if (typeof chunk.text === 'function') {
+txt = await chunk.text();
+} else if (typeof chunk.arrayBuffer === 'function') {
+const bytes = new Uint8Array(await chunk.arrayBuffer());
+txt = typeof TextDecoder === 'function'
+? new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+: Array.from(bytes, (b) => String.fromCharCode(b)).join('');
+}
+if ((Number(blob.size) || 0) > cap) txt += '\n\n… (preview truncated at 256 KB)';
+return txt;
+} catch (_) {
+return '';
+}
+}
+function revokeViewerBlob() {
+if (!activeViewerBlobUrl) return;
+try { URL.revokeObjectURL?.(activeViewerBlobUrl); } catch (_) {}
+activeViewerBlobUrl = '';
+}
+function triggerHrefDownload(att, href, revokeOnDone) {
+const doc = globalThis.document;
+if (!doc || !href) return false;
+try {
+const a = doc.createElement('a');
+a.href = href;
+a.download = att?.name || 'attachment';
+doc.body?.appendChild?.(a);
+a.click();
+a.remove?.();
+if (revokeOnDone) setTimeout(() => { try { URL.revokeObjectURL?.(href); } catch (_) {} }, 15000);
+return true;
+} catch (_) {
+if (revokeOnDone) { try { URL.revokeObjectURL?.(href); } catch (_2) {} }
+return false;
+}
+}
+function downloadAttachment(att, storeOverride) {
+const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
+if (dataUrl) {
+const blobUrl = dataUrlToBlobUrl(dataUrl, inferAttachmentMime(att, dataUrl));
+return triggerHrefDownload(att, blobUrl || dataUrl, Boolean(blobUrl));
+}
+return resolveAttachmentBlob(att, storeOverride).then((resolved) => {
+if (!resolved?.blob) return false;
+const blobUrl = blobToObjectUrl(resolved.blob);
+return triggerHrefDownload(att, blobUrl || 'about:blank', Boolean(blobUrl));
+});
+}
+function renderViewerDialog(att, storeOverride, mime, openHref, textPreview) {
+const zh = isZh();
+const isTextExt = /\.(txt|md|csv|json|js|ts|py|html|css|tex|xml|log)$/i.test(String(att?.name || ''));
+let previewEl;
+if (mime.startsWith('image/')) {
+previewEl = el('img', {
+src: openHref,
+alt: att?.name || 'Image',
+'data-testid': 'att-preview-img',
+style: { maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain', display: 'block', margin: '0 auto', border: '1px solid var(--px-edge)' }
+});
+} else if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || isTextExt) {
+previewEl = el('pre', {
+className: 'mono',
+'data-testid': 'att-preview-text',
+text: textPreview,
+style: {
+maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+padding: '10px', margin: 0, border: '1px solid var(--px-edge)', background: 'var(--px-panel-2)', fontSize: '12px'
+}
+});
+} else if (mime === 'application/pdf') {
+previewEl = el('iframe', {
+src: openHref,
+title: att?.name || 'PDF',
+'data-testid': 'att-preview-pdf',
+style: { width: '100%', height: '62vh', border: '1px solid var(--px-edge)', background: '#fff' }
+});
+} else if (mime.startsWith('audio/')) {
+previewEl = el('audio', { controls: true, src: openHref, 'data-testid': 'att-preview-audio', style: { width: '100%' } });
+} else if (mime.startsWith('video/')) {
+previewEl = el('video', { controls: true, src: openHref, 'data-testid': 'att-preview-video', style: { width: '100%', maxHeight: '62vh' } });
+} else {
+previewEl = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'att-preview-fallback' },
+el('strong', { text: att?.name || (zh ? '文件附件' : 'Attached File') }),
+el('span', {
+className: 'cmdk__meta',
+text: zh ? '此文件类型暂不支持内嵌预览，可点击下方在新标签页打开或下载查看。' : 'Inline preview is unavailable for this format. Use Open in New Tab or Download below.'
+})
+);
+}
+const body = el('div', { className: 'stack', 'data-testid': 'attachment-viewer-modal' },
+el('div', { className: 'row row--between row--wrap', style: { gap: '6px' } },
+el('div', 'row row--wrap',
+el('span', { className: 'chip mono', text: formatFileSize(att?.size || 0) }),
+el('span', { className: 'chip', text: mime }),
+att?.taskTitle ? el('span', { className: 'cmdk__meta', text: att.taskTitle }) : null
+)
+),
+previewEl
+);
+openDialog({
+title: att?.name || (zh ? '查看文件' : 'Show File'),
+body,
+size: 'lg',
+actions: [
+{
+label: zh ? '新标签页打开' : 'Open in New Tab',
+onClick: () => {
+globalThis.open?.(openHref, '_blank', 'noopener,noreferrer');
+return false;
+}
+},
+{
+label: zh ? '下载' : 'Download',
+onClick: () => {
+downloadAttachment(att, storeOverride);
+return false;
+}
+},
+{
+label: t('close'),
+kind: 'primary',
+onClick: () => { revokeViewerBlob(); }
+}
+]
+});
+return true;
+}
+function openAttachment(att, storeOverride) {
+const zh = isZh();
+const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
+if (dataUrl) {
+const mime = inferAttachmentMime(att, dataUrl);
+revokeViewerBlob();
+const blobUrl = dataUrlToBlobUrl(dataUrl, mime);
+if (blobUrl) activeViewerBlobUrl = blobUrl;
+const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || /\.(txt|md|csv|json|js|ts|py|html|css|tex|xml|log)$/i.test(String(att?.name || ''));
+return renderViewerDialog(att, storeOverride, mime, blobUrl || dataUrl, isText ? decodeTextPreview(dataUrl) : '');
+}
+return resolveAttachmentBlob(att, storeOverride).then(async (resolved) => {
+if (!resolved?.blob) {
+showToast(zh ? '找不到该文件内容。' : 'Attachment data is unavailable.', 'warn');
+return false;
+}
+const mime = resolved.mime || inferAttachmentMime(att, '');
+revokeViewerBlob();
+const blobUrl = blobToObjectUrl(resolved.blob);
+if (blobUrl) activeViewerBlobUrl = blobUrl;
+const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || /\.(txt|md|csv|json|js|ts|py|html|css|tex|xml|log)$/i.test(String(att?.name || ''));
+const txt = isText ? await decodeBlobTextPreview(resolved.blob) : '';
+return renderViewerDialog(att, storeOverride, mime, blobUrl || '', txt);
+});
+}
+Object.defineProperty(__exp, "readFileAsAttachment", { enumerable: true, get: () => readFileAsAttachment });
+Object.defineProperty(__exp, "migrateInlineAttachmentsToBlobStore", { enumerable: true, get: () => migrateInlineAttachmentsToBlobStore });
+Object.defineProperty(__exp, "resolveAttachmentBlob", { enumerable: true, get: () => resolveAttachmentBlob });
+Object.defineProperty(__exp, "formatFileSize", { enumerable: true, get: () => formatFileSize });
+Object.defineProperty(__exp, "syncAttachmentNote", { enumerable: true, get: () => syncAttachmentNote });
+Object.defineProperty(__exp, "attachFileToTask", { enumerable: true, get: () => attachFileToTask });
+Object.defineProperty(__exp, "removeAttachmentFromTask", { enumerable: true, get: () => removeAttachmentFromTask });
+Object.defineProperty(__exp, "syncTaskAttachmentsMeta", { enumerable: true, get: () => syncTaskAttachmentsMeta });
+Object.defineProperty(__exp, "getAllBurdenAttachments", { enumerable: true, get: () => getAllBurdenAttachments });
+Object.defineProperty(__exp, "resolveAttachmentDataUrl", { enumerable: true, get: () => resolveAttachmentDataUrl });
+Object.defineProperty(__exp, "downloadAttachment", { enumerable: true, get: () => downloadAttachment });
+Object.defineProperty(__exp, "openAttachment", { enumerable: true, get: () => openAttachment });
+Object.defineProperty(__exp, "MAX_ATTACHMENT_BYTES", { enumerable: true, get: () => MAX_ATTACHMENT_BYTES });
+Object.defineProperty(__exp, "INLINE_ATTACHMENT_MAX_BYTES", { enumerable: true, get: () => INLINE_ATTACHMENT_MAX_BYTES });
+Object.defineProperty(__exp, "clearAllAttachmentBlobs", { enumerable: true, get: () => clearAllAttachmentBlobs });
+Object.defineProperty(__exp, "getAttachmentStorageQuota", { enumerable: true, get: () => getAttachmentStorageQuota });
+Object.defineProperty(__exp, "requestPersistentAttachmentQuota", { enumerable: true, get: () => requestPersistentAttachmentQuota });
+});
+__def("features/tasks/task-ui.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { catLabel, parseQuickLine } = __req("core/parser.js");
+const { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
+const { showToast } = __req("ui/toast.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { openAttachment } = __req("core/attachments.js");
+const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
+function priLabel(p) {
+return t(`pri_${p}`) || p;
+}
+function renderQuickCapture(opts = {}) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
+const inp = el('input', {
+type: 'text',
+className: 'input',
+placeholder: t('quick_ph'),
+'aria-label': t('quick_ph'),
+enterkeyhint: 'done'
+});
+const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
+badgesEl.style.display = 'none';
+const hwBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'homework'),
+className: 'seg__btn is-active',
+text: t('quick_hw'),
+onClick: () => {
+kind = 'homework';
+hwBtn.classList.add('is-active');
+tdBtn.classList.remove('is-active');
+hwBtn.setAttribute('aria-selected', 'true');
+tdBtn.setAttribute('aria-selected', 'false');
+}
+});
+const tdBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'todo'),
+className: 'seg__btn',
+text: t('quick_todo'),
+onClick: () => {
+kind = 'todo';
+tdBtn.classList.add('is-active');
+hwBtn.classList.remove('is-active');
+tdBtn.setAttribute('aria-selected', 'true');
+hwBtn.setAttribute('aria-selected', 'false');
+}
+});
+if (kind === 'todo') {
+hwBtn.classList.remove('is-active');
+tdBtn.classList.add('is-active');
+}
+let tagShelf = null;
+const updatePreview = () => {
+clear(badgesEl);
+const val = inp.value;
+tagShelf?.syncActive(val);
+if (!val.trim()) {
+badgesEl.style.display = 'none';
+return;
+}
+const parsed = parseQuickLine(val, { store, u, zh });
+badgesEl.style.display = 'flex';
+badgesEl.appendChild(el('span', {
+className: 'quickcap__saving',
+text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
+}));
+for (const b of parsed.badges) {
+const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
+badgesEl.appendChild(el('span', { className: cls, text: b.label }));
+}
+};
+tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
+const tokensEl = tagShelf.el;
+let loginCount = 0;
+let learned = false;
+try {
+loginCount = Number(localStorage.getItem('landscape.login_count.v1') || '0') || 0;
+learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1';
+} catch (_) {}
+let showFormula = loginCount <= 1 && !learned;
+const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
+const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
+el('div', 'quickcap__eq',
+el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft quickcap__try',
+'data-testid': 'quickcap-try-example',
+onClick: () => {
+inp.value = sampleText;
+inp.focus();
+updatePreview();
+}
+}, createPixelIcon('bolt', 10), el('span', { text: st('qc_try_example') }))
+);
+formulaCard.hidden = !showFormula;
+const guideLabel = el('span', { text: showFormula ? st('qc_hide_hint') : st('qc_show_hint') });
+const guideToggleBtn = el('button', {
+type: 'button',
+className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
+'data-testid': 'quickcap-guide-toggle',
+'aria-expanded': String(showFormula),
+onClick: () => {
+showFormula = !showFormula;
+formulaCard.hidden = !showFormula;
+guideToggleBtn.classList.toggle('is-active', showFormula);
+guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
+guideLabel.textContent = showFormula ? st('qc_hide_hint') : st('qc_show_hint');
+playUiTick();
+}
+}, createPixelIcon('sparkle', 10), guideLabel);
+const submit = (overrideRect) => {
+const raw = inp.value.trim();
+if (!raw) {
+showToast(t('task_title_req'), 'warn');
+inp.focus();
+return;
+}
+const parsed = parseQuickLine(raw, { store, u, zh });
+const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
+const summary = parsed.badges.length
+? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
+: parsed.title;
+const added = createTaskFromParsed(parsed, kind, {}, { store, u });
+if (added) {
+try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
+inp.value = '';
+updatePreview();
+playUiTick();
+showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
+opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
+}
+};
+bindPreviewDragToList(badgesEl, {
+getSummary: () => inp.value.trim(),
+getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
+onCommit: (meta) => submit(meta?.srcRect)
+});
+inp.addEventListener('input', updatePreview);
+inp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter' && !e.isComposing) {
+e.preventDefault();
+submit();
+}
+});
+const addBtn = el('button', {
+type: 'button',
+className: 'btn btn--primary btn--sm',
+onClick: () => submit()
+}, icon('plus', 16), el('span', { text: t('add') }));
+const row = el('div', 'quickcap__row', inp, addBtn);
+const top = el('div', 'row row--between row--wrap',
+el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
+el('div', 'row',
+guideToggleBtn,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: `+ ${t('task_new')}`,
+onClick: () => openTaskEditor(null, opts.onCreated)
+})
+)
+);
+return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
+}
+function createTaskTimeAddControls(task, onMutate) {
+const store = getStore();
+const zh = isZh();
+const applyDelta = (deltaMins) => {
+const res = adjustTaskEstimate(task, deltaMins, { store });
+if (!res) return;
+playUiTick();
+onMutate?.();
+getChunk('core')?.refresh?.();
+showToast(zh ? `+${deltaMins}分钟 · 已同步工作量 (${res.next}m)` : `+${deltaMins}m · Workload ${res.next}m`, 'ok', {
+label: t('undo'),
+onClick: () => {
+res.undo();
+onMutate?.();
+getChunk('core')?.refresh?.();
+}
+});
+};
+const custInp = el('input', {
+type: 'number',
+className: 'input mono',
+'data-testid': 'task-add-custom-input',
+min: 1,
+max: 360,
+placeholder: zh ? '分钟' : 'min',
+'aria-label': zh ? '自定义增加分钟数' : 'Custom minutes to add',
+style: { width: '54px', minHeight: '24px', height: '24px', padding: '1px 4px', fontSize: '11px' }
+});
+const custWrap = el('div', {
+className: 'row',
+'data-testid': 'task-add-custom-form',
+style: { gap: '2px' }
+},
+custInp,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'task-add-custom-apply',
+text: '✓',
+style: { minHeight: '24px', height: '24px', padding: '0 6px' },
+onClick: (e) => { e.stopPropagation(); submitCustom(); }
+}));
+const setCustOpen = (open) => {
+custWrap.hidden = !open;
+custWrap.style.display = open ? 'inline-flex' : 'none';
+};
+const submitCustom = () => {
+const mins = Math.round(Number(custInp.value));
+if (!isFinite(mins) || mins < 1 || mins > 360) {
+custInp.focus?.();
+return;
+}
+setCustOpen(false);
+custInp.value = '';
+applyDelta(mins);
+};
+setCustOpen(false);
+custInp.addEventListener('click', (e) => e.stopPropagation());
+custInp.addEventListener('keydown', (e) => {
+e.stopPropagation();
+if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+else if (e.key === 'Escape') { setCustOpen(false); }
+});
+const mkAdd = (mins, tid) => el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost mono',
+'data-testid': tid,
+text: `+${mins}m`,
+style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
+onClick: (e) => { e.stopPropagation(); applyDelta(mins); }
+});
+const customToggle = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost mono',
+'data-testid': 'task-add-custom-btn',
+text: '+…',
+title: zh ? '自定义增加时间' : 'Custom time add',
+style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
+onClick: (e) => {
+e.stopPropagation();
+setCustOpen(custWrap.hidden);
+if (!custWrap.hidden) custInp.focus?.();
+}
+});
+return el('div', {
+className: 'row',
+'data-testid': 'task-time-add-group',
+style: { gap: '2px', flexWrap: 'nowrap' }
+}, mkAdd(10, 'task-add-10m'), mkAdd(20, 'task-add-20m'), customToggle, custWrap);
+}
+function renderTaskRow(task, opts = {}) {
+const store = getStore();
+const u = getU();
+const today = u.today();
+const tomorrow = u.addDays(today, 1);
+const checkBtn = el('button', {
+type: 'button',
+role: 'checkbox',
+'aria-checked': String(Boolean(task.done)),
+className: `taskrow__check${task.done ? ' is-done' : ''}`,
+'aria-label': task.done ? t('undo') : t('done'),
+onClick: (e) => {
+e.stopPropagation();
+const nextDone = !task.done;
+const undo = setTaskDone(task, nextDone, { store });
+if (nextDone) {
+globalThis.__notifyStudyValley?.('task_done');
+playSuccessChime();
+}
+opts.onMutate?.();
+showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}, icon('check', 16));
+const metaParts = [];
+if (task.subjectId) {
+const sName = store.subjectName(task.subjectId);
+const sCol = store.subjectColor(task.subjectId);
+if (sName) {
+metaParts.push(el('span', 'taskrow__subj',
+el('span', { className: 'taskrow__dot', style: { background: sCol } }),
+el('span', { text: sName })
+));
+}
+}
+if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
+metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
+}
+if (task.dueDate) {
+const diff = u.diffDays(today, task.dueDate);
+let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
+let cls = '';
+if (diff < 0 && !task.done) {
+label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
+cls = 'chip chip--danger';
+} else if (diff === 0) {
+label = t('today');
+cls = 'chip';
+} else if (diff === 1) {
+label = t('tomorrow');
+}
+metaParts.push(el('span', { className: cls || undefined, text: label }));
+}
+if (task.estMinutes) {
+metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
+}
+if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
+metaParts.push(el('button', {
+type: 'button',
+className: 'chip',
+'data-testid': 'task-att-chip',
+title: isZh() ? '查看文件' : 'Show File',
+text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`,
+onClick: (e) => {
+e.stopPropagation();
+openAttachment(task.raw.attachments[0], store);
+}
+}));
+}
+if (task.hwPriority === 'ui' && !task.done) {
+metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
+}
+const actions = [];
+if (!task.done) {
+actions.push(createTaskTimeAddControls(task, opts.onMutate));
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--focus',
+'data-testid': 'task-focus-btn',
+'aria-label': `${t('focus_btn')}: ${task.title}`,
+onClick: (e) => {
+e.stopPropagation();
+startFocusTask({
+id: task.id,
+kind: task.kind,
+title: task.title,
+subjectId: task.subjectId,
+estMinutes: task.estMinutes,
+withBreath: true
+});
+}
+}, icon('play', 16), el('span', { text: t('focus_btn') })));
+if (opts.showDefer !== false && task.dueDate !== tomorrow) {
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('task_defer'),
+onClick: (e) => {
+e.stopPropagation();
+const undo = deferTask(task, tomorrow, { store });
+opts.onMutate?.();
+showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}));
+}
+}
+return el('div', {
+className: `taskrow${task.done ? ' is-done' : ''}`,
+'data-task-key': `${task.kind}:${task.id}`,
+role: 'button',
+tabIndex: 0,
+onKeydown: (e) => {
+if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+e.preventDefault();
+openTaskEditor(task, opts.onMutate);
+}
+},
+onClick: () => openTaskEditor(task, opts.onMutate)
+},
+checkBtn,
+el('div', 'taskrow__body',
+el('div', { className: 'taskrow__title', text: task.title }),
+el('div', 'taskrow__meta', metaParts)
+),
+el('div', { className: 'taskrow__actions', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } }, actions));
+}
+function openTaskEditor(existingTask, onSaved) {
+const study = getChunk('study');
+if (study?.openTaskEditor) {
+study.openTaskEditor(existingTask, onSaved);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openTaskEditor?.(existingTask, onSaved);
+});
+}
+Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
+Object.defineProperty(__exp, "createTaskTimeAddControls", { enumerable: true, get: () => createTaskTimeAddControls });
+Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
+Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
+});
+__def("features/home/home-desk.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { catLabel } = __req("core/parser.js");
+const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { showToast } = __req("ui/toast.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } = __req("core/attachments.js");
+const { createTaskTimeAddControls } = __req("features/tasks/task-ui.js");
+const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
+const sessionHiddenKeys = new Set();
+let fallbackDismissState = { counts: {}, never: {} };
+function normalizeDismissState(raw) {
+const counts = raw && typeof raw.counts === 'object' && raw.counts ? { ...raw.counts } : {};
+const never = raw && typeof raw.never === 'object' && raw.never ? { ...raw.never } : {};
+return { counts, never };
+}
+function readDeskDismissState() {
+try {
+const ls = globalThis.localStorage;
+if (ls) {
+const raw = ls.getItem(LS_DESK_DISMISS);
+if (!raw) return { counts: {}, never: {} };
+return normalizeDismissState(JSON.parse(raw));
+}
+} catch (_) {}
+return normalizeDismissState(fallbackDismissState);
+}
+function writeDeskDismissState(state) {
+const clean = normalizeDismissState(state);
+fallbackDismissState = clean;
+try {
+globalThis.localStorage?.setItem(LS_DESK_DISMISS, JSON.stringify(clean));
+} catch (_) {}
+return clean;
+}
+function deskItemKey(item) {
+return `${item?.kind || 'homework'}:${item?.id || ''}`;
+}
+function isDeskItemHidden(key, state) {
+return sessionHiddenKeys.has(key) || !!state.never[key];
+}
+function dismissDeskItemOnce(key) {
+const st = readDeskDismissState();
+const prevCount = Number(st.counts[key]) || 0;
+st.counts[key] = prevCount + 1;
+writeDeskDismissState(st);
+sessionHiddenKeys.add(key);
+return () => {
+sessionHiddenKeys.delete(key);
+const cur = readDeskDismissState();
+if (prevCount <= 0) delete cur.counts[key];
+else cur.counts[key] = prevCount;
+writeDeskDismissState(cur);
+};
+}
+function neverShowDeskItem(key) {
+const st = readDeskDismissState();
+const prevNever = !!st.never[key];
+st.never[key] = true;
+sessionHiddenKeys.delete(key);
+writeDeskDismissState(st);
+return () => {
+const cur = readDeskDismissState();
+if (prevNever) cur.never[key] = true;
+else delete cur.never[key];
+writeDeskDismissState(cur);
+};
+}
+function restoreAllDeskItems() {
+sessionHiddenKeys.clear();
+writeDeskDismissState({ counts: {}, never: {} });
+}
+function clearHomeDeskSessionHides() {
+sessionHiddenKeys.clear();
+}
+function resetHomeDeskDismissState(clearPersisted = true) {
+sessionHiddenKeys.clear();
+if (clearPersisted) {
+fallbackDismissState = { counts: {}, never: {} };
+try {
+globalThis.localStorage?.removeItem(LS_DESK_DISMISS);
+} catch (_) {}
+}
+}
+const SUBJECT_ALIAS_GROUPS = [
+['physics', 'phy', 'phys', '物理'],
+['mathematics', 'maths', 'math', '数学'],
+['history', 'hist', '历史'],
+['chemistry', 'chem', '化学'],
+['biology', 'bio', '生物'],
+['english', 'eng', '英语'],
+['chinese', 'chn', '语文', '中文'],
+['arts', 'art', '美术', '艺术'],
+['geometry', 'geo', '几何'],
+['spanish', '西班牙语'],
+['economics', 'econ', '经济'],
+['computer science', 'cs', '计算机']
+];
+const TYPE_TOKENS = [
+'homework', 'hw', 'assignment', 'task', 'todo', 'to-do',
+'作业', '功课', '任务', '待办'
+];
+const CORRECTION_TOKENS = [
+'correcting works', 'correcting work', 'correct works', 'correct work',
+'corrections', 'correction', '订正', '改错', '纠错'
+];
+function escapeRegExp(s) {
+return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function collectSubjectTokens(subjectName, subjectNameZh, subjectCode) {
+const tokens = new Set();
+const cleanName = String(subjectName || '').replace(/\s*[（(][^()（）]*[)）]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+const baseParts = [cleanName, String(subjectNameZh || '').trim(), String(subjectCode || '').trim()].filter(Boolean);
+for (const p of baseParts) {
+tokens.add(p);
+if (p.length >= 4 && /s$/i.test(p) && !/ics$/i.test(p)) tokens.add(p.slice(0, -1));
+}
+const hay = baseParts.join(' ').toLowerCase();
+if (hay) {
+for (const grp of SUBJECT_ALIAS_GROUPS) {
+if (grp.some((alias) => {
+if (/[\u4e00-\u9fff]/.test(alias)) return hay.includes(alias);
+return new RegExp(`(^|[^a-z0-9])${escapeRegExp(alias)}(?=$|[^a-z0-9])`, 'i').test(hay);
+})) {
+for (const alias of grp) tokens.add(alias);
+}
+}
+}
+return Array.from(tokens).sort((a, b) => b.length - a.length);
+}
+function stripTokenList(text, tokens) {
+let out = String(text || '');
+for (const tok of tokens) {
+if (!tok) continue;
+if (/[\u4e00-\u9fff]/.test(tok)) {
+out = out.split(tok).join(' ');
+} else {
+const rx = new RegExp(`(^|[^a-z0-9])${escapeRegExp(tok)}(?=$|[^a-z0-9])`, 'gi');
+let next = out.replace(rx, '$1 ');
+while (next !== out) {
+out = next;
+next = out.replace(rx, '$1 ');
+}
+}
+}
+return out;
+}
+function polishDeskTitle(text) {
+let s = String(text || '').replace(/\s+/g, ' ').trim();
+s = s.replace(/^[\s:：\-–—·/|.,]+|[\s:：\-–—·/|.,]+$/g, '').trim();
+s = s.replace(/\s+/g, ' ');
+return s ? s.replace(/^[a-z]/, (c) => c.toUpperCase()) : '';
+}
+function formatDeskTaskTitle(rawTitle, opts = {}) {
+const raw = String(rawTitle ?? '').replace(/\s+/g, ' ').trim();
+if (!raw) return 'Untitled';
+const subjToks = collectSubjectTokens(opts.subjectName, opts.subjectNameZh, opts.subjectCode);
+const typeToks = TYPE_TOKENS;
+const bothToks = subjToks.concat(typeToks).sort((a, b) => b.length - a.length);
+let cleaned = polishDeskTitle(stripTokenList(raw, bothToks));
+if (cleaned && opts.category === 'correction') {
+const noCorr = polishDeskTitle(stripTokenList(cleaned, CORRECTION_TOKENS));
+if (noCorr) cleaned = noCorr;
+}
+if (!cleaned && subjToks.length) {
+cleaned = polishDeskTitle(stripTokenList(raw, subjToks));
+}
+if (!cleaned) {
+cleaned = polishDeskTitle(stripTokenList(raw, typeToks));
+}
+if (!cleaned) cleaned = raw;
+const limit = Math.max(8, Number(opts.maxChars) || 46);
+if (cleaned.length > limit) {
+return `${cleaned.slice(0, limit - 3).trimEnd()}...`;
+}
+return cleaned;
+}
+function resolveDeskTitleParts(store, task, maxChars = 42) {
+const sub = task?.subjectId ? store.subjectById?.(task.subjectId) : null;
+const sName = task?.subjectId ? (store.subjectName?.(task.subjectId) || sub?.name || '') : '';
+const display = formatDeskTaskTitle(task?.title, {
+subjectName: sName,
+subjectNameZh: sub?.nameZh || '',
+subjectCode: sub?.code || '',
+category: task?.raw?.category || '',
+kind: task?.kind || 'homework',
+maxChars
+});
+const full = String(task?.title || '').trim() || display;
+return { display, full, subjectName: sName };
+}
+function makeSubjectBadge(store, subjectId, cachedName) {
+if (!subjectId) return null;
+const sCol = store.subjectColor(subjectId);
+const sName = cachedName || store.subjectName(subjectId);
+if (!sName) return null;
+const shortSubj = sName.length > 16 ? `${sName.slice(0, 14)}...` : sName;
+return el('span', {
+className: 'row',
+title: sName,
+style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol, maxWidth: '148px', overflow: 'hidden', minWidth: 0 }
+},
+el('span', { className: 'taskrow__dot', style: { background: sCol, flexShrink: '0' } }),
+el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, text: shortSubj })
+);
+}
+function makeFocusBtn(task, zh, testId) {
+return el('button', {
+type: 'button',
+className: 'btn btn--xs btn--focus',
+'data-testid': testId || undefined,
+'aria-label': `${t('focus_btn')}: ${task.title}`,
+style: { flexShrink: '0' },
+onClick: () => startFocusTask({
+id: task.id,
+kind: task.kind,
+title: task.title,
+subjectId: task.subjectId,
+estMinutes: task.estMinutes,
+withBreath: true
+})
+}, icon('play', 16), el('span', { text: zh ? '专注' : 'Focus' }));
+}
+function makeDoneCheck(task, store, onMutate) {
+return el('button', {
+type: 'button',
+role: 'checkbox',
+'aria-checked': 'false',
+className: 'taskrow__check',
+'aria-label': t('done'),
+style: { flexShrink: '0' },
+onClick: () => {
+const undo = setTaskDone(task, true, { store });
+playSuccessChime();
+onMutate?.();
+showToast(`${t('done')}: ${task.title}`, 'ok', {
+label: t('undo'),
+onClick: () => { undo(); onMutate?.(); }
+});
+}
+}, icon('check', 16));
+}
+function formatDueBadgeText(u, today, dueDate, zh) {
+if (!dueDate) return zh ? '待定' : 'Anytime';
+const diff = u.diffDays(today, dueDate);
+if (diff < 0) return zh ? `逾期 ${-diff}天` : `${-diff}d overdue`;
+if (diff === 0) return t('today');
+if (diff === 1) return t('tomorrow');
+return u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
+}
+function makeHomeAttachmentControls(hw, store, zh, redraw) {
+const col = hw.kind === 'todo' ? 'todos' : 'homework';
+const live = store.get?.(col, hw.id);
+const atts = Array.isArray(live?.attachments) ? live.attachments : (Array.isArray(hw.raw?.attachments) ? hw.raw.attachments : []);
+const attInp = el('input', {
+type: 'file',
+multiple: true,
+hidden: true,
+'data-testid': 'home-hw-attach-input',
+onChange: async () => {
+let addedCount = 0;
+let lastName = '';
+for (const f of Array.from(attInp.files || [])) {
+try {
+const item = await readFileAsAttachment(f);
+attachFileToTask({ id: hw.id, kind: hw.kind, title: hw.title, subjectId: hw.subjectId }, item, store);
+addedCount++;
+lastName = item.name;
+} catch (_) {
+showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
+}
+}
+attInp.value = '';
+if (addedCount > 0) {
+playUiTick();
+showToast(zh ? `已添加附件: ${lastName}` : `Attached: ${lastName}`, 'ok');
+redraw();
+}
+}
+});
+const attachBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-hw-attach-btn',
+'data-task-id': hw.id,
+style: { maxWidth: '100%', flexShrink: '0' },
+text: zh ? '+ 附件' : '+ Attach',
+onClick: () => attInp.click()
+});
+const showBtns = atts.map((att) => {
+const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 9)}...` : (att.name || 'File');
+const label = atts.length === 1
+? (zh ? '查看文件' : 'Show File')
+: (zh ? `查看: ${shortName}` : `Show: ${shortName}`);
+return el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'home-hw-show-file-btn',
+'data-att-id': att.id,
+style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: '0' },
+title: `${att.name || 'File'} (${formatFileSize(att.size)})`,
+text: label,
+onClick: () => openAttachment(att, store)
+});
+});
+return [attInp, attachBtn, ...showBtns];
+}
+function makeDeskRow(leftNodes, rightNodes) {
+return el('div', {
+'data-testid': 'home-desk-row',
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '8px',
+flexWrap: 'wrap',
+padding: '6px 9px',
+border: '1px solid var(--px-edge)',
+background: 'var(--px-panel-2)',
+minWidth: 0,
+width: '100%',
+maxWidth: '100%',
+overflow: 'hidden',
+boxSizing: 'border-box'
+}
+},
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+gap: '8px',
+flex: '1 1 140px',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden'
+}
+}, ...leftNodes),
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'flex-end',
+gap: '5px',
+flexWrap: 'wrap',
+flex: '0 1 auto',
+maxWidth: '100%',
+minWidth: 0
+}
+}, ...rightNodes));
+}
+function makeDoubleLineDeskRow(line1Left, line1Right, line2Left, line2Right) {
+return el('div', {
+'data-testid': 'home-desk-row',
+style: {
+display: 'flex',
+flexDirection: 'column',
+gap: '6px',
+padding: '8px 10px',
+border: '1px solid var(--px-edge)',
+background: 'var(--px-panel-2)',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden',
+boxSizing: 'border-box'
+}
+},
+el('div', {
+'data-testid': 'home-desk-line1',
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '8px',
+flexWrap: 'wrap',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden'
+}
+},
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+gap: '7px',
+flex: '1 1 140px',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden'
+}
+}, ...line1Left),
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'flex-end',
+gap: '6px',
+flexWrap: 'wrap',
+flex: '0 1 auto',
+maxWidth: '100%',
+minWidth: 0
+}
+}, ...line1Right)),
+el('div', {
+'data-testid': 'home-desk-line2',
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'space-between',
+gap: '6px',
+flexWrap: 'wrap',
+width: '100%',
+minWidth: 0,
+maxWidth: '100%',
+paddingTop: '6px',
+borderTop: '1px solid var(--px-edge)'
+}
+},
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+gap: '5px',
+flexWrap: 'wrap',
+minWidth: 0,
+maxWidth: '100%'
+}
+}, ...line2Left),
+el('div', {
+style: {
+display: 'flex',
+alignItems: 'center',
+justifyContent: 'flex-end',
+gap: '5px',
+flexWrap: 'wrap',
+minWidth: 0,
+maxWidth: '100%'
+}
+}, ...line2Right)));
+}
+function makeDeskDismissBtn(key, label, zh, dismissState, redraw) {
+const dismissCount = Number(dismissState.counts[key]) || 0;
+if (dismissCount >= 2) {
+return el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-desk-never-btn',
+'data-desk-key': key,
+title: zh ? '不再在主控台显示此项（不影响任务与通知）' : 'Never show on Home Desk (keeps task intact)',
+'aria-label': zh ? '不再显示' : 'Never show',
+text: zh ? '不再显示' : 'Never show',
+style: { flexShrink: '0', maxWidth: '100%' },
+onClick: () => {
+const undo = neverShowDeskItem(key);
+playUiTick();
+redraw();
+showToast(zh ? `已永久隐藏于主控台: ${label}` : `Hidden from Home Desk: ${label}`, 'ok', {
+label: t('undo'),
+onClick: () => { undo(); redraw(); }
+});
+}
+});
+}
+return el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-desk-dismiss-btn',
+'data-desk-key': key,
+title: zh ? '本次不显示（下次打开会恢复）' : 'Hide this time',
+'aria-label': zh ? '本次不显示' : 'Hide this time',
+text: '×',
+style: { minWidth: '24px', padding: '0 6px', flexShrink: '0', fontSize: '14px', lineHeight: '1' },
+onClick: () => {
+const undo = dismissDeskItemOnce(key);
+playUiTick();
+redraw();
+showToast(zh ? '本次已隐藏（任务与通知不受影响）' : 'Hidden for this session (task kept)', 'ok', {
+label: t('undo'),
+onClick: () => { undo(); redraw(); }
+});
+}
+});
+}
+function makeDeskTitleSpan(display, full) {
+return el('span', {
+'data-testid': 'home-desk-title',
+title: full,
+text: display,
+style: {
+display: 'block',
+flex: '1 1 0',
+minWidth: 0,
+maxWidth: '100%',
+overflow: 'hidden',
+textOverflow: 'ellipsis',
+whiteSpace: 'nowrap',
+fontWeight: '600',
+fontSize: '13px',
+color: 'var(--text)'
+}
+});
+}
+function renderHomeDesk(container, ctx = {}) {
+if (!container) return;
+const store = getStore();
+const u = getU();
+const zh = isZh();
+const today = u.today();
+const tomorrow = u.addDays(today, 1);
+clear(container);
+const redraw = () => {
+renderHomeDesk(container, ctx);
+ctx.onMutate?.();
+};
+const dismissState = readDeskDismissState();
+const openAll = getUnifiedTasks({ includeDone: false }, { store });
+const hwOpenAll = openAll
+.filter((tk) => tk.kind === 'homework')
+.slice()
+.sort((a, b) => (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99'));
+const hwOpen = hwOpenAll.filter((tk) => !isDeskItemHidden(deskItemKey(tk), dismissState));
+const importantAll = openAll.filter((tk) => (
+tk.hwPriority === 'ui' || tk.hwPriority === 'i' || tk.priority === 'high'
+|| (tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test'))
+|| (tk.dueDate && tk.dueDate < today)
+));
+const importantItems = importantAll.filter((tk) => !isDeskItemHidden(deskItemKey(tk), dismissState));
+const dueEventsAll = [];
+for (const dayK of [today, tomorrow]) {
+for (const ev of (store.eventsFor?.(dayK) || [])) {
+dueEventsAll.push({ ev, dayK });
+}
+}
+const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.id}`, dismissState));
+const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
+const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
+const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
+el('div', { className: 'row row--between row--wrap', style: headStyle },
+el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+style: { maxWidth: '100%' },
+text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
+onClick: () => ctx.navigate?.('tasks')
+})
+)
+);
+if (!hwOpen.length) {
+duesFocusCard.appendChild(el('span', {
+className: 'cmdk__meta',
+text: hwOpenAll.length > 0
+? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
+: (zh ? '暂无未完成作业。添加作业后即可在此处管理截止、附件并开始专注。' : 'No pending homework due. Add homework above to manage due dates, files, and Focus here.')
+}));
+} else {
+for (const hw of hwOpen.slice(0, 6)) {
+const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
+const tp = resolveDeskTitleParts(store, hw, 52);
+const key = deskItemKey(hw);
+duesFocusCard.appendChild(makeDoubleLineDeskRow(
+[
+makeDoneCheck(hw, store, redraw),
+makeSubjectBadge(store, hw.subjectId, tp.subjectName),
+hw.raw?.category && hw.raw.category !== 'homework'
+? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
+: null,
+makeDeskTitleSpan(tp.display, tp.full)
+],
+[
+el('span', {
+className: diff < 0 || diff === 0 ? 'chip chip--danger' : 'chip',
+style: chipTruncStyle,
+text: formatDueBadgeText(u, today, hw.dueDate, zh)
+}),
+makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
+],
+[
+hw.estMinutes ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: `${hw.estMinutes}m` }) : null,
+createTaskTimeAddControls(hw, redraw)
+],
+[
+...makeHomeAttachmentControls(hw, store, zh, redraw),
+makeFocusBtn(hw, zh, 'home-start-focus-btn')
+]
+));
+}
+}
+const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
+el('div', { className: 'row row--between row--wrap', style: headStyle },
+el('strong', { text: zh ? '重要事项' : 'Important' }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+style: { maxWidth: '100%' },
+text: zh ? '决断 →' : 'Decisions →',
+onClick: () => ctx.navigate?.('today')
+})
+)
+);
+if (!importantItems.length && !dueEvents.length) {
+impCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
+} else {
+for (const tk of importantItems.slice(0, 4)) {
+const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test')
+? catLabel(tk.raw.category, zh)
+: (tk.hwPriority === 'ui' ? t('pri_ui') : (tk.dueDate && tk.dueDate < today ? t('overdue') : t('pri_i')));
+const tp = resolveDeskTitleParts(store, tk, 42);
+const key = deskItemKey(tk);
+impCard.appendChild(makeDeskRow(
+[
+makeDoneCheck(tk, store, redraw),
+el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
+makeSubjectBadge(store, tk.subjectId, tp.subjectName),
+makeDeskTitleSpan(tp.display, tp.full)
+],
+[
+tk.dueDate ? el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: formatDueBadgeText(u, today, tk.dueDate, zh) }) : null,
+makeFocusBtn(tk, zh),
+makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
+]
+));
+}
+for (const { ev, dayK } of dueEvents.slice(0, 2)) {
+const evTitle = formatDeskTaskTitle(ev.title || 'Event', { maxChars: 44 });
+const key = `event:${ev.id}`;
+impCard.appendChild(makeDeskRow(
+[
+makeDeskTitleSpan(evTitle, ev.title || 'Event')
+],
+[
+el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: `${dayK === today ? t('today') : t('tomorrow')}${ev.time ? ` · ${ev.time}` : ''}` }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+style: { flexShrink: '0' },
+text: zh ? '查看' : 'Open',
+onClick: () => ctx.navigate?.('today')
+}),
+makeDeskDismissBtn(key, evTitle, zh, dismissState, redraw)
+]
+));
+}
+}
+const hiddenKeys = new Set(sessionHiddenKeys);
+for (const k of Object.keys(dismissState.never)) {
+if (dismissState.never[k]) hiddenKeys.add(k);
+}
+const hiddenCount = hiddenKeys.size;
+const restoreBar = hiddenCount > 0
+? el('div', { style: { display: 'flex', justifyContent: 'flex-end', width: '100%' } },
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-desk-restore-hidden',
+text: zh ? `恢复已隐藏 (${hiddenCount})` : `Restore hidden (${hiddenCount})`,
+onClick: () => {
+restoreAllDeskItems();
+playUiTick();
+redraw();
+}
+})
+)
+: null;
+container.appendChild(el('div', {
+'data-testid': 'home-below-omnibar',
+className: 'stack',
+style: { width: '100%', minWidth: 0 }
+},
+el('div', {
+style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', minWidth: 0 }
+}, duesFocusCard, impCard, restoreBar)));
+}
+Object.defineProperty(__exp, "clearHomeDeskSessionHides", { enumerable: true, get: () => clearHomeDeskSessionHides });
+Object.defineProperty(__exp, "resetHomeDeskDismissState", { enumerable: true, get: () => resetHomeDeskDismissState });
+Object.defineProperty(__exp, "formatDeskTaskTitle", { enumerable: true, get: () => formatDeskTaskTitle });
+Object.defineProperty(__exp, "renderHomeDesk", { enumerable: true, get: () => renderHomeDesk });
+});
 __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
@@ -8281,6 +10224,42 @@ const { ensureStudyLoaded } = __req("core/loader.js");
 const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
 const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
 const { st: stTr } = __req("features/study/study-i18n.js");
+const { clearAllAttachmentBlobs, formatFileSize, getAttachmentStorageQuota, requestPersistentAttachmentQuota } = __req("core/attachments.js");
+const { resetHomeDeskDismissState } = __req("features/home/home-desk.js");
+const { resetAlarmRuntime } = __req("core/alarms.js");
+const RESET_LS_KEYS = [
+'landscape.home_desk_dismiss.v1',
+'landscape.login_count.v1',
+'sp.v10.alarms',
+'sp.v10.alarmPrefs',
+'sp.v10.notifs',
+'sp.v10.notifDismissed',
+'sp.v10.valley_season',
+'sp.v10.quest_bonus',
+'sp.v10.valley_salt',
+'sp.v10.instant_notes.v1',
+'sp.v10.quickcap_learned',
+'sp.v10.onboarded',
+'sp.v10.identity_done',
+'sp_notes_mode',
+'sp.v10.usage_log.v1',
+'sp.v10.usage_outbox.v1',
+'sp.v10.crash_seal.v1'
+];
+async function resetAllLocalData(storeOverride) {
+const store = storeOverride || getStore();
+store?.snapshot?.('pre-reset');
+store?.wipe?.();
+for (const k of RESET_LS_KEYS) {
+try { globalThis.localStorage?.removeItem?.(k); } catch (_) {}
+}
+resetHomeDeskDismissState(true);
+resetAlarmRuntime();
+clearCrashSeals();
+getChunk('notes')?.resetInstantNotes?.();
+await clearAllAttachmentBlobs().catch(() => {});
+return true;
+}
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -8794,6 +10773,43 @@ showToast(err?.message || t('toast_error'), 'error');
 st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); onGlobalRefresh?.(); } }) : null
 )
 ),
+(() => {
+const quotaLbl = el('span', {
+'data-testid': 'settings-quota-label',
+text: isZh() ? '附件存储库: 检测中…' : 'Attachment Vault: checking…'
+});
+const refreshQuota = () => {
+getAttachmentStorageQuota().then((q) => {
+const zh = isZh();
+const usedStr = formatFileSize(q.usage || 0);
+const quotaStr = q.quota > 0 ? formatFileSize(q.quota) : (zh ? '不限' : 'Unlimited');
+const persStr = q.persisted ? (zh ? '已开启' : 'On') : (zh ? '未开启' : 'Off');
+quotaLbl.textContent = zh
+? `附件存储库: ${usedStr} / ${quotaStr} · 持久存储: ${persStr}`
+: `Attachment Vault: ${usedStr} / ${quotaStr} · Persistent: ${persStr}`;
+}).catch(() => {});
+};
+refreshQuota();
+return el('div', { className: 'kv-row', 'data-testid': 'settings-attachment-quota' },
+quotaLbl,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'settings-request-persist-btn',
+text: isZh() ? '启用持久存储配额' : 'Request Persistent Storage',
+onClick: async () => {
+const res = await requestPersistentAttachmentQuota();
+refreshQuota();
+showToast(
+res.persisted
+? (isZh() ? '已获浏览器持久存储权限。' : 'Persistent attachment storage granted.')
+: (isZh() ? '当前浏览器环境不支持或未授予持久存储。' : 'Persistent storage unavailable or declined by browser.'),
+res.persisted ? 'ok' : 'warn'
+);
+}
+})
+);
+})(),
 el('div', 'kv-row',
 el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
 el('div', 'row row--wrap',
@@ -8872,14 +10888,7 @@ confirmLabel: stTr('set_reset_data'),
 kind: 'danger'
 });
 if (!ok) return;
-store.snapshot?.('pre-reset');
-store.wipe();
-try {
-globalThis.localStorage?.removeItem?.('sp.v10.instant_notes.v1');
-globalThis.localStorage?.removeItem?.('sp.v10.quickcap_learned');
-globalThis.localStorage?.removeItem?.('landscape.login_count.v1');
-} catch (_) {}
-getChunk('notes')?.resetInstantNotes?.();
+await resetAllLocalData(store);
 showToast(t('toast_deleted'), 'ok');
 onGlobalRefresh?.();
 }
@@ -8959,6 +10968,7 @@ scrollToSync();
 }
 return root;
 }
+Object.defineProperty(__exp, "resetAllLocalData", { enumerable: true, get: () => resetAllLocalData });
 Object.defineProperty(__exp, "openSubjectsManager", { enumerable: true, get: () => openSubjectsManager });
 Object.defineProperty(__exp, "renderSettingsView", { enumerable: true, get: () => renderSettingsView });
 });
@@ -9625,6 +11635,7 @@ Object.defineProperty(__exp, "OPUS_STAGES", { enumerable: true, get: () => OPUS_
 __def("features/study/study-hub.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
+const { t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
 const { renderFocusStudio } = __req("features/study/focus-studio.js");
 const { renderRecordsStudio } = __req("features/study/records-studio.js");
@@ -9668,7 +11679,7 @@ const root = el('div', 'stack');
 const drawHub = () => {
 clear(root);
 root.appendChild(renderAtelierTopSection(ctx, drawHub));
-root.appendChild(el('p', { className: 'cmdk__meta', text: st('study_hub_sub') }));
+root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
 root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((sd) => el('button', {
 type: 'button',
 className: 'studio-card',
@@ -9682,824 +11693,6 @@ drawHub();
 return root;
 }
 Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
-});
-__def("core/attachments.js", function(__req, __exp) {
-const { getStore, getSync, getU } = __req("core/env.js");
-const { isZh, t } = __req("core/i18n.js");
-const { el } = __req("ui/dom.js");
-const { openDialog } = __req("ui/dialog.js");
-const { showToast } = __req("ui/toast.js");
-const MAX_ATTACHMENT_BYTES = Infinity;
-let activeViewerBlobUrl = '';
-function formatFileSize(bytes) {
-const n = Number(bytes) || 0;
-if (n < 1024) return `${n} B`;
-if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
-return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-function readFileAsAttachment(file) {
-return new Promise((resolve, reject) => {
-if (!file) return reject(new Error('no_file'));
-const reader = new FileReader();
-reader.onerror = () => reject(new Error('read_failed'));
-reader.onload = () => {
-const u = getU();
-const id = u?.uid ? u.uid('att') : `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-resolve({
-id,
-name: String(file.name || 'file').slice(0, 140),
-mime: String(file.type || 'application/octet-stream').slice(0, 120),
-size: Number(file.size) || 0,
-dataUrl: String(reader.result || ''),
-addedAt: Date.now()
-});
-};
-reader.readAsDataURL(file);
-});
-}
-function noteIdForAtt(att) {
-return att?.noteId || `fn_att_${att?.id || ''}`;
-}
-function syncAttachmentNote(taskSpec, att, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !att?.id) return null;
-const noteId = noteIdForAtt(att);
-att.noteId = noteId;
-const existing = store.get?.('folio_note', noteId);
-const subId = taskSpec?.subjectId ? (String(taskSpec.subjectId).startsWith('ps_') ? taskSpec.subjectId : `ps_${taskSpec.subjectId}`) : '';
-const now = Date.now();
-const payload = {
-...(existing && !existing._del ? existing : {}),
-id: noteId,
-_del: false,
-title: `[${att.name}] ${taskSpec?.title || 'Burden'}`,
-body: `Attached to ${taskSpec?.title || 'burden'} (${formatFileSize(att.size)})`,
-subjectId: subId,
-tags: ['attachment', 'burden'],
-starred: Boolean(existing?.starred),
-attachment: {
-id: att.id,
-name: att.name,
-mime: att.mime || '',
-size: Number(att.size) || 0,
-dataUrl: (Number(att.size) || 0) <= 4 * 1024 * 1024 ? (att.dataUrl || '') : '',
-taskId: taskSpec?.id || '',
-taskKind: taskSpec?.kind || 'homework',
-taskTitle: taskSpec?.title || '',
-subjectId: taskSpec?.subjectId || ''
-},
-created: existing?.created || now,
-updated: now
-};
-store.put('folio_note', payload);
-return payload;
-}
-function attachFileToTask(taskSpec, att, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !taskSpec?.id || !att?.id) return null;
-const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
-const cur = store.get?.(col, taskSpec.id);
-if (!cur || cur._del) return null;
-const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
-const stamped = { ...att, noteId: noteIdForAtt(att) };
-list.push(stamped);
-store.patch(col, taskSpec.id, { attachments: list });
-syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
-store.flush?.();
-getSync()?.now?.();
-return stamped;
-}
-function removeAttachmentFromTask(taskSpec, attId, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !taskSpec?.id || !attId) return false;
-const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
-const cur = store.get?.(col, taskSpec.id);
-const existingAtt = cur?.attachments?.find?.((x) => x && x.id === attId);
-if (cur && Array.isArray(cur.attachments)) {
-store.patch(col, taskSpec.id, { attachments: cur.attachments.filter((x) => x && x.id !== attId) });
-}
-const nId = existingAtt?.noteId || `fn_att_${attId}`;
-if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
-store.flush?.();
-getSync()?.now?.();
-return true;
-}
-function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachments, storeOverride) {
-const store = storeOverride || getStore();
-if (!store) return;
-const keepIds = new Set((nextAttachments || []).map((a) => a.id));
-for (const prev of (prevAttachments || [])) {
-if (prev?.id && !keepIds.has(prev.id)) {
-const nId = prev.noteId || `fn_att_${prev.id}`;
-if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
-}
-}
-for (const att of (nextAttachments || [])) {
-syncAttachmentNote(taskSpec, att, store);
-}
-store.flush?.();
-getSync()?.now?.();
-}
-function getAllBurdenAttachments(storeOverride, subjectFilterId = '') {
-const store = storeOverride || getStore();
-if (!store) return [];
-const cleanFilter = String(subjectFilterId || '').replace(/^ps_/, '');
-const out = [];
-const seenIds = new Set();
-for (const col of ['homework', 'todos']) {
-const kind = col === 'todos' ? 'todo' : 'homework';
-for (const rec of (store.all?.(col) || [])) {
-if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
-const subId = String(rec.subjectId || '').replace(/^ps_/, '');
-if (cleanFilter && subId !== cleanFilter) continue;
-for (const att of rec.attachments) {
-if (!att?.id || seenIds.has(att.id)) continue;
-seenIds.add(att.id);
-out.push({
-att,
-taskId: rec.id,
-taskKind: kind,
-taskTitle: rec.title || '',
-subjectId: subId
-});
-}
-}
-}
-for (const n of (store.all?.('folio_note') || [])) {
-if (!n || n._del || !n.attachment?.id || seenIds.has(n.attachment.id)) continue;
-const ownerId = n.attachment.taskId;
-if (ownerId) {
-const ownerCol = n.attachment.taskKind === 'todo' ? 'todos' : 'homework';
-const owner = store.get?.(ownerCol, ownerId);
-if (!owner || owner._del) continue;
-}
-const subId = String(n.attachment.subjectId || n.subjectId || '').replace(/^ps_/, '');
-if (cleanFilter && subId !== cleanFilter) continue;
-seenIds.add(n.attachment.id);
-out.push({
-att: { ...n.attachment, noteId: n.id },
-taskId: n.attachment.taskId || '',
-taskKind: n.attachment.taskKind || 'homework',
-taskTitle: n.attachment.taskTitle || n.title || '',
-subjectId: subId
-});
-}
-out.sort((a, b) => (Number(b.att?.addedAt) || 0) - (Number(a.att?.addedAt) || 0));
-return out;
-}
-function resolveAttachmentDataUrl(att, storeOverride) {
-if (att?.dataUrl) return String(att.dataUrl);
-const store = storeOverride || getStore();
-if (!store || !att?.id) return '';
-if (att.taskId) {
-const col = att.taskKind === 'todo' ? 'todos' : 'homework';
-const rec = store.get?.(col, att.taskId);
-const hit = rec && !rec._del && Array.isArray(rec.attachments)
-? rec.attachments.find((x) => x && x.id === att.id && x.dataUrl)
-: null;
-if (hit?.dataUrl) return String(hit.dataUrl);
-}
-for (const col of ['homework', 'todos']) {
-for (const rec of (store.all?.(col) || [])) {
-if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
-const hit = rec.attachments.find((x) => x && x.id === att.id && x.dataUrl);
-if (hit?.dataUrl) return String(hit.dataUrl);
-}
-}
-return '';
-}
-function inferAttachmentMime(att, dataUrl) {
-const m = String(att?.mime || '').trim().toLowerCase();
-if (m && m !== 'application/octet-stream') return m;
-const hdr = String(dataUrl || '').match(/^data:([^;,]+)/i);
-if (hdr?.[1] && hdr[1].toLowerCase() !== 'application/octet-stream') return hdr[1].toLowerCase();
-const ext = String(att?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
-const map = {
-png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', pdf: 'application/pdf',
-txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
-js: 'text/javascript', ts: 'text/typescript', py: 'text/x-python',
-html: 'text/html', css: 'text/css', tex: 'text/plain', xml: 'application/xml', log: 'text/plain',
-mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg',
-mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime'
-};
-return map[ext] || m || 'application/octet-stream';
-}
-function decodeBase64Bytes(b64) {
-if (typeof globalThis.atob !== 'function') return null;
-const bin = globalThis.atob(b64);
-const bytes = new Uint8Array(bin.length);
-for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-return bytes;
-}
-function dataUrlToBlob(dataUrl, fallbackMime) {
-try {
-const comma = dataUrl.indexOf(',');
-if (comma < 0) return null;
-const meta = dataUrl.slice(5, comma);
-const payload = dataUrl.slice(comma + 1);
-const mime = (meta.split(';')[0] || fallbackMime || 'application/octet-stream').trim();
-if (/;base64$/i.test(meta)) {
-const bytes = decodeBase64Bytes(payload);
-return bytes && typeof Blob === 'function' ? new Blob([bytes], { type: mime }) : null;
-}
-return typeof Blob === 'function' ? new Blob([decodeURIComponent(payload)], { type: mime }) : null;
-} catch (_) {
-return null;
-}
-}
-function dataUrlToBlobUrl(dataUrl, fallbackMime) {
-try {
-if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
-const blob = dataUrlToBlob(dataUrl, fallbackMime);
-return blob ? URL.createObjectURL(blob) : '';
-} catch (_) {
-return '';
-}
-}
-function decodeTextPreview(dataUrl) {
-try {
-const comma = dataUrl.indexOf(',');
-if (comma < 0) return '';
-const meta = dataUrl.slice(5, comma);
-const payload = dataUrl.slice(comma + 1);
-let txt = '';
-if (/;base64$/i.test(meta)) {
-const bytes = decodeBase64Bytes(payload);
-if (bytes) {
-const cap = Math.min(bytes.length, 262144);
-txt = typeof TextDecoder === 'function'
-? new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, cap))
-: Array.from(bytes.subarray(0, cap), (b) => String.fromCharCode(b)).join('');
-if (bytes.length > cap) txt += '\n\n… (preview truncated at 256 KB)';
-}
-} else {
-txt = decodeURIComponent(payload).slice(0, 262144);
-}
-return txt;
-} catch (_) {
-return '';
-}
-}
-function revokeViewerBlob() {
-if (!activeViewerBlobUrl) return;
-try { URL.revokeObjectURL?.(activeViewerBlobUrl); } catch (_) {}
-activeViewerBlobUrl = '';
-}
-function downloadAttachment(att, storeOverride) {
-const doc = globalThis.document;
-const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
-if (!doc || !dataUrl) return false;
-const blobUrl = dataUrlToBlobUrl(dataUrl, inferAttachmentMime(att, dataUrl));
-const href = blobUrl || dataUrl;
-try {
-const a = doc.createElement('a');
-a.href = href;
-a.download = att.name || 'attachment';
-doc.body?.appendChild?.(a);
-a.click();
-a.remove?.();
-if (blobUrl) setTimeout(() => { try { URL.revokeObjectURL?.(blobUrl); } catch (_) {} }, 15000);
-return true;
-} catch (_) {
-if (blobUrl) { try { URL.revokeObjectURL?.(blobUrl); } catch (_2) {} }
-return false;
-}
-}
-function openAttachment(att, storeOverride) {
-const zh = isZh();
-const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
-if (!dataUrl) {
-showToast(zh ? '找不到该文件内容。' : 'Attachment data is unavailable.', 'warn');
-return false;
-}
-const mime = inferAttachmentMime(att, dataUrl);
-revokeViewerBlob();
-const blobUrl = dataUrlToBlobUrl(dataUrl, mime);
-if (blobUrl) activeViewerBlobUrl = blobUrl;
-const openHref = blobUrl || dataUrl;
-const isTextExt = /\.(txt|md|csv|json|js|ts|py|html|css|tex|xml|log)$/i.test(String(att?.name || ''));
-let previewEl;
-if (mime.startsWith('image/')) {
-previewEl = el('img', {
-src: openHref,
-alt: att?.name || 'Image',
-'data-testid': 'att-preview-img',
-style: { maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain', display: 'block', margin: '0 auto', border: '1px solid var(--px-edge)' }
-});
-} else if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || isTextExt) {
-previewEl = el('pre', {
-className: 'mono',
-'data-testid': 'att-preview-text',
-text: decodeTextPreview(dataUrl),
-style: {
-maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-padding: '10px', margin: 0, border: '1px solid var(--px-edge)', background: 'var(--px-panel-2)', fontSize: '12px'
-}
-});
-} else if (mime === 'application/pdf') {
-previewEl = el('iframe', {
-src: openHref,
-title: att?.name || 'PDF',
-'data-testid': 'att-preview-pdf',
-style: { width: '100%', height: '62vh', border: '1px solid var(--px-edge)', background: '#fff' }
-});
-} else if (mime.startsWith('audio/')) {
-previewEl = el('audio', { controls: true, src: openHref, 'data-testid': 'att-preview-audio', style: { width: '100%' } });
-} else if (mime.startsWith('video/')) {
-previewEl = el('video', { controls: true, src: openHref, 'data-testid': 'att-preview-video', style: { width: '100%', maxHeight: '62vh' } });
-} else {
-previewEl = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'att-preview-fallback' },
-el('strong', { text: att?.name || (zh ? '文件附件' : 'Attached File') }),
-el('span', {
-className: 'cmdk__meta',
-text: zh ? '此文件类型暂不支持内嵌预览，可点击下方在新标签页打开或下载查看。' : 'Inline preview is unavailable for this format. Use Open in New Tab or Download below.'
-})
-);
-}
-const body = el('div', { className: 'stack', 'data-testid': 'attachment-viewer-modal' },
-el('div', { className: 'row row--between row--wrap', style: { gap: '6px' } },
-el('div', 'row row--wrap',
-el('span', { className: 'chip mono', text: formatFileSize(att?.size || 0) }),
-el('span', { className: 'chip', text: mime }),
-att?.taskTitle ? el('span', { className: 'cmdk__meta', text: att.taskTitle }) : null
-)
-),
-previewEl
-);
-openDialog({
-title: att?.name || (zh ? '查看文件' : 'Show File'),
-body,
-size: 'lg',
-actions: [
-{
-label: zh ? '新标签页打开' : 'Open in New Tab',
-onClick: () => {
-globalThis.open?.(openHref, '_blank', 'noopener,noreferrer');
-return false;
-}
-},
-{
-label: zh ? '下载' : 'Download',
-onClick: () => {
-downloadAttachment(att, storeOverride);
-return false;
-}
-},
-{
-label: t('close'),
-kind: 'primary',
-onClick: () => { revokeViewerBlob(); }
-}
-]
-});
-return true;
-}
-Object.defineProperty(__exp, "formatFileSize", { enumerable: true, get: () => formatFileSize });
-Object.defineProperty(__exp, "readFileAsAttachment", { enumerable: true, get: () => readFileAsAttachment });
-Object.defineProperty(__exp, "syncAttachmentNote", { enumerable: true, get: () => syncAttachmentNote });
-Object.defineProperty(__exp, "attachFileToTask", { enumerable: true, get: () => attachFileToTask });
-Object.defineProperty(__exp, "removeAttachmentFromTask", { enumerable: true, get: () => removeAttachmentFromTask });
-Object.defineProperty(__exp, "syncTaskAttachmentsMeta", { enumerable: true, get: () => syncTaskAttachmentsMeta });
-Object.defineProperty(__exp, "getAllBurdenAttachments", { enumerable: true, get: () => getAllBurdenAttachments });
-Object.defineProperty(__exp, "resolveAttachmentDataUrl", { enumerable: true, get: () => resolveAttachmentDataUrl });
-Object.defineProperty(__exp, "downloadAttachment", { enumerable: true, get: () => downloadAttachment });
-Object.defineProperty(__exp, "openAttachment", { enumerable: true, get: () => openAttachment });
-Object.defineProperty(__exp, "MAX_ATTACHMENT_BYTES", { enumerable: true, get: () => MAX_ATTACHMENT_BYTES });
-});
-__def("features/tasks/task-ui.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { st } = __req("features/study/study-i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { catLabel, parseQuickLine } = __req("core/parser.js");
-const { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
-const { showToast } = __req("ui/toast.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
-const { playSuccessChime, playUiTick } = __req("core/audio.js");
-const { openAttachment } = __req("core/attachments.js");
-const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
-function priLabel(p) {
-return t(`pri_${p}`) || p;
-}
-function renderQuickCapture(opts = {}) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
-const inp = el('input', {
-type: 'text',
-className: 'input',
-placeholder: t('quick_ph'),
-'aria-label': t('quick_ph'),
-enterkeyhint: 'done'
-});
-const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
-badgesEl.style.display = 'none';
-const hwBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'homework'),
-className: 'seg__btn is-active',
-text: t('quick_hw'),
-onClick: () => {
-kind = 'homework';
-hwBtn.classList.add('is-active');
-tdBtn.classList.remove('is-active');
-hwBtn.setAttribute('aria-selected', 'true');
-tdBtn.setAttribute('aria-selected', 'false');
-}
-});
-const tdBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'todo'),
-className: 'seg__btn',
-text: t('quick_todo'),
-onClick: () => {
-kind = 'todo';
-tdBtn.classList.add('is-active');
-hwBtn.classList.remove('is-active');
-tdBtn.setAttribute('aria-selected', 'true');
-hwBtn.setAttribute('aria-selected', 'false');
-}
-});
-if (kind === 'todo') {
-hwBtn.classList.remove('is-active');
-tdBtn.classList.add('is-active');
-}
-let tagShelf = null;
-const updatePreview = () => {
-clear(badgesEl);
-const val = inp.value;
-tagShelf?.syncActive(val);
-if (!val.trim()) {
-badgesEl.style.display = 'none';
-return;
-}
-const parsed = parseQuickLine(val, { store, u, zh });
-badgesEl.style.display = 'flex';
-badgesEl.appendChild(el('span', {
-className: 'quickcap__saving',
-text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
-}));
-for (const b of parsed.badges) {
-const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
-badgesEl.appendChild(el('span', { className: cls, text: b.label }));
-}
-};
-tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
-const tokensEl = tagShelf.el;
-let loginCount = 0;
-let learned = false;
-try {
-loginCount = Number(localStorage.getItem('landscape.login_count.v1') || '0') || 0;
-learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1';
-} catch (_) {}
-let showFormula = loginCount <= 1 && !learned;
-const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
-const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
-el('div', 'quickcap__eq',
-el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
-),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft quickcap__try',
-'data-testid': 'quickcap-try-example',
-onClick: () => {
-inp.value = sampleText;
-inp.focus();
-updatePreview();
-}
-}, createPixelIcon('bolt', 10), el('span', { text: st('qc_try_example') }))
-);
-formulaCard.hidden = !showFormula;
-const guideLabel = el('span', { text: showFormula ? st('qc_hide_hint') : st('qc_show_hint') });
-const guideToggleBtn = el('button', {
-type: 'button',
-className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
-'data-testid': 'quickcap-guide-toggle',
-'aria-expanded': String(showFormula),
-onClick: () => {
-showFormula = !showFormula;
-formulaCard.hidden = !showFormula;
-guideToggleBtn.classList.toggle('is-active', showFormula);
-guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
-guideLabel.textContent = showFormula ? st('qc_hide_hint') : st('qc_show_hint');
-playUiTick();
-}
-}, createPixelIcon('sparkle', 10), guideLabel);
-const submit = (overrideRect) => {
-const raw = inp.value.trim();
-if (!raw) {
-showToast(t('task_title_req'), 'warn');
-inp.focus();
-return;
-}
-const parsed = parseQuickLine(raw, { store, u, zh });
-const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
-const summary = parsed.badges.length
-? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
-: parsed.title;
-const added = createTaskFromParsed(parsed, kind, {}, { store, u });
-if (added) {
-try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
-inp.value = '';
-updatePreview();
-playUiTick();
-showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
-opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
-}
-};
-bindPreviewDragToList(badgesEl, {
-getSummary: () => inp.value.trim(),
-getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
-onCommit: (meta) => submit(meta?.srcRect)
-});
-inp.addEventListener('input', updatePreview);
-inp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' && !e.isComposing) {
-e.preventDefault();
-submit();
-}
-});
-const addBtn = el('button', {
-type: 'button',
-className: 'btn btn--primary btn--sm',
-onClick: () => submit()
-}, icon('plus', 16), el('span', { text: t('add') }));
-const row = el('div', 'quickcap__row', inp, addBtn);
-const top = el('div', 'row row--between row--wrap',
-el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
-el('div', 'row',
-guideToggleBtn,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `+ ${t('task_new')}`,
-onClick: () => openTaskEditor(null, opts.onCreated)
-})
-)
-);
-return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
-}
-function createTaskTimeAddControls(task, onMutate) {
-const store = getStore();
-const zh = isZh();
-const applyDelta = (deltaMins) => {
-const res = adjustTaskEstimate(task, deltaMins, { store });
-if (!res) return;
-playUiTick();
-onMutate?.();
-getChunk('core')?.refresh?.();
-showToast(zh ? `+${deltaMins}分钟 · 已同步工作量 (${res.next}m)` : `+${deltaMins}m · Workload ${res.next}m`, 'ok', {
-label: t('undo'),
-onClick: () => {
-res.undo();
-onMutate?.();
-getChunk('core')?.refresh?.();
-}
-});
-};
-const custInp = el('input', {
-type: 'number',
-className: 'input mono',
-'data-testid': 'task-add-custom-input',
-min: 1,
-max: 360,
-placeholder: zh ? '分钟' : 'min',
-'aria-label': zh ? '自定义增加分钟数' : 'Custom minutes to add',
-style: { width: '54px', minHeight: '24px', height: '24px', padding: '1px 4px', fontSize: '11px' }
-});
-const custWrap = el('div', {
-className: 'row',
-'data-testid': 'task-add-custom-form',
-style: { gap: '2px' }
-},
-custInp,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'task-add-custom-apply',
-text: '✓',
-style: { minHeight: '24px', height: '24px', padding: '0 6px' },
-onClick: (e) => { e.stopPropagation(); submitCustom(); }
-}));
-const setCustOpen = (open) => {
-custWrap.hidden = !open;
-custWrap.style.display = open ? 'inline-flex' : 'none';
-};
-const submitCustom = () => {
-const mins = Math.round(Number(custInp.value));
-if (!isFinite(mins) || mins < 1 || mins > 360) {
-custInp.focus?.();
-return;
-}
-setCustOpen(false);
-custInp.value = '';
-applyDelta(mins);
-};
-setCustOpen(false);
-custInp.addEventListener('click', (e) => e.stopPropagation());
-custInp.addEventListener('keydown', (e) => {
-e.stopPropagation();
-if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
-else if (e.key === 'Escape') { setCustOpen(false); }
-});
-const mkAdd = (mins, tid) => el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost mono',
-'data-testid': tid,
-text: `+${mins}m`,
-style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
-onClick: (e) => { e.stopPropagation(); applyDelta(mins); }
-});
-const customToggle = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost mono',
-'data-testid': 'task-add-custom-btn',
-text: '+…',
-title: zh ? '自定义增加时间' : 'Custom time add',
-style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
-onClick: (e) => {
-e.stopPropagation();
-setCustOpen(custWrap.hidden);
-if (!custWrap.hidden) custInp.focus?.();
-}
-});
-return el('div', {
-className: 'row',
-'data-testid': 'task-time-add-group',
-style: { gap: '2px', flexWrap: 'nowrap' }
-}, mkAdd(10, 'task-add-10m'), mkAdd(20, 'task-add-20m'), customToggle, custWrap);
-}
-function renderTaskRow(task, opts = {}) {
-const store = getStore();
-const u = getU();
-const today = u.today();
-const tomorrow = u.addDays(today, 1);
-const checkBtn = el('button', {
-type: 'button',
-role: 'checkbox',
-'aria-checked': String(Boolean(task.done)),
-className: `taskrow__check${task.done ? ' is-done' : ''}`,
-'aria-label': task.done ? t('undo') : t('done'),
-onClick: (e) => {
-e.stopPropagation();
-const nextDone = !task.done;
-const undo = setTaskDone(task, nextDone, { store });
-if (nextDone) {
-globalThis.__notifyStudyValley?.('task_done');
-playSuccessChime();
-}
-opts.onMutate?.();
-showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}, icon('check', 16));
-const metaParts = [];
-if (task.subjectId) {
-const sName = store.subjectName(task.subjectId);
-const sCol = store.subjectColor(task.subjectId);
-if (sName) {
-metaParts.push(el('span', 'taskrow__subj',
-el('span', { className: 'taskrow__dot', style: { background: sCol } }),
-el('span', { text: sName })
-));
-}
-}
-if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
-metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
-}
-if (task.dueDate) {
-const diff = u.diffDays(today, task.dueDate);
-let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
-let cls = '';
-if (diff < 0 && !task.done) {
-label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
-cls = 'chip chip--danger';
-} else if (diff === 0) {
-label = t('today');
-cls = 'chip';
-} else if (diff === 1) {
-label = t('tomorrow');
-}
-metaParts.push(el('span', { className: cls || undefined, text: label }));
-}
-if (task.estMinutes) {
-metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
-}
-if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
-metaParts.push(el('button', {
-type: 'button',
-className: 'chip',
-'data-testid': 'task-att-chip',
-title: isZh() ? '查看文件' : 'Show File',
-text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`,
-onClick: (e) => {
-e.stopPropagation();
-openAttachment(task.raw.attachments[0], store);
-}
-}));
-}
-if (task.hwPriority === 'ui' && !task.done) {
-metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
-}
-const actions = [];
-if (!task.done) {
-actions.push(createTaskTimeAddControls(task, opts.onMutate));
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--focus',
-'data-testid': 'task-focus-btn',
-'aria-label': `${t('focus_btn')}: ${task.title}`,
-onClick: (e) => {
-e.stopPropagation();
-startFocusTask({
-id: task.id,
-kind: task.kind,
-title: task.title,
-subjectId: task.subjectId,
-estMinutes: task.estMinutes,
-withBreath: true
-});
-}
-}, icon('play', 16), el('span', { text: t('focus_btn') })));
-if (opts.showDefer !== false && task.dueDate !== tomorrow) {
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('task_defer'),
-onClick: (e) => {
-e.stopPropagation();
-const undo = deferTask(task, tomorrow, { store });
-opts.onMutate?.();
-showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}));
-}
-}
-return el('div', {
-className: `taskrow${task.done ? ' is-done' : ''}`,
-'data-task-key': `${task.kind}:${task.id}`,
-role: 'button',
-tabIndex: 0,
-onKeydown: (e) => {
-if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-e.preventDefault();
-openTaskEditor(task, opts.onMutate);
-}
-},
-onClick: () => openTaskEditor(task, opts.onMutate)
-},
-checkBtn,
-el('div', 'taskrow__body',
-el('div', { className: 'taskrow__title', text: task.title }),
-el('div', 'taskrow__meta', metaParts)
-),
-el('div', { className: 'taskrow__actions', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } }, actions));
-}
-function openTaskEditor(existingTask, onSaved) {
-const study = getChunk('study');
-if (study?.openTaskEditor) {
-study.openTaskEditor(existingTask, onSaved);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openTaskEditor?.(existingTask, onSaved);
-});
-}
-Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
-Object.defineProperty(__exp, "createTaskTimeAddControls", { enumerable: true, get: () => createTaskTimeAddControls });
-Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
-Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
 });
 __def("features/today/today-view.js", function(__req, __exp) {
 const { clear, el, patchKeyedList } = __req("ui/dom.js");
@@ -12532,690 +13725,6 @@ root.appendChild(filesCard);
 return root;
 }
 Object.defineProperty(__exp, "renderValleyView", { enumerable: true, get: () => renderValleyView });
-});
-__def("features/home/home-desk.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { catLabel } = __req("core/parser.js");
-const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
-const { showToast } = __req("ui/toast.js");
-const { playSuccessChime, playUiTick } = __req("core/audio.js");
-const { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } = __req("core/attachments.js");
-const { createTaskTimeAddControls } = __req("features/tasks/task-ui.js");
-const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
-const sessionHiddenKeys = new Set();
-let fallbackDismissState = { counts: {}, never: {} };
-function normalizeDismissState(raw) {
-const counts = raw && typeof raw.counts === 'object' && raw.counts ? { ...raw.counts } : {};
-const never = raw && typeof raw.never === 'object' && raw.never ? { ...raw.never } : {};
-return { counts, never };
-}
-function readDeskDismissState() {
-try {
-const ls = globalThis.localStorage;
-if (ls) {
-const raw = ls.getItem(LS_DESK_DISMISS);
-if (!raw) return { counts: {}, never: {} };
-return normalizeDismissState(JSON.parse(raw));
-}
-} catch (_) {}
-return normalizeDismissState(fallbackDismissState);
-}
-function writeDeskDismissState(state) {
-const clean = normalizeDismissState(state);
-fallbackDismissState = clean;
-try {
-globalThis.localStorage?.setItem(LS_DESK_DISMISS, JSON.stringify(clean));
-} catch (_) {}
-return clean;
-}
-function deskItemKey(item) {
-return `${item?.kind || 'homework'}:${item?.id || ''}`;
-}
-function isDeskItemHidden(key, state) {
-return sessionHiddenKeys.has(key) || !!state.never[key];
-}
-function dismissDeskItemOnce(key) {
-const st = readDeskDismissState();
-const prevCount = Number(st.counts[key]) || 0;
-st.counts[key] = prevCount + 1;
-writeDeskDismissState(st);
-sessionHiddenKeys.add(key);
-return () => {
-sessionHiddenKeys.delete(key);
-const cur = readDeskDismissState();
-if (prevCount <= 0) delete cur.counts[key];
-else cur.counts[key] = prevCount;
-writeDeskDismissState(cur);
-};
-}
-function neverShowDeskItem(key) {
-const st = readDeskDismissState();
-const prevNever = !!st.never[key];
-st.never[key] = true;
-sessionHiddenKeys.delete(key);
-writeDeskDismissState(st);
-return () => {
-const cur = readDeskDismissState();
-if (prevNever) cur.never[key] = true;
-else delete cur.never[key];
-writeDeskDismissState(cur);
-};
-}
-function restoreAllDeskItems() {
-sessionHiddenKeys.clear();
-writeDeskDismissState({ counts: {}, never: {} });
-}
-function clearHomeDeskSessionHides() {
-sessionHiddenKeys.clear();
-}
-function resetHomeDeskDismissState(clearPersisted = true) {
-sessionHiddenKeys.clear();
-if (clearPersisted) {
-fallbackDismissState = { counts: {}, never: {} };
-try {
-globalThis.localStorage?.removeItem(LS_DESK_DISMISS);
-} catch (_) {}
-}
-}
-const SUBJECT_ALIAS_GROUPS = [
-['physics', 'phy', 'phys', '物理'],
-['mathematics', 'maths', 'math', '数学'],
-['history', 'hist', '历史'],
-['chemistry', 'chem', '化学'],
-['biology', 'bio', '生物'],
-['english', 'eng', '英语'],
-['chinese', 'chn', '语文', '中文'],
-['arts', 'art', '美术', '艺术'],
-['geometry', 'geo', '几何'],
-['spanish', '西班牙语'],
-['economics', 'econ', '经济'],
-['computer science', 'cs', '计算机']
-];
-const TYPE_TOKENS = [
-'homework', 'hw', 'assignment', 'task', 'todo', 'to-do',
-'作业', '功课', '任务', '待办'
-];
-const CORRECTION_TOKENS = [
-'correcting works', 'correcting work', 'correct works', 'correct work',
-'corrections', 'correction', '订正', '改错', '纠错'
-];
-function escapeRegExp(s) {
-return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-function collectSubjectTokens(subjectName, subjectNameZh, subjectCode) {
-const tokens = new Set();
-const cleanName = String(subjectName || '').replace(/\s*[（(][^()（）]*[)）]\s*/g, ' ').replace(/\s+/g, ' ').trim();
-const baseParts = [cleanName, String(subjectNameZh || '').trim(), String(subjectCode || '').trim()].filter(Boolean);
-for (const p of baseParts) {
-tokens.add(p);
-if (p.length >= 4 && /s$/i.test(p) && !/ics$/i.test(p)) tokens.add(p.slice(0, -1));
-}
-const hay = baseParts.join(' ').toLowerCase();
-if (hay) {
-for (const grp of SUBJECT_ALIAS_GROUPS) {
-if (grp.some((alias) => {
-if (/[\u4e00-\u9fff]/.test(alias)) return hay.includes(alias);
-return new RegExp(`(^|[^a-z0-9])${escapeRegExp(alias)}(?=$|[^a-z0-9])`, 'i').test(hay);
-})) {
-for (const alias of grp) tokens.add(alias);
-}
-}
-}
-return Array.from(tokens).sort((a, b) => b.length - a.length);
-}
-function stripTokenList(text, tokens) {
-let out = String(text || '');
-for (const tok of tokens) {
-if (!tok) continue;
-if (/[\u4e00-\u9fff]/.test(tok)) {
-out = out.split(tok).join(' ');
-} else {
-const rx = new RegExp(`(^|[^a-z0-9])${escapeRegExp(tok)}(?=$|[^a-z0-9])`, 'gi');
-let next = out.replace(rx, '$1 ');
-while (next !== out) {
-out = next;
-next = out.replace(rx, '$1 ');
-}
-}
-}
-return out;
-}
-function polishDeskTitle(text) {
-let s = String(text || '').replace(/\s+/g, ' ').trim();
-s = s.replace(/^[\s:：\-–—·/|.,]+|[\s:：\-–—·/|.,]+$/g, '').trim();
-s = s.replace(/\s+/g, ' ');
-return s ? s.replace(/^[a-z]/, (c) => c.toUpperCase()) : '';
-}
-function formatDeskTaskTitle(rawTitle, opts = {}) {
-const raw = String(rawTitle ?? '').replace(/\s+/g, ' ').trim();
-if (!raw) return 'Untitled';
-const subjToks = collectSubjectTokens(opts.subjectName, opts.subjectNameZh, opts.subjectCode);
-const typeToks = TYPE_TOKENS;
-const bothToks = subjToks.concat(typeToks).sort((a, b) => b.length - a.length);
-let cleaned = polishDeskTitle(stripTokenList(raw, bothToks));
-if (cleaned && opts.category === 'correction') {
-const noCorr = polishDeskTitle(stripTokenList(cleaned, CORRECTION_TOKENS));
-if (noCorr) cleaned = noCorr;
-}
-if (!cleaned && subjToks.length) {
-cleaned = polishDeskTitle(stripTokenList(raw, subjToks));
-}
-if (!cleaned) {
-cleaned = polishDeskTitle(stripTokenList(raw, typeToks));
-}
-if (!cleaned) cleaned = raw;
-const limit = Math.max(8, Number(opts.maxChars) || 46);
-if (cleaned.length > limit) {
-return `${cleaned.slice(0, limit - 3).trimEnd()}...`;
-}
-return cleaned;
-}
-function resolveDeskTitleParts(store, task, maxChars = 42) {
-const sub = task?.subjectId ? store.subjectById?.(task.subjectId) : null;
-const sName = task?.subjectId ? (store.subjectName?.(task.subjectId) || sub?.name || '') : '';
-const display = formatDeskTaskTitle(task?.title, {
-subjectName: sName,
-subjectNameZh: sub?.nameZh || '',
-subjectCode: sub?.code || '',
-category: task?.raw?.category || '',
-kind: task?.kind || 'homework',
-maxChars
-});
-const full = String(task?.title || '').trim() || display;
-return { display, full, subjectName: sName };
-}
-function makeSubjectBadge(store, subjectId, cachedName) {
-if (!subjectId) return null;
-const sCol = store.subjectColor(subjectId);
-const sName = cachedName || store.subjectName(subjectId);
-if (!sName) return null;
-const shortSubj = sName.length > 16 ? `${sName.slice(0, 14)}...` : sName;
-return el('span', {
-className: 'row',
-title: sName,
-style: { gap: '5px', flexShrink: '0', fontSize: '12px', fontWeight: '700', color: sCol, maxWidth: '148px', overflow: 'hidden', minWidth: 0 }
-},
-el('span', { className: 'taskrow__dot', style: { background: sCol, flexShrink: '0' } }),
-el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, text: shortSubj })
-);
-}
-function makeFocusBtn(task, zh, testId) {
-return el('button', {
-type: 'button',
-className: 'btn btn--xs btn--focus',
-'data-testid': testId || undefined,
-'aria-label': `${t('focus_btn')}: ${task.title}`,
-style: { flexShrink: '0' },
-onClick: () => startFocusTask({
-id: task.id,
-kind: task.kind,
-title: task.title,
-subjectId: task.subjectId,
-estMinutes: task.estMinutes,
-withBreath: true
-})
-}, icon('play', 16), el('span', { text: zh ? '专注' : 'Focus' }));
-}
-function makeDoneCheck(task, store, onMutate) {
-return el('button', {
-type: 'button',
-role: 'checkbox',
-'aria-checked': 'false',
-className: 'taskrow__check',
-'aria-label': t('done'),
-style: { flexShrink: '0' },
-onClick: () => {
-const undo = setTaskDone(task, true, { store });
-playSuccessChime();
-onMutate?.();
-showToast(`${t('done')}: ${task.title}`, 'ok', {
-label: t('undo'),
-onClick: () => { undo(); onMutate?.(); }
-});
-}
-}, icon('check', 16));
-}
-function formatDueBadgeText(u, today, dueDate, zh) {
-if (!dueDate) return zh ? '待定' : 'Anytime';
-const diff = u.diffDays(today, dueDate);
-if (diff < 0) return zh ? `逾期 ${-diff}天` : `${-diff}d overdue`;
-if (diff === 0) return t('today');
-if (diff === 1) return t('tomorrow');
-return u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
-}
-function makeHomeAttachmentControls(hw, store, zh, redraw) {
-const col = hw.kind === 'todo' ? 'todos' : 'homework';
-const live = store.get?.(col, hw.id);
-const atts = Array.isArray(live?.attachments) ? live.attachments : (Array.isArray(hw.raw?.attachments) ? hw.raw.attachments : []);
-const attInp = el('input', {
-type: 'file',
-multiple: true,
-hidden: true,
-'data-testid': 'home-hw-attach-input',
-onChange: async () => {
-let addedCount = 0;
-let lastName = '';
-for (const f of Array.from(attInp.files || [])) {
-try {
-const item = await readFileAsAttachment(f);
-attachFileToTask({ id: hw.id, kind: hw.kind, title: hw.title, subjectId: hw.subjectId }, item, store);
-addedCount++;
-lastName = item.name;
-} catch (_) {
-showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
-}
-}
-attInp.value = '';
-if (addedCount > 0) {
-playUiTick();
-showToast(zh ? `已添加附件: ${lastName}` : `Attached: ${lastName}`, 'ok');
-redraw();
-}
-}
-});
-const attachBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'home-hw-attach-btn',
-'data-task-id': hw.id,
-style: { maxWidth: '100%', flexShrink: '0' },
-text: zh ? '+ 附件' : '+ Attach',
-onClick: () => attInp.click()
-});
-const showBtns = atts.map((att) => {
-const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 9)}...` : (att.name || 'File');
-const label = atts.length === 1
-? (zh ? '查看文件' : 'Show File')
-: (zh ? `查看: ${shortName}` : `Show: ${shortName}`);
-return el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'home-hw-show-file-btn',
-'data-att-id': att.id,
-style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: '0' },
-title: `${att.name || 'File'} (${formatFileSize(att.size)})`,
-text: label,
-onClick: () => openAttachment(att, store)
-});
-});
-return [attInp, attachBtn, ...showBtns];
-}
-function makeDeskRow(leftNodes, rightNodes) {
-return el('div', {
-'data-testid': 'home-desk-row',
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'space-between',
-gap: '8px',
-flexWrap: 'wrap',
-padding: '6px 9px',
-border: '1px solid var(--px-edge)',
-background: 'var(--px-panel-2)',
-minWidth: 0,
-width: '100%',
-maxWidth: '100%',
-overflow: 'hidden',
-boxSizing: 'border-box'
-}
-},
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-gap: '8px',
-flex: '1 1 140px',
-minWidth: 0,
-maxWidth: '100%',
-overflow: 'hidden'
-}
-}, ...leftNodes),
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'flex-end',
-gap: '5px',
-flexWrap: 'wrap',
-flex: '0 1 auto',
-maxWidth: '100%',
-minWidth: 0
-}
-}, ...rightNodes));
-}
-function makeDoubleLineDeskRow(line1Left, line1Right, line2Left, line2Right) {
-return el('div', {
-'data-testid': 'home-desk-row',
-style: {
-display: 'flex',
-flexDirection: 'column',
-gap: '6px',
-padding: '8px 10px',
-border: '1px solid var(--px-edge)',
-background: 'var(--px-panel-2)',
-width: '100%',
-minWidth: 0,
-maxWidth: '100%',
-overflow: 'hidden',
-boxSizing: 'border-box'
-}
-},
-el('div', {
-'data-testid': 'home-desk-line1',
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'space-between',
-gap: '8px',
-flexWrap: 'wrap',
-width: '100%',
-minWidth: 0,
-maxWidth: '100%',
-overflow: 'hidden'
-}
-},
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-gap: '7px',
-flex: '1 1 140px',
-minWidth: 0,
-maxWidth: '100%',
-overflow: 'hidden'
-}
-}, ...line1Left),
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'flex-end',
-gap: '6px',
-flexWrap: 'wrap',
-flex: '0 1 auto',
-maxWidth: '100%',
-minWidth: 0
-}
-}, ...line1Right)),
-el('div', {
-'data-testid': 'home-desk-line2',
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'space-between',
-gap: '6px',
-flexWrap: 'wrap',
-width: '100%',
-minWidth: 0,
-maxWidth: '100%',
-paddingTop: '6px',
-borderTop: '1px solid var(--px-edge)'
-}
-},
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-gap: '5px',
-flexWrap: 'wrap',
-minWidth: 0,
-maxWidth: '100%'
-}
-}, ...line2Left),
-el('div', {
-style: {
-display: 'flex',
-alignItems: 'center',
-justifyContent: 'flex-end',
-gap: '5px',
-flexWrap: 'wrap',
-minWidth: 0,
-maxWidth: '100%'
-}
-}, ...line2Right)));
-}
-function makeDeskDismissBtn(key, label, zh, dismissState, redraw) {
-const dismissCount = Number(dismissState.counts[key]) || 0;
-if (dismissCount >= 2) {
-return el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'home-desk-never-btn',
-'data-desk-key': key,
-title: zh ? '不再在主控台显示此项（不影响任务与通知）' : 'Never show on Home Desk (keeps task intact)',
-'aria-label': zh ? '不再显示' : 'Never show',
-text: zh ? '不再显示' : 'Never show',
-style: { flexShrink: '0', maxWidth: '100%' },
-onClick: () => {
-const undo = neverShowDeskItem(key);
-playUiTick();
-redraw();
-showToast(zh ? `已永久隐藏于主控台: ${label}` : `Hidden from Home Desk: ${label}`, 'ok', {
-label: t('undo'),
-onClick: () => { undo(); redraw(); }
-});
-}
-});
-}
-return el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'home-desk-dismiss-btn',
-'data-desk-key': key,
-title: zh ? '本次不显示（下次打开会恢复）' : 'Hide this time',
-'aria-label': zh ? '本次不显示' : 'Hide this time',
-text: '×',
-style: { minWidth: '24px', padding: '0 6px', flexShrink: '0', fontSize: '14px', lineHeight: '1' },
-onClick: () => {
-const undo = dismissDeskItemOnce(key);
-playUiTick();
-redraw();
-showToast(zh ? '本次已隐藏（任务与通知不受影响）' : 'Hidden for this session (task kept)', 'ok', {
-label: t('undo'),
-onClick: () => { undo(); redraw(); }
-});
-}
-});
-}
-function makeDeskTitleSpan(display, full) {
-return el('span', {
-'data-testid': 'home-desk-title',
-title: full,
-text: display,
-style: {
-display: 'block',
-flex: '1 1 0',
-minWidth: 0,
-maxWidth: '100%',
-overflow: 'hidden',
-textOverflow: 'ellipsis',
-whiteSpace: 'nowrap',
-fontWeight: '600',
-fontSize: '13px',
-color: 'var(--text)'
-}
-});
-}
-function renderHomeDesk(container, ctx = {}) {
-if (!container) return;
-const store = getStore();
-const u = getU();
-const zh = isZh();
-const today = u.today();
-const tomorrow = u.addDays(today, 1);
-clear(container);
-const redraw = () => {
-renderHomeDesk(container, ctx);
-ctx.onMutate?.();
-};
-const dismissState = readDeskDismissState();
-const openAll = getUnifiedTasks({ includeDone: false }, { store });
-const hwOpenAll = openAll
-.filter((tk) => tk.kind === 'homework')
-.slice()
-.sort((a, b) => (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99'));
-const hwOpen = hwOpenAll.filter((tk) => !isDeskItemHidden(deskItemKey(tk), dismissState));
-const importantAll = openAll.filter((tk) => (
-tk.hwPriority === 'ui' || tk.hwPriority === 'i' || tk.priority === 'high'
-|| (tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test'))
-|| (tk.dueDate && tk.dueDate < today)
-));
-const importantItems = importantAll.filter((tk) => !isDeskItemHidden(deskItemKey(tk), dismissState));
-const dueEventsAll = [];
-for (const dayK of [today, tomorrow]) {
-for (const ev of (store.eventsFor?.(dayK) || [])) {
-dueEventsAll.push({ ev, dayK });
-}
-}
-const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.id}`, dismissState));
-const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
-const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
-const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
-el('div', { className: 'row row--between row--wrap', style: headStyle },
-el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-style: { maxWidth: '100%' },
-text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
-onClick: () => ctx.navigate?.('tasks')
-})
-)
-);
-if (!hwOpen.length) {
-duesFocusCard.appendChild(el('span', {
-className: 'cmdk__meta',
-text: hwOpenAll.length > 0
-? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
-: (zh ? '暂无未完成作业。添加作业后即可在此处管理截止、附件并开始专注。' : 'No pending homework due. Add homework above to manage due dates, files, and Focus here.')
-}));
-} else {
-for (const hw of hwOpen.slice(0, 6)) {
-const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
-const tp = resolveDeskTitleParts(store, hw, 52);
-const key = deskItemKey(hw);
-duesFocusCard.appendChild(makeDoubleLineDeskRow(
-[
-makeDoneCheck(hw, store, redraw),
-makeSubjectBadge(store, hw.subjectId, tp.subjectName),
-hw.raw?.category && hw.raw.category !== 'homework'
-? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
-: null,
-makeDeskTitleSpan(tp.display, tp.full)
-],
-[
-el('span', {
-className: diff < 0 || diff === 0 ? 'chip chip--danger' : 'chip',
-style: chipTruncStyle,
-text: formatDueBadgeText(u, today, hw.dueDate, zh)
-}),
-makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
-],
-[
-hw.estMinutes ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: `${hw.estMinutes}m` }) : null,
-createTaskTimeAddControls(hw, redraw)
-],
-[
-...makeHomeAttachmentControls(hw, store, zh, redraw),
-makeFocusBtn(hw, zh, 'home-start-focus-btn')
-]
-));
-}
-}
-const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
-el('div', { className: 'row row--between row--wrap', style: headStyle },
-el('strong', { text: zh ? '重要事项' : 'Important' }),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-style: { maxWidth: '100%' },
-text: zh ? '决断 →' : 'Decisions →',
-onClick: () => ctx.navigate?.('today')
-})
-)
-);
-if (!importantItems.length && !dueEvents.length) {
-impCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
-} else {
-for (const tk of importantItems.slice(0, 4)) {
-const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test')
-? catLabel(tk.raw.category, zh)
-: (tk.hwPriority === 'ui' ? t('pri_ui') : (tk.dueDate && tk.dueDate < today ? t('overdue') : t('pri_i')));
-const tp = resolveDeskTitleParts(store, tk, 42);
-const key = deskItemKey(tk);
-impCard.appendChild(makeDeskRow(
-[
-makeDoneCheck(tk, store, redraw),
-el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
-makeSubjectBadge(store, tk.subjectId, tp.subjectName),
-makeDeskTitleSpan(tp.display, tp.full)
-],
-[
-tk.dueDate ? el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: formatDueBadgeText(u, today, tk.dueDate, zh) }) : null,
-makeFocusBtn(tk, zh),
-makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
-]
-));
-}
-for (const { ev, dayK } of dueEvents.slice(0, 2)) {
-const evTitle = formatDeskTaskTitle(ev.title || 'Event', { maxChars: 44 });
-const key = `event:${ev.id}`;
-impCard.appendChild(makeDeskRow(
-[
-makeDeskTitleSpan(evTitle, ev.title || 'Event')
-],
-[
-el('span', { className: 'cmdk__meta mono', style: { flexShrink: '0' }, text: `${dayK === today ? t('today') : t('tomorrow')}${ev.time ? ` · ${ev.time}` : ''}` }),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-style: { flexShrink: '0' },
-text: zh ? '查看' : 'Open',
-onClick: () => ctx.navigate?.('today')
-}),
-makeDeskDismissBtn(key, evTitle, zh, dismissState, redraw)
-]
-));
-}
-}
-const hiddenKeys = new Set(sessionHiddenKeys);
-for (const k of Object.keys(dismissState.never)) {
-if (dismissState.never[k]) hiddenKeys.add(k);
-}
-const hiddenCount = hiddenKeys.size;
-const restoreBar = hiddenCount > 0
-? el('div', { style: { display: 'flex', justifyContent: 'flex-end', width: '100%' } },
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'home-desk-restore-hidden',
-text: zh ? `恢复已隐藏 (${hiddenCount})` : `Restore hidden (${hiddenCount})`,
-onClick: () => {
-restoreAllDeskItems();
-playUiTick();
-redraw();
-}
-})
-)
-: null;
-container.appendChild(el('div', {
-'data-testid': 'home-below-omnibar',
-className: 'stack',
-style: { width: '100%', minWidth: 0 }
-},
-el('div', {
-style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', minWidth: 0 }
-}, duesFocusCard, impCard, restoreBar)));
-}
-Object.defineProperty(__exp, "clearHomeDeskSessionHides", { enumerable: true, get: () => clearHomeDeskSessionHides });
-Object.defineProperty(__exp, "resetHomeDeskDismissState", { enumerable: true, get: () => resetHomeDeskDismissState });
-Object.defineProperty(__exp, "formatDeskTaskTitle", { enumerable: true, get: () => formatDeskTaskTitle });
-Object.defineProperty(__exp, "renderHomeDesk", { enumerable: true, get: () => renderHomeDesk });
 });
 __def("features/timetable/timetable-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -17745,6 +18254,23 @@ Object.defineProperty(__exp, "closePixelPickers", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "openPixelDatePicker", { enumerable: true, get: () => openPixelDatePicker });
 Object.defineProperty(__exp, "openPixelTimePicker", { enumerable: true, get: () => openPixelTimePicker });
 });
+__def("core/subject-meta.js", function(__req, __exp) {
+function resolveSubjectMeta(store, sid) {
+if (!sid || !store) return null;
+const raw = String(sid);
+if (raw.startsWith('ps_')) {
+const pid = raw.slice(3);
+const sub = store.subjectById?.(pid);
+if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor?.(pid) || '#64748b' };
+}
+const fSub = store.get?.('folio_subject', raw);
+if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
+const direct = store.subjectById?.(raw);
+if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor?.(direct.id) || '#64748b' };
+return null;
+}
+Object.defineProperty(__exp, "resolveSubjectMeta", { enumerable: true, get: () => resolveSubjectMeta });
+});
 __def("features/notes/notes-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
@@ -17759,6 +18285,7 @@ const { showToast } = __req("ui/toast.js");
 const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
 const { getNotesModePref, setNotesModePref } = __req("features/notes/notes-shell.js");
 const { downloadAttachment, formatFileSize, openAttachment } = __req("core/attachments.js");
+const { resolveSubjectMeta } = __req("core/subject-meta.js");
 
 let filterQ = '';
 let filterSubject = 'all';
@@ -17786,21 +18313,6 @@ if (!store?.setSettings) return false;
 const next = getUnspokenPages(store).filter((p) => p.id !== id);
 store.setSettings({ unspokenPages: next });
 return true;
-}
-function resolveSubjectMeta(sid) {
-if (!sid) return null;
-const store = getStore();
-const raw = String(sid);
-if (raw.startsWith('ps_')) {
-const pid = raw.slice(3);
-const sub = store.subjectById(pid);
-if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor(pid) };
-}
-const fSub = store.get('folio_subject', raw);
-if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
-const direct = store.subjectById(raw);
-if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor(direct.id) };
-return null;
 }
 function resetNotesFilterState() {
 filterQ = '';
@@ -17902,7 +18414,7 @@ if (filterSubject !== 'all' && filterSubject !== 'starred') {
 if (n.subjectId !== filterSubject && `ps_${n.subjectId}` !== filterSubject) return false;
 }
 if (!q) return true;
-const sm = resolveSubjectMeta(n.subjectId);
+const sm = resolveSubjectMeta(store, n.subjectId);
 return `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')} ${sm ? sm.name : ''}`.toLowerCase().includes(q);
 });
 if (!notes.length) {
@@ -21458,6 +21970,7 @@ const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-vie
 const { renderValleyView } = __req("features/valley/valley-view.js");
 const { renderHomeDesk } = __req("features/home/home-desk.js");
 const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
+const { migrateInlineAttachmentsToBlobStore } = __req("core/attachments.js");
 const { renderTimetableView } = __req("features/timetable/timetable-view.js");
 const { destroyStudyValley } = __req("ui/study-valley.js");
 const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
@@ -21493,6 +22006,7 @@ if (JSON.stringify(cleanModel) !== JSON.stringify(curModel)) {
 globalThis.Store.setSettings({ gpaModel: cleanModel });
 }
 }
+migrateInlineAttachmentsToBlobStore(globalThis.Store).catch(() => {});
 } catch (_) {}
 registerChunk('study', {
 renderStudy: renderStudyFeature,

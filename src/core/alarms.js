@@ -5,7 +5,7 @@
  * Stores user config in Store.settings() (`v10Alarms`, `v10AlarmPrefs`) with
  * localStorage fallback so V9/V10 relay sync & exports remain 100% compatible.
  */
-import { getStore, getU } from './env.js';
+import { getStore, getU, safeStorage } from './env.js';
 import { getUnifiedTasks, setTaskDone } from './tasks.js';
 
 const LS_ALARMS = 'sp.v10.alarms';
@@ -35,14 +35,6 @@ export function resetAlarmRuntime() {
     safeStorage()?.removeItem(LS_NOTIFS);
     safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
   } catch (_) {}
-}
-
-function safeStorage() {
-  try {
-    return globalThis.localStorage || null;
-  } catch (_) {
-    return null;
-  }
 }
 
 export function pad2(n) {

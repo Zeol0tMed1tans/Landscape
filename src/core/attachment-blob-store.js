@@ -1,0 +1,198 @@
+/**
+ * @fileoverview High-Quota IndexedDB Binary Attachment Vault (`attachment-blob-store.js`).
+ * Stores >128 KB attachments as raw binary Blobs in `landscape_att_blobs_v1` instead of
+ * base64 inside `localStorage` (~5 MB ceiling), with `navigator.storage.persist()` quota support
+ * and clean in-memory Map fallback when `indexedDB` is unavailable.
+ * Bundled inside `dist/study.js` (+0 B in `dist/core.js`).
+ */
+
+export const ATTACHMENT_BLOB_DB = 'landscape_att_blobs_v1';
+const BLOB_STORE = 'blobs';
+
+const memoryBlobs = new Map();
+let dbPromise = null;
+
+function openBlobDb() {
+  const idb = globalThis.indexedDB;
+  if (!idb || typeof idb.open !== 'function') return Promise.resolve(null);
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
+    try {
+      const req = idb.open(ATTACHMENT_BLOB_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(BLOB_STORE)) {
+          db.createObjectStore(BLOB_STORE, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          try { db.close(); } catch (_) {}
+          dbPromise = null;
+        };
+        db.onclose = () => { dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+    } catch (_) {
+      dbPromise = null;
+      resolve(null);
+    }
+  });
+  return dbPromise;
+}
+
+/**
+ * Store a raw attachment Blob in IndexedDB (and memory fallback).
+ * @param {string} id
+ * @param {Blob} blob
+ * @param {{ name?: string, mime?: string, size?: number }} [meta]
+ * @returns {Promise<boolean>}
+ */
+export async function putAttachmentBlob(id, blob, meta = {}) {
+  if (!id || !blob) return false;
+  const rec = {
+    id: String(id),
+    blob,
+    name: String(meta.name || blob.name || 'attachment').slice(0, 140),
+    mime: String(meta.mime || blob.type || 'application/octet-stream').slice(0, 120),
+    size: Number(meta.size ?? blob.size) || 0,
+    updatedAt: Date.now()
+  };
+  memoryBlobs.set(rec.id, rec);
+  const db = await openBlobDb();
+  if (!db) return true;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(BLOB_STORE, 'readwrite');
+      tx.objectStore(BLOB_STORE).put(rec);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(true);
+      tx.onabort = () => resolve(true);
+    } catch (_) {
+      resolve(true);
+    }
+  });
+}
+
+/**
+ * Retrieve a stored attachment record `{ id, blob, name, mime, size, updatedAt }` or `null`.
+ * @param {string} id
+ * @returns {Promise<{ id: string, blob: Blob, name: string, mime: string, size: number, updatedAt: number } | null>}
+ */
+export async function getAttachmentBlob(id) {
+  if (!id) return null;
+  const key = String(id);
+  const db = await openBlobDb();
+  if (db) {
+    const found = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(BLOB_STORE, 'readonly');
+        const req = tx.objectStore(BLOB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    if (found?.blob) return found;
+  }
+  return memoryBlobs.get(key) || null;
+}
+
+/**
+ * Delete a single attachment Blob from IndexedDB & memory fallback.
+ * @param {string} id
+ * @returns {Promise<boolean>}
+ */
+export async function deleteAttachmentBlob(id) {
+  if (!id) return false;
+  const key = String(id);
+  memoryBlobs.delete(key);
+  const db = await openBlobDb();
+  if (!db) return true;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(BLOB_STORE, 'readwrite');
+      tx.objectStore(BLOB_STORE).delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(true);
+    } catch (_) {
+      resolve(true);
+    }
+  });
+}
+
+/**
+ * Clear all attachment Blobs (used by `Reset All Data`).
+ * @returns {Promise<boolean>}
+ */
+export async function clearAllAttachmentBlobs() {
+  memoryBlobs.clear();
+  const db = await openBlobDb();
+  if (!db) return true;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(BLOB_STORE, 'readwrite');
+      tx.objectStore(BLOB_STORE).clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(true);
+    } catch (_) {
+      resolve(true);
+    }
+  });
+}
+
+/**
+ * Request persistent disk-backed storage quota so large attachments are never evicted under pressure.
+ * @returns {Promise<{ persisted: boolean, supported: boolean }>}
+ */
+export async function requestPersistentAttachmentQuota() {
+  const st = globalThis.navigator?.storage;
+  if (!st || typeof st.persist !== 'function') {
+    return { persisted: false, supported: false };
+  }
+  try {
+    const persisted = Boolean(await st.persist());
+    return { persisted, supported: true };
+  } catch (_) {
+    return { persisted: false, supported: true };
+  }
+}
+
+/**
+ * Inspect browser origin storage usage, total quota (typically multi-GB), and persistence status.
+ * @returns {Promise<{ usage: number, quota: number, persisted: boolean, supported: boolean }>}
+ */
+export async function getAttachmentStorageQuota() {
+  const st = globalThis.navigator?.storage;
+  let usage = 0;
+  let quota = 0;
+  let persisted = false;
+  let supported = false;
+  if (st && typeof st.estimate === 'function') {
+    supported = true;
+    try {
+      const est = await st.estimate();
+      usage = Number(est?.usage) || 0;
+      quota = Number(est?.quota) || 0;
+    } catch (_) {}
+  }
+  if (st && typeof st.persisted === 'function') {
+    try {
+      persisted = Boolean(await st.persisted());
+    } catch (_) {}
+  }
+  if (!supported && memoryBlobs.size > 0) {
+    for (const r of memoryBlobs.values()) usage += Number(r?.size) || 0;
+  }
+  return { usage, quota, persisted, supported };
+}

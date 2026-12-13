@@ -3,7 +3,7 @@
  * Provides 4 curated seasonal pixel palettes (Hearth / Evergreen / Gingerbread / Frostbite)
  * across OLED, Dark, and Light modes with zero blur and zero !important.
  */
-import { getFolioHost, getStore } from './env.js';
+import { getFolioHost, getStore, safeStorage } from './env.js';
 
 export const THEMES = ['auto', 'light', 'dark', 'oled'];
 
@@ -82,11 +82,6 @@ const PIXEL_PALETTES = {
     lights: W_LIGHTS
   }
 };
-
-function safeStorage() {
-  if (typeof globalThis.document === 'undefined') return null;
-  try { return globalThis.localStorage || null; } catch (_) { return null; }
-}
 
 const SNOW_DOTS = {
   light: [[14, 16, 'rgba(36,64,92,.09)'], [42, 28, 'rgba(180,83,9,.08)'], [74, 12, 'rgba(36,64,92,.08)'], [88, 58, 'rgba(36,64,92,.09)'], [26, 74, 'rgba(36,64,92,.08)'], [62, 84, 'rgba(180,83,9,.07)']],

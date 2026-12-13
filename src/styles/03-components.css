@@ -216,14 +216,6 @@
     font-size: var(--fs-sm);
   }
 
-  .input:focus,
-  .select:focus,
-  .textarea:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-
   .textarea {
     min-height: 110px;
     resize: vertical;
@@ -402,7 +394,6 @@
   .focusdock__dot {
     width: 9px;
     height: 9px;
-    border-radius: 0;
     flex-shrink: 0;
   }
 

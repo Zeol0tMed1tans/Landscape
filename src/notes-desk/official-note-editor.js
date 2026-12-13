@@ -7,6 +7,7 @@ import { createFormattingToolbar } from './markdown-dom.js';
 import { attachNoteAtAssistant } from './note-at-menu.js';
 import { nt } from './notes-i18n.js';
 import { syncExtractedCardsToStore } from '../fsrs/note-extractor.ts';
+import { resolveSubjectMeta } from '../core/subject-meta.js';
 
 function broadcastNotesEvent(payload) {
   try {
@@ -43,21 +44,6 @@ function forceCloseTauriWindow() {
       }
     } catch (_) {}
   }, 80);
-}
-
-function resolveSubjectMetaSafe(storeRef, sid) {
-  if (!sid || !storeRef) return null;
-  const raw = String(sid);
-  if (raw.startsWith('ps_')) {
-    const pid = raw.slice(3);
-    const sub = storeRef.subjectById?.(pid);
-    if (sub) return { id: raw, name: storeRef.subjectName(pid) };
-  }
-  const fSub = storeRef.get?.('folio_subject', raw);
-  if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name };
-  const direct = storeRef.subjectById?.(raw);
-  if (direct) return { id: `ps_${direct.id}`, name: storeRef.subjectName(direct.id) };
-  return null;
 }
 
 /**
@@ -234,7 +220,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       ...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: `ps_${s.id}`, text: storeRef.subjectName(s.id) }))
     );
     if (note.subjectId && !Array.from(subjSel.options || []).some((o) => o.value === note.subjectId)) {
-      const meta = resolveSubjectMetaSafe(storeRef, note.subjectId);
+      const meta = resolveSubjectMeta(storeRef, note.subjectId);
       if (meta) subjSel.appendChild(el('option', { value: meta.id, text: meta.name }));
     }
     subjSel.value = note.subjectId || '';

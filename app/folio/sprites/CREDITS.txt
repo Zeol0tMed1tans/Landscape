@@ -1,11 +1,11 @@
-S-Planner Village Character Sprites & Portraits
+Landscape Village Character Sprites & Portraits
 =============================================
 Base assets adapted from:
   Ninja Adventure Asset Pack by Pixel-Boy and AAA
   License: Creative Commons Zero v1.0 Universal (CC0 1.0 Public Domain)
   Source: https://github.com/pixel-boy/NinjaAdventure
 
-Adaptations made for S-Planner Notes Village:
+Adaptations made for Landscape Village:
 - pip-walk.png / pip-portrait.png (from CC0 Villager: cropped 64x64 4-dir walk sheet, transparent portrait backdrop, Stardew denim palette)
 - milo-walk.png / milo-portrait.png (from CC0 Villager3: cropped 64x64 walk sheet, evergreen coat + crimson Focus scarf recolor)
 - nori-walk.png / nori-portrait.png (from CC0 Woman: cropped 64x64 walk sheet, lavender scholar vest recolor + serene smile touch-up)

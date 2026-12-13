@@ -5980,11 +5980,29 @@ Object.defineProperty(__exp, "createInstantNotesManager", { enumerable: true, ge
 Object.defineProperty(__exp, "LS_INSTANT_NOTES", { enumerable: true, get: () => LS_INSTANT_NOTES });
 Object.defineProperty(__exp, "MAX_INSTANT_NOTES", { enumerable: true, get: () => MAX_INSTANT_NOTES });
 });
+__def("core/subject-meta.js", function(__req, __exp) {
+function resolveSubjectMeta(store, sid) {
+if (!sid || !store) return null;
+const raw = String(sid);
+if (raw.startsWith('ps_')) {
+const pid = raw.slice(3);
+const sub = store.subjectById?.(pid);
+if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor?.(pid) || '#64748b' };
+}
+const fSub = store.get?.('folio_subject', raw);
+if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
+const direct = store.subjectById?.(raw);
+if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor?.(direct.id) || '#64748b' };
+return null;
+}
+Object.defineProperty(__exp, "resolveSubjectMeta", { enumerable: true, get: () => resolveSubjectMeta });
+});
 __def("notes-desk/official-note-editor.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
 const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
 const { nt } = __req("notes-desk/notes-i18n.js");
 const { syncExtractedCardsToStore } = __req("fsrs/note-extractor.ts");
+const { resolveSubjectMeta } = __req("core/subject-meta.js");
 function broadcastNotesEvent(payload) {
 try {
 if (typeof globalThis.BroadcastChannel === 'function') {
@@ -6018,20 +6036,6 @@ globalThis.location.replace(`${globalThis.location.pathname}#notes`);
 }
 } catch (_) {}
 }, 80);
-}
-function resolveSubjectMetaSafe(storeRef, sid) {
-if (!sid || !storeRef) return null;
-const raw = String(sid);
-if (raw.startsWith('ps_')) {
-const pid = raw.slice(3);
-const sub = storeRef.subjectById?.(pid);
-if (sub) return { id: raw, name: storeRef.subjectName(pid) };
-}
-const fSub = storeRef.get?.('folio_subject', raw);
-if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name };
-const direct = storeRef.subjectById?.(raw);
-if (direct) return { id: `ps_${direct.id}`, name: storeRef.subjectName(direct.id) };
-return null;
 }
 function createOfficialNoteController(runtime = {}, instantMgr = null) {
 const { el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, storeRef, syncRef, refresh } = runtime;
@@ -6188,7 +6192,7 @@ el('option', { value: '', text: t?.('unfiled') || 'General' }),
 ...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: `ps_${s.id}`, text: storeRef.subjectName(s.id) }))
 );
 if (note.subjectId && !Array.from(subjSel.options || []).some((o) => o.value === note.subjectId)) {
-const meta = resolveSubjectMetaSafe(storeRef, note.subjectId);
+const meta = resolveSubjectMeta(storeRef, note.subjectId);
 if (meta) subjSel.appendChild(el('option', { value: meta.id, text: meta.name }));
 }
 subjSel.value = note.subjectId || '';
