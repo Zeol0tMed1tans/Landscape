@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import { DICT, t } from '../src/core/i18n.js';
+import { st } from '../src/features/study/study-i18n.js';
 import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
 import { parseHash, shouldRefreshView } from '../src/core/router.js';
@@ -28,11 +29,14 @@ import { getSoundPref, setSoundPref, playAlarmChime, playSuccessChime, playKairi
 import { renderKairiosAboutCard, resetKairiosEggState } from '../src/ui/kairios-egg.js';
 import { renderSettingsView } from '../src/features/settings/settings-view.js';
 import {
-  checkDueAlarms, completeAlarmTask, computeSyncedAlarms, deleteCustomAlarm, dismissAlarm,
-  formatDayKeyLocal, getAlarmPrefs, getCustomAlarms, resetAlarmRuntime, saveCustomAlarm,
-  setAlarmPrefs, snoozeAlarm, toggleCustomAlarm
+  checkDueAlarms, clearAllNotifications, completeAlarmTask, completeNotificationTask,
+  computeSyncedAlarms, deleteCustomAlarm, dismissAlarm, dismissNotification,
+  formatDayKeyLocal, getAlarmPrefs, getCustomAlarms, getNotifications,
+  getUnreadNotificationCount, ignoreAlarm, resetAlarmRuntime, saveCustomAlarm,
+  setAlarmPrefs, snoozeAlarm, syncOverdueNotifications, toggleCustomAlarm
 } from '../src/core/alarms.js';
 import { closeRingingAlarm, openAlarmPanel, showRingingAlarm } from '../src/ui/alarm-ui.js';
+import { closeNotificationCenter, openNotificationCenter, toggleNotificationCenter } from '../src/ui/notification-center.js';
 import { destroyIdentityGateway, getIdentityGatewayState, hasIdentityCompleted, openIdentityGateway, stepIdentityMorph } from '../src/ui/identity-gateway.js';
 import { insertModularToken } from '../src/ui/tag-drag.js';
 import { CHRISTMAS_GREETINGS, WILDCARD_GREETINGS, classifyOmnibarInput, commitOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } from '../src/core/omnibar.js';
@@ -127,6 +131,7 @@ class MockNode {
     this.value = '';
     this.checked = false;
     this.disabled = false;
+    this.hidden = false;
     this.tabIndex = undefined;
     this.id = '';
     this.style = new Proxy({}, {
@@ -2252,7 +2257,7 @@ await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-wind
   assert.ok(convInp, 'Math Converter input missing');
   convInp.value = 'ZZZ_INVALID';
   assert.doesNotThrow(() => convInp.dispatchEvent({ type: 'input', target: convInp }), 'Invalid Base-N input must not throw ReferenceError for t()');
-  assert.ok(mathRoot.textContent.includes(t('math_invalid_base')), 'Invalid Base-N error message must render');
+  assert.ok(mathRoot.textContent.includes(st('math_invalid_base')), 'Invalid Base-N error message must render');
 
   // N4 [P0-4 & P1-4]: Standalone ?window=note skips Instant Notes & idle flush does not clobber storage
   const desk = getChunk('notes');
@@ -3802,6 +3807,76 @@ test('Gate AJ: Builder Atelier Active Arrangement, Opus progression, Hollow Stew
     const src = fs.readFileSync(f, 'utf8');
     assert.equal(/\bicon\(\s*['"][^'"]+['"]\s*,\s*14\s*\)/.test(src), false, `G9 forbidden 14px icon call in ${path.relative(ROOT, f)}`);
   }
+  Store.wipe();
+});
+
+// Gate AK: Overdue Normal-Priority Reminders (2-Day Cutoff), Mark Done / Ignore & Unified Notification Center
+test('Gate AK: 1-2d overdue reminders trigger, obey 2d cutoff, support Mark Done/Ignore & Notification Center CRUD', () => {
+  Store.wipe();
+  resetAlarmRuntime();
+  const baseNow = new Date(2026, 11, 14, 10, 0, 0);
+  const d1 = formatDayKeyLocal(new Date(2026, 11, 13, 10, 0, 0)); // 1d overdue
+  const d2 = formatDayKeyLocal(new Date(2026, 11, 12, 10, 0, 0)); // 2d overdue
+  const d3 = formatDayKeyLocal(new Date(2026, 11, 11, 10, 0, 0)); // 3d overdue -> must give up
+
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const td1 = Store.add('todos', { id: 'od_1', title: 'Read Ch 4', subjectId: phy.id, dueDate: d1, priority: 'normal', done: false });
+  const hw2 = Store.add('homework', { id: 'od_2', title: 'Lab Sheet 2', subjectId: phy.id, dueDate: d2, priority: 'normal', status: 'todo' });
+  const td3 = Store.add('todos', { id: 'od_3', title: 'Old Draft', subjectId: phy.id, dueDate: d3, priority: 'normal', done: false });
+
+  const synced = computeSyncedAlarms(baseNow, { store: Store });
+  const overdueAlarms = synced.filter((a) => a.category === 'overdue');
+  assert.equal(overdueAlarms.length, 2, 'Only 1d and 2d overdue tasks should arm; 3d+ must give up');
+  assert.equal(overdueAlarms.some((a) => a.shortTitle === 'Old Draft'), false, '3d overdue task must not alarm');
+
+  const due = checkDueAlarms(baseNow, { store: Store });
+  assert.equal(due.length, 2, 'Past-due 1..2d normal tasks must fire active reminder immediately');
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 2, 'Both overdue reminders must attribute to Notification Center');
+
+  // Re-checking on same day does not duplicate firing
+  assert.equal(checkDueAlarms(new Date(2026, 11, 14, 10, 5, 0), { store: Store }).length, 0);
+
+  // Popup exposes Mark as Done + Ignore choices
+  const pop = showRingingAlarm(due[0], { staticPreview: true, skipOsNotify: true });
+  assert.ok(pop.querySelector('[data-testid="alarm-handin-btn"]')?.textContent.includes('Mark as Done'));
+  assert.ok(pop.querySelector('[data-testid="alarm-ignore-btn"]')?.textContent.includes('Ignore'));
+  closeRingingAlarm();
+
+  // Notification Center renders, expands details, ignores/completes, dismisses & clears all with Undo
+  const panel = openNotificationCenter(() => {});
+  assert.ok(panel && panel.getAttribute('data-testid') === 'notif-center-panel');
+  assert.equal(panel.querySelectorAll('[data-testid="notif-item"]').length, 2);
+  panel.querySelector('[data-testid="notif-expand-btn"]')?.click();
+  assert.equal(panel.querySelector('[data-testid="notif-detail-panel"]')?.hidden, false, 'Clicking notification must expand Details');
+
+  // Ignore one via popup ignoreAlarm -> suppresses notifications & re-firing permanently
+  const od1Alarm = overdueAlarms.find((a) => a.shortTitle === 'Read Ch 4');
+  ignoreAlarm(od1Alarm, { store: Store });
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 1);
+
+  // Mark remaining overdue done from Notification Center
+  const rem = getNotifications({ store: Store, now: baseNow })[0];
+  completeNotificationTask(rem, { store: Store });
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 0);
+
+  // Re-test Clear All + Undo with a fresh 1d overdue item
+  resetAlarmRuntime();
+  Store.add('todos', { id: 'od_clear', title: 'Clear Test', dueDate: d1, priority: 'normal', done: false });
+  syncOverdueNotifications(baseNow, { store: Store });
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 1);
+  const clr = clearAllNotifications({ store: Store });
+  assert.equal(clr.count, 1);
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 0);
+  clr.undo();
+  assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 1);
+  dismissNotification('overdue:todo:od_clear', { store: Store });
+  closeNotificationCenter();
+
+  const bellSvg = createPixelIcon('notifBell', 16);
+  assert.equal(bellSvg.getAttribute('viewBox'), '0 0 16 16', 'notifBell must use 16x16 pixel grid');
+  assert.ok(bellSvg.querySelectorAll('rect').length >= 50, '16x16 shaded notifBell sprite must render cleanly');
+  void td1; void hw2; void td3;
+  resetAlarmRuntime();
   Store.wipe();
 });
 

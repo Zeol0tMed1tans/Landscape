@@ -9,7 +9,10 @@ import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
 import { ensureStudyLoaded, withStudy } from '../core/loader.js';
 import { initAudioUnlock } from '../core/audio.js';
-import { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm } from '../core/alarms.js';
+import {
+  checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm,
+  getUnreadNotificationCount, syncOverdueNotifications
+} from '../core/alarms.js';
 
 let pollTimer = 0;
 let storeUnsub = null;
@@ -35,10 +38,47 @@ export function showRingingAlarmLazy(alarm, options = {}) {
   return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
 }
 
+export function openNotificationCenterLazy(navigate) {
+  initAudioUnlock();
+  return withStudy((s) => Boolean(s.toggleNotificationCenter?.(navigate)));
+}
+
+export function updateNotifBadge() {
+  const btn = globalThis.document?.getElementById('notif-btn');
+  if (!btn) return;
+  const badge = btn.querySelector('[data-testid="notif-badge"]');
+  if (!badge) return;
+  const count = getUnreadNotificationCount();
+  badge.hidden = count <= 0;
+  badge.textContent = count > 9 ? '9+' : (count > 0 ? String(count) : '');
+  btn.classList.toggle('is-armed', count > 0);
+}
+
+export function createTopbarNotifButton(navigate) {
+  const count = getUnreadNotificationCount();
+  const badge = el('span', {
+    className: 'notif-badge mono',
+    'data-testid': 'notif-badge',
+    hidden: count <= 0,
+    text: count > 9 ? '9+' : (count > 0 ? String(count) : '')
+  });
+  return el('button', {
+    type: 'button',
+    id: 'notif-btn',
+    'data-testid': 'notif-center-btn',
+    className: `iconbtn notif-topbtn${count > 0 ? ' is-armed' : ''}`,
+    'aria-label': isZh() ? '通知中心' : 'Notifications',
+    title: isZh() ? '通知中心' : 'Notification Center',
+    onClick: () => openNotificationCenterLazy(navigate)
+  }, createPixelIcon('notifBell', 16), badge);
+}
+
 /**
  * Update the topbar `#alarm-btn` countdown badge in place without rebuilding `#topbar`.
  */
 export function updateAlarmBadge() {
+  syncOverdueNotifications(new Date());
+  updateNotifBadge();
   const btn = globalThis.document?.getElementById('alarm-btn');
   if (!btn) return;
   const badge = btn.querySelector('[data-testid="alarm-badge"]');

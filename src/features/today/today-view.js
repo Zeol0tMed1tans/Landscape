@@ -7,6 +7,7 @@
 import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } from '../../core/tasks.js';
 import { getSilencePref, setSilencePref } from '../../core/theme.js';
@@ -81,7 +82,7 @@ function buildNowCard(today) {
       className: 'chip alarm-today-pill',
       'data-testid': 'today-next-bell',
       onClick: () => openAlarmPanelLazy()
-    }, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
+    }, createPixelIcon('alarm', 12), el('span', { text: `${st('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
   }
   return card;
 }

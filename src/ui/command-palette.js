@@ -35,7 +35,7 @@ export function openCommandPalette(navigate) {
     [st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
     [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
     [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
-    [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
+    [t('alarm_title'), st('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')]
   ];
   for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });

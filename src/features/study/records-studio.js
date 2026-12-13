@@ -3,6 +3,7 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from './study-i18n.js';
 import { getCalc, getShsidGpa, getStore, getU } from '../../core/env.js';
 
 let recTab = 'gpa';
@@ -41,7 +42,7 @@ function saveGpaState(state) {
 
 function renderGpaPane() {
   const G = getShsidGpa();
-  if (!G) return el('div', { className: 'empty', text: t('rec_gpa_unavailable') });
+  if (!G) return el('div', { className: 'empty', text: st('rec_gpa_unavailable') });
 
   const state = loadGpaState(G);
   const root = el('div', 'stack');
@@ -233,8 +234,8 @@ function renderGradesPane() {
 
   return el('div', 'card card--pad stack',
     el('div', 'stat-row',
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
     ),
     ...(list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])
   );
@@ -265,7 +266,7 @@ function renderReportPane() {
     ),
     el('p', { className: 'cmdk__meta', text: isZh() ? `自 ${cutoffStr} 起的已评分记录纳入统计。` : `Only scored work from ${cutoffStr} onwards counts.` }),
     el('div', 'stat-row',
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '已完成任务' : 'Completed' }), el('div', { className: 'stat-tile__val', text: String(stats.done) })),
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '累计专注' : 'Total Focus' }), el('div', { className: 'stat-tile__val', text: u.fmtMinutes(stats.minutesTotal) }))
     )

@@ -10,6 +10,8 @@ import { getUnifiedTasks, setTaskDone } from './tasks.js';
 
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
+const LS_NOTIFS = 'sp.v10.notifs';
+const LS_NOTIF_DISMISSED = 'sp.v10.notifDismissed';
 
 export const DEFAULT_ALARM_PREFS = Object.freeze({
   enabled: true,
@@ -29,6 +31,10 @@ let activeSnoozes = [];
 export function resetAlarmRuntime() {
   firedKeys.clear();
   activeSnoozes = [];
+  try {
+    safeStorage()?.removeItem(LS_NOTIFS);
+    safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
+  } catch (_) {}
 }
 
 function safeStorage() {
@@ -206,6 +212,15 @@ function addDaysLocal(dayKey, delta) {
   return formatDayKeyLocal(dt);
 }
 
+export function diffDaysLocal(dayKeyA, dayKeyB) {
+  const ma = String(dayKeyA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const mb = String(dayKeyB || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!ma || !mb) return 0;
+  const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
+  const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
+  return Math.round((ub - ua) / 86400000);
+}
+
 /**
  * Zero-setup live academic sync engine:
  * Reads open homework/todos + today's/tomorrow's Timetable lessons and returns
@@ -250,6 +265,38 @@ export function computeSyncedAlarms(now = new Date(), deps = {}) {
     const due = task.dueDate || '';
     const subj = subjNameOf(task);
     const subjPrefix = subj ? `${subj} — ` : '';
+
+    // 0. Past-due unfinished tasks (all priorities, 1..2 days overdue; stops after 2 days)
+    if (due && due < todayKey) {
+      const daysOver = diffDaysLocal(due, todayKey);
+      if (daysOver >= 1 && daysOver <= 2) {
+        const muteKey = `overdue:${task.kind}:${task.id}`;
+        out.push({
+          id: muteKey,
+          muteKey,
+          category: 'overdue',
+          time: nowHm,
+          dayKey: todayKey,
+          dueDate: due,
+          daysOverdue: daysOver,
+          triggerAt: dt.getTime(),
+          title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
+          shortTitle: task.title,
+          meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
+          notes: String(task.raw?.notes || ''),
+          estMinutes: Number(task.estMinutes) || 25,
+          subjectName: subj,
+          room: '',
+          subjectId: task.subjectId || '',
+          leadMins: 0,
+          badgeText: `OVERDUE ${daysOver}D`,
+          enabled: !prefs.mutedKeys[muteKey],
+          taskRef: task,
+          kind: 'synced'
+        });
+      }
+      continue;
+    }
 
     // 1. Exam / ICTA / Test due TOMORROW -> Evening alert (default 20:00 tonight)
     if (exam && due === tomorrowKey) {
@@ -485,12 +532,15 @@ export function checkDueAlarms(now = new Date(), deps = {}) {
   const synced = computeSyncedAlarms(dt, deps);
   for (const a of synced) {
     if (!a.enabled) continue;
-    if (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000) {
-      const occ = `${a.id}@${a.dayKey}@${a.time}`;
-      if (!firedKeys.has(occ)) {
-        firedKeys.add(occ);
-        due.push({ ...a, occurrenceKey: occ });
-      }
+    const occ = a.category === 'overdue'
+      ? `${a.id}@${a.dayKey}`
+      : `${a.id}@${a.dayKey}@${a.time}`;
+    const inWindow = a.category === 'overdue' || (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000);
+    if (inWindow && !firedKeys.has(occ)) {
+      firedKeys.add(occ);
+      const item = { ...a, occurrenceKey: occ };
+      due.push(item);
+      pushNotification(item, { store: deps.store, now: dt });
     }
   }
 
@@ -505,12 +555,190 @@ export function checkDueAlarms(now = new Date(), deps = {}) {
       const occ = `${ca.id}@${todayKey}@${ca.time}`;
       if (!firedKeys.has(occ)) {
         firedKeys.add(occ);
-        due.push({ ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ });
+        const item = { ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ };
+        due.push(item);
+        pushNotification(item, { store: deps.store, now: dt });
       }
     }
   }
 
   return due;
+}
+
+function readRawNotifStore(key, lsKey, fallback, store) {
+  const st = store || getStore();
+  let raw = st?.settings?.()?.[key];
+  if (raw === undefined) {
+    try {
+      const s = safeStorage()?.getItem(lsKey);
+      if (s) raw = JSON.parse(s);
+    } catch (_) {}
+  }
+  return raw !== undefined ? raw : fallback;
+}
+
+function writeRawNotifStore(key, lsKey, val, store) {
+  const st = store || getStore();
+  try { safeStorage()?.setItem(lsKey, JSON.stringify(val)); } catch (_) {}
+  try {
+    if (st?.setSettings && JSON.stringify(st.settings?.()?.[key]) !== JSON.stringify(val)) {
+      st.setSettings({ [key]: val });
+    }
+  } catch (_) {}
+}
+
+function serializeNotif(entry, nowMs) {
+  const tRef = entry.taskRef;
+  const kind = String(entry.kind === 'synced' && tRef ? tRef.kind : (entry.taskKind || tRef?.kind || ''));
+  const taskId = String(tRef?.id || entry.taskId || '');
+  const taskKey = entry.taskKey || (kind && taskId ? `${kind}:${taskId}` : '');
+  const id = String(entry.id || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : entry.occurrenceKey || `ntf_${nowMs}`));
+  return {
+    id,
+    category: String(entry.category || 'custom'),
+    muteKey: String(entry.muteKey || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : '')),
+    taskKey,
+    taskKind: kind,
+    taskId,
+    occurrenceKey: String(entry.occurrenceKey || ''),
+    badgeText: String(entry.badgeText || (entry.category === 'overdue' ? 'OVERDUE' : 'BELL')),
+    title: String(entry.shortTitle || entry.title || 'Reminder').slice(0, 120),
+    fullTitle: String(entry.title || entry.shortTitle || '').slice(0, 160),
+    meta: String(entry.meta || '').slice(0, 180),
+    time: String(entry.time || ''),
+    dueDate: String(entry.dueDate || tRef?.dueDate || ''),
+    daysOverdue: Number(entry.daysOverdue) || 0,
+    estMinutes: Number(entry.estMinutes) || Number(tRef?.estMinutes) || 0,
+    subjectName: String(entry.subjectName || ''),
+    notes: String(entry.notes || tRef?.raw?.notes || '').slice(0, 300),
+    createdAt: Number(entry.createdAt) || nowMs
+  };
+}
+
+export function getNotifications(deps = {}) {
+  const store = deps.store || getStore();
+  const prefs = getAlarmPrefs({ store });
+  const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+  const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+  const list = Array.isArray(rawList) ? rawList : [];
+  const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+  const todayKey = formatDayKeyLocal(deps.now || new Date());
+  const openMap = new Map();
+  if (store) {
+    for (const tk of getUnifiedTasks({ includeDone: false }, { store })) {
+      openMap.set(`${tk.kind}:${tk.id}`, tk);
+    }
+  }
+  return list.filter((n) => {
+    if (!n || !n.id || dMap[n.id]) return false;
+    if (n.muteKey && prefs.mutedKeys[n.muteKey]) return false;
+    if (n.taskKey && store) {
+      const tk = openMap.get(n.taskKey);
+      if (!tk) return false;
+      if (n.category === 'overdue') {
+        const d = tk.dueDate ? diffDaysLocal(tk.dueDate, todayKey) : 0;
+        if (d < 1 || d > 2) return false;
+      }
+    }
+    return true;
+  }).slice(0, 50);
+}
+
+export function getUnreadNotificationCount(deps = {}) {
+  return getNotifications(deps).length;
+}
+
+export function pushNotification(entry, deps = {}) {
+  if (!entry) return null;
+  const store = deps.store || getStore();
+  const nowMs = (deps.now instanceof Date ? deps.now : new Date(deps.now || Date.now())).getTime();
+  const item = serializeNotif(entry, nowMs);
+  const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+  const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+  const prefs = getAlarmPrefs({ store });
+  if (dMap[item.id] || (item.muteKey && prefs.mutedKeys[item.muteKey])) return null;
+  const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+  const cur = Array.isArray(rawList) ? rawList.slice() : [];
+  const idx = cur.findIndex((x) => x && x.id === item.id);
+  if (idx >= 0) {
+    const prev = cur[idx];
+    if (prev.title === item.title && prev.meta === item.meta && prev.daysOverdue === item.daysOverdue) return prev;
+    cur[idx] = { ...prev, ...item, createdAt: prev.createdAt || item.createdAt };
+  } else {
+    cur.unshift(item);
+  }
+  writeRawNotifStore('v10Notifications', LS_NOTIFS, cur.slice(0, 50), store);
+  return item;
+}
+
+export function syncOverdueNotifications(now = new Date(), deps = {}) {
+  const store = deps.store || getStore();
+  if (!store) return [];
+  const dt = now instanceof Date ? now : new Date(now);
+  const synced = computeSyncedAlarms(dt, { store });
+  for (const a of synced) {
+    if (a.category === 'overdue' && a.enabled) pushNotification(a, { store, now: dt });
+  }
+  return getNotifications({ store, now: dt });
+}
+
+export function dismissNotification(id, deps = {}) {
+  if (!id) return false;
+  const store = deps.store || getStore();
+  const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+  const dMap = { ...(dismissed && typeof dismissed === 'object' ? dismissed : {}), [id]: true };
+  writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, dMap, store);
+  const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+  const next = (Array.isArray(rawList) ? rawList : []).filter((n) => n && n.id !== id);
+  writeRawNotifStore('v10Notifications', LS_NOTIFS, next, store);
+  return true;
+}
+
+export function clearAllNotifications(deps = {}) {
+  const store = deps.store || getStore();
+  const prevList = Array.isArray(readRawNotifStore('v10Notifications', LS_NOTIFS, [], store))
+    ? readRawNotifStore('v10Notifications', LS_NOTIFS, [], store)
+    : [];
+  const prevDismissed = { ...(readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store) || {}) };
+  const active = getNotifications({ store });
+  const nextDismissed = { ...prevDismissed };
+  for (const n of active) nextDismissed[n.id] = true;
+  writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, nextDismissed, store);
+  writeRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+  return {
+    count: active.length,
+    undo: () => {
+      writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, prevDismissed, store);
+      writeRawNotifStore('v10Notifications', LS_NOTIFS, prevList, store);
+    }
+  };
+}
+
+export function ignoreAlarm(alarmOrNotif, deps = {}) {
+  if (!alarmOrNotif) return false;
+  const store = deps.store || getStore();
+  const taskKey = alarmOrNotif.taskKey || (alarmOrNotif.taskRef ? `${alarmOrNotif.taskRef.kind}:${alarmOrNotif.taskRef.id}` : '');
+  const muteKey = alarmOrNotif.muteKey || (taskKey ? `overdue:${taskKey}` : '');
+  if (muteKey) toggleSyncedAlarmMute(muteKey, true, { store });
+  if (alarmOrNotif.occurrenceKey) dismissAlarm(alarmOrNotif.occurrenceKey);
+  if (alarmOrNotif.id) dismissNotification(alarmOrNotif.id, { store });
+  if (muteKey && muteKey !== alarmOrNotif.id) dismissNotification(muteKey, { store });
+  if (taskKey) {
+    activeSnoozes = activeSnoozes.filter((s) => `${s.taskRef?.kind}:${s.taskRef?.id}` !== taskKey);
+  }
+  return true;
+}
+
+export function completeNotificationTask(notif, deps = {}) {
+  if (!notif) return false;
+  const store = deps.store || getStore();
+  const kind = notif.taskKind || notif.taskRef?.kind;
+  const id = notif.taskId || notif.taskRef?.id;
+  if (!kind || !id) return false;
+  const ok = setTaskDone({ kind, id }, true, { store });
+  if (notif.id) dismissNotification(notif.id, { store });
+  if (notif.occurrenceKey) dismissAlarm(notif.occurrenceKey);
+  return ok;
 }
 
 export function snoozeAlarm(alarm, mins = 5, now = new Date()) {
@@ -542,5 +770,6 @@ export function completeAlarmTask(alarm, deps = {}) {
   if (!alarm?.taskRef) return false;
   setTaskDone(alarm.taskRef, true, deps);
   if (alarm.occurrenceKey) dismissAlarm(alarm.occurrenceKey);
+  if (alarm.id) dismissNotification(alarm.id, deps);
   return true;
 }

@@ -26,6 +26,7 @@ import { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } from './ui/npc-p
 import { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
 import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
 import { closeRingingAlarm, openAlarmPanel, showRingingAlarm, startPixelChime, stopPixelChime } from './ui/alarm-ui.js';
+import { closeNotificationCenter, openNotificationCenter, toggleNotificationCenter } from './ui/notification-center.js';
 import { closePixelPickers, isPixelPickerOpen, openPixelDatePicker, openPixelTimePicker } from './ui/pixel-pickers.js';
 import { openCommandPalette } from './ui/command-palette.js';
 import { openTaskEditor } from './features/tasks/task-editor.js';
@@ -86,6 +87,9 @@ registerChunk('study', {
   openAlarmPanel,
   showRingingAlarm,
   closeRingingAlarm,
+  toggleNotificationCenter,
+  openNotificationCenter,
+  closeNotificationCenter,
   startPixelChime,
   stopPixelChime,
   openPixelDatePicker,

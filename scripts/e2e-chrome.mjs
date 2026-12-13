@@ -532,6 +532,23 @@ try {
   await cdp.evalJs('document.querySelector(".taskrow__check")?.click()');
   await new Promise((r) => setTimeout(r, 100));
 
+  // 3a-2. Overdue Normal-Priority Reminder -> Topbar Red Notification Badge -> Apple-Style Notification Center -> Clear All
+  await cdp.evalJs(`(() => {
+    const d = new Date(Date.now() - 86400000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const yKey = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    window.Store.add('todos', { id: 'e2e_overdue_1', title: 'Overdue Normal Item', dueDate: yKey, priority: 'normal', done: false });
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=notif-badge]") && !document.querySelector("[data-testid=notif-badge]").hidden && Number(document.querySelector("[data-testid=notif-badge]").textContent) >= 1)'), 6000);
+  await cdp.evalJs('document.querySelector("[data-testid=notif-center-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=notif-center-panel] [data-testid=notif-item]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=notif-center-panel] [data-testid=notif-expand-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=notif-center-panel] [data-testid=notif-detail-panel]")?.hidden === false'));
+  await cdp.evalJs('document.querySelector("[data-testid=notif-center-panel] [data-testid=notif-clear-all]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=notif-badge]")?.hidden === true && !document.querySelector("[data-testid=notif-center-panel] [data-testid=notif-item]")'));
+  await cdp.evalJs('document.querySelector("[data-testid=notif-center-btn]")?.click()');
+  await cdp.evalJs('document.querySelector("[data-testid=alarm-ignore-btn]")?.click(); document.querySelector("[data-testid=alarm-stop-btn]")?.click();');
+
   // 3b. Timetable view
   await cdp.evalJs('location.hash = "#timetable"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table"))'));

@@ -5,6 +5,7 @@
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { normalizePriority } from '../../core/parser.js';
 import { getUnifiedTasks } from '../../core/tasks.js';
@@ -61,7 +62,7 @@ export function renderForecastPane(viewState) {
         text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
         onClick: () => { viewState.wfCap = m; draw(); }
       }))),
-      el('div', { className: 'seg', role: 'tablist' }, ...[['due', t('forecast_due')], ['spread', t('forecast_spread')]].map(([mode, lbl]) => el('button', {
+      el('div', { className: 'seg', role: 'tablist' }, ...[['due', st('forecast_due')], ['spread', st('forecast_spread')]].map(([mode, lbl]) => el('button', {
         type: 'button',
         role: 'tab',
         'aria-selected': String(viewState.wfMode === mode),
@@ -88,7 +89,7 @@ export function renderForecastPane(viewState) {
     const inspector = el('div', 'stack',
       el('div', 'row row--between',
         el('strong', { text: `${u.formatDateLong(selDay.key, isZh() ? 'zh' : 'en')} (${selDay.mins}m)` }),
-        el('span', { className: 'chip', text: `${t('forecast_busiest')}: ${u.formatDateShort(busiest.key, isZh() ? 'zh' : 'en')} (${busiest.mins}m)` })
+        el('span', { className: 'chip', text: `${st('forecast_busiest')}: ${u.formatDateShort(busiest.key, isZh() ? 'zh' : 'en')} (${busiest.mins}m)` })
       ),
       ...(selDay.entries.length
         ? selDay.entries.map((e) => el('div', 'kv-row', el('span', { text: e.title }), el('span', { className: 'mono', text: `${e.slice}m` })))

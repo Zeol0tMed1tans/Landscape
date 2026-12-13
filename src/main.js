@@ -21,7 +21,7 @@ import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsC
 import { closePixelPopovers, initPixelControls } from './ui/pixel-controls.js';
 import { renderOmnibarWidget } from './ui/omnibar-widget.js';
 import { restoreFocusSession, getFocusState, startFocusTask, subscribeFocusChange } from './ui/focus-dock.js';
-import { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } from './ui/alarm-stub.js';
+import { createTopbarAlarmButton, createTopbarNotifButton, initAlarmEngine, updateAlarmBadge, updateNotifBadge } from './ui/alarm-stub.js';
 import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } from './ui/ambient-bridge.js';
 import { renderHomeView } from './features/home/home-view.js';
 import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } from './features/notes/notes-shell.js';
@@ -314,8 +314,9 @@ function renderTopbar() {
   bar.appendChild(titlesEl);
 
   const alarmBtn = createTopbarAlarmButton();
+  const notifBtn = createTopbarNotifButton(navigate);
 
-  bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
+  bar.appendChild(el('div', 'topbar__actions', modeBtn, notifBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
 }
 
 function renderCurrentView(keepScroll) {
@@ -525,6 +526,7 @@ async function boot() {
     refresh: () => renderShell(),
     getFocusState,
     updateAlarmBadge,
+    updateNotifBadge,
     openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
     ensureNotesDesk: ensureNotesDeskLoaded
   });

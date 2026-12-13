@@ -5,6 +5,7 @@
 import { el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
@@ -16,10 +17,10 @@ export function openEventDialog(dayKey, onSaved, existingEv = null) {
   const dateInp = el('input', { type: 'date', className: 'input', value: existingEv?.date || dayKey });
   const timeInp = el('input', { type: 'time', className: 'input', value: existingEv?.time || '16:00' });
   const repSel = el('select', 'select',
-    el('option', { value: 'none', text: t('repeat_none') }),
-    el('option', { value: 'daily', text: t('repeat_daily') }),
-    el('option', { value: 'weekly', text: t('repeat_weekly') }),
-    el('option', { value: 'monthly', text: t('repeat_monthly') })
+    el('option', { value: 'none', text: st('repeat_none') }),
+    el('option', { value: 'daily', text: st('repeat_daily') }),
+    el('option', { value: 'weekly', text: st('repeat_weekly') }),
+    el('option', { value: 'monthly', text: st('repeat_monthly') })
   );
   repSel.value = existingEv?.repeat || 'none';
 
@@ -64,13 +65,13 @@ export function openEventDialog(dayKey, onSaved, existingEv = null) {
   });
 
   openDialog({
-    title: isNew ? t('add_event') : t('event_edit'),
+    title: isNew ? t('add_event') : st('event_edit'),
     size: 'sm',
     body: el('div', 'formgrid',
       el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
       el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dateInp),
       el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '时间' : 'Time' }), timeInp),
-      el('label', 'field field--wide', el('span', { className: 'field__label', text: t('event_repeat') }), repSel)
+      el('label', 'field field--wide', el('span', { className: 'field__label', text: st('event_repeat') }), repSel)
     ),
     actions
   });
@@ -93,14 +94,14 @@ export function renderMonthDrawer({ monthCursor, selectedDay, onCursor, onSelect
     el('button', {
       type: 'button',
       className: 'iconbtn iconbtn--bordered',
-      'aria-label': t('prev_month'),
+      'aria-label': st('prev_month'),
       onClick: () => onCursor?.(u.toKey(new Date(yr, mo - 1, 1)))
     }, icon('chevronLeft', 16)),
     el('strong', { text: u.monthName(yr, mo, isZh() ? 'zh' : 'en') }),
     el('button', {
       type: 'button',
       className: 'iconbtn iconbtn--bordered',
-      'aria-label': t('next_month'),
+      'aria-label': st('next_month'),
       onClick: () => onCursor?.(u.toKey(new Date(yr, mo + 1, 1)))
     }, icon('chevronRight', 16))
   );

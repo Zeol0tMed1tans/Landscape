@@ -3,6 +3,7 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from './study-i18n.js';
 import { getSciCalc } from '../../core/env.js';
 import { getComputeClient } from '../../core/compute-client.ts';
 
@@ -303,7 +304,7 @@ function renderConvertersPane() {
       val = null;
     }
     if (val === null) {
-      out.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+      out.appendChild(el('span', { className: 'cmdk__meta', text: st('math_invalid_base') }));
       return;
     }
     for (const [k, b] of Object.entries(SC.BASES)) {
@@ -338,7 +339,7 @@ function renderConvertersPane() {
     clear(uOutEl);
     const v = Number(uValIn.value);
     if (!Number.isFinite(v)) {
-      uOutEl.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+      uOutEl.appendChild(el('span', { className: 'cmdk__meta', text: st('math_invalid_base') }));
       return;
     }
     const from = uFromSel.value;

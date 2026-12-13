@@ -262,6 +262,27 @@ const SPRITES = {
       '..KK..KK..'
     ]
   },
+  notifBell: {
+    size: 16,
+    rows: [
+      '......KKKK......',
+      '.....KYYYYK.....',
+      '....KKWYYYKK....',
+      '...KKWYOOYYKK...',
+      '...KYWYYYYOYK...',
+      '..KKYWWYYYOYKK..',
+      '..KYWWYYYYYOYK..',
+      '..KYYYYYYYYOYK..',
+      '..KYYYYYYYOOYK..',
+      '.KKYYYYYYOOYYKK.',
+      '.KYYYYYYOOOYYOK.',
+      'KKWWWWWWWWOOOOKK',
+      'KOOOOOOOOOOOOONK',
+      '.KKKKKKKKKKKKKK.',
+      '.....KKYYKK.....',
+      '......KKKK......'
+    ]
+  },
   forgotten: {
     size: 10,
     rows: [

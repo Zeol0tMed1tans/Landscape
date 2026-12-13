@@ -8,6 +8,7 @@ import { createPixelIcon } from './pixel-icons.js';
 import { openDialog } from './dialog.js';
 import { showToast } from './toast.js';
 import { isZh, t } from '../core/i18n.js';
+import { st } from '../features/study/study-i18n.js';
 import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
 import { initAudioUnlock, playAlarmChime } from '../core/audio.js';
@@ -19,6 +20,8 @@ import {
   getAlarmPrefs,
   getAllArmedAlarms,
   getNextUpcomingAlarm,
+  ignoreAlarm,
+  pushNotification,
   saveCustomAlarm,
   setAlarmPrefs,
   snoozeAlarm,
@@ -134,47 +137,68 @@ export function showRingingAlarm(alarm, options = {}) {
 
   try { globalThis.focus?.(); } catch (_) {}
   startPixelChime();
+  if (!options.staticPreview) {
+    pushNotification(alarm);
+    getChunk('core')?.updateNotifBadge?.();
+  }
   if (!options.skipOsNotify) {
     sendOsNotification(alarm);
   }
 
+  const isOverdue = alarm.category === 'overdue';
   let ringFlip = false;
-  const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 48));
+  const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon(isOverdue ? 'notifBell' : 'alarmRing', 48));
   const snoozeBtn = el('button', {
     type: 'button',
-    className: 'btn btn--primary',
+    className: isOverdue ? 'btn btn--ghost' : 'btn btn--primary',
     'data-testid': 'alarm-snooze-btn',
-    text: t('alarm_snooze'),
+    text: st('alarm_snooze'),
     onClick: () => {
       snoozeAlarm(alarm, 5);
       closeRingingAlarm();
       updateAlarmBadge();
-      showToast(`${t('alarm_snooze')} (${alarm.time})`, 'ok');
+      showToast(`${st('alarm_snooze')} (${alarm.time})`, 'ok');
     }
   });
-  const stopBtn = el('button', {
-    type: 'button',
-    className: 'btn btn--soft',
-    'data-testid': 'alarm-stop-btn',
-    text: t('alarm_stop'),
-    onClick: () => {
-      dismissAlarm(alarm.occurrenceKey);
-      closeRingingAlarm();
-      updateAlarmBadge();
-    }
-  });
+  const ignoreBtn = isOverdue
+    ? el('button', {
+        type: 'button',
+        className: 'btn btn--soft',
+        'data-testid': 'alarm-ignore-btn',
+        text: isZh() ? '忽略' : 'Ignore',
+        onClick: () => {
+          ignoreAlarm(alarm);
+          closeRingingAlarm();
+          updateAlarmBadge();
+          getChunk('core')?.updateAlarmBadge?.();
+          showToast(isZh() ? '已忽略此提醒' : 'Reminder ignored', 'ok');
+        }
+      })
+    : null;
+  const stopBtn = !isOverdue
+    ? el('button', {
+        type: 'button',
+        className: 'btn btn--soft',
+        'data-testid': 'alarm-stop-btn',
+        text: st('alarm_stop'),
+        onClick: () => {
+          dismissAlarm(alarm.occurrenceKey);
+          closeRingingAlarm();
+          updateAlarmBadge();
+        }
+      })
+    : null;
   const handInBtn = alarm.taskRef
     ? el('button', {
         type: 'button',
         className: 'btn btn--primary',
         'data-testid': 'alarm-handin-btn',
-        text: t('alarm_hand_in_done'),
+        text: isOverdue ? (isZh() ? '标为已完成' : 'Mark as Done') : st('alarm_hand_in_done'),
         onClick: () => {
           completeAlarmTask(alarm);
           closeRingingAlarm();
           updateAlarmBadge();
           getChunk('core')?.updateAlarmBadge?.();
-          onGlobalRefresh?.();
           getChunk('core')?.refresh?.();
           showToast(t('toast_saved'), 'ok');
         }
@@ -189,10 +213,10 @@ export function showRingingAlarm(alarm, options = {}) {
   },
   el('div', 'card card--pad alarm-ring-card',
     bellWrap,
-    el('div', { className: 'alarm-ring__time mono', text: alarm.time || '--:--' }),
+    el('div', { className: 'alarm-ring__time mono', text: isOverdue ? (alarm.badgeText || 'OVERDUE') : (alarm.time || '--:--') }),
     el('div', { className: 'alarm-ring__title', text: alarm.shortTitle || alarm.title || t('alarm_title') }),
-    el('div', { className: 'alarm-ring__meta', text: alarm.title || alarm.meta || '' }),
-    el('div', 'row row--center row--wrap', handInBtn, snoozeBtn, stopBtn)
+    el('div', { className: 'alarm-ring__meta', text: isOverdue ? `${alarm.meta || ''} · ${isZh() ? '超过 2 天自动停止' : 'Gives up after 2 days'}` : (alarm.title || alarm.meta || '') }),
+    el('div', 'row row--center row--wrap', handInBtn, ignoreBtn, snoozeBtn, stopBtn)
   ));
 
   doc.body.appendChild(overlay);
@@ -229,7 +253,7 @@ function openAlarmEditor(existing, onDone) {
     type: 'text',
     className: 'input',
     value: existing?.label || '',
-    placeholder: t('alarm_label_ph')
+    placeholder: st('alarm_label_ph')
   });
   let selectedDays = new Set(Array.isArray(existing?.days) ? existing.days : [0, 1, 2, 3, 4]);
   const dayBtns = dayNames.map((nm, idx) => {
@@ -247,7 +271,7 @@ function openAlarmEditor(existing, onDone) {
   });
 
   const subjSel = el('select', 'select',
-    el('option', { value: '', text: t('alarm_none_link') }),
+    el('option', { value: '', text: st('alarm_none_link') }),
     ...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
   );
   subjSel.value = existing?.subjectId || '';
@@ -255,7 +279,7 @@ function openAlarmEditor(existing, onDone) {
   const actions = [];
   if (existing?.id) {
     actions.push({
-      label: t('alarm_delete'),
+      label: st('alarm_delete'),
       kind: 'danger',
       apart: true,
       onClick: () => {
@@ -267,7 +291,7 @@ function openAlarmEditor(existing, onDone) {
   }
   actions.push({ label: t('cancel') });
   actions.push({
-    label: t('alarm_save'),
+    label: st('alarm_save'),
     kind: 'primary',
     submit: true,
     onClick: () => {
@@ -289,14 +313,14 @@ function openAlarmEditor(existing, onDone) {
   });
 
   openDialog({
-    title: existing ? t('edit') : t('alarm_add'),
+    title: existing ? t('edit') : st('alarm_add'),
     size: 'sm',
     body: el('div', 'formgrid',
       el('label', 'field', el('span', { className: 'field__label', text: t('alarm_time_label') }), timeInp),
-      el('label', 'field', el('span', { className: 'field__label', text: t('alarm_link_label') }), subjSel),
+      el('label', 'field', el('span', { className: 'field__label', text: st('alarm_link_label') }), subjSel),
       el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), labelInp),
       el('div', 'field field--wide',
-        el('span', { className: 'field__label', text: t('alarm_days_label') }),
+        el('span', { className: 'field__label', text: st('alarm_days_label') }),
         el('div', 'chips', ...dayBtns)
       )
     ),
@@ -323,14 +347,14 @@ export function openAlarmPanel() {
       type: 'button',
       className: 'btn btn--xs btn--primary',
       'data-testid': 'alarm-add-btn',
-      text: t('alarm_add'),
+      text: st('alarm_add'),
       onClick: () => openAlarmEditor(null, renderPanel)
     });
     const testBtn = el('button', {
       type: 'button',
       className: 'btn btn--xs btn--soft',
       'data-testid': 'alarm-test-btn',
-      text: t('alarm_test'),
+      text: st('alarm_test'),
       onClick: () => {
         maybeRequestNotifications();
         const sample = synced.find((x) => x.enabled) || {
@@ -349,20 +373,20 @@ export function openAlarmPanel() {
       ? el('button', {
           type: 'button',
           className: 'chip',
-          text: t('alarm_notif_enable'),
+          text: st('alarm_notif_enable'),
           onClick: () => maybeRequestNotifications().then(() => renderPanel())
         })
-      : (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: t('alarm_notif_on') }) : null);
+      : (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: st('alarm_notif_on') }) : null);
 
     body.appendChild(el('div', 'row row--between row--wrap',
-      el('div', { className: 'cmdk__meta', text: `${t('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${t('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
+      el('div', { className: 'cmdk__meta', text: `${st('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${st('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
       el('div', 'row', notifBtn, testBtn, addBtn)
     ));
 
     // Section 1: Live Academic Synced Study Bells
-    body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_synced_head')} (${synced.length})` }));
+    body.appendChild(el('div', { className: 'field__label', text: `${st('alarm_synced_head')} (${synced.length})` }));
     if (!synced.length) {
-      body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: t('alarm_empty') }));
+      body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: st('alarm_empty') }));
     } else {
       const list = el('div', 'alarm-list');
       for (const a of synced) {
@@ -389,15 +413,15 @@ export function openAlarmPanel() {
     }
 
     // Section 2: Custom Alarms
-    body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_custom_head')} (${custom.length})` }));
+    body.appendChild(el('div', { className: 'field__label', text: `${st('alarm_custom_head')} (${custom.length})` }));
     if (!custom.length) {
-      body.appendChild(el('div', { className: 'cmdk__meta', text: t('alarm_custom_empty') }));
+      body.appendChild(el('div', { className: 'cmdk__meta', text: st('alarm_custom_empty') }));
     } else {
       const cList = el('div', 'alarm-list');
       for (const ca of custom) {
-        const repLabel = ca.days.length === 7 ? t('alarm_repeat_daily')
-          : (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? t('alarm_repeat_weekdays')
-          : ca.days.length === 0 ? t('alarm_repeat_once')
+        const repLabel = ca.days.length === 7 ? st('alarm_repeat_daily')
+          : (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? st('alarm_repeat_weekdays')
+          : ca.days.length === 0 ? st('alarm_repeat_once')
           : ca.meta;
         const row = el('div', {
           className: `alarm-row${ca.enabled ? '' : ' is-off'}`,
@@ -436,7 +460,7 @@ export function openAlarmPanel() {
       type: 'time',
       className: 'input alarm-eve-inp',
       value: prefs.ictaEveTime,
-      'aria-label': t('alarm_icta_eve_label'),
+      'aria-label': st('alarm_icta_eve_label'),
       onChange: () => {
         if (eveInp.value) {
           setAlarmPrefs({ ictaEveTime: eveInp.value });
@@ -448,7 +472,7 @@ export function openAlarmPanel() {
     const sndBtn = el('button', {
       type: 'button',
       className: `chip${prefs.sound ? ' is-active' : ''}`,
-      text: `${t('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
+      text: `${st('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
       onClick: () => {
         const nextSound = !prefs.sound;
         setAlarmPrefs({ sound: nextSound });
@@ -458,8 +482,8 @@ export function openAlarmPanel() {
     });
 
     body.appendChild(el('div', 'card card--pad row row--between row--wrap',
-      el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_lead_label') }), ...leadChips),
-      el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_icta_eve_label') }), eveInp, sndBtn)
+      el('div', 'row row--wrap', el('span', { className: 'field__label', text: st('alarm_lead_label') }), ...leadChips),
+      el('div', 'row row--wrap', el('span', { className: 'field__label', text: st('alarm_icta_eve_label') }), eveInp, sndBtn)
     ));
   };
 
@@ -476,6 +500,7 @@ export function openAlarmPanel() {
  * Update the topbar `#alarm-btn` countdown badge in place without rebuilding `#topbar`.
  */
 export function updateAlarmBadge() {
+  getChunk('core')?.updateNotifBadge?.();
   const btn = globalThis.document?.getElementById('alarm-btn');
   if (!btn) return;
   const badge = btn.querySelector('[data-testid="alarm-badge"]');

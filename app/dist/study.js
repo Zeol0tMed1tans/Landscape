@@ -5701,7 +5701,55 @@ studio_recall: 'Remembrance',
 studio_recall_desc: 'FSRS spaced recall against forgetting, vocabulary & mistake scars',
 studio_writing: 'Fable & Prose',
 studio_writing_desc: 'Manuscript outline, CJK + word count & MLA/APA citations',
-studio_utils_desc: 'Countdown horizons, attendance, reading, formulas, elements & subjects'
+studio_utils_desc: 'Countdown horizons, attendance, reading, formulas, elements & subjects',
+forecast_due: 'Due date',
+forecast_spread: 'Spread pacing',
+forecast_busiest: 'Busiest day',
+rec_weighted_gpa: 'Weighted GPA',
+rec_scored_items: 'Scored Items',
+rec_overall_gpa: 'Overall GPA',
+rec_gpa_unavailable: 'SHSID GPA module unavailable.',
+alarm_sub: 'Auto-synced with homework & timetable',
+alarm_add: '+ Add',
+alarm_synced_head: 'Synced Study Bells',
+alarm_custom_head: 'Custom Alarms',
+alarm_empty: 'All clear — new homework hand-ins, priority tasks & ICTAs auto-sync here.',
+alarm_custom_empty: 'No custom alarms yet. Tap + Add for a daily wake or pack bell.',
+alarm_lead_label: 'Before class',
+alarm_icta_eve_label: 'ICTA eve',
+alarm_sound: 'Sound',
+alarm_test: 'Test Bell',
+alarm_notif_enable: 'Enable OS Alerts',
+alarm_notif_on: 'Alerts On',
+alarm_snooze: 'Snooze 5m',
+alarm_stop: 'Stop',
+alarm_hand_in_done: 'Mark Handed In',
+alarm_handin_msg: 'Hand in in {m}m',
+alarm_icta_tom_msg: 'Exam / ICTA Tomorrow',
+alarm_icta_today_msg: 'Exam / ICTA Today',
+alarm_high_msg: 'Important Task',
+alarm_repeat_once: 'Once',
+alarm_repeat_daily: 'Daily',
+alarm_repeat_weekdays: 'Weekdays',
+alarm_save: 'Preserve Bell',
+alarm_delete: 'Forget',
+alarm_label_ph: 'e.g. Pack Physics lab notebook',
+alarm_days_label: 'Repeat',
+alarm_link_label: 'Subject (optional)',
+alarm_none_link: 'General',
+alarm_next_bell: 'Next Bell',
+alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
+study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
+back_to_study: '← Atelier',
+math_invalid_base: 'Invalid number for selected base.',
+prev_month: 'Previous month',
+next_month: 'Next month',
+event_edit: 'Edit event',
+event_repeat: 'Repeat',
+repeat_none: 'Does not repeat',
+repeat_daily: 'Daily',
+repeat_weekly: 'Weekly',
+repeat_monthly: 'Monthly'
 },
 zh: {
 set_appearance: '外观与语言',
@@ -5770,7 +5818,55 @@ studio_recall: '回响 · 抗遗忘',
 studio_recall_desc: 'FSRS 间隔回响、词汇本与错题伤痕',
 studio_writing: '寓言与篇章',
 studio_writing_desc: '手稿大纲、中英字数统计与引用体例',
-studio_utils_desc: '远期倒计时、考勤、阅读录、公式表、元素周期表与科目'
+studio_utils_desc: '远期倒计时、考勤、阅读录、公式表、元素周期表与科目',
+forecast_due: '按截止日',
+forecast_spread: '均匀分摊',
+forecast_busiest: '最忙一天',
+rec_weighted_gpa: '加权 GPA',
+rec_scored_items: '已评分项',
+rec_overall_gpa: '总 GPA',
+rec_gpa_unavailable: 'SHSID GPA 模块暂不可用。',
+alarm_sub: '与作业和课表自动实时同步',
+alarm_add: '+ 添加',
+alarm_synced_head: '同步学习铃声',
+alarm_custom_head: '自定义闹钟',
+alarm_empty: '暂无待交警报 —— 新作业上交、重要任务与 ICTA/测验会自动同步到这里。',
+alarm_custom_empty: '暂无自定义闹钟，点击“+ 添加”即可设置日常提醒。',
+alarm_lead_label: '课前提醒',
+alarm_icta_eve_label: '测验前晚',
+alarm_sound: '铃声',
+alarm_test: '试听响铃',
+alarm_notif_enable: '开启系统通知',
+alarm_notif_on: '通知已开启',
+alarm_snooze: '稍后 5 分钟',
+alarm_stop: '关闭',
+alarm_hand_in_done: '标为已上交',
+alarm_handin_msg: '距离上交还有 {m} 分钟',
+alarm_icta_tom_msg: '明天有 ICTA / 测验',
+alarm_icta_today_msg: '今天有 ICTA / 测验',
+alarm_high_msg: '重要优先任务',
+alarm_repeat_once: '单次',
+alarm_repeat_daily: '每天',
+alarm_repeat_weekdays: '工作日',
+alarm_save: '留存响铃',
+alarm_delete: '遗忘',
+alarm_label_ph: '例：带物理实验记录本',
+alarm_days_label: '重复',
+alarm_link_label: '关联科目（可选）',
+alarm_none_link: '通用',
+alarm_next_bell: '下一响铃',
+alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
+study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
+back_to_study: '← 返回研习斋',
+math_invalid_base: '当前进制下数字格式无效。',
+prev_month: '上个月',
+next_month: '下个月',
+event_edit: '编辑日程',
+event_repeat: '重复周期',
+repeat_none: '不重复',
+repeat_daily: '每天',
+repeat_weekly: '每周',
+repeat_monthly: '每月'
 }
 };
 function st(key, vars) {
@@ -6176,6 +6272,7 @@ Object.defineProperty(__exp, "renderFocusStudio", { enumerable: true, get: () =>
 __def("features/study/records-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getCalc, getShsidGpa, getStore, getU } = __req("core/env.js");
 let recTab = 'gpa';
 const locText = (v) => (v && typeof v === 'object' ? (isZh() ? (v.zh || v.en || '') : (v.en || v.zh || '')) : String(v || ''));
@@ -6210,7 +6307,7 @@ store.setSettings({ gpaModel: JSON.parse(JSON.stringify(state)) });
 }
 function renderGpaPane() {
 const G = getShsidGpa();
-if (!G) return el('div', { className: 'empty', text: t('rec_gpa_unavailable') });
+if (!G) return el('div', { className: 'empty', text: st('rec_gpa_unavailable') });
 const state = loadGpaState(G);
 const root = el('div', 'stack');
 const draw = () => {
@@ -6384,8 +6481,8 @@ el('span', { className: 'mono chip', text: b.gpa !== null ? `${b.gpa.toFixed(2)}
 ));
 return el('div', 'card card--pad stack',
 el('div', 'stat-row',
-el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
-el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
 ),
 ...(list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])
 );
@@ -6414,7 +6511,7 @@ el('button', { type: 'button', className: 'btn btn--sm no-print', text: isZh() ?
 ),
 el('p', { className: 'cmdk__meta', text: isZh() ? `自 ${cutoffStr} 起的已评分记录纳入统计。` : `Only scored work from ${cutoffStr} onwards counts.` }),
 el('div', 'stat-row',
-el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: t('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
+el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
 el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '已完成任务' : 'Completed' }), el('div', { className: 'stat-tile__val', text: String(stats.done) })),
 el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '累计专注' : 'Total Focus' }), el('div', { className: 'stat-tile__val', text: u.fmtMinutes(stats.minutesTotal) }))
 )
@@ -6459,6 +6556,7 @@ Object.defineProperty(__exp, "renderRecordsStudio", { enumerable: true, get: () 
 __def("features/study/math-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getSciCalc } = __req("core/env.js");
 const { getComputeClient } = __req("core/compute-client.ts");
 let mathTab = 'calc';
@@ -6728,7 +6826,7 @@ val = SC.parseBase(baseIn.value.trim() || '0', SC.BASES[baseSel.value] || 10);
 val = null;
 }
 if (val === null) {
-out.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+out.appendChild(el('span', { className: 'cmdk__meta', text: st('math_invalid_base') }));
 return;
 }
 for (const [k, b] of Object.entries(SC.BASES)) {
@@ -6759,7 +6857,7 @@ const updateUnits = () => {
 clear(uOutEl);
 const v = Number(uValIn.value);
 if (!Number.isFinite(v)) {
-uOutEl.appendChild(el('span', { className: 'cmdk__meta', text: t('math_invalid_base') }));
+uOutEl.appendChild(el('span', { className: 'cmdk__meta', text: st('math_invalid_base') }));
 return;
 }
 const from = uFromSel.value;
@@ -9612,6 +9710,7 @@ __def("features/today/today-view.js", function(__req, __exp) {
 const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } = __req("core/tasks.js");
 const { getSilencePref, setSilencePref } = __req("core/theme.js");
@@ -9681,7 +9780,7 @@ type: 'button',
 className: 'chip alarm-today-pill',
 'data-testid': 'today-next-bell',
 onClick: () => openAlarmPanelLazy()
-}, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
+}, createPixelIcon('alarm', 12), el('span', { text: `${st('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
 }
 return card;
 }
@@ -14556,10 +14655,11 @@ const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { initAudioUnlock, playAlarmChime } = __req("core/audio.js");
-const { completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, saveCustomAlarm, setAlarmPrefs, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
+const { completeAlarmTask, deleteCustomAlarm, dismissAlarm, formatDayKeyLocal, getAlarmPrefs, getAllArmedAlarms, getNextUpcomingAlarm, ignoreAlarm, pushNotification, saveCustomAlarm, setAlarmPrefs, snoozeAlarm, toggleCustomAlarm, toggleSyncedAlarmMute } = __req("core/alarms.js");
 let chimeTimer = 0;
 let chimeStopAt = 0;
 let ringTimer = 0;
@@ -14655,46 +14755,67 @@ if (!alarm || !doc?.body) return null;
 closeRingingAlarm();
 try { globalThis.focus?.(); } catch (_) {}
 startPixelChime();
+if (!options.staticPreview) {
+pushNotification(alarm);
+getChunk('core')?.updateNotifBadge?.();
+}
 if (!options.skipOsNotify) {
 sendOsNotification(alarm);
 }
+const isOverdue = alarm.category === 'overdue';
 let ringFlip = false;
-const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 48));
+const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon(isOverdue ? 'notifBell' : 'alarmRing', 48));
 const snoozeBtn = el('button', {
 type: 'button',
-className: 'btn btn--primary',
+className: isOverdue ? 'btn btn--ghost' : 'btn btn--primary',
 'data-testid': 'alarm-snooze-btn',
-text: t('alarm_snooze'),
+text: st('alarm_snooze'),
 onClick: () => {
 snoozeAlarm(alarm, 5);
 closeRingingAlarm();
 updateAlarmBadge();
-showToast(`${t('alarm_snooze')} (${alarm.time})`, 'ok');
+showToast(`${st('alarm_snooze')} (${alarm.time})`, 'ok');
 }
 });
-const stopBtn = el('button', {
+const ignoreBtn = isOverdue
+? el('button', {
+type: 'button',
+className: 'btn btn--soft',
+'data-testid': 'alarm-ignore-btn',
+text: isZh() ? '忽略' : 'Ignore',
+onClick: () => {
+ignoreAlarm(alarm);
+closeRingingAlarm();
+updateAlarmBadge();
+getChunk('core')?.updateAlarmBadge?.();
+showToast(isZh() ? '已忽略此提醒' : 'Reminder ignored', 'ok');
+}
+})
+: null;
+const stopBtn = !isOverdue
+? el('button', {
 type: 'button',
 className: 'btn btn--soft',
 'data-testid': 'alarm-stop-btn',
-text: t('alarm_stop'),
+text: st('alarm_stop'),
 onClick: () => {
 dismissAlarm(alarm.occurrenceKey);
 closeRingingAlarm();
 updateAlarmBadge();
 }
-});
+})
+: null;
 const handInBtn = alarm.taskRef
 ? el('button', {
 type: 'button',
 className: 'btn btn--primary',
 'data-testid': 'alarm-handin-btn',
-text: t('alarm_hand_in_done'),
+text: isOverdue ? (isZh() ? '标为已完成' : 'Mark as Done') : st('alarm_hand_in_done'),
 onClick: () => {
 completeAlarmTask(alarm);
 closeRingingAlarm();
 updateAlarmBadge();
 getChunk('core')?.updateAlarmBadge?.();
-onGlobalRefresh?.();
 getChunk('core')?.refresh?.();
 showToast(t('toast_saved'), 'ok');
 }
@@ -14708,10 +14829,10 @@ role: 'alertdialog',
 },
 el('div', 'card card--pad alarm-ring-card',
 bellWrap,
-el('div', { className: 'alarm-ring__time mono', text: alarm.time || '--:--' }),
+el('div', { className: 'alarm-ring__time mono', text: isOverdue ? (alarm.badgeText || 'OVERDUE') : (alarm.time || '--:--') }),
 el('div', { className: 'alarm-ring__title', text: alarm.shortTitle || alarm.title || t('alarm_title') }),
-el('div', { className: 'alarm-ring__meta', text: alarm.title || alarm.meta || '' }),
-el('div', 'row row--center row--wrap', handInBtn, snoozeBtn, stopBtn)
+el('div', { className: 'alarm-ring__meta', text: isOverdue ? `${alarm.meta || ''} · ${isZh() ? '超过 2 天自动停止' : 'Gives up after 2 days'}` : (alarm.title || alarm.meta || '') }),
+el('div', 'row row--center row--wrap', handInBtn, ignoreBtn, snoozeBtn, stopBtn)
 ));
 doc.body.appendChild(overlay);
 activeRingOverlay = overlay;
@@ -14743,7 +14864,7 @@ const labelInp = el('input', {
 type: 'text',
 className: 'input',
 value: existing?.label || '',
-placeholder: t('alarm_label_ph')
+placeholder: st('alarm_label_ph')
 });
 let selectedDays = new Set(Array.isArray(existing?.days) ? existing.days : [0, 1, 2, 3, 4]);
 const dayBtns = dayNames.map((nm, idx) => {
@@ -14760,14 +14881,14 @@ b.classList.toggle('is-active', selectedDays.has(idx));
 return b;
 });
 const subjSel = el('select', 'select',
-el('option', { value: '', text: t('alarm_none_link') }),
+el('option', { value: '', text: st('alarm_none_link') }),
 ...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
 );
 subjSel.value = existing?.subjectId || '';
 const actions = [];
 if (existing?.id) {
 actions.push({
-label: t('alarm_delete'),
+label: st('alarm_delete'),
 kind: 'danger',
 apart: true,
 onClick: () => {
@@ -14779,7 +14900,7 @@ onDone?.();
 }
 actions.push({ label: t('cancel') });
 actions.push({
-label: t('alarm_save'),
+label: st('alarm_save'),
 kind: 'primary',
 submit: true,
 onClick: () => {
@@ -14800,14 +14921,14 @@ return true;
 }
 });
 openDialog({
-title: existing ? t('edit') : t('alarm_add'),
+title: existing ? t('edit') : st('alarm_add'),
 size: 'sm',
 body: el('div', 'formgrid',
 el('label', 'field', el('span', { className: 'field__label', text: t('alarm_time_label') }), timeInp),
-el('label', 'field', el('span', { className: 'field__label', text: t('alarm_link_label') }), subjSel),
+el('label', 'field', el('span', { className: 'field__label', text: st('alarm_link_label') }), subjSel),
 el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), labelInp),
 el('div', 'field field--wide',
-el('span', { className: 'field__label', text: t('alarm_days_label') }),
+el('span', { className: 'field__label', text: st('alarm_days_label') }),
 el('div', 'chips', ...dayBtns)
 )
 ),
@@ -14827,14 +14948,14 @@ const addBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'alarm-add-btn',
-text: t('alarm_add'),
+text: st('alarm_add'),
 onClick: () => openAlarmEditor(null, renderPanel)
 });
 const testBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'alarm-test-btn',
-text: t('alarm_test'),
+text: st('alarm_test'),
 onClick: () => {
 maybeRequestNotifications();
 const sample = synced.find((x) => x.enabled) || {
@@ -14853,17 +14974,17 @@ const notifBtn = notifPerm === 'default'
 ? el('button', {
 type: 'button',
 className: 'chip',
-text: t('alarm_notif_enable'),
+text: st('alarm_notif_enable'),
 onClick: () => maybeRequestNotifications().then(() => renderPanel())
 })
-: (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: t('alarm_notif_on') }) : null);
+: (notifPerm === 'granted' ? el('span', { className: 'chip is-active', text: st('alarm_notif_on') }) : null);
 body.appendChild(el('div', 'row row--between row--wrap',
-el('div', { className: 'cmdk__meta', text: `${t('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${t('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
+el('div', { className: 'cmdk__meta', text: `${st('alarm_lead_label')}: ${prefs.hwLeadMins}m · ${st('alarm_icta_eve_label')}: ${prefs.ictaEveTime}` }),
 el('div', 'row', notifBtn, testBtn, addBtn)
 ));
-body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_synced_head')} (${synced.length})` }));
+body.appendChild(el('div', { className: 'field__label', text: `${st('alarm_synced_head')} (${synced.length})` }));
 if (!synced.length) {
-body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: t('alarm_empty') }));
+body.appendChild(el('div', { className: 'card card--pad cmdk__meta', text: st('alarm_empty') }));
 } else {
 const list = el('div', 'alarm-list');
 for (const a of synced) {
@@ -14888,15 +15009,15 @@ renderPanel();
 }
 body.appendChild(list);
 }
-body.appendChild(el('div', { className: 'field__label', text: `${t('alarm_custom_head')} (${custom.length})` }));
+body.appendChild(el('div', { className: 'field__label', text: `${st('alarm_custom_head')} (${custom.length})` }));
 if (!custom.length) {
-body.appendChild(el('div', { className: 'cmdk__meta', text: t('alarm_custom_empty') }));
+body.appendChild(el('div', { className: 'cmdk__meta', text: st('alarm_custom_empty') }));
 } else {
 const cList = el('div', 'alarm-list');
 for (const ca of custom) {
-const repLabel = ca.days.length === 7 ? t('alarm_repeat_daily')
-: (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? t('alarm_repeat_weekdays')
-: ca.days.length === 0 ? t('alarm_repeat_once')
+const repLabel = ca.days.length === 7 ? st('alarm_repeat_daily')
+: (ca.days.length === 5 && !ca.days.includes(5) && !ca.days.includes(6)) ? st('alarm_repeat_weekdays')
+: ca.days.length === 0 ? st('alarm_repeat_once')
 : ca.meta;
 const row = el('div', {
 className: `alarm-row${ca.enabled ? '' : ' is-off'}`,
@@ -14933,7 +15054,7 @@ const eveInp = el('input', {
 type: 'time',
 className: 'input alarm-eve-inp',
 value: prefs.ictaEveTime,
-'aria-label': t('alarm_icta_eve_label'),
+'aria-label': st('alarm_icta_eve_label'),
 onChange: () => {
 if (eveInp.value) {
 setAlarmPrefs({ ictaEveTime: eveInp.value });
@@ -14945,7 +15066,7 @@ renderPanel();
 const sndBtn = el('button', {
 type: 'button',
 className: `chip${prefs.sound ? ' is-active' : ''}`,
-text: `${t('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
+text: `${st('alarm_sound')}: ${prefs.sound ? 'ON' : 'OFF'}`,
 onClick: () => {
 const nextSound = !prefs.sound;
 setAlarmPrefs({ sound: nextSound });
@@ -14954,8 +15075,8 @@ renderPanel();
 }
 });
 body.appendChild(el('div', 'card card--pad row row--between row--wrap',
-el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_lead_label') }), ...leadChips),
-el('div', 'row row--wrap', el('span', { className: 'field__label', text: t('alarm_icta_eve_label') }), eveInp, sndBtn)
+el('div', 'row row--wrap', el('span', { className: 'field__label', text: st('alarm_lead_label') }), ...leadChips),
+el('div', 'row row--wrap', el('span', { className: 'field__label', text: st('alarm_icta_eve_label') }), eveInp, sndBtn)
 ));
 };
 renderPanel();
@@ -14967,6 +15088,7 @@ actions: [{ label: t('close'), kind: 'primary', submit: true }]
 });
 }
 function updateAlarmBadge() {
+getChunk('core')?.updateNotifBadge?.();
 const btn = globalThis.document?.getElementById('alarm-btn');
 if (!btn) return;
 const badge = btn.querySelector('[data-testid="alarm-badge"]');
@@ -14991,6 +15113,246 @@ Object.defineProperty(__exp, "closeRingingAlarm", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "showRingingAlarm", { enumerable: true, get: () => showRingingAlarm });
 Object.defineProperty(__exp, "openAlarmPanel", { enumerable: true, get: () => openAlarmPanel });
 Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
+});
+__def("ui/notification-center.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { showToast } = __req("ui/toast.js");
+const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
+const { getChunk } = __req("core/chunks.js");
+const { clearAllNotifications, completeNotificationTask, dismissNotification, getNotifications, ignoreAlarm, snoozeAlarm, syncOverdueNotifications } = __req("core/alarms.js");
+const { openAlarmPanel } = __req("ui/alarm-ui.js");
+let panelEl = null;
+let outsideCleanup = null;
+let filterKind = 'all';
+const expandedIds = new Set();
+function refreshAllBadges() {
+getChunk('core')?.updateAlarmBadge?.();
+getChunk('core')?.updateNotifBadge?.();
+}
+function isNotificationCenterOpen() {
+return Boolean(panelEl?.isConnected);
+}
+function closeNotificationCenter() {
+if (typeof outsideCleanup === 'function') {
+outsideCleanup();
+outsideCleanup = null;
+}
+if (panelEl) {
+panelEl.remove?.();
+panelEl = null;
+}
+}
+function openNotificationCenter(navigate) {
+const doc = globalThis.document;
+if (!doc?.body) return null;
+closeNotificationCenter();
+syncOverdueNotifications(new Date());
+const panel = el('div', {
+className: 'card card--pad stack notif-pop',
+'data-testid': 'notif-center-panel',
+role: 'dialog',
+'aria-label': isZh() ? '通知中心' : 'Notification Center'
+});
+const draw = () => {
+clear(panel);
+const zh = isZh();
+const all = getNotifications();
+const items = filterKind === 'overdue'
+? all.filter((n) => n.category === 'overdue')
+: (filterKind === 'alarms' ? all.filter((n) => n.category !== 'overdue') : all);
+panel.appendChild(el('div', 'row row--between',
+el('div', 'row',
+createPixelIcon('notifBell', 12),
+el('strong', { text: zh ? '通知中心' : 'Notifications' }),
+el('span', { className: 'chip mono', text: String(all.length) })
+),
+el('div', 'row',
+all.length ? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--danger',
+'data-testid': 'notif-clear-all',
+text: zh ? '全部清除' : 'Clear All',
+onClick: () => {
+const res = clearAllNotifications();
+refreshAllBadges();
+draw();
+if (res.count > 0) {
+showToast(zh ? `已清除 ${res.count} 条通知` : `Cleared ${res.count} notifications`, 'ok', {
+label: t('undo'),
+onClick: () => { res.undo(); refreshAllBadges(); if (isNotificationCenterOpen()) draw(); }
+});
+}
+}
+}) : null,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: zh ? '闹钟' : 'Alarms',
+onClick: () => { closeNotificationCenter(); openAlarmPanel(); }
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': t('close'),
+text: '×',
+onClick: closeNotificationCenter
+})
+)
+));
+if (all.length > 0) {
+panel.appendChild(el('div', 'row row--wrap',
+...[['all', zh ? '全部' : 'All'], ['overdue', zh ? '逾期提醒' : 'Overdue'], ['alarms', zh ? '响铃' : 'Alarms']].map(([k, lbl]) => el('button', {
+type: 'button',
+className: `chip${filterKind === k ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => { filterKind = k; draw(); }
+}))
+));
+}
+if (!items.length) {
+panel.appendChild(el('p', {
+className: 'cmdk__meta',
+text: zh ? '暂无通知 —— 一切已清净。' : 'No active notifications.'
+}));
+return;
+}
+for (const n of items) {
+const openDet = expandedIds.has(n.id);
+const isOverdue = n.category === 'overdue';
+const detailBox = el('div', {
+className: 'card card--quiet card--pad stack',
+'data-testid': 'notif-detail-panel',
+hidden: !openDet
+},
+el('span', { className: 'cmdk__meta', text: n.fullTitle || n.meta || n.title }),
+n.subjectName ? el('span', { className: 'cmdk__meta', text: `${zh ? '科目：' : 'Subject: '}${n.subjectName}` }) : null,
+n.dueDate ? el('span', { className: 'cmdk__meta mono', text: `${zh ? '原定截止：' : 'Due: '}${n.dueDate}${n.daysOverdue ? ` · ${n.daysOverdue}d` : ''}` }) : null,
+n.estMinutes ? el('span', { className: 'cmdk__meta mono', text: `${zh ? '预计耗时：' : 'Est: '}${n.estMinutes}m` }) : null,
+n.notes ? el('span', { className: 'cmdk__meta', text: n.notes }) : null,
+isOverdue ? el('span', { className: 'cmdk__meta', text: zh ? '超过 2 天后将自动停止提醒。' : 'Stops automatically after 2 days.' }) : null,
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: zh ? '前去查看 →' : 'Open View →',
+onClick: () => {
+closeNotificationCenter();
+navigate?.(n.taskKey ? 'tasks' : 'today');
+}
+})
+));
+panel.appendChild(el('div', {
+className: 'card card--quiet card--pad stack notif-item',
+'data-testid': 'notif-item',
+'data-kind': n.category
+},
+el('div', 'row row--between',
+el('div', 'row',
+el('span', { className: 'chip mono', text: n.badgeText || (isOverdue ? 'OVERDUE' : 'BELL') }),
+n.time ? el('span', { className: 'cmdk__meta mono', text: n.time }) : null
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'notif-dismiss-btn',
+'aria-label': zh ? '忽略此条通知' : 'Dismiss notification',
+text: '×',
+onClick: (e) => {
+e.stopPropagation();
+dismissNotification(n.id);
+refreshAllBadges();
+draw();
+}
+})
+),
+el('button', {
+type: 'button',
+className: 'row row--between',
+style: { width: '100%', textAlign: 'left', background: 'transparent', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' },
+'data-testid': 'notif-expand-btn',
+onClick: () => {
+if (expandedIds.has(n.id)) expandedIds.delete(n.id);
+else expandedIds.add(n.id);
+draw();
+}
+},
+el('div', { className: 'stack', style: { gap: '2px', minWidth: 0, flex: '1' } },
+el('strong', { text: n.title }),
+n.meta ? el('span', { className: 'cmdk__meta', text: n.meta }) : null
+),
+el('span', { className: 'cmdk__meta mono', text: openDet ? '▲' : '▼' })),
+detailBox,
+el('div', 'row row--wrap',
+n.taskKey ? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'notif-done-btn',
+text: zh ? '标为已完成' : 'Mark as Done',
+onClick: () => {
+completeNotificationTask(n);
+refreshAllBadges();
+getChunk('core')?.refresh?.();
+draw();
+showToast(t('toast_saved'), 'ok');
+}
+}) : null,
+isOverdue ? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'notif-ignore-btn',
+text: zh ? '忽略' : 'Ignore',
+onClick: () => {
+ignoreAlarm(n);
+refreshAllBadges();
+draw();
+showToast(zh ? '已忽略此提醒' : 'Reminder ignored', 'ok');
+}
+}) : null,
+!n.taskKey ? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'notif-snooze-btn',
+text: st('alarm_snooze'),
+onClick: () => {
+snoozeAlarm({ id: n.id, label: n.title, time: n.time, occurrenceKey: n.occurrenceKey }, 5);
+dismissNotification(n.id);
+refreshAllBadges();
+draw();
+}
+}) : null
+)));
+}
+};
+draw();
+doc.body.appendChild(panel);
+panelEl = panel;
+const onDown = (e) => {
+const tNode = e.target;
+if (!panel.contains(tNode) && !tNode?.closest?.('#notif-btn')) closeNotificationCenter();
+};
+const onKey = (e) => { if (e.key === 'Escape') closeNotificationCenter(); };
+doc.addEventListener?.('pointerdown', onDown, true);
+doc.addEventListener?.('keydown', onKey, true);
+outsideCleanup = () => {
+doc.removeEventListener?.('pointerdown', onDown, true);
+doc.removeEventListener?.('keydown', onKey, true);
+};
+return panel;
+}
+function toggleNotificationCenter(navigate) {
+if (isNotificationCenterOpen()) {
+closeNotificationCenter();
+return false;
+}
+openNotificationCenter(navigate);
+return true;
+}
+Object.defineProperty(__exp, "isNotificationCenterOpen", { enumerable: true, get: () => isNotificationCenterOpen });
+Object.defineProperty(__exp, "closeNotificationCenter", { enumerable: true, get: () => closeNotificationCenter });
+Object.defineProperty(__exp, "openNotificationCenter", { enumerable: true, get: () => openNotificationCenter });
+Object.defineProperty(__exp, "toggleNotificationCenter", { enumerable: true, get: () => toggleNotificationCenter });
 });
 __def("ui/pixel-pickers.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -15642,7 +16004,7 @@ const shortcuts = [
 [st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
 [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
 [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
-[t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
+[t('alarm_title'), st('alarm_cmd_meta'), () => openAlarmPanelLazy()],
 [t('nav_settings'), t('set_sync'), () => navigate('settings')]
 ];
 for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });
@@ -15922,6 +16284,7 @@ __def("features/today/today-extras.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { showToast } = __req("ui/toast.js");
 const { openDialog } = __req("ui/dialog.js");
@@ -15932,10 +16295,10 @@ const titleInp = el('input', { type: 'text', className: 'input', autofocus: true
 const dateInp = el('input', { type: 'date', className: 'input', value: existingEv?.date || dayKey });
 const timeInp = el('input', { type: 'time', className: 'input', value: existingEv?.time || '16:00' });
 const repSel = el('select', 'select',
-el('option', { value: 'none', text: t('repeat_none') }),
-el('option', { value: 'daily', text: t('repeat_daily') }),
-el('option', { value: 'weekly', text: t('repeat_weekly') }),
-el('option', { value: 'monthly', text: t('repeat_monthly') })
+el('option', { value: 'none', text: st('repeat_none') }),
+el('option', { value: 'daily', text: st('repeat_daily') }),
+el('option', { value: 'weekly', text: st('repeat_weekly') }),
+el('option', { value: 'monthly', text: st('repeat_monthly') })
 );
 repSel.value = existingEv?.repeat || 'none';
 const actions = [];
@@ -15978,13 +16341,13 @@ return true;
 }
 });
 openDialog({
-title: isNew ? t('add_event') : t('event_edit'),
+title: isNew ? t('add_event') : st('event_edit'),
 size: 'sm',
 body: el('div', 'formgrid',
 el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
 el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dateInp),
 el('label', 'field', el('span', { className: 'field__label', text: isZh() ? '时间' : 'Time' }), timeInp),
-el('label', 'field field--wide', el('span', { className: 'field__label', text: t('event_repeat') }), repSel)
+el('label', 'field field--wide', el('span', { className: 'field__label', text: st('event_repeat') }), repSel)
 ),
 actions
 });
@@ -16004,14 +16367,14 @@ const navRow = el('div', 'row row--between',
 el('button', {
 type: 'button',
 className: 'iconbtn iconbtn--bordered',
-'aria-label': t('prev_month'),
+'aria-label': st('prev_month'),
 onClick: () => onCursor?.(u.toKey(new Date(yr, mo - 1, 1)))
 }, icon('chevronLeft', 16)),
 el('strong', { text: u.monthName(yr, mo, isZh() ? 'zh' : 'en') }),
 el('button', {
 type: 'button',
 className: 'iconbtn iconbtn--bordered',
-'aria-label': t('next_month'),
+'aria-label': st('next_month'),
 onClick: () => onCursor?.(u.toKey(new Date(yr, mo + 1, 1)))
 }, icon('chevronRight', 16))
 );
@@ -16043,6 +16406,7 @@ __def("features/tasks/tasks-extras.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
+const { st } = __req("features/study/study-i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { normalizePriority } = __req("core/parser.js");
 const { getUnifiedTasks } = __req("core/tasks.js");
@@ -16094,7 +16458,7 @@ className: `seg__btn${viewState.wfCap === m ? ' is-active' : ''}`,
 text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
 onClick: () => { viewState.wfCap = m; draw(); }
 }))),
-el('div', { className: 'seg', role: 'tablist' }, ...[['due', t('forecast_due')], ['spread', t('forecast_spread')]].map(([mode, lbl]) => el('button', {
+el('div', { className: 'seg', role: 'tablist' }, ...[['due', st('forecast_due')], ['spread', st('forecast_spread')]].map(([mode, lbl]) => el('button', {
 type: 'button',
 role: 'tab',
 'aria-selected': String(viewState.wfMode === mode),
@@ -16119,7 +16483,7 @@ const selDay = byKey[viewState.selectedDay] || days[0];
 const inspector = el('div', 'stack',
 el('div', 'row row--between',
 el('strong', { text: `${u.formatDateLong(selDay.key, isZh() ? 'zh' : 'en')} (${selDay.mins}m)` }),
-el('span', { className: 'chip', text: `${t('forecast_busiest')}: ${u.formatDateShort(busiest.key, isZh() ? 'zh' : 'en')} (${busiest.mins}m)` })
+el('span', { className: 'chip', text: `${st('forecast_busiest')}: ${u.formatDateShort(busiest.key, isZh() ? 'zh' : 'en')} (${busiest.mins}m)` })
 ),
 ...(selDay.entries.length
 ? selDay.entries.map((e) => el('div', 'kv-row', el('span', { text: e.title }), el('span', { className: 'mono', text: `${e.slice}m` })))
@@ -18803,6 +19167,7 @@ const { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } = __req("ui/npc-p
 const { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
 const { initPixelSnow, syncPixelSnow } = __req("ui/pixel-snow.js");
 const { closeRingingAlarm, openAlarmPanel, showRingingAlarm, startPixelChime, stopPixelChime } = __req("ui/alarm-ui.js");
+const { closeNotificationCenter, openNotificationCenter, toggleNotificationCenter } = __req("ui/notification-center.js");
 const { closePixelPickers, isPixelPickerOpen, openPixelDatePicker, openPixelTimePicker } = __req("ui/pixel-pickers.js");
 const { openCommandPalette } = __req("ui/command-palette.js");
 const { openTaskEditor } = __req("features/tasks/task-editor.js");
@@ -18860,6 +19225,9 @@ syncPixelSnow,
 openAlarmPanel,
 showRingingAlarm,
 closeRingingAlarm,
+toggleNotificationCenter,
+openNotificationCenter,
+closeNotificationCenter,
 startPixelChime,
 stopPixelChime,
 openPixelDatePicker,

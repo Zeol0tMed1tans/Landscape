@@ -4650,7 +4650,6 @@ notes_empty: 'Nothing preserved here yet. Tap "+ New memory" to keep a trace.',
 notes_body: 'Memories',
 study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
 studio_utils: 'Remnants & Constants',
-back_to_study: '← Atelier',
 set_theme: 'Theme',
 theme_auto: 'Auto',
 theme_light: 'Light',
@@ -4676,19 +4675,6 @@ set_pair_confirm_msg: 'Pair this device with room "{code}" on {host}? Local data
 storage_full: 'Browser storage is full. Export a JSON backup to prevent data loss.',
 storage_full_fix: 'Open Settings',
 focus_finished: 'Focus session complete: {title}',
-rec_weighted_gpa: 'Weighted GPA',
-rec_scored_items: 'Scored Items',
-rec_overall_gpa: 'Overall GPA',
-rec_gpa_unavailable: 'SHSID GPA module unavailable.',
-math_invalid_base: 'Invalid number for selected base.',
-prev_month: 'Previous month',
-next_month: 'Next month',
-event_edit: 'Edit event',
-event_repeat: 'Repeat',
-repeat_none: 'Does not repeat',
-repeat_daily: 'Daily',
-repeat_weekly: 'Weekly',
-repeat_monthly: 'Monthly',
 set_connect: 'Connect',
 toast_saved: 'Preserved.',
 toast_deleted: 'Left to be forgotten.',
@@ -4699,37 +4685,7 @@ dev_default_tablet: 'Tablet',
 dev_default_computer: 'Computer',
 dev_default_device: 'Device',
 alarm_title: 'Alarms & Study Bell',
-alarm_sub: 'Auto-synced with homework & timetable',
-alarm_add: '+ Add',
-alarm_synced_head: 'Synced Study Bells',
-alarm_custom_head: 'Custom Alarms',
-alarm_empty: 'All clear — new homework hand-ins, priority tasks & ICTAs auto-sync here.',
-alarm_custom_empty: 'No custom alarms yet. Tap + Add for a daily wake or pack bell.',
-alarm_lead_label: 'Before class',
-alarm_icta_eve_label: 'ICTA eve',
-alarm_sound: 'Sound',
-alarm_test: 'Test Bell',
-alarm_notif_enable: 'Enable OS Alerts',
-alarm_notif_on: 'Alerts On',
-alarm_snooze: 'Snooze 5m',
-alarm_stop: 'Stop',
-alarm_hand_in_done: 'Mark Handed In',
-alarm_handin_msg: 'Hand in in {m}m',
-alarm_icta_tom_msg: 'Exam / ICTA Tomorrow',
-alarm_icta_today_msg: 'Exam / ICTA Today',
-alarm_high_msg: 'Important Task',
-alarm_repeat_once: 'Once',
-alarm_repeat_daily: 'Daily',
-alarm_repeat_weekdays: 'Weekdays',
-alarm_save: 'Preserve Bell',
-alarm_delete: 'Forget',
-alarm_label_ph: 'e.g. Pack Physics lab notebook',
 alarm_time_label: 'Time',
-alarm_days_label: 'Repeat',
-alarm_link_label: 'Subject (optional)',
-alarm_none_link: 'General',
-alarm_next_bell: 'Next Bell',
-alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
 nav_home: 'Threshold',
 nav_valley: 'The Hollow',
 home_sub: 'Inscribe a thought — burden, exam, memory, or bell (Tab to complete)',
@@ -4883,7 +4839,6 @@ notes_empty: '此处尚无留存之物。点击“+ 新建记忆”记下一痕�
 notes_body: '记忆',
 study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
 studio_utils: '常数与遗物',
-back_to_study: '← 返回研习斋',
 set_theme: '主题模式',
 theme_auto: '跟随系统',
 theme_light: '浅色纸感',
@@ -4909,19 +4864,6 @@ set_pair_confirm_msg: '确定将本机与 {host} 上的房间“{code}”配对�
 storage_full: '浏览器存储空间已满，请先导出 JSON 备份以免数据丢失。',
 storage_full_fix: '前往设置',
 focus_finished: '专注时段已完成：{title}',
-rec_weighted_gpa: '加权 GPA',
-rec_scored_items: '已评分项',
-rec_overall_gpa: '总 GPA',
-rec_gpa_unavailable: 'SHSID GPA 模块暂不可用。',
-math_invalid_base: '当前进制下数字格式无效。',
-prev_month: '上个月',
-next_month: '下个月',
-event_edit: '编辑日程',
-event_repeat: '重复周期',
-repeat_none: '不重复',
-repeat_daily: '每天',
-repeat_weekly: '每周',
-repeat_monthly: '每月',
 set_connect: '连接同步',
 toast_saved: '已留存。',
 toast_deleted: '已付诸遗忘。',
@@ -4932,37 +4874,7 @@ dev_default_tablet: '平板',
 dev_default_computer: '电脑',
 dev_default_device: '设备',
 alarm_title: '学习闹钟与提醒',
-alarm_sub: '与作业和课表自动实时同步',
-alarm_add: '+ 添加',
-alarm_synced_head: '同步学习铃声',
-alarm_custom_head: '自定义闹钟',
-alarm_empty: '暂无待交警报 —— 新作业上交、重要任务与 ICTA/测验会自动同步到这里。',
-alarm_custom_empty: '暂无自定义闹钟，点击“+ 添加”即可设置日常提醒。',
-alarm_lead_label: '课前提醒',
-alarm_icta_eve_label: '测验前晚',
-alarm_sound: '铃声',
-alarm_test: '试听响铃',
-alarm_notif_enable: '开启系统通知',
-alarm_notif_on: '通知已开启',
-alarm_snooze: '稍后 5 分钟',
-alarm_stop: '关闭',
-alarm_hand_in_done: '标为已上交',
-alarm_handin_msg: '距离上交还有 {m} 分钟',
-alarm_icta_tom_msg: '明天有 ICTA / 测验',
-alarm_icta_today_msg: '今天有 ICTA / 测验',
-alarm_high_msg: '重要优先任务',
-alarm_repeat_once: '单次',
-alarm_repeat_daily: '每天',
-alarm_repeat_weekdays: '工作日',
-alarm_save: '留存响铃',
-alarm_delete: '遗忘',
-alarm_label_ph: '例：带物理实验记录本',
 alarm_time_label: '时间',
-alarm_days_label: '重复',
-alarm_link_label: '关联科目（可选）',
-alarm_none_link: '通用',
-alarm_next_bell: '下一响铃',
-alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
 nav_home: '静阈',
 nav_valley: '寂谷',
 home_sub: '落笔任何念头 —— 负重、大考、记忆或响铃（Tab 补全）',
@@ -5812,6 +5724,27 @@ rows: [
 '.KRRRRRRK.',
 '..KRKKRK..',
 '..KK..KK..'
+]
+},
+notifBell: {
+size: 16,
+rows: [
+'......KKKK......',
+'.....KYYYYK.....',
+'....KKWYYYKK....',
+'...KKWYOOYYKK...',
+'...KYWYYYYOYK...',
+'..KKYWWYYYOYKK..',
+'..KYWWYYYYYOYK..',
+'..KYYYYYYYYOYK..',
+'..KYYYYYYYOOYK..',
+'.KKYYYYYYOOYYKK.',
+'.KYYYYYYOOOYYOK.',
+'KKWWWWWWWWOOOOKK',
+'KOOOOOOOOOOOOONK',
+'.KKKKKKKKKKKKKK.',
+'.....KKYYKK.....',
+'......KKKK......'
 ]
 },
 forgotten: {
@@ -7124,6 +7057,8 @@ const { getStore, getU } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
+const LS_NOTIFS = 'sp.v10.notifs';
+const LS_NOTIF_DISMISSED = 'sp.v10.notifDismissed';
 const DEFAULT_ALARM_PREFS = Object.freeze({
 enabled: true,
 hwLeadMins: 20,
@@ -7138,6 +7073,10 @@ let activeSnoozes = [];
 function resetAlarmRuntime() {
 firedKeys.clear();
 activeSnoozes = [];
+try {
+safeStorage()?.removeItem(LS_NOTIFS);
+safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
+} catch (_) {}
 }
 function safeStorage() {
 try {
@@ -7291,6 +7230,14 @@ if (!m) return '';
 const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta);
 return formatDayKeyLocal(dt);
 }
+function diffDaysLocal(dayKeyA, dayKeyB) {
+const ma = String(dayKeyA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const mb = String(dayKeyB || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!ma || !mb) return 0;
+const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
+const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
+return Math.round((ub - ua) / 86400000);
+}
 function computeSyncedAlarms(now = new Date(), deps = {}) {
 const store = deps.store || getStore();
 const u = deps.u || getU();
@@ -7322,6 +7269,36 @@ const high = isHighPriorityTask(task);
 const due = task.dueDate || '';
 const subj = subjNameOf(task);
 const subjPrefix = subj ? `${subj} — ` : '';
+if (due && due < todayKey) {
+const daysOver = diffDaysLocal(due, todayKey);
+if (daysOver >= 1 && daysOver <= 2) {
+const muteKey = `overdue:${task.kind}:${task.id}`;
+out.push({
+id: muteKey,
+muteKey,
+category: 'overdue',
+time: nowHm,
+dayKey: todayKey,
+dueDate: due,
+daysOverdue: daysOver,
+triggerAt: dt.getTime(),
+title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
+shortTitle: task.title,
+meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
+notes: String(task.raw?.notes || ''),
+estMinutes: Number(task.estMinutes) || 25,
+subjectName: subj,
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+badgeText: `OVERDUE ${daysOver}D`,
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+}
+continue;
+}
 if (exam && due === tomorrowKey) {
 const muteKey = `icta_eve:${task.kind}:${task.id}`;
 const time = prefs.ictaEveTime;
@@ -7527,12 +7504,15 @@ activeSnoozes = remainingSnoozes;
 const synced = computeSyncedAlarms(dt, deps);
 for (const a of synced) {
 if (!a.enabled) continue;
-if (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000) {
-const occ = `${a.id}@${a.dayKey}@${a.time}`;
-if (!firedKeys.has(occ)) {
+const occ = a.category === 'overdue'
+? `${a.id}@${a.dayKey}`
+: `${a.id}@${a.dayKey}@${a.time}`;
+const inWindow = a.category === 'overdue' || (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000);
+if (inWindow && !firedKeys.has(occ)) {
 firedKeys.add(occ);
-due.push({ ...a, occurrenceKey: occ });
-}
+const item = { ...a, occurrenceKey: occ };
+due.push(item);
+pushNotification(item, { store: deps.store, now: dt });
 }
 }
 const custom = getCustomAlarms(deps);
@@ -7545,11 +7525,178 @@ if (trig <= nowMs && nowMs - trig < 120000) {
 const occ = `${ca.id}@${todayKey}@${ca.time}`;
 if (!firedKeys.has(occ)) {
 firedKeys.add(occ);
-due.push({ ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ });
+const item = { ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ };
+due.push(item);
+pushNotification(item, { store: deps.store, now: dt });
 }
 }
 }
 return due;
+}
+function readRawNotifStore(key, lsKey, fallback, store) {
+const st = store || getStore();
+let raw = st?.settings?.()?.[key];
+if (raw === undefined) {
+try {
+const s = safeStorage()?.getItem(lsKey);
+if (s) raw = JSON.parse(s);
+} catch (_) {}
+}
+return raw !== undefined ? raw : fallback;
+}
+function writeRawNotifStore(key, lsKey, val, store) {
+const st = store || getStore();
+try { safeStorage()?.setItem(lsKey, JSON.stringify(val)); } catch (_) {}
+try {
+if (st?.setSettings && JSON.stringify(st.settings?.()?.[key]) !== JSON.stringify(val)) {
+st.setSettings({ [key]: val });
+}
+} catch (_) {}
+}
+function serializeNotif(entry, nowMs) {
+const tRef = entry.taskRef;
+const kind = String(entry.kind === 'synced' && tRef ? tRef.kind : (entry.taskKind || tRef?.kind || ''));
+const taskId = String(tRef?.id || entry.taskId || '');
+const taskKey = entry.taskKey || (kind && taskId ? `${kind}:${taskId}` : '');
+const id = String(entry.id || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : entry.occurrenceKey || `ntf_${nowMs}`));
+return {
+id,
+category: String(entry.category || 'custom'),
+muteKey: String(entry.muteKey || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : '')),
+taskKey,
+taskKind: kind,
+taskId,
+occurrenceKey: String(entry.occurrenceKey || ''),
+badgeText: String(entry.badgeText || (entry.category === 'overdue' ? 'OVERDUE' : 'BELL')),
+title: String(entry.shortTitle || entry.title || 'Reminder').slice(0, 120),
+fullTitle: String(entry.title || entry.shortTitle || '').slice(0, 160),
+meta: String(entry.meta || '').slice(0, 180),
+time: String(entry.time || ''),
+dueDate: String(entry.dueDate || tRef?.dueDate || ''),
+daysOverdue: Number(entry.daysOverdue) || 0,
+estMinutes: Number(entry.estMinutes) || Number(tRef?.estMinutes) || 0,
+subjectName: String(entry.subjectName || ''),
+notes: String(entry.notes || tRef?.raw?.notes || '').slice(0, 300),
+createdAt: Number(entry.createdAt) || nowMs
+};
+}
+function getNotifications(deps = {}) {
+const store = deps.store || getStore();
+const prefs = getAlarmPrefs({ store });
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const list = Array.isArray(rawList) ? rawList : [];
+const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+const todayKey = formatDayKeyLocal(deps.now || new Date());
+const openMap = new Map();
+if (store) {
+for (const tk of getUnifiedTasks({ includeDone: false }, { store })) {
+openMap.set(`${tk.kind}:${tk.id}`, tk);
+}
+}
+return list.filter((n) => {
+if (!n || !n.id || dMap[n.id]) return false;
+if (n.muteKey && prefs.mutedKeys[n.muteKey]) return false;
+if (n.taskKey && store) {
+const tk = openMap.get(n.taskKey);
+if (!tk) return false;
+if (n.category === 'overdue') {
+const d = tk.dueDate ? diffDaysLocal(tk.dueDate, todayKey) : 0;
+if (d < 1 || d > 2) return false;
+}
+}
+return true;
+}).slice(0, 50);
+}
+function getUnreadNotificationCount(deps = {}) {
+return getNotifications(deps).length;
+}
+function pushNotification(entry, deps = {}) {
+if (!entry) return null;
+const store = deps.store || getStore();
+const nowMs = (deps.now instanceof Date ? deps.now : new Date(deps.now || Date.now())).getTime();
+const item = serializeNotif(entry, nowMs);
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+const prefs = getAlarmPrefs({ store });
+if (dMap[item.id] || (item.muteKey && prefs.mutedKeys[item.muteKey])) return null;
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const cur = Array.isArray(rawList) ? rawList.slice() : [];
+const idx = cur.findIndex((x) => x && x.id === item.id);
+if (idx >= 0) {
+const prev = cur[idx];
+if (prev.title === item.title && prev.meta === item.meta && prev.daysOverdue === item.daysOverdue) return prev;
+cur[idx] = { ...prev, ...item, createdAt: prev.createdAt || item.createdAt };
+} else {
+cur.unshift(item);
+}
+writeRawNotifStore('v10Notifications', LS_NOTIFS, cur.slice(0, 50), store);
+return item;
+}
+function syncOverdueNotifications(now = new Date(), deps = {}) {
+const store = deps.store || getStore();
+if (!store) return [];
+const dt = now instanceof Date ? now : new Date(now);
+const synced = computeSyncedAlarms(dt, { store });
+for (const a of synced) {
+if (a.category === 'overdue' && a.enabled) pushNotification(a, { store, now: dt });
+}
+return getNotifications({ store, now: dt });
+}
+function dismissNotification(id, deps = {}) {
+if (!id) return false;
+const store = deps.store || getStore();
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const dMap = { ...(dismissed && typeof dismissed === 'object' ? dismissed : {}), [id]: true };
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, dMap, store);
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const next = (Array.isArray(rawList) ? rawList : []).filter((n) => n && n.id !== id);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, next, store);
+return true;
+}
+function clearAllNotifications(deps = {}) {
+const store = deps.store || getStore();
+const prevList = Array.isArray(readRawNotifStore('v10Notifications', LS_NOTIFS, [], store))
+? readRawNotifStore('v10Notifications', LS_NOTIFS, [], store)
+: [];
+const prevDismissed = { ...(readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store) || {}) };
+const active = getNotifications({ store });
+const nextDismissed = { ...prevDismissed };
+for (const n of active) nextDismissed[n.id] = true;
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, nextDismissed, store);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+return {
+count: active.length,
+undo: () => {
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, prevDismissed, store);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, prevList, store);
+}
+};
+}
+function ignoreAlarm(alarmOrNotif, deps = {}) {
+if (!alarmOrNotif) return false;
+const store = deps.store || getStore();
+const taskKey = alarmOrNotif.taskKey || (alarmOrNotif.taskRef ? `${alarmOrNotif.taskRef.kind}:${alarmOrNotif.taskRef.id}` : '');
+const muteKey = alarmOrNotif.muteKey || (taskKey ? `overdue:${taskKey}` : '');
+if (muteKey) toggleSyncedAlarmMute(muteKey, true, { store });
+if (alarmOrNotif.occurrenceKey) dismissAlarm(alarmOrNotif.occurrenceKey);
+if (alarmOrNotif.id) dismissNotification(alarmOrNotif.id, { store });
+if (muteKey && muteKey !== alarmOrNotif.id) dismissNotification(muteKey, { store });
+if (taskKey) {
+activeSnoozes = activeSnoozes.filter((s) => `${s.taskRef?.kind}:${s.taskRef?.id}` !== taskKey);
+}
+return true;
+}
+function completeNotificationTask(notif, deps = {}) {
+if (!notif) return false;
+const store = deps.store || getStore();
+const kind = notif.taskKind || notif.taskRef?.kind;
+const id = notif.taskId || notif.taskRef?.id;
+if (!kind || !id) return false;
+const ok = setTaskDone({ kind, id }, true, { store });
+if (notif.id) dismissNotification(notif.id, { store });
+if (notif.occurrenceKey) dismissAlarm(notif.occurrenceKey);
+return ok;
 }
 function snoozeAlarm(alarm, mins = 5, now = new Date()) {
 if (!alarm) return null;
@@ -7575,6 +7722,7 @@ function completeAlarmTask(alarm, deps = {}) {
 if (!alarm?.taskRef) return false;
 setTaskDone(alarm.taskRef, true, deps);
 if (alarm.occurrenceKey) dismissAlarm(alarm.occurrenceKey);
+if (alarm.id) dismissNotification(alarm.id, deps);
 return true;
 }
 Object.defineProperty(__exp, "resetAlarmRuntime", { enumerable: true, get: () => resetAlarmRuntime });
@@ -7592,10 +7740,19 @@ Object.defineProperty(__exp, "deleteCustomAlarm", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "toggleSyncedAlarmMute", { enumerable: true, get: () => toggleSyncedAlarmMute });
 Object.defineProperty(__exp, "isExamOrIctaTask", { enumerable: true, get: () => isExamOrIctaTask });
 Object.defineProperty(__exp, "isHighPriorityTask", { enumerable: true, get: () => isHighPriorityTask });
+Object.defineProperty(__exp, "diffDaysLocal", { enumerable: true, get: () => diffDaysLocal });
 Object.defineProperty(__exp, "computeSyncedAlarms", { enumerable: true, get: () => computeSyncedAlarms });
 Object.defineProperty(__exp, "getAllArmedAlarms", { enumerable: true, get: () => getAllArmedAlarms });
 Object.defineProperty(__exp, "getNextUpcomingAlarm", { enumerable: true, get: () => getNextUpcomingAlarm });
 Object.defineProperty(__exp, "checkDueAlarms", { enumerable: true, get: () => checkDueAlarms });
+Object.defineProperty(__exp, "getNotifications", { enumerable: true, get: () => getNotifications });
+Object.defineProperty(__exp, "getUnreadNotificationCount", { enumerable: true, get: () => getUnreadNotificationCount });
+Object.defineProperty(__exp, "pushNotification", { enumerable: true, get: () => pushNotification });
+Object.defineProperty(__exp, "syncOverdueNotifications", { enumerable: true, get: () => syncOverdueNotifications });
+Object.defineProperty(__exp, "dismissNotification", { enumerable: true, get: () => dismissNotification });
+Object.defineProperty(__exp, "clearAllNotifications", { enumerable: true, get: () => clearAllNotifications });
+Object.defineProperty(__exp, "ignoreAlarm", { enumerable: true, get: () => ignoreAlarm });
+Object.defineProperty(__exp, "completeNotificationTask", { enumerable: true, get: () => completeNotificationTask });
 Object.defineProperty(__exp, "snoozeAlarm", { enumerable: true, get: () => snoozeAlarm });
 Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dismissAlarm });
 Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
@@ -7609,7 +7766,7 @@ const { getStore } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
 const { initAudioUnlock } = __req("core/audio.js");
-const { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm } = __req("core/alarms.js");
+const { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm, getUnreadNotificationCount, syncOverdueNotifications } = __req("core/alarms.js");
 let pollTimer = 0;
 let storeUnsub = null;
 let onGlobalRefresh = null;
@@ -7630,7 +7787,41 @@ return withStudy((s) => Boolean(s.openAlarmPanel?.()));
 function showRingingAlarmLazy(alarm, options = {}) {
 return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
 }
+function openNotificationCenterLazy(navigate) {
+initAudioUnlock();
+return withStudy((s) => Boolean(s.toggleNotificationCenter?.(navigate)));
+}
+function updateNotifBadge() {
+const btn = globalThis.document?.getElementById('notif-btn');
+if (!btn) return;
+const badge = btn.querySelector('[data-testid="notif-badge"]');
+if (!badge) return;
+const count = getUnreadNotificationCount();
+badge.hidden = count <= 0;
+badge.textContent = count > 9 ? '9+' : (count > 0 ? String(count) : '');
+btn.classList.toggle('is-armed', count > 0);
+}
+function createTopbarNotifButton(navigate) {
+const count = getUnreadNotificationCount();
+const badge = el('span', {
+className: 'notif-badge mono',
+'data-testid': 'notif-badge',
+hidden: count <= 0,
+text: count > 9 ? '9+' : (count > 0 ? String(count) : '')
+});
+return el('button', {
+type: 'button',
+id: 'notif-btn',
+'data-testid': 'notif-center-btn',
+className: `iconbtn notif-topbtn${count > 0 ? ' is-armed' : ''}`,
+'aria-label': isZh() ? '通知中心' : 'Notifications',
+title: isZh() ? '通知中心' : 'Notification Center',
+onClick: () => openNotificationCenterLazy(navigate)
+}, createPixelIcon('notifBell', 16), badge);
+}
 function updateAlarmBadge() {
+syncOverdueNotifications(new Date());
+updateNotifBadge();
 const btn = globalThis.document?.getElementById('alarm-btn');
 if (!btn) return;
 const badge = btn.querySelector('[data-testid="alarm-badge"]');
@@ -7704,6 +7895,9 @@ getChunk('study')?.closeRingingAlarm?.();
 }
 Object.defineProperty(__exp, "openAlarmPanelLazy", { enumerable: true, get: () => openAlarmPanelLazy });
 Object.defineProperty(__exp, "showRingingAlarmLazy", { enumerable: true, get: () => showRingingAlarmLazy });
+Object.defineProperty(__exp, "openNotificationCenterLazy", { enumerable: true, get: () => openNotificationCenterLazy });
+Object.defineProperty(__exp, "updateNotifBadge", { enumerable: true, get: () => updateNotifBadge });
+Object.defineProperty(__exp, "createTopbarNotifButton", { enumerable: true, get: () => createTopbarNotifButton });
 Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
 Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
 Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
@@ -9183,7 +9377,7 @@ const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsCl
 const { closePixelPopovers, initPixelControls } = __req("ui/pixel-controls.js");
 const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
 const { restoreFocusSession, getFocusState, startFocusTask, subscribeFocusChange } = __req("ui/focus-dock.js");
-const { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } = __req("ui/alarm-stub.js");
+const { createTopbarAlarmButton, createTopbarNotifButton, initAlarmEngine, updateAlarmBadge, updateNotifBadge } = __req("ui/alarm-stub.js");
 const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
 const { renderHomeView } = __req("features/home/home-view.js");
 const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } = __req("features/notes/notes-shell.js");
@@ -9443,7 +9637,8 @@ mountSeasonalSlot(titlesEl, 'holly');
 }
 bar.appendChild(titlesEl);
 const alarmBtn = createTopbarAlarmButton();
-bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
+const notifBtn = createTopbarNotifButton(navigate);
+bar.appendChild(el('div', 'topbar__actions', modeBtn, notifBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
 }
 function renderCurrentView(keepScroll) {
 const root = document.getElementById('view-root');
@@ -9635,6 +9830,7 @@ navigate: (v, sub) => navigate(v, sub),
 refresh: () => renderShell(),
 getFocusState,
 updateAlarmBadge,
+updateNotifBadge,
 openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
