@@ -301,6 +301,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       el,
       clear,
       isZh,
+      storeRef,
       textarea: bodyArea,
       previewEl,
       onTogglePreview: (pv) => {
@@ -313,6 +314,12 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       editorWrap,
       toolbarEl: toolbar.el,
       storeRef,
+      syncRef,
+      getU: runtime.getU,
+      showToast,
+      noteId: () => currentExisting?.id || activeNoteId,
+      getSubjectId: () => subjSel.value || '',
+      getNoteTitle: () => titleInp.value.trim(),
       el,
       clear,
       isZh,
@@ -533,8 +540,8 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
         e.preventDefault();
         doSave();
       } else if (e.key === 'Escape') {
-        // Defer to open guard modal if one is currently shown
-        const modal = globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"]');
+        // Defer to open guard modal, generic dialog, or Command Palette if shown on top
+        const modal = globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"], .dlg, .cmdk');
         if (modal) return;
         e.preventDefault();
         requestClose();

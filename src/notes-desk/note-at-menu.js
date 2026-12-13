@@ -1,73 +1,39 @@
 /**
- * @fileoverview Pure-DOM Notes `@` Reference Popup & Inline `@calculator:` Ghost Prediction
- * with `Tab` Auto-Fill. Shared cleanly across Official Note Desk and Instant Notes.
+ * @fileoverview Categorized 4-Tier Notes `@` Command Menu, Tier 1 Ghost Completion (`Tab`),
+ * Tier 3 Transactional Inline Actions (`Enter` / Action Pill + 1-Tap Undo), and Tier 4 Workflows.
+ * Shared across Official Note Desk and Hovering Instant Notes (`0 innerHTML`).
  */
-import { evaluateCalcExpression } from './calc-expr.js';
-
-function collectTaskCandidates(storeRef, isZh) {
-  const zh = Boolean(isZh?.());
-  const out = [{
-    id: 'tool:calculator',
-    kind: 'tool',
-    title: 'Calculator',
-    badge: 'CALC',
-    meta: zh ? '行内计算器 (@calculator: )' : 'Inline calculator (@calculator: )'
-  }];
-  if (!storeRef) return out;
-
-  const openTasks = typeof storeRef.unifiedTasks === 'function'
-    ? storeRef.unifiedTasks({ includeDone: false })
-    : [
-        ...(storeRef.all?.('homework') || []).filter((x) => x && !x._del && x.status !== 'done')
-          .map((x) => ({ kind: 'homework', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
-        ...(storeRef.all?.('todos') || []).filter((x) => x && !x._del && !x.done)
-          .map((x) => ({ kind: 'todo', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
-      ];
-
-  for (const tk of openTasks) {
-    const title = String(tk?.title || '').trim();
-    if (!title) continue;
-    const isTodo = tk.kind === 'todo';
-    const subName = tk.subjectId ? (storeRef.subjectName?.(tk.subjectId) || '') : '';
-    const meta = [subName, tk.dueDate || ''].filter(Boolean).join(' · ');
-    out.push({
-      id: `${tk.kind}:${tk.id}`,
-      kind: isTodo ? 'Task' : 'HW',
-      title,
-      badge: isTodo ? 'Task' : 'HW',
-      meta
-    });
-  }
-  return out;
-}
+import {
+  executeAtCommand,
+  extractAtPrediction,
+  filterAtCandidates as kernelFilterAtCandidates
+} from '../at-kernel/registry.ts';
 
 export function filterAtCandidates(query, storeRef, isZh) {
-  const qLow = String(query || '').toLowerCase();
-  const list = collectTaskCandidates(storeRef, isZh);
-  if (!qLow) return list.slice(0, 9);
-  return list.filter((item) => item.title.toLowerCase().startsWith(qLow)).slice(0, 9);
+  return kernelFilterAtCandidates(query, storeRef, isZh);
 }
 
-export function extractCalcPrediction(textBeforeCaret) {
-  const raw = String(textBeforeCaret || '');
-  const lineStart = raw.lastIndexOf('\n') + 1;
-  const line = raw.slice(lineStart);
-  const m = line.match(/@calculator:\s*([^=\n]+?)(=)?\s*$/i);
-  if (!m) return null;
-  const res = evaluateCalcExpression(m[1]);
-  if (!res.ok) return null;
-  const hasEquals = Boolean(m[2]);
-  return {
-    lineKey: `${lineStart}:${line}`,
-    expr: m[1],
-    hasEquals,
-    formatted: res.formatted,
-    ghostText: hasEquals ? res.formatted : `=${res.formatted}`
-  };
+export function extractCalcPrediction(textBeforeCaret, ctx = {}) {
+  return extractAtPrediction(textBeforeCaret, ctx);
 }
 
 export function attachNoteAtAssistant(opts = {}) {
-  const { textarea, editorWrap, toolbarEl, storeRef, el, clear, isZh, ac } = opts;
+  const {
+    textarea,
+    editorWrap,
+    toolbarEl,
+    storeRef,
+    syncRef,
+    getU,
+    showToast,
+    el,
+    clear,
+    isZh,
+    noteId = '',
+    getSubjectId,
+    getNoteTitle,
+    ac
+  } = opts;
   if (!textarea || !editorWrap || !el || !clear) {
     return { update: () => {}, hide: () => {}, isPopupOpen: () => false };
   }
@@ -91,20 +57,45 @@ export function attachNoteAtAssistant(opts = {}) {
   });
   tabPillBtn.hidden = true;
 
+  const actionPillBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--primary note-at-action-pill',
+    'data-testid': 'note-at-action-pill',
+    title: 'Enter'
+  });
+  actionPillBtn.hidden = true;
+
   editorWrap.insertBefore?.(mirrorEl, textarea);
   editorWrap.appendChild(popupEl);
   if (toolbarEl) {
     const modeBtn = toolbarEl.querySelector?.('[data-testid="fmt-preview-toggle"]');
-    if (modeBtn && toolbarEl.insertBefore) toolbarEl.insertBefore(tabPillBtn, modeBtn);
-    else toolbarEl.appendChild(tabPillBtn);
+    if (modeBtn && toolbarEl.insertBefore) {
+      toolbarEl.insertBefore(tabPillBtn, modeBtn);
+      toolbarEl.insertBefore(actionPillBtn, modeBtn);
+    } else {
+      toolbarEl.appendChild(tabPillBtn);
+      toolbarEl.appendChild(actionPillBtn);
+    }
   }
 
   let triggerStart = -1;
   let triggerQuery = '';
   let matches = [];
   let activeIdx = 0;
-  let activePred = null;
-  let dismissedCalcKey = '';
+  let activeInlinePred = null;
+  let activeActionPred = null;
+  let dismissedLineKey = '';
+
+  const buildCtx = () => ({
+    storeRef,
+    syncRef,
+    u: typeof getU === 'function' ? getU() : undefined,
+    isZh,
+    noteId: String((typeof noteId === 'function' ? noteId() : noteId) || ''),
+    subjectId: String(typeof getSubjectId === 'function' ? getSubjectId() : ''),
+    getNoteBody: () => String(textarea.value || ''),
+    getNoteTitle: () => String(typeof getNoteTitle === 'function' ? getNoteTitle() : '')
+  });
 
   const hidePopup = () => {
     triggerStart = -1;
@@ -116,57 +107,109 @@ export function attachNoteAtAssistant(opts = {}) {
   };
 
   const clearGhost = () => {
-    activePred = null;
+    activeInlinePred = null;
+    activeActionPred = null;
     mirrorPre.textContent = '';
     ghostEl.textContent = '';
     mirrorEl.scrollTop = textarea.scrollTop || 0;
     tabPillBtn.hidden = true;
     tabPillBtn.textContent = '';
+    actionPillBtn.hidden = true;
+    actionPillBtn.textContent = '';
+  };
+
+  const emitInput = () => {
+    try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
+      try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
+    }
+  };
+
+  const setCaret = (pos) => {
+    if (typeof textarea.setSelectionRange === 'function') {
+      try { textarea.setSelectionRange(pos, pos); } catch (_) {}
+    } else {
+      try {
+        textarea.selectionStart = pos;
+        textarea.selectionEnd = pos;
+      } catch (_) {}
+    }
   };
 
   const insertAtSelection = (startIdx, endIdx, inserted) => {
     const val = String(textarea.value || '');
     textarea.value = val.slice(0, startIdx) + inserted + val.slice(endIdx);
-    const nextPos = startIdx + inserted.length;
-    if (typeof textarea.setSelectionRange === 'function') {
-      try { textarea.setSelectionRange(nextPos, nextPos); } catch (_) {}
-    } else {
-      try {
-        textarea.selectionStart = nextPos;
-        textarea.selectionEnd = nextPos;
-      } catch (_) {}
-    }
+    setCaret(startIdx + inserted.length);
     textarea.focus?.();
-    try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
-      try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
-    }
+    emitInput();
   };
 
   const commitCandidate = (idx) => {
     const item = matches[idx];
     if (!item || triggerStart < 0) return false;
     const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
-    const inserted = item.id === 'tool:calculator'
-      ? '@calculator: '
-      : `@[${item.badge}: ${item.title}] `;
+    const inserted = item.insertText || (item.id === 'tool:calculator' ? '@calculator: ' : `@[${item.badge}: ${item.title}] `);
     const startIdx = triggerStart;
     hidePopup();
     insertAtSelection(startIdx, caret, inserted);
     return true;
   };
 
-  const commitCalcPrediction = () => {
-    if (!activePred) return false;
+  const commitInlinePrediction = () => {
+    if (!activeInlinePred) return false;
     const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
-    const text = activePred.ghostText;
-    dismissedCalcKey = '';
+    const text = activeInlinePred.ghostText;
+    dismissedLineKey = '';
     clearGhost();
     insertAtSelection(caret, caret, text);
     return true;
   };
 
+  const commitActionPrediction = () => {
+    if (!activeActionPred) return false;
+    const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
+    const fullBeforeVal = String(textarea.value || '');
+    const before = fullBeforeVal.slice(0, caret);
+    const res = executeAtCommand(before, buildCtx());
+    if (!res || !res.ok) return false;
+    const origCmd = fullBeforeVal.slice(res.replaceStart, res.replaceEnd);
+    dismissedLineKey = '';
+    clearGhost();
+    insertAtSelection(res.replaceStart, res.replaceEnd, res.replacement);
+    syncRef?.now?.();
+    showToast?.(res.toastMsg, 'ok', {
+      label: isZh?.() ? '撤销' : 'Undo',
+      onClick: () => {
+        res.undo?.();
+        const applyRevert = (curText) => {
+          const idx = curText.indexOf(res.replacement, Math.max(0, res.replaceStart - 8));
+          if (idx >= 0) {
+            return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + res.replacement.length), caretPos: idx + origCmd.length };
+          }
+          const lastIdx = curText.lastIndexOf(res.replacement);
+          if (lastIdx >= 0) {
+            return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + res.replacement.length), caretPos: lastIdx + origCmd.length };
+          }
+          return null;
+        };
+        if (textarea.isConnected !== false) {
+          const patch = applyRevert(String(textarea.value || ''));
+          if (patch) {
+            textarea.value = patch.next;
+            setCaret(patch.caretPos);
+            emitInput();
+          }
+        } else if (typeof opts.onApplyText === 'function') {
+          opts.onApplyText(applyRevert);
+        }
+      }
+    });
+    return true;
+  };
+
   tabPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
-  tabPillBtn.addEventListener('click', () => commitCalcPrediction());
+  tabPillBtn.addEventListener('click', () => commitInlinePrediction());
+  actionPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
+  actionPillBtn.addEventListener('click', () => commitActionPrediction());
 
   const renderPopup = () => {
     clear(popupEl);
@@ -178,25 +221,44 @@ export function attachNoteAtAssistant(opts = {}) {
       popupEl.hidden = false;
       return;
     }
-    const qLen = triggerQuery.length;
-    matches.forEach((item, idx) => {
-      const titleSpan = el('span', { className: 'note-at__title' });
-      if (qLen > 0) {
-        titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: item.title.slice(0, qLen) }));
-      }
-      titleSpan.appendChild(el('span', { text: item.title.slice(qLen) }));
 
+    const qParts = triggerQuery.trim().split(/\s+/);
+    const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
+    let lastCat = '';
+    const multiCat = new Set(matches.map((m) => m.category)).size > 1;
+
+    matches.forEach((item, idx) => {
+      if (multiCat && item.category && item.category !== lastCat) {
+        lastCat = item.category;
+        popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
+      }
+      const titleSpan = el('span', { className: 'note-at__title' });
+      const titleStr = String(item.title || '');
+      const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
+      if (hitIdx >= 0 && hlNeedle.length > 0) {
+        if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
+        titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
+        if (hitIdx + hlNeedle.length < titleStr.length) {
+          titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
+        }
+      } else {
+        titleSpan.appendChild(el('span', { text: titleStr }));
+      }
+
+      const fallbackTid = item.id === 'tool:calculator'
+        ? 'note-at-item-calculator'
+        : (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
       const row = el('button', {
         type: 'button',
         className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
         role: 'option',
         'aria-selected': String(idx === activeIdx),
-        'data-testid': item.id === 'tool:calculator' ? 'note-at-item-calculator' : 'note-at-item-task',
+        'data-testid': item.testId || fallbackTid,
         onClick: () => commitCandidate(idx)
       },
-        el('span', { className: 'note-at__badge', text: item.badge }),
-        titleSpan,
-        item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
+      el('span', { className: 'note-at__badge', text: item.badge }),
+      titleSpan,
+      item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
       );
       row.addEventListener('pointerdown', (e) => e.preventDefault?.());
       popupEl.appendChild(row);
@@ -232,11 +294,12 @@ export function attachNoteAtAssistant(opts = {}) {
       return;
     }
     const before = val.slice(0, start);
-    const trig = before.match(/(?:^|[\s([{"'])@([^\s@:]*)$/);
-    if (trig) {
+    const scopedTrig = before.match(/(?:^|[\s([{"'])(@(note|hw|task|subject|exam|book|reading|mistake|card)\s+([^@\n:]*))$/i);
+    const simpleTrig = !scopedTrig ? before.match(/(?:^|[\s([{"'])(@([^\s@:]*))$/) : null;
+    if (scopedTrig || simpleTrig) {
       clearGhost();
-      triggerQuery = trig[1];
-      triggerStart = before.length - (triggerQuery.length + 1);
+      triggerQuery = scopedTrig ? `${scopedTrig[2]} ${scopedTrig[3]}` : simpleTrig[2];
+      triggerStart = before.length - (scopedTrig ? scopedTrig[1].length : simpleTrig[1].length);
       matches = filterAtCandidates(triggerQuery, storeRef, isZh);
       activeIdx = Math.min(activeIdx, Math.max(0, matches.length - 1));
       renderPopup();
@@ -244,17 +307,31 @@ export function attachNoteAtAssistant(opts = {}) {
     }
     hidePopup();
 
-    const pred = extractCalcPrediction(before);
-    if (pred && pred.lineKey !== dismissedCalcKey) {
-      activePred = pred;
-      syncMirrorMetrics();
-      mirrorPre.textContent = before;
-      ghostEl.textContent = pred.ghostText;
-      tabPillBtn.textContent = `Tab → ${pred.ghostText}`;
-      tabPillBtn.hidden = false;
+    const pred = extractAtPrediction(before, buildCtx());
+    if (pred && pred.lineKey !== dismissedLineKey) {
+      if (pred.kind === 'inline') {
+        activeActionPred = null;
+        actionPillBtn.hidden = true;
+        actionPillBtn.textContent = '';
+        activeInlinePred = pred;
+        syncMirrorMetrics();
+        mirrorPre.textContent = before;
+        ghostEl.textContent = pred.ghostText;
+        tabPillBtn.textContent = pred.pillLabel || `Tab → ${pred.ghostText}`;
+        tabPillBtn.hidden = false;
+      } else {
+        activeInlinePred = null;
+        mirrorPre.textContent = '';
+        ghostEl.textContent = '';
+        tabPillBtn.hidden = true;
+        tabPillBtn.textContent = '';
+        activeActionPred = pred;
+        actionPillBtn.textContent = pred.pillLabel;
+        actionPillBtn.hidden = false;
+      }
     } else {
       clearGhost();
-      if (!pred) dismissedCalcKey = '';
+      if (!pred) dismissedLineKey = '';
     }
   };
 
@@ -272,6 +349,7 @@ export function attachNoteAtAssistant(opts = {}) {
     setTimeout(() => { hidePopup(); clearGhost(); }, 120);
   }, sig);
   textarea.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (!popupEl.hidden) {
       if (e.key === 'ArrowDown' && matches.length) {
         e.preventDefault?.();
@@ -294,15 +372,28 @@ export function attachNoteAtAssistant(opts = {}) {
       }
       return;
     }
-    if (activePred) {
+    if (activeInlinePred) {
       if (e.key === 'Tab') {
         e.preventDefault?.();
         e.stopPropagation?.();
-        commitCalcPrediction();
+        commitInlinePrediction();
       } else if (e.key === 'Escape') {
         e.preventDefault?.();
         e.stopPropagation?.();
-        dismissedCalcKey = activePred.lineKey;
+        dismissedLineKey = activeInlinePred.lineKey;
+        clearGhost();
+      }
+      return;
+    }
+    if (activeActionPred) {
+      if (e.key === 'Enter') {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        commitActionPrediction();
+      } else if (e.key === 'Escape') {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        dismissedLineKey = activeActionPred.lineKey;
         clearGhost();
       }
     }

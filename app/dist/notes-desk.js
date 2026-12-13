@@ -2791,8 +2791,1628 @@ return str;
 }
 Object.defineProperty(__exp, "nt", { enumerable: true, get: () => nt });
 });
+__def("fsrs/note-extractor.ts", function(__req, __exp) {
+const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
+function fnv1aHex(input) {
+let hash = 2166136261;
+const s = String(input || "");
+for (let i = 0; i < s.length; i++) {
+hash ^= s.charCodeAt(i);
+hash = Math.imul(hash, 16777619) >>> 0;
+}
+return hash.toString(16).padStart(8, "0");
+}
+function stripFencedCodeBlocks(md) {
+const lines = String(md || "").split(/\r?\n/);
+const out = [];
+let inFence = false;
+for (const ln of lines) {
+if (/^\s*```/.test(ln)) {
+inFence = !inFence;
+continue;
+}
+if (!inFence) out.push(ln);
+}
+return out.join("\n");
+}
+function cleanSubjectId(rawSubj) {
+return String(rawSubj || "").replace(/^ps_/, "").trim();
+}
+function extractCardsFromNote(note) {
+const noteId = String(note?.id || "note");
+const subjectId = cleanSubjectId(note?.subjectId);
+const body = stripFencedCodeBlocks(String(note?.body || ""));
+const lines = body.split(/\r?\n/);
+const out = [];
+const seenKeys =  new Set();
+const pushCard = (kind, frontRaw, backRaw) => {
+const front = frontRaw.trim();
+const back = backRaw.trim();
+if (!front || !back) return;
+const sourceKey = `${noteId}:${fnv1aHex(front)}`;
+if (seenKeys.has(sourceKey)) return;
+seenKeys.add(sourceKey);
+out.push({ kind, sourceKey, noteId, subjectId, front, back });
+};
+for (let i = 0; i < lines.length; i++) {
+const line = lines[i].trim();
+if (!line) continue;
+const qMatch = line.match(/^(?:Q|Question|问)[:：]\s*(.+)$/i);
+if (qMatch) {
+let j = i + 1;
+while (j < lines.length && !lines[j].trim()) j++;
+const nextLine = j < lines.length ? lines[j].trim() : "";
+const aMatch = nextLine.match(/^(?:A|Answer|答)[:：]\s*(.+)$/i);
+if (aMatch) {
+pushCard("qa", qMatch[1], aMatch[1]);
+i = j;
+continue;
+}
+}
+const defIdx = line.indexOf("::");
+if (defIdx > 0) {
+const left = line.slice(0, defIdx).replace(/^[-*•]\s+/, "").trim();
+const right = line.slice(defIdx + 2).trim();
+if (left && right) {
+pushCard("term", left, right);
+continue;
+}
+}
+const clozeMatches = [];
+const frontCloze = line.replace(/^[-*•]\s+/, "").replace(/\{\{([^{}]+)\}\}/g, (_m, inner) => {
+const clean = String(inner || "").trim();
+if (clean) clozeMatches.push(clean);
+return "[...]";
+});
+if (clozeMatches.length > 0 && frontCloze.includes("[...]")) {
+pushCard("cloze", frontCloze, clozeMatches.join(" / "));
+}
+}
+return out;
+}
+function syncExtractedCardsToStore(store, notes, todayKey) {
+const existing = (store.all("flashcards") || []).filter((c) => c && !c._del);
+const bySource =  new Map();
+for (const c of existing) {
+if (typeof c.sourceKey === "string" && c.sourceKey) {
+bySource.set(c.sourceKey, c);
+}
+}
+let created = 0;
+let updated = 0;
+let total = 0;
+for (const note of notes) {
+if (!note || !note.id) continue;
+const cards = extractCardsFromNote(note);
+for (const card of cards) {
+total++;
+const hit = bySource.get(card.sourceKey);
+if (hit && typeof hit.id === "string") {
+if (hit.front !== card.front || hit.back !== card.back || (hit.subjectId || "") !== card.subjectId) {
+store.patch("flashcards", hit.id, {
+front: card.front,
+back: card.back,
+subjectId: card.subjectId,
+noteId: card.noteId
+});
+updated++;
+}
+} else {
+const rec = store.add("flashcards", {
+front: card.front,
+back: card.back,
+subjectId: card.subjectId,
+noteId: card.noteId,
+sourceKey: card.sourceKey,
+nextReview: todayKey,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+});
+if (rec) bySource.set(card.sourceKey, rec);
+created++;
+}
+}
+}
+return { created, updated, total };
+}
+
+Object.defineProperty(__exp, "cleanSubjectId", { enumerable: true, get: () => cleanSubjectId });
+Object.defineProperty(__exp, "extractCardsFromNote", { enumerable: true, get: () => extractCardsFromNote });
+Object.defineProperty(__exp, "fnv1aHex", { enumerable: true, get: () => fnv1aHex });
+Object.defineProperty(__exp, "syncExtractedCardsToStore", { enumerable: true, get: () => syncExtractedCardsToStore });
+});
+__def("at-kernel/reference-data.ts", function(__req, __exp) {
+const RAW_ELEMENTS = [
+["H", "Hydrogen", "\u6C22", 1.008, "nonmetal"],
+["He", "Helium", "\u6C26", 4.0026, "noble gas"],
+["Li", "Lithium", "\u9502", 6.94, "alkali metal"],
+["Be", "Beryllium", "\u94CD", 9.0122, "alkaline earth"],
+["B", "Boron", "\u787C", 10.81, "metalloid"],
+["C", "Carbon", "\u78B3", 12.011, "nonmetal"],
+["N", "Nitrogen", "\u6C2E", 14.007, "nonmetal"],
+["O", "Oxygen", "\u6C27", 15.999, "nonmetal"],
+["F", "Fluorine", "\u6C1F", 18.998, "halogen"],
+["Ne", "Neon", "\u6C16", 20.18, "noble gas"],
+["Na", "Sodium", "\u94A0", 22.99, "alkali metal"],
+["Mg", "Magnesium", "\u9541", 24.305, "alkaline earth"],
+["Al", "Aluminum", "\u94DD", 26.982, "post-transition"],
+["Si", "Silicon", "\u7845", 28.085, "metalloid"],
+["P", "Phosphorus", "\u78F7", 30.974, "nonmetal"],
+["S", "Sulfur", "\u786B", 32.06, "nonmetal"],
+["Cl", "Chlorine", "\u6C2F", 35.45, "halogen"],
+["Ar", "Argon", "\u6C29", 39.948, "noble gas"],
+["K", "Potassium", "\u94BE", 39.098, "alkali metal"],
+["Ca", "Calcium", "\u9499", 40.078, "alkaline earth"],
+["Sc", "Scandium", "\u94AA", 44.956, "transition"],
+["Ti", "Titanium", "\u949B", 47.867, "transition"],
+["V", "Vanadium", "\u9492", 50.942, "transition"],
+["Cr", "Chromium", "\u94EC", 51.996, "transition"],
+["Mn", "Manganese", "\u9530", 54.938, "transition"],
+["Fe", "Iron", "\u94C1", 55.845, "transition"],
+["Co", "Cobalt", "\u94B4", 58.933, "transition"],
+["Ni", "Nickel", "\u954D", 58.693, "transition"],
+["Cu", "Copper", "\u94DC", 63.546, "transition"],
+["Zn", "Zinc", "\u950C", 65.38, "transition"],
+["Ga", "Gallium", "\u9553", 69.723, "post-transition"],
+["Ge", "Germanium", "\u9517", 72.63, "metalloid"],
+["As", "Arsenic", "\u7837", 74.922, "metalloid"],
+["Se", "Selenium", "\u7852", 78.971, "nonmetal"],
+["Br", "Bromine", "\u6EB4", 79.904, "halogen"],
+["Kr", "Krypton", "\u6C2A", 83.798, "noble gas"],
+["Rb", "Rubidium", "\u94F7", 85.468, "alkali metal"],
+["Sr", "Strontium", "\u9536", 87.62, "alkaline earth"],
+["Y", "Yttrium", "\u9487", 88.906, "transition"],
+["Zr", "Zirconium", "\u9506", 91.224, "transition"],
+["Nb", "Niobium", "\u94CC", 92.906, "transition"],
+["Mo", "Molybdenum", "\u94BC", 95.95, "transition"],
+["Tc", "Technetium", "\u951D", 98, "transition"],
+["Ru", "Ruthenium", "\u948C", 101.07, "transition"],
+["Rh", "Rhodium", "\u94D1", 102.91, "transition"],
+["Pd", "Palladium", "\u94AF", 106.42, "transition"],
+["Ag", "Silver", "\u94F6", 107.87, "transition"],
+["Cd", "Cadmium", "\u9549", 112.41, "transition"],
+["In", "Indium", "\u94DF", 114.82, "post-transition"],
+["Sn", "Tin", "\u9521", 118.71, "post-transition"],
+["Sb", "Antimony", "\u9511", 121.76, "metalloid"],
+["Te", "Tellurium", "\u78B2", 127.6, "metalloid"],
+["I", "Iodine", "\u7898", 126.9, "halogen"],
+["Xe", "Xenon", "\u6C19", 131.29, "noble gas"],
+["Cs", "Cesium", "\u94EF", 132.91, "alkali metal"],
+["Ba", "Barium", "\u94A1", 137.33, "alkaline earth"],
+["La", "Lanthanum", "\u9567", 138.91, "lanthanide"],
+["Ce", "Cerium", "\u94C8", 140.12, "lanthanide"],
+["Pr", "Praseodymium", "\u9568", 140.91, "lanthanide"],
+["Nd", "Neodymium", "\u9495", 144.24, "lanthanide"],
+["Pm", "Promethium", "\u94B7", 145, "lanthanide"],
+["Sm", "Samarium", "\u9490", 150.36, "lanthanide"],
+["Eu", "Europium", "\u94D5", 151.96, "lanthanide"],
+["Gd", "Gadolinium", "\u9486", 157.25, "lanthanide"],
+["Tb", "Terbium", "\u94FD", 158.93, "lanthanide"],
+["Dy", "Dysprosium", "\u955D", 162.5, "lanthanide"],
+["Ho", "Holmium", "\u94AC", 164.93, "lanthanide"],
+["Er", "Erbium", "\u94D2", 167.26, "lanthanide"],
+["Tm", "Thulium", "\u94E5", 168.93, "lanthanide"],
+["Yb", "Ytterbium", "\u9571", 173.05, "lanthanide"],
+["Lu", "Lutetium", "\u9565", 174.97, "lanthanide"],
+["Hf", "Hafnium", "\u94EA", 178.49, "transition"],
+["Ta", "Tantalum", "\u94BD", 180.95, "transition"],
+["W", "Tungsten", "\u94A8", 183.84, "transition"],
+["Re", "Rhenium", "\u94FC", 186.21, "transition"],
+["Os", "Osmium", " osm", 190.23, "transition"],
+["Ir", "Iridium", "\u94F1", 192.22, "transition"],
+["Pt", "Platinum", "\u94C2", 195.08, "transition"],
+["Au", "Gold", "\u91D1", 196.97, "transition"],
+["Hg", "Mercury", "\u6C5E", 200.59, "transition"],
+["Tl", "Thallium", "\u94CA", 204.38, "post-transition"],
+["Pb", "Lead", "\u94C5", 207.2, "post-transition"],
+["Bi", "Bismuth", "\u94CB", 208.98, "post-transition"],
+["Po", "Polonium", "\u948B", 209, "post-transition"],
+["At", "Astatine", "\u7839", 210, "halogen"],
+["Rn", "Radon", "\u6C21", 222, "noble gas"],
+["Fr", "Francium", "\u94AB", 223, "alkali metal"],
+["Ra", "Radium", "\u956D", 226, "alkaline earth"],
+["Ac", "Actinium", "\u9515", 227, "actinide"],
+["Th", "Thorium", "\u948D", 232.04, "actinide"],
+["Pa", "Protactinium", "\u9564", 231.04, "actinide"],
+["U", "Uranium", "\u94C0", 238.03, "actinide"],
+["Np", "Neptunium", "\u954E", 237, "actinide"],
+["Pu", "Plutonium", "\u949A", 244, "actinide"],
+["Am", "Americium", "\u9545", 243, "actinide"],
+["Cm", "Curium", "\u9514", 247, "actinide"],
+["Bk", "Berkelium", "\u952B", 247, "actinide"],
+["Cf", "Californium", "\u950E", 251, "actinide"],
+["Es", "Einsteinium", "\u953F", 252, "actinide"],
+["Fm", "Fermium", "\u9544", 257, "actinide"],
+["Md", "Mendelevium", "\u9494", 258, "actinide"],
+["No", "Nobelium", "\u9518", 259, "actinide"],
+["Lr", "Lawrencium", "\u94F9", 266, "actinide"],
+["Rf", "Rutherfordium", "\u{2CB3B}", 267, "transition"],
+["Db", "Dubnium", "\u{2CB4A}", 268, "transition"],
+["Sg", "Seaborgium", "\u{2CB73}", 269, "transition"],
+["Bh", "Bohrium", "\u{2CB5B}", 270, "transition"],
+["Hs", "Hassium", "\u{2CB76}", 277, "transition"],
+["Mt", "Meitnerium", "\u9FCF", 278, "transition"],
+["Ds", "Darmstadtium", "\u{2B7FC}", 281, "transition"],
+["Rg", "Roentgenium", "\u{2CB2D}", 282, "transition"],
+["Cn", "Copernicium", "\u93B6", 285, "transition"],
+["Nh", "Nihonium", "\u9268", 286, "post-transition"],
+["Fl", "Flerovium", "\u{2B4E7}", 289, "post-transition"],
+["Mc", "Moscovium", "\u9546", 290, "post-transition"],
+["Lv", "Livermorium", "\u{2B7F7}", 293, "post-transition"],
+["Ts", "Tennessine", "\u9FEC", 294, "halogen"],
+["Og", "Oganesson", "\u9FEB", 294, "noble gas"]
+];
+const ELEMENTS_TABLE = RAW_ELEMENTS.map((row, idx) => ({
+z: idx + 1,
+symbol: row[0],
+name: row[1],
+zh: row[2].trim() === "osm" ? "\u9507" : row[2],
+mass: row[3],
+group: row[4]
+}));
+const MASS_BY_SYMBOL = new Map(ELEMENTS_TABLE.map((e) => [e.symbol, e.mass]));
+function lookupElement(rawQuery) {
+const q = String(rawQuery || "").trim();
+if (!q) return null;
+if (/^\d{1,3}$/.test(q)) {
+const z = Number(q);
+return ELEMENTS_TABLE[z - 1] || null;
+}
+const low = q.toLowerCase();
+const bySym = ELEMENTS_TABLE.find((e) => e.symbol.toLowerCase() === low);
+if (bySym) return bySym;
+const byName = ELEMENTS_TABLE.find((e) => e.name.toLowerCase().startsWith(low) || e.zh === q);
+return byName || null;
+}
+function computeMolarMass(rawFormula) {
+const f = String(rawFormula || "").replace(/\s+/g, "");
+if (!f || !/^[A-Za-z0-9()[\]]+$/.test(f)) return { ok: false, mass: 0, formatted: "" };
+let i = 0;
+const parseGroup = (stopChar) => {
+let sum = 0;
+while (i < f.length) {
+const ch = f[i];
+if (stopChar && ch === stopChar) {
+i++;
+return sum;
+}
+if (ch === "(" || ch === "[") {
+const close = ch === "(" ? ")" : "]";
+i++;
+const inner = parseGroup(close);
+if (inner === null) return null;
+let multStr = "";
+while (i < f.length && /\d/.test(f[i])) multStr += f[i++];
+const mult = multStr ? Number(multStr) : 1;
+sum += inner * mult;
+continue;
+}
+if (/[A-Z]/.test(ch)) {
+let sym = ch;
+i++;
+while (i < f.length && /[a-z]/.test(f[i])) sym += f[i++];
+const m = MASS_BY_SYMBOL.get(sym);
+if (m === void 0) return null;
+let cntStr = "";
+while (i < f.length && /\d/.test(f[i])) cntStr += f[i++];
+const cnt = cntStr ? Number(cntStr) : 1;
+sum += m * cnt;
+continue;
+}
+return null;
+}
+return stopChar ? null : sum;
+};
+const total = parseGroup("");
+if (total === null || !(total > 0) || !Number.isFinite(total)) return { ok: false, mass: 0, formatted: "" };
+const mass = Number(total.toFixed(3));
+return { ok: true, mass, formatted: `${mass} g/mol` };
+}
+const STEM_FORMULAS = [
+{ id: "quadratic", name: "Quadratic Formula", zh: "\u6C42\u6839\u516C\u5F0F", expr: "x = (-b \xB1 sqrt(b^2 - 4ac)) / (2a)", keywords: ["quadratic", "roots", "\u6C42\u6839", "\u4E00\u5143\u4E8C\u6B21"] },
+{ id: "pythagorean", name: "Pythagorean Theorem", zh: "\u52FE\u80A1\u5B9A\u7406", expr: "a^2 + b^2 = c^2", keywords: ["pythagorean", "triangle", "\u52FE\u80A1"] },
+{ id: "distance", name: "Euclidean Distance", zh: "\u4E24\u70B9\u8DDD\u79BB", expr: "d = sqrt((x2 - x1)^2 + (y2 - y1)^2)", keywords: ["distance", "coord", "\u8DDD\u79BB"] },
+{ id: "slope", name: "Line Slope", zh: "\u659C\u7387\u516C\u5F0F", expr: "m = (y2 - y1) / (x2 - x1)", keywords: ["slope", "linear", "\u659C\u7387"] },
+{ id: "bayes", name: "Bayes Theorem", zh: "\u8D1D\u53F6\u65AF\u5B9A\u7406", expr: "P(A|B) = P(B|A)*P(A) / P(B)", keywords: ["bayes", "probability", "\u8D1D\u53F6\u65AF", "\u6982\u7387"] },
+{ id: "derivative_power", name: "Power Rule", zh: "\u5E42\u51FD\u6570\u6C42\u5BFC", expr: "d/dx (x^n) = n * x^(n - 1)", keywords: ["derivative", "power", "diff", "\u6C42\u5BFC"] },
+{ id: "kinematics_v", name: "Kinematics Velocity", zh: "\u5300\u53D8\u901F\u901F\u5EA6", expr: "v = v0 + a*t; \u0394x = v0*t + 0.5*a*t^2", keywords: ["kinematics", "motion", "velocity", "\u8FD0\u52A8\u5B66"] },
+{ id: "newton2", name: "Newton Second Law", zh: "\u725B\u987F\u7B2C\u4E8C\u5B9A\u5F8B", expr: "F = m * a", keywords: ["newton", "force", "fma", "\u725B\u987F"] },
+{ id: "kinetic_energy", name: "Kinetic Energy", zh: "\u52A8\u80FD\u5B9A\u7406", expr: "KE = 0.5 * m * v^2; W = \u0394KE", keywords: ["kinetic", "energy", "work", "\u52A8\u80FD"] },
+{ id: "momentum", name: "Momentum & Impulse", zh: "\u52A8\u91CF\u4E0E\u51B2\u91CF", expr: "p = m * v; J = F * \u0394t = \u0394p", keywords: ["momentum", "impulse", "\u52A8\u91CF", "\u51B2\u91CF"] },
+{ id: "gravitation", name: "Universal Gravitation", zh: "\u4E07\u6709\u5F15\u529B", expr: "F = G * m1 * m2 / r^2", keywords: ["gravity", "gravitation", "\u5F15\u529B"] },
+{ id: "ohm", name: "Ohm's Law & Power", zh: "\u6B27\u59C6\u5B9A\u5F8B", expr: "V = I * R; P = I * V = I^2 * R", keywords: ["ohm", "circuit", "voltage", "\u6B27\u59C6", "\u7535\u8DEF"] },
+{ id: "wave", name: "Wave Equation", zh: "\u6CE2\u901F\u516C\u5F0F", expr: "v = f * \u03BB; T = 1 / f", keywords: ["wave", "frequency", "wavelength", "\u6CE2"] },
+{ id: "snell", name: "Snell's Law", zh: "\u65AF\u6D85\u5C14\u6298\u5C04", expr: "n1 * sin(\u03B81) = n2 * sin(\u03B82)", keywords: ["snell", "refraction", "optics", "\u6298\u5C04"] },
+{ id: "ideal_gas", name: "Ideal Gas Law", zh: "\u7406\u60F3\u6C14\u4F53\u65B9\u7A0B", expr: "PV = nRT (R = 8.314 J/(mol\xB7K))", keywords: ["gas", "pv", "nrt", "ideal", "\u6C14\u4F53"] },
+{ id: "ph", name: "pH & Henderson-Hasselbalch", zh: "\u9178\u78B1 pH \u516C\u5F0F", expr: "pH = -log10([H+]); pH = pKa + log10([A-]/[HA])", keywords: ["ph", "acid", "buffer", "\u9178\u78B1"] },
+{ id: "gibbs", name: "Gibbs Free Energy", zh: "\u5409\u5E03\u65AF\u81EA\u7531\u80FD", expr: "\u0394G = \u0394H - T * \u0394S", keywords: ["gibbs", "entropy", "enthalpy", "\u5409\u5E03\u65AF", "\u71B5"] }
+];
+function lookupFormula(rawQuery) {
+const q = String(rawQuery || "").trim().toLowerCase();
+if (!q) return null;
+return STEM_FORMULAS.find(
+(f) => f.id === q || f.name.toLowerCase().includes(q) || f.zh.includes(q) || f.keywords.some((k) => k.includes(q) || q.includes(k))
+) || null;
+}
+
+Object.defineProperty(__exp, "ELEMENTS_TABLE", { enumerable: true, get: () => ELEMENTS_TABLE });
+Object.defineProperty(__exp, "STEM_FORMULAS", { enumerable: true, get: () => STEM_FORMULAS });
+Object.defineProperty(__exp, "computeMolarMass", { enumerable: true, get: () => computeMolarMass });
+Object.defineProperty(__exp, "lookupElement", { enumerable: true, get: () => lookupElement });
+Object.defineProperty(__exp, "lookupFormula", { enumerable: true, get: () => lookupFormula });
+});
+__def("at-kernel/workflows.ts", function(__req, __exp) {
+const { extractCardsFromNote, cleanSubjectId } = __req("fsrs/note-extractor.ts");
+const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
+const { buildCopilotContext } = __req("copilot/context-graph.ts");
+const { buildScheduleInputFromStore, computeAdaptiveSchedule } = __req("planner/scheduler.ts");
+function pad2(n) {
+const v = Math.floor(Math.max(0, n));
+return v < 10 ? `0${v}` : String(v);
+}
+function todayKeyFromCtx(ctx) {
+if (ctx.todayKey) return ctx.todayKey;
+if (ctx.u?.today) return String(ctx.u.today());
+const d = ctx.nowDate ||  new Date();
+return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function parseWorkflowMatch(textBeforeCaret) {
+const raw = String(textBeforeCaret || "");
+const lineStart = raw.lastIndexOf("\n") + 1;
+const line = raw.slice(lineStart);
+const m = line.match(/@(?:workflow|agent):\s*(study-?pack|exam-?brief)\s*$/i);
+if (!m) return null;
+const norm = m[1].toLowerCase().includes("study") ? "study-pack" : "exam-brief";
+const cmdStart = lineStart + (m.index ?? 0);
+return {
+name: norm,
+lineStart,
+cmdStart,
+cmdEnd: raw.length,
+lineKey: `${lineStart}:${line}`
+};
+}
+function predictWorkflowLine(textBeforeCaret, ctx = {}) {
+const m = parseWorkflowMatch(textBeforeCaret);
+if (!m) return null;
+const zh = Boolean(ctx.isZh?.());
+const isStudyPack = m.name === "study-pack";
+const label = isStudyPack ? zh ? "\u21B5 \u8FD0\u884C\u5DE5\u4F5C\u6D41: Study Pack (\u63D0\u53D6\u95EA\u5361+\u6536\u96C6\u5F85\u529E+\u6392\u7A0B\u68C0\u67E5)" : "\u21B5 Run Workflow: Study Pack (Cards + Tasks + Schedule)" : zh ? "\u21B5 \u8FD0\u884C\u5DE5\u4F5C\u6D41: Exam Brief (\u6C47\u603B\u9519\u9898/\u95EA\u5361/\u516C\u5F0F\u6E05\u5355)" : "\u21B5 Run Workflow: Exam Brief (Cards + Mistakes + Formulas)";
+return {
+kind: "workflow",
+tier: 4,
+cmd: `workflow:${m.name}`,
+arg: m.name,
+lineKey: m.lineKey,
+lineStart: m.lineStart,
+cmdStart: m.cmdStart,
+ghostText: "",
+pillLabel: label,
+previewSummary: label,
+pure: true
+};
+}
+function harvestChecklistItems(body) {
+const items = [];
+for (const rawLine of String(body || "").split(/\r?\n/)) {
+const m = rawLine.match(/^\s*[-*]\s+\[\s\]\s+(.+)$/);
+if (!m) continue;
+const text = m[1].trim();
+if (!text || /@\[(?:HW|Task):/i.test(text)) continue;
+items.push(text);
+}
+return items;
+}
+function executeWorkflowLine(textBeforeCaret, ctx = {}) {
+const m = parseWorkflowMatch(textBeforeCaret);
+if (!m) return null;
+const store = ctx.storeRef || globalThis.Store;
+const u = ctx.u || globalThis.U;
+const todayKey = todayKeyFromCtx(ctx);
+const zh = Boolean(ctx.isZh?.());
+const body = String(ctx.getNoteBody ? ctx.getNoteBody() : textBeforeCaret);
+const noteId = String(ctx.noteId || "note");
+const subjectId = cleanSubjectId(ctx.subjectId);
+if (m.name === "study-pack") {
+const addedCardIds = [];
+const patchedCardSnapshots = [];
+const addedTodoIds = [];
+let cardsCreated = 0;
+let cardsUpdated = 0;
+if (store?.all && store?.add && store?.patch) {
+const existing = (store.all("flashcards") || []).filter((c) => c && !c._del);
+const bySource =  new Map();
+for (const c of existing) {
+if (typeof c.sourceKey === "string" && c.sourceKey) bySource.set(c.sourceKey, c);
+}
+const extracted = extractCardsFromNote({ id: noteId, subjectId, body });
+for (const ec of extracted) {
+const hit = bySource.get(ec.sourceKey);
+if (hit && typeof hit.id === "string") {
+if (hit.front !== ec.front || hit.back !== ec.back || (hit.subjectId || "") !== ec.subjectId) {
+patchedCardSnapshots.push({
+id: hit.id,
+prev: { front: hit.front, back: hit.back, subjectId: hit.subjectId || "", noteId: hit.noteId || "" }
+});
+store.patch("flashcards", hit.id, { front: ec.front, back: ec.back, subjectId: ec.subjectId, noteId: ec.noteId });
+cardsUpdated++;
+}
+} else {
+const rec = store.add("flashcards", {
+front: ec.front,
+back: ec.back,
+subjectId: ec.subjectId,
+noteId: ec.noteId,
+sourceKey: ec.sourceKey,
+nextReview: todayKey,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+});
+if (rec?.id) {
+addedCardIds.push(String(rec.id));
+bySource.set(ec.sourceKey, rec);
+}
+cardsCreated++;
+}
+}
+const g = globalThis;
+const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
+const existingTodoTitles = new Set(
+(store.all("todos") || []).filter((t) => t && !t._del).map((t) => String(t.title || "").trim().toLowerCase())
+);
+for (const rawTitle of harvestChecklistItems(body)) {
+const analyzed = nlp?.analyzeOmnibar ? nlp.analyzeOmnibar(rawTitle, { store, u, zh, now: ctx.nowDate ||  new Date() }) : null;
+const cleanTitle = String(analyzed?.cleanTitle || rawTitle).trim();
+if (!cleanTitle || existingTodoTitles.has(cleanTitle.toLowerCase())) continue;
+existingTodoTitles.add(cleanTitle.toLowerCase());
+const added = store.add("todos", {
+title: cleanTitle,
+done: false,
+completedAt: "",
+priority: analyzed?.priority === "high" ? "high" : "normal",
+dueDate: String(analyzed?.dueDate || todayKey),
+subjectId: String(analyzed?.subjectId || subjectId || ""),
+estMinutes: Number(analyzed?.estMinutes || 25) || 25,
+notes: `Harvested from note ${noteId}`,
+pinned: false,
+subtasks: []
+});
+if (added?.id) addedTodoIds.push(String(added.id));
+}
+store.flush?.();
+}
+const uObj = { today: () => String(u?.today?.() || todayKey), addDays: typeof u?.addDays === "function" ? u.addDays.bind(u) : void 0 };
+const sched = computeAdaptiveSchedule(buildScheduleInputFromStore(store || { all: () => [], settings: () => ({}), lessonsFor: () => [] }, uObj, ctx.nowDate ||  new Date()));
+const cardTotalDelta = cardsCreated + cardsUpdated;
+const replacement = zh ? `> [Study Pack \u5DF2\u540C\u6B65\uFF1A+${cardTotalDelta} \u5F20\u95EA\u5361\uFF0C+${addedTodoIds.length} \u9879\u5F85\u529E \xB7 \u4ECA\u65E5\u5DF2\u6392 ${sched.todayBlocks.length} \u4E2A\u65F6\u6BB5]` : `> [Study Pack Synced: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks \xB7 ${sched.todayBlocks.length} blocks scheduled today]`;
+const undo = () => {
+for (const cid of addedCardIds) store?.remove?.("flashcards", cid);
+for (const snap of patchedCardSnapshots) store?.patch?.("flashcards", snap.id, snap.prev);
+for (const tid of addedTodoIds) store?.remove?.("todos", tid);
+store?.flush?.();
+};
+return {
+ok: true,
+replacement,
+replaceStart: m.cmdStart,
+replaceEnd: m.cmdEnd,
+toastMsg: zh ? `Study Pack \u5B8C\u6210\uFF1A${cardTotalDelta} \u95EA\u5361\uFF0C${addedTodoIds.length} \u4EFB\u52A1` : `Study Pack complete: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks`,
+undo,
+createdIds: [...addedCardIds, ...addedTodoIds]
+};
+}
+const copilot = buildCopilotContext({
+taskId: noteId,
+title: String(ctx.getNoteTitle?.() || body.slice(0, 80) || subjectId || "Exam"),
+subjectId,
+notes: (store?.all?.("folio_note") || []).filter((n) => n && !n._del).map((n) => ({
+id: String(n.id),
+title: String(n.title || ""),
+body: String(n.body || ""),
+tags: Array.isArray(n.tags) ? n.tags : [],
+subjectId: String(n.subjectId || "")
+})),
+mistakes: (store?.all?.("mistakes") || []).filter((mk) => mk && !mk._del).map((mk) => ({
+id: String(mk.id),
+topic: String(mk.topic || ""),
+fix: String(mk.fix || ""),
+subjectId: cleanSubjectId(mk.subjectId),
+reviewed: Boolean(mk.reviewed)
+})),
+flashcards: (store?.all?.("flashcards") || []).filter((f) => f && !f._del).map((f) => ({
+id: String(f.id),
+subjectId: cleanSubjectId(f.subjectId),
+nextReview: f.nextReview ? String(f.nextReview) : "",
+due: f.due ? String(f.due) : ""
+})),
+todayKey
+});
+const formulas = [...new Set(copilot.notes.flatMap((n) => n.formulas || []))].slice(0, 4);
+const openTasks = (typeof store?.unifiedTasks === "function" ? store.unifiedTasks({ includeDone: false }) : []).filter((t) => !subjectId || cleanSubjectId(t.subjectId) === subjectId).slice(0, 4);
+const lines = [
+zh ? `### \u8003\u524D\u901F\u89C8\u6E05\u5355 (${subjectId || "\u7EFC\u5408"})` : `### Exam Review Brief (${subjectId || "General"})`,
+zh ? `- \u5F85\u590D\u4E60 FSRS \u95EA\u5361\uFF1A${copilot.dueFlashcardsCount} \u5F20` : `- Due FSRS Flashcards: ${copilot.dueFlashcardsCount}`
+];
+for (const mk of copilot.mistakes.slice(0, 3)) {
+lines.push(`- [ ] ${zh ? "\u9519\u9898" : "Mistake"}: ${mk.topic}${mk.fix ? ` (${mk.fix})` : ""}`);
+}
+for (const fm of formulas) {
+lines.push(`- Formula: \`${fm}\``);
+}
+for (const tk of openTasks) {
+const kind = tk.kind === "todo" ? "Task" : "HW";
+lines.push(`- [ ] @[${kind}: ${tk.title}|${tk.id}]`);
+}
+return {
+ok: true,
+replacement: lines.join("\n"),
+replaceStart: m.cmdStart,
+replaceEnd: m.cmdEnd,
+toastMsg: zh ? "\u5DF2\u63D2\u5165\u8003\u524D\u901F\u89C8\u6E05\u5355" : "Inserted Exam Review Brief",
+undo: () => {
+}
+};
+}
+
+Object.defineProperty(__exp, "executeWorkflowLine", { enumerable: true, get: () => executeWorkflowLine });
+Object.defineProperty(__exp, "parseWorkflowMatch", { enumerable: true, get: () => parseWorkflowMatch });
+Object.defineProperty(__exp, "predictWorkflowLine", { enumerable: true, get: () => predictWorkflowLine });
+});
+__def("at-kernel/registry.ts", function(__req, __exp) {
+const { evaluateCasExpression } = __req("cas/index.ts");
+const { deleteCustomAlarm, parseHm, saveCustomAlarm } = __req("core/alarms.js");
+const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
+const { cleanSubjectId } = __req("fsrs/note-extractor.ts");
+const { computeAdaptiveSchedule, buildScheduleInputFromStore } = __req("planner/scheduler.ts");
+const { computeMolarMass, lookupElement, lookupFormula } = __req("at-kernel/reference-data.ts");
+const { executeWorkflowLine, predictWorkflowLine } = __req("at-kernel/workflows.ts");
+const AT_CATEGORIES = ["TOOLS", "LINKS", "ACTIONS", "WORKFLOWS"];
+const COMMAND_CATALOG = [
+{
+id: "tool:calculator",
+cmd: "calculator",
+testId: "note-at-item-calculator",
+category: "TOOLS",
+tier: 1,
+title: "Calculator",
+badge: "CALC",
+metaEn: "Inline CAS math & SI units (@calculator: )",
+metaZh: "\u884C\u5185\u7B26\u53F7\u4E0E\u5355\u4F4D\u8BA1\u7B97 (@calculator: )",
+insertText: "@calculator: ",
+aliases: ["calc", "cas", "math", "\u8BA1\u7B97\u5668", "\u8BA1\u7B97"]
+},
+{
+id: "tool:solve",
+cmd: "solve",
+category: "TOOLS",
+tier: 1,
+title: "Solve Equation",
+badge: "CAS",
+metaEn: "Solve algebraic equation (@solve: x^2-5x+6=0)",
+metaZh: "\u89E3\u4EE3\u6570\u65B9\u7A0B (@solve: )",
+insertText: "@solve: ",
+aliases: ["equation", "roots", "\u89E3\u65B9\u7A0B", "\u6C42\u89E3"]
+},
+{
+id: "tool:diff",
+cmd: "diff",
+category: "TOOLS",
+tier: 1,
+title: "Derivative",
+badge: "CALC",
+metaEn: "Symbolic differentiation (@diff: 3x^2+2x)",
+metaZh: "\u7B26\u53F7\u6C42\u5BFC (@diff: )",
+insertText: "@diff: ",
+aliases: ["derivative", "\u6C42\u5BFC", "\u5BFC\u6570"]
+},
+{
+id: "tool:integrate",
+cmd: "integrate",
+category: "TOOLS",
+tier: 1,
+title: "Integral",
+badge: "CALC",
+metaEn: "Symbolic & definite integral (@integrate: )",
+metaZh: "\u7B26\u53F7\u4E0E\u5B9A\u79EF\u5206 (@integrate: )",
+insertText: "@integrate: ",
+aliases: ["integral", "\u79EF\u5206"]
+},
+{
+id: "tool:unit",
+cmd: "unit",
+category: "TOOLS",
+tier: 1,
+title: "Unit Convert",
+badge: "UNIT",
+metaEn: "SI dimensional conversion (@unit: 90 km/h to m/s)",
+metaZh: "\u56FD\u9645\u5355\u4F4D\u6362\u7B97 (@unit: )",
+insertText: "@unit: ",
+aliases: ["convert", "si", "\u5355\u4F4D", "\u6362\u7B97"]
+},
+{
+id: "tool:stats",
+cmd: "stats",
+category: "TOOLS",
+tier: 1,
+title: "Statistics",
+badge: "STAT",
+metaEn: "Mean, SD & median (@stats: 88, 92, 95)",
+metaZh: "\u5747\u503C/\u6807\u51C6\u5DEE/\u4E2D\u4F4D\u6570 (@stats: )",
+insertText: "@stats: ",
+aliases: ["mean", "sd", "statistics", "\u7EDF\u8BA1"]
+},
+{
+id: "tool:element",
+cmd: "element",
+category: "TOOLS",
+tier: 1,
+title: "Element Lookup",
+badge: "CHEM",
+metaEn: "Periodic Table 1\u2013118 (@element: Fe)",
+metaZh: "\u5143\u7D20\u5468\u671F\u8868\u67E5\u8BE2 (@element: Fe)",
+insertText: "@element: ",
+aliases: ["periodic", "atom", "\u5143\u7D20"]
+},
+{
+id: "tool:chem",
+cmd: "chem",
+category: "TOOLS",
+tier: 1,
+title: "Molar Mass",
+badge: "CHEM",
+metaEn: "Molecular weight (@chem: H2O, Ca(OH)2)",
+metaZh: "\u5316\u5B66\u5F0F\u6469\u5C14\u8D28\u91CF (@chem: H2O)",
+insertText: "@chem: ",
+aliases: ["molar", "mol", "formula weight", "\u6469\u5C14\u8D28\u91CF", "\u5316\u5B66\u5F0F"]
+},
+{
+id: "tool:formula",
+cmd: "formula",
+category: "TOOLS",
+tier: 1,
+title: "STEM Formula",
+badge: "REF",
+metaEn: "Offline Math/Phy/Chem bank (@formula: quadratic)",
+metaZh: "\u6570\u7406\u5316\u6838\u5FC3\u516C\u5F0F\u5E93 (@formula: )",
+insertText: "@formula: ",
+aliases: ["ref", "theorem", "\u516C\u5F0F"]
+},
+{
+id: "tool:gpa",
+cmd: "gpa",
+category: "TOOLS",
+tier: 1,
+title: "GPA Snapshot",
+badge: "GPA",
+metaEn: "Read SHSID GPA from Records (@gpa: )",
+metaZh: "\u8BFB\u53D6\u6210\u7EE9\u5355\u52A0\u6743 GPA (@gpa: )",
+insertText: "@gpa: ",
+aliases: ["grade", "shsid", "\u7EE9\u70B9", "\u6210\u7EE9"]
+},
+{
+id: "tool:date",
+cmd: "date",
+category: "TOOLS",
+tier: 1,
+title: "Date NLU",
+badge: "TIME",
+metaEn: "Resolve natural date (@date: two weeks later)",
+metaZh: "\u89E3\u6790\u76F8\u5BF9\u65E5\u671F (@date: \u4E0B\u5468\u4E09)",
+insertText: "@date: ",
+aliases: ["time", "when", "\u65E5\u671F", "\u65F6\u95F4"]
+},
+{
+id: "tool:nextclass",
+cmd: "nextclass",
+category: "TOOLS",
+tier: 1,
+title: "Next Class",
+badge: "SCH",
+metaEn: "Next timetable period (@nextclass: )",
+metaZh: "\u4E0B\u4E00\u8282\u8BFE\u7A0B\u4FE1\u606F (@nextclass: )",
+insertText: "@nextclass: ",
+aliases: ["class", "period", "\u4E0B\u4E00\u8282", "\u8BFE\u7A0B"]
+},
+{
+id: "tool:free",
+cmd: "free",
+category: "TOOLS",
+tier: 1,
+title: "Free Windows",
+badge: "SCH",
+metaEn: "Today open study slots (@free: )",
+metaZh: "\u4ECA\u65E5\u7A7A\u95F2\u5B66\u4E60\u65F6\u6BB5 (@free: )",
+insertText: "@free: ",
+aliases: ["slots", "schedule", "\u7A7A\u95F2", "\u6392\u7A0B"]
+},
+{
+id: "action:hw",
+cmd: "hw",
+category: "ACTIONS",
+tier: 3,
+title: "Create Homework",
+badge: "ACT",
+metaEn: "NLU create homework & link (@hw: Phy ws3 tmw 40m)",
+metaZh: "\u521B\u5EFA\u4F5C\u4E1A\u5E76\u8F6C\u4E3A\u5F15\u7528 (@hw: )",
+insertText: "@hw: ",
+aliases: ["homework", "assignment", "\u4F5C\u4E1A"]
+},
+{
+id: "action:todo",
+cmd: "todo",
+category: "ACTIONS",
+tier: 3,
+title: "Create Todo",
+badge: "ACT",
+metaEn: "NLU create todo task (@todo: Print essay Friday)",
+metaZh: "\u521B\u5EFA\u5F85\u529E\u4E8B\u9879 (@todo: )",
+insertText: "@todo: ",
+aliases: ["task", "\u5F85\u529E"]
+},
+{
+id: "action:card",
+cmd: "card",
+category: "ACTIONS",
+tier: 3,
+title: "Create Flashcard",
+badge: "FSRS",
+metaEn: "Add FSRS v5 card (@card: Front :: Back)",
+metaZh: "\u521B\u5EFA FSRS v5 \u95EA\u5361 (@card: )",
+insertText: "@card: ",
+aliases: ["flashcard", "recall", "\u95EA\u5361"]
+},
+{
+id: "action:mistake",
+cmd: "mistake",
+category: "ACTIONS",
+tier: 3,
+title: "Log Mistake",
+badge: "ACT",
+metaEn: "Log to Mistake Book (@mistake: Topic :: Fix)",
+metaZh: "\u5F55\u5165\u9519\u9898\u672C (@mistake: )",
+insertText: "@mistake: ",
+aliases: ["error", "bug", "\u9519\u9898"]
+},
+{
+id: "action:alarm",
+cmd: "alarm",
+category: "ACTIONS",
+tier: 3,
+title: "Set Alarm",
+badge: "BELL",
+metaEn: "Arm Pixel Bell (@alarm: 07:15 Pack lab coat)",
+metaZh: "\u8BBE\u5B9A\u50CF\u7D20\u95F9\u949F (@alarm: 07:15 \u5185\u5BB9)",
+insertText: "@alarm: ",
+aliases: ["bell", "remind", "\u95F9\u949F", "\u63D0\u9192"]
+},
+{
+id: "action:countdown",
+cmd: "countdown",
+category: "ACTIONS",
+tier: 3,
+title: "Add Exam Countdown",
+badge: "EXAM",
+metaEn: "Track exam date (@countdown: Physics Midterm next Friday)",
+metaZh: "\u6DFB\u52A0\u8003\u8BD5\u5012\u8BA1\u65F6 (@countdown: )",
+insertText: "@countdown: ",
+aliases: ["exam", "test", "\u5012\u8BA1\u65F6", "\u8003\u8BD5"]
+},
+{
+id: "action:focus",
+cmd: "focus",
+category: "ACTIONS",
+tier: 3,
+title: "Start Focus",
+badge: "FOC",
+metaEn: "Launch Focus Dock (@focus: 25m Wave Optics)",
+metaZh: "\u5F00\u542F\u4E13\u6CE8\u8BA1\u65F6 (@focus: 25m \u5185\u5BB9)",
+insertText: "@focus: ",
+aliases: ["pomodoro", "timer", "\u4E13\u6CE8", "\u8BA1\u65F6"]
+},
+{
+id: "workflow:study-pack",
+cmd: "workflow: study-pack",
+category: "WORKFLOWS",
+tier: 4,
+title: "Workflow: Study Pack",
+badge: "FLOW",
+metaEn: "Extract FSRS cards + harvest tasks + check schedule",
+metaZh: "\u4E00\u952E\u63D0\u53D6\u95EA\u5361 + \u6536\u96C6\u5F85\u529E + \u68C0\u67E5\u65E5\u7A0B\u5BB9\u91CF",
+insertText: "@workflow: study-pack",
+aliases: ["workflow", "agent", "studypack", "study-pack", "\u5DE5\u4F5C\u6D41", "\u6253\u5305"]
+},
+{
+id: "workflow:exam-brief",
+cmd: "workflow: exam-brief",
+category: "WORKFLOWS",
+tier: 4,
+title: "Workflow: Exam Brief",
+badge: "FLOW",
+metaEn: "Aggregate due cards, mistakes & formulas for subject",
+metaZh: "\u751F\u6210\u672C\u5B66\u79D1\u8003\u524D\u9519\u9898/\u95EA\u5361/\u516C\u5F0F\u6E05\u5355",
+insertText: "@workflow: exam-brief",
+aliases: ["workflow", "exam-brief", "exambrief", "\u8003\u524D", "\u6E05\u5355"]
+}
+];
+function pad2(n) {
+const s = Math.floor(Math.max(0, n));
+return s < 10 ? `0${s}` : String(s);
+}
+function addDaysKey(dayKey, delta) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+function dayOfWeekLabel(dayKey, zh) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return "";
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+const en = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const cn = ["\u5468\u65E5", "\u5468\u4E00", "\u5468\u4E8C", "\u5468\u4E09", "\u5468\u56DB", "\u5468\u4E94", "\u5468\u516D"];
+return (zh ? cn : en)[dt.getUTCDay()] || "";
+}
+function todayKeyFromCtx(ctx) {
+if (ctx.todayKey) return ctx.todayKey;
+if (ctx.u?.today) return String(ctx.u.today());
+const d = ctx.nowDate ||  new Date();
+return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function resolveTemporalOffline(arg, ctx) {
+const baseDay = todayKeyFromCtx(ctx);
+const zh = Boolean(ctx.isZh?.());
+const g = globalThis;
+const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
+if (nlp?.parseTemporal) {
+try {
+const parsed = nlp.parseTemporal(arg, { baseDay, now: ctx.nowDate ||  new Date(), zh });
+if (parsed && (parsed.dueDate || parsed.timeStr || parsed.estMinutes)) {
+return {
+dueDate: String(parsed.dueDate || ""),
+timeStr: String(parsed.timeStr || ""),
+estMinutes: Number(parsed.estMinutes || 0)
+};
+}
+} catch (_) {
+}
+}
+const raw = String(arg || "").trim().toLowerCase();
+let dueDate = "";
+if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) dueDate = raw;
+else if (/\b(today|tonight)\b|今天|今晚/.test(raw)) dueDate = baseDay;
+else if (/\b(tmw|tmrw|tomorrow)\b|明天/.test(raw)) dueDate = addDaysKey(baseDay, 1);
+else if (/后天|\btwo days later\b/.test(raw)) dueDate = addDaysKey(baseDay, 2);
+else if (/大后天/.test(raw)) dueDate = addDaysKey(baseDay, 3);
+else if (/two weeks later|两周后/.test(raw)) dueDate = addDaysKey(baseDay, 14);
+else if (/next week|下周/.test(raw)) dueDate = addDaysKey(baseDay, 7);
+else {
+const inDays = raw.match(/(\d+)\s*(?:days?\s*later|d\s*later|天后)/);
+const inWeeks = raw.match(/(\d+)\s*(?:weeks?\s*later|周后)/);
+if (inDays) dueDate = addDaysKey(baseDay, Number(inDays[1]));
+else if (inWeeks) dueDate = addDaysKey(baseDay, Number(inWeeks[1]) * 7);
+}
+const tM = raw.match(/\b(\d{1,2}):(\d{2})\b/);
+const timeStr = tM ? `${pad2(Number(tM[1]))}:${tM[2]}` : "";
+return { dueDate, timeStr, estMinutes: 0 };
+}
+function evalStats(arg) {
+const nums = (String(arg || "").match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((n2) => Number.isFinite(n2));
+if (!nums.length) return "";
+const sorted = nums.slice().sort((a, b) => a - b);
+const n = sorted.length;
+const mean = nums.reduce((s, x) => s + x, 0) / n;
+const med = n % 2 === 1 ? sorted[n - 1 >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+const variance = nums.reduce((s, x) => s + (x - mean) ** 2, 0) / n;
+const sd = Math.sqrt(variance);
+const fmt = (v) => Number(v.toFixed(2));
+return `mean=${fmt(mean)}, sd=${fmt(sd)}, med=${fmt(med)}`;
+}
+function evalGpaSnapshot(arg, ctx) {
+const store = ctx.storeRef || globalThis.Store;
+const model = store?.settings?.()?.gpaModel;
+const shsid = globalThis.SHSIDGPA;
+if (model && shsid?.computeState) {
+const st = shsid.computeState(model);
+const q = String(arg || "").trim().toLowerCase();
+if (q) {
+const actSem = model.activeSemester === "s2" ? st?.semesters?.s2 : st?.semesters?.s1;
+const rows = actSem?.rows || [];
+const hit = rows.find((r) => String(r?.courseTitle || r?.label || "").toLowerCase().includes(q));
+if (hit && hit.weighted !== null && hit.weighted !== void 0) {
+return `${hit.courseTitle || hit.label}: ${Number(hit.weighted).toFixed(2)} (${hit.score})`;
+}
+}
+if (st && st.weightedGPA !== null && st.weightedGPA !== void 0) {
+return `Semester GPA: ${Number(st.weightedGPA).toFixed(2)} (Weighted${st.unweightedGPA ? ` \xB7 Unw ${Number(st.unweightedGPA).toFixed(2)}` : ""})`;
+}
+}
+return ctx.isZh?.() ? "\u6682\u65E0\u5DF2\u5F55\u5165\u8BC4\u5206\u8BFE\u7A0B" : "No scored courses in Records yet";
+}
+function matchCandidateScore(c, qLow) {
+if (!qLow) return 10;
+const tLow = c.title.toLowerCase();
+if (tLow.startsWith(qLow)) return 100;
+if ((c.aliases || []).some((a) => a.toLowerCase().startsWith(qLow))) return 85;
+if (qLow.length < 2) return 0;
+if (tLow.includes(qLow)) return 60;
+if ((c.aliases || []).some((a) => a.toLowerCase().includes(qLow))) return 45;
+return 0;
+}
+function filterAtCandidates(query, storeRef, isZh) {
+const zh = Boolean(isZh?.());
+const raw = String(query || "").trim();
+const qLow = raw.toLowerCase();
+const out = COMMAND_CATALOG.map((def) => ({
+id: def.id,
+tier: def.tier,
+category: def.category,
+kind: def.tier === 1 ? "tool" : def.tier === 3 ? "action" : "workflow",
+title: def.title,
+badge: def.badge,
+meta: zh ? def.metaZh : def.metaEn,
+insertText: def.insertText,
+aliases: def.aliases,
+testId: def.testId
+}));
+if (storeRef) {
+const cleanSub = (id) => String(id || "").replace(/^ps_/, "").trim();
+const openTasks = typeof storeRef.unifiedTasks === "function" ? storeRef.unifiedTasks({ includeDone: false }) : [
+...(storeRef.all?.("homework") || []).filter((x) => x && !x._del && x.status !== "done").map((x) => ({ kind: "homework", id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
+...(storeRef.all?.("todos") || []).filter((x) => x && !x._del && !x.done).map((x) => ({ kind: "todo", id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
+];
+for (const tk of openTasks) {
+const title = String(tk?.title || "").trim();
+if (!title) continue;
+const isTodo = tk.kind === "todo";
+const badge = isTodo ? "Task" : "HW";
+const subName = tk.subjectId ? storeRef.subjectName?.(tk.subjectId) || "" : "";
+out.push({
+id: `${tk.kind}:${tk.id}`,
+tier: 2,
+category: "LINKS",
+kind: badge,
+title,
+badge,
+meta: [subName, tk.dueDate || ""].filter(Boolean).join(" \xB7 "),
+insertText: `@[${badge}: ${title}] `,
+aliases: [badge.toLowerCase(), isTodo ? "todo" : "homework", subName].filter(Boolean),
+testId: "note-at-item-task"
+});
+}
+for (const note of storeRef.all?.("folio_note") || []) {
+if (!note || note._del) continue;
+const title = String(note.title || "").trim();
+if (!title) continue;
+const subName = note.subjectId ? storeRef.subjectName?.(cleanSub(note.subjectId)) || "" : "";
+out.push({
+id: `note:${note.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Note",
+title,
+badge: "Note",
+meta: subName || (zh ? "\u7B14\u8BB0\u53CC\u94FE" : "Linked Note"),
+insertText: `@[Note: ${title}|${note.id}] `,
+aliases: ["note", "n", "\u7B14\u8BB0"]
+});
+}
+const subjects = typeof storeRef.activeSubjects === "function" ? storeRef.activeSubjects() : (storeRef.all?.("subjects") || []).filter((s) => s && !s._del && !s.archived);
+for (const sub of subjects) {
+const name = zh && sub.nameZh ? sub.nameZh : sub.name;
+if (!name) continue;
+out.push({
+id: `subject:${sub.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Subject",
+title: String(name),
+badge: "Subj",
+meta: sub.code || sub.room || (zh ? "\u5B66\u79D1" : "Subject"),
+insertText: `@[Subject: ${String(name)}|${sub.id}] `,
+aliases: ["subject", "subj", "\u5B66\u79D1"]
+});
+}
+for (const cd of storeRef.all?.("countdowns") || []) {
+if (!cd || cd._del || !cd.title) continue;
+out.push({
+id: `exam:${cd.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Exam",
+title: String(cd.title),
+badge: "Exam",
+meta: cd.date || (zh ? "\u8003\u8BD5\u5012\u8BA1\u65F6" : "Exam countdown"),
+insertText: `@[Exam: ${String(cd.title)}|${cd.id}] `,
+aliases: ["exam", "countdown", "\u8003\u8BD5"]
+});
+}
+for (const bk of storeRef.all?.("reading") || []) {
+if (!bk || bk._del || !bk.title) continue;
+const cur = Number(bk.current || 0);
+const tot = Number(bk.total || 0);
+const pct = tot > 0 ? Math.round(cur / tot * 100) : 0;
+out.push({
+id: `book:${bk.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Reading",
+title: String(bk.title),
+badge: "Book",
+meta: tot > 0 ? `p.${cur}/${tot} (${pct}%)` : zh ? "\u9605\u8BFB\u8FDB\u5EA6" : "Reading",
+insertText: `@[Reading: ${String(bk.title)}|${bk.id}] `,
+aliases: ["book", "reading", "\u9605\u8BFB", "\u4E66"]
+});
+}
+for (const mk of storeRef.all?.("mistakes") || []) {
+if (!mk || mk._del || !mk.topic) continue;
+out.push({
+id: `mistake:${mk.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Mistake",
+title: String(mk.topic),
+badge: "Err",
+meta: String(mk.fix || "").slice(0, 48) || (zh ? "\u9519\u9898\u672C" : "Mistake"),
+insertText: `@[Mistake: ${String(mk.topic)}|${mk.id}] `,
+aliases: ["mistake", "error", "\u9519\u9898"]
+});
+}
+for (const fc of storeRef.all?.("flashcards") || []) {
+if (!fc || fc._del || !fc.front) continue;
+out.push({
+id: `card:${fc.id}`,
+tier: 2,
+category: "LINKS",
+kind: "Card",
+title: String(fc.front),
+badge: "Card",
+meta: String(fc.back || "").slice(0, 48) || "FSRS",
+insertText: `@[Card: ${String(fc.front)}|${fc.id}] `,
+aliases: ["card", "flashcard", "\u95EA\u5361"]
+});
+}
+}
+if (!qLow) {
+const calc = out[0];
+const tasks = out.filter((c) => c.kind === "HW" || c.kind === "Task").slice(0, 4);
+const links = out.filter((c) => c.category === "LINKS" && c.kind !== "HW" && c.kind !== "Task").slice(0, 3);
+const cmds = out.filter((c) => c.category !== "LINKS" && c.id !== "tool:calculator").slice(0, 4);
+return [calc, ...tasks, ...links, ...cmds].slice(0, 12);
+}
+const scopeMap = {
+note: ["Note"],
+hw: ["HW", "Task"],
+task: ["HW", "Task"],
+subject: ["Subject"],
+exam: ["Exam"],
+book: ["Reading"],
+reading: ["Reading"],
+mistake: ["Mistake"],
+card: ["Card"]
+};
+const spaceIdx = qLow.indexOf(" ");
+const prefixWord = spaceIdx >= 0 ? qLow.slice(0, spaceIdx) : qLow;
+const scopedKinds = scopeMap[prefixWord];
+const innerQ = spaceIdx >= 0 ? qLow.slice(spaceIdx + 1).trim() : qLow;
+if (scopedKinds && (spaceIdx >= 0 || out.some((c) => scopedKinds.includes(c.kind)))) {
+const scopedPool = out.filter((c) => scopedKinds.includes(c.kind));
+const filtered = !spaceIdx ? scopedPool : scopedPool.filter((c) => !innerQ || c.title.toLowerCase().includes(innerQ) || c.meta.toLowerCase().includes(innerQ));
+if (filtered.length > 0 && (spaceIdx >= 0 || scopedPool.length > 0)) {
+const cmdMatches = out.filter((c) => c.category !== "LINKS" && matchCandidateScore(c, qLow) > 0);
+return [...cmdMatches.slice(0, 2), ...filtered].slice(0, 12);
+}
+}
+return out.map((item) => ({ item, score: matchCandidateScore(item, qLow) })).filter((pair) => pair.score > 0).sort((a, b) => {
+if (a.item.id === "tool:calculator" && "calculator".startsWith(qLow)) return -1;
+if (b.item.id === "tool:calculator" && "calculator".startsWith(qLow)) return 1;
+return b.score - a.score || a.item.tier - b.item.tier;
+}).slice(0, 12).map((pair) => pair.item);
+}
+function extractAtPrediction(textBeforeCaret, ctx = {}) {
+const raw = String(textBeforeCaret || "");
+const lineStart = raw.lastIndexOf("\n") + 1;
+const line = raw.slice(lineStart);
+const zh = Boolean(ctx.isZh?.());
+const calcMatch = line.match(/@(calculator|calc|cas):\s*([^=\n]+?)(=)?\s*$/i);
+if (calcMatch) {
+const cmd = calcMatch[1].toLowerCase();
+const expr = calcMatch[2];
+const hasEquals = Boolean(calcMatch[3]);
+const cmdStart = lineStart + (calcMatch.index ?? 0);
+const res = evaluateCasExpression(expr, { requireOperator: cmd === "calculator" });
+if (!res.ok) return null;
+const ghostText = hasEquals ? res.formatted : `=${res.formatted}`;
+return {
+kind: "inline",
+tier: 1,
+cmd,
+arg: expr,
+lineKey: `${lineStart}:${line}`,
+lineStart,
+cmdStart,
+ghostText,
+pillLabel: `Tab \u2192 ${ghostText}`,
+previewSummary: res.formatted,
+hasEquals,
+pure: true
+};
+}
+const extMatch = line.match(/@(solve|diff|integrate|unit|stats|element|chem|formula|gpa|date|time|nextclass|free):\s*([^\n→]*?)(→)?\s*$/i);
+if (extMatch) {
+const cmd = extMatch[1].toLowerCase();
+const arg = extMatch[2].trim();
+const hasArrow = Boolean(extMatch[3]);
+const cmdStart = lineStart + (extMatch.index ?? 0);
+const store = ctx.storeRef || globalThis.Store;
+const u = ctx.u || globalThis.U;
+let formatted = "";
+let prefix = " \u2192 ";
+if (cmd === "solve") {
+if (arg) {
+const casExpr = /^solve\(/i.test(arg) ? arg : `solve(${arg}${arg.includes(",") ? "" : ", x"})`;
+const res = evaluateCasExpression(casExpr);
+if (res.ok) formatted = res.formatted;
+}
+} else if (cmd === "diff") {
+if (arg) {
+const casExpr = /^diff\(/i.test(arg) ? arg : `diff(${arg}${arg.includes(",") ? "" : ", x"})`;
+const res = evaluateCasExpression(casExpr);
+if (res.ok) {
+formatted = res.formatted;
+prefix = " = ";
+}
+}
+} else if (cmd === "integrate") {
+if (arg) {
+const casExpr = /^integrate\(/i.test(arg) ? arg : `integrate(${arg}${arg.includes(",") ? "" : ", x"})`;
+const res = evaluateCasExpression(casExpr);
+if (res.ok) {
+formatted = res.formatted;
+prefix = " = ";
+}
+}
+} else if (cmd === "unit") {
+if (arg) {
+const res = evaluateCasExpression(arg);
+if (res.ok) {
+formatted = res.formatted;
+prefix = " = ";
+}
+}
+} else if (cmd === "stats") {
+if (arg) formatted = evalStats(arg);
+} else if (cmd === "element") {
+const el = lookupElement(arg);
+if (el) formatted = `${el.name} (${el.symbol}, #${el.z}) \xB7 ${el.mass} g/mol`;
+} else if (cmd === "chem") {
+const mm = computeMolarMass(arg);
+if (mm.ok) formatted = mm.formatted;
+} else if (cmd === "formula") {
+const fm = lookupFormula(arg);
+if (fm) formatted = fm.expr;
+} else if (cmd === "gpa") {
+formatted = evalGpaSnapshot(arg, ctx);
+} else if (cmd === "date" || cmd === "time") {
+if (arg) {
+const tp = resolveTemporalOffline(arg, ctx);
+if (tp.dueDate || tp.timeStr) {
+const dow = tp.dueDate ? dayOfWeekLabel(tp.dueDate, zh) : "";
+formatted = [tp.dueDate ? `${tp.dueDate}${dow ? ` (${dow})` : ""}` : "", tp.timeStr].filter(Boolean).join(" ");
+}
+}
+} else if (cmd === "nextclass") {
+const np = store?.nextPeriod?.();
+formatted = np ? `${np.subject || "Class"} \xB7 ${np.start || ""}${np.room ? ` \xB7 Rm ${np.room}` : ""}` : zh ? "\u4ECA\u65E5\u540E\u7EED\u6682\u65E0\u8BFE\u7A0B" : "No remaining classes today";
+} else if (cmd === "free") {
+const tk = todayKeyFromCtx(ctx);
+const uObj = { today: () => String(u?.today?.() || tk), addDays: typeof u?.addDays === "function" ? u.addDays.bind(u) : void 0 };
+const sched = computeAdaptiveSchedule(buildScheduleInputFromStore(store || { all: () => [], settings: () => ({}), lessonsFor: () => [] }, uObj, ctx.nowDate ||  new Date()));
+formatted = sched.todayBlocks.length ? `${sched.todayBlocks[0].startTime}\u2013${sched.todayBlocks[0].endTime} (${sched.remainingTodayCap}m cap left)` : zh ? `\u4ECA\u65E5\u53EF\u7528\u4E13\u6CE8\u989D\u5EA6 ${sched.remainingTodayCap}m` : `${sched.remainingTodayCap}m study capacity today`;
+}
+if (formatted) {
+const ghostText = hasArrow ? ` ${formatted}` : `${prefix}${formatted}`;
+return {
+kind: "inline",
+tier: 1,
+cmd,
+arg,
+lineKey: `${lineStart}:${line}`,
+lineStart,
+cmdStart,
+ghostText,
+pillLabel: `Tab \u2192 ${ghostText.trim()}`,
+previewSummary: formatted,
+pure: true
+};
+}
+return null;
+}
+const wfPred = predictWorkflowLine(raw, ctx);
+if (wfPred) return wfPred;
+return predictActionLine(raw, ctx);
+}
+function parseNluTaskLine(rawArg, isHw, ctx) {
+const store = ctx.storeRef || globalThis.Store;
+const u = ctx.u || globalThis.U;
+const zh = Boolean(ctx.isZh?.());
+const tk = todayKeyFromCtx(ctx);
+const g = globalThis;
+const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
+if (nlp?.analyzeOmnibar) {
+try {
+const res = nlp.analyzeOmnibar(`${isHw ? "hw: " : "todo: "}${rawArg}`, { store, u, zh, now: ctx.nowDate ||  new Date() });
+if (res && res.cleanTitle) {
+return {
+title: String(res.cleanTitle).trim(),
+subjectId: String(res.subjectId || cleanSubjectId(ctx.subjectId) || ""),
+subjectName: String(res.subjectName || ""),
+dueDate: String(res.dueDate || tk),
+estMinutes: Number(res.estMinutes || 30) || 30,
+priority: String(res.priority || "normal")
+};
+}
+} catch (_) {
+}
+}
+const tp = resolveTemporalOffline(rawArg, ctx);
+const durM = rawArg.match(/\b(\d+)\s*(m|min|mins|h|hr|hrs)\b/i);
+const estMinutes = durM ? durM[2].toLowerCase().startsWith("h") ? Number(durM[1]) * 60 : Number(durM[1]) : 30;
+let clean = rawArg.replace(/\b(?:tmw|tmrw|tomorrow|today|tonight)\b|明天|今天|后天/gi, "").replace(/\b\d+\s*(?:m|min|mins|h|hr|hrs)\b/gi, "").replace(/!{1,2}/g, "").replace(/\s+/g, " ").trim();
+const sid = cleanSubjectId(ctx.subjectId);
+return {
+title: clean || rawArg.trim(),
+subjectId: sid,
+subjectName: sid && store?.subjectName ? String(store.subjectName(sid) || "") : "",
+dueDate: tp.dueDate || tk,
+estMinutes: Math.max(10, Math.min(480, estMinutes)),
+priority: /!!/.test(rawArg) ? isHw ? "ui" : "high" : "normal"
+};
+}
+function parseActionLine(textBeforeCaret, ctx) {
+const raw = String(textBeforeCaret || "");
+const lineStart = raw.lastIndexOf("\n") + 1;
+const line = raw.slice(lineStart);
+const m = line.match(/@(hw|todo|card|mistake|alarm|countdown|focus):\s*([^\n]+)$/i);
+if (!m) return null;
+const cmd = m[1].toLowerCase();
+const arg = m[2].trim();
+if (!arg) return null;
+const cmdStart = lineStart + (m.index ?? 0);
+const cmdEnd = raw.length;
+const lineKey = `${lineStart}:${line}`;
+const zh = Boolean(ctx.isZh?.());
+if (cmd === "hw" || cmd === "todo") {
+const parsed = parseNluTaskLine(arg, cmd === "hw", ctx);
+const kindLbl = cmd === "hw" ? zh ? "\u6DFB\u52A0\u4F5C\u4E1A" : "Add HW" : zh ? "\u6DFB\u52A0\u5F85\u529E" : "Add Todo";
+const bits = [kindLbl, parsed.title, parsed.subjectName, parsed.dueDate, `${parsed.estMinutes}m`].filter(Boolean);
+return { cmd, arg, lineKey, lineStart, cmdStart, cmdEnd, pillLabel: `\u21B5 ${bits.join(" \xB7 ")}`, data: parsed };
+}
+if (cmd === "card") {
+const idx = arg.indexOf("::");
+if (idx <= 0) return null;
+const front = arg.slice(0, idx).trim();
+const back = arg.slice(idx + 2).trim();
+if (!front || !back) return null;
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u521B\u5EFA FSRS \u95EA\u5361" : "Create FSRS Card"}: ${front.slice(0, 28)}`,
+data: { front, back }
+};
+}
+if (cmd === "mistake") {
+const idx = arg.indexOf("::");
+const topic = (idx > 0 ? arg.slice(0, idx) : arg).trim();
+const fix = idx > 0 ? arg.slice(idx + 2).trim() : "";
+if (!topic) return null;
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u5F55\u5165\u9519\u9898" : "Log Mistake"}: ${topic.slice(0, 28)}`,
+data: { topic, fix }
+};
+}
+if (cmd === "alarm") {
+const tmM = arg.match(/\b(\d{1,2}:\d{2})\b/);
+if (!tmM) return null;
+const hm = parseHm(tmM[1]);
+if (!hm) return null;
+const label = arg.replace(tmM[0], "").trim() || "Study Bell";
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u8BBE\u7F6E\u95F9\u949F" : "Set Alarm"}: ${hm.str} ${label.slice(0, 24)}`,
+data: { time: hm.str, label }
+};
+}
+if (cmd === "countdown") {
+const tp = resolveTemporalOffline(arg, ctx);
+const due = tp.dueDate || todayKeyFromCtx(ctx);
+const title = arg.replace(/\b\d{4}-\d{2}-\d{2}\b/, "").replace(/\b(?:tmw|tmrw|tomorrow|today|next\s+\w+|two\s+weeks?\s+later|in\s+\d+\s+days?)\b|明天|今天|后天|下周[一二三四五六日天]?/gi, "").replace(/\s+/g, " ").trim() || arg;
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u6DFB\u52A0\u5012\u8BA1\u65F6" : "Add Exam Countdown"}: ${title.slice(0, 24)} (${due})`,
+data: { title, date: due }
+};
+}
+if (cmd === "focus") {
+const minsM = arg.match(/\b(\d{1,3})\s*(?:m|min|mins|分|分钟)?\b/i);
+const mins = minsM ? Math.max(5, Math.min(90, Number(minsM[1]))) : 25;
+const label = (minsM ? arg.replace(minsM[0], "") : arg).trim() || String(ctx.getNoteTitle?.() || (zh ? "\u6DF1\u5EA6\u4E13\u6CE8" : "Deep Focus"));
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u5F00\u542F\u4E13\u6CE8" : "Start Focus"}: ${mins}m ${label.slice(0, 24)}`,
+data: { estMinutes: mins, title: label }
+};
+}
+return null;
+}
+function predictActionLine(textBeforeCaret, ctx) {
+const parsed = parseActionLine(textBeforeCaret, ctx);
+if (!parsed) return null;
+return {
+kind: "action",
+tier: 3,
+cmd: parsed.cmd,
+arg: parsed.arg,
+lineKey: parsed.lineKey,
+lineStart: parsed.lineStart,
+cmdStart: parsed.cmdStart,
+ghostText: "",
+pillLabel: parsed.pillLabel,
+previewSummary: parsed.pillLabel,
+pure: true
+};
+}
+function executeAtCommand(textBeforeCaret, ctx = {}) {
+const wfRes = executeWorkflowLine(textBeforeCaret, ctx);
+if (wfRes) return wfRes;
+const act = parseActionLine(textBeforeCaret, ctx);
+if (!act) return null;
+const store = ctx.storeRef || globalThis.Store;
+const todayKey = todayKeyFromCtx(ctx);
+const subjectId = cleanSubjectId(ctx.subjectId);
+const zh = Boolean(ctx.isZh?.());
+if (act.cmd === "hw") {
+if (!store?.add) return null;
+const rec = store.add("homework", {
+title: act.data.title,
+subjectId: act.data.subjectId || subjectId,
+dueDate: act.data.dueDate || todayKey,
+estMinutes: act.data.estMinutes || 30,
+priority: act.data.priority === "ui" ? "ui" : "normal",
+category: "homework",
+status: "todo"
+});
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: `- [ ] @[HW: ${act.data.title}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u4F5C\u4E1A\uFF1A${act.data.title}` : `Created HW: ${act.data.title}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.("homework", id);
+store.flush?.();
+}
+}
+};
+}
+if (act.cmd === "todo") {
+if (!store?.add) return null;
+const rec = store.add("todos", {
+title: act.data.title,
+done: false,
+completedAt: "",
+priority: act.data.priority === "high" ? "high" : "normal",
+dueDate: act.data.dueDate || todayKey,
+subjectId: act.data.subjectId || subjectId,
+estMinutes: act.data.estMinutes || 25,
+notes: "",
+pinned: false,
+subtasks: []
+});
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: `- [ ] @[Task: ${act.data.title}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u5F85\u529E\uFF1A${act.data.title}` : `Created Todo: ${act.data.title}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.("todos", id);
+store.flush?.();
+}
+}
+};
+}
+if (act.cmd === "card") {
+if (!store?.add) return null;
+const rec = store.add("flashcards", {
+front: act.data.front,
+back: act.data.back,
+subjectId,
+noteId: String(ctx.noteId || ""),
+nextReview: todayKey,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+});
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: `@[Card: ${act.data.front}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u95EA\u5361\uFF1A${act.data.front}` : `Created Card: ${act.data.front}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.("flashcards", id);
+store.flush?.();
+}
+}
+};
+}
+if (act.cmd === "mistake") {
+if (!store?.add) return null;
+const rec = store.add("mistakes", {
+topic: act.data.topic,
+fix: act.data.fix || "",
+date: todayKey,
+reviewed: false,
+subjectId
+});
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: `@[Mistake: ${act.data.topic}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u5F55\u5165\u9519\u9898\uFF1A${act.data.topic}` : `Logged Mistake: ${act.data.topic}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.("mistakes", id);
+store.flush?.();
+}
+}
+};
+}
+if (act.cmd === "alarm") {
+const saved = saveCustomAlarm({ time: act.data.time, label: act.data.label, enabled: true, subjectId }, { store });
+const id = String(saved?.id || "");
+return {
+ok: Boolean(saved),
+replacement: `@[Alarm: ${act.data.time} ${act.data.label}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u8BBE\u5B9A\u95F9\u949F ${act.data.time}` : `Alarm armed for ${act.data.time}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) deleteCustomAlarm(id, { store });
+}
+};
+}
+if (act.cmd === "countdown") {
+if (!store?.add) return null;
+const rec = store.add("countdowns", {
+title: act.data.title,
+date: act.data.date,
+subjectId
+});
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: `@[Exam: ${act.data.title}|${id}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u6DFB\u52A0\u5012\u8BA1\u65F6\uFF1A${act.data.title}` : `Exam tracked: ${act.data.title}`,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.("countdowns", id);
+store.flush?.();
+}
+}
+};
+}
+if (act.cmd === "focus") {
+const fid = `at_foc_${Date.now()}`;
+globalThis.App?.startFocusTask?.({
+id: fid,
+kind: "free",
+title: act.data.title,
+subjectId,
+estMinutes: act.data.estMinutes
+});
+return {
+ok: true,
+replacement: `@[Focus: ${act.data.estMinutes}m ${act.data.title}|${fid}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u5F00\u59CB\u4E13\u6CE8 ${act.data.estMinutes} \u5206\u949F` : `Focus started (${act.data.estMinutes}m)`,
+undo: () => {
+try {
+globalThis.document?.querySelector?.("#focus-dock button.btn--ghost")?.click?.();
+} catch (_) {
+}
+}
+};
+}
+return null;
+}
+const VALID_CHIP_KINDS =  new Set([
+"HW",
+"Task",
+"Note",
+"Subject",
+"Exam",
+"Book",
+"Reading",
+"Mistake",
+"Card",
+"Alarm",
+"Focus"
+]);
+function parseAtChipToken(rawToken) {
+const s = String(rawToken || "").trim();
+const m = s.match(/^@\[([A-Za-z]+):\s*([^\]]+)\]$/);
+if (!m) return null;
+const rawKind = m[1];
+if (!VALID_CHIP_KINDS.has(rawKind)) return null;
+const body = m[2];
+const pipeIdx = body.lastIndexOf("|");
+const title = (pipeIdx >= 0 ? body.slice(0, pipeIdx) : body).trim();
+const id = pipeIdx >= 0 ? body.slice(pipeIdx + 1).trim() : "";
+return {
+raw: s,
+kind: rawKind,
+title,
+id
+};
+}
+
+Object.defineProperty(__exp, "AT_CATEGORIES", { enumerable: true, get: () => AT_CATEGORIES });
+Object.defineProperty(__exp, "executeAtCommand", { enumerable: true, get: () => executeAtCommand });
+Object.defineProperty(__exp, "extractAtPrediction", { enumerable: true, get: () => extractAtPrediction });
+Object.defineProperty(__exp, "filterAtCandidates", { enumerable: true, get: () => filterAtCandidates });
+Object.defineProperty(__exp, "parseAtChipToken", { enumerable: true, get: () => parseAtChipToken });
+Object.defineProperty(__exp, "resolveTemporalOffline", { enumerable: true, get: () => resolveTemporalOffline });
+});
 __def("notes-desk/markdown-dom.js", function(__req, __exp) {
 const { nt } = __req("notes-desk/notes-i18n.js");
+const { parseAtChipToken } = __req("at-kernel/registry.ts");
 const TOOLBAR_ACTIONS = [
 { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
 { id: 'italic', label: 'I', title: 'Italic (Ctrl/⌘+I)' },
@@ -2871,10 +4491,101 @@ try { textarea.setSelectionRange(selOffsetStart, selOffsetEnd); } catch (_) {}
 textarea.focus?.();
 dispatchInputEvent(textarea);
 }
-function appendInlineFormatted(parent, lineText, elFn) {
+function daysRemainingBadge(dateKey) {
+const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return '';
+const now = new Date();
+const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+const targetUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+const diff = Math.round((targetUtc - todayUtc) / 86400000);
+if (diff === 0) return 'Today';
+return diff > 0 ? `D-${diff}` : `+${Math.abs(diff)}d`;
+}
+function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
+const store = opts.storeRef || globalThis.Store;
+const chip = parseAtChipToken(rawTok);
+if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
+let label = `@[${chip.kind}: ${chip.title}]`;
+let isDone = false;
+let extraBadge = '';
+let onClick = null;
+if (chip.kind === 'HW' || chip.kind === 'Task') {
+const col = chip.kind === 'HW' ? 'homework' : 'todos';
+const rec = store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r.title === chip.title));
+isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
+label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+if (rec && store?.patch) {
+onClick = (btn) => {
+if (chip.kind === 'HW') {
+const nextStatus = rec.status === 'done' ? 'todo' : 'done';
+store.patch('homework', rec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
+rec.status = nextStatus;
+isDone = nextStatus === 'done';
+} else {
+const nextDone = !rec.done;
+store.patch('todos', rec.id, { done: nextDone });
+rec.done = nextDone;
+isDone = nextDone;
+}
+store.flush?.();
+btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+btn.classList?.toggle?.('is-done', isDone);
+};
+} else {
+onClick = () => globalThis.App?.go?.('tasks');
+}
+} else if (chip.kind === 'Note') {
+onClick = (_btn, e) => {
+const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
+if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
+else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
+};
+} else if (chip.kind === 'Exam') {
+const cd = store?.all?.('countdowns')?.find((c) => c && !c._del && ((chip.id && c.id === chip.id) || c.title === chip.title));
+if (cd?.date) extraBadge = daysRemainingBadge(cd.date);
+label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
+onClick = () => globalThis.App?.go?.('study', 'utilities');
+} else if (chip.kind === 'Reading' || chip.kind === 'Book') {
+const bk = store?.all?.('reading')?.find((b) => b && !b._del && ((chip.id && b.id === chip.id) || b.title === chip.title));
+if (bk && Number(bk.total) > 0) {
+const cur = Number(bk.current || 0);
+const tot = Number(bk.total || 0);
+extraBadge = `p.${cur}/${tot} (${Math.round((cur / tot) * 100)}%)`;
+}
+label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
+onClick = () => globalThis.App?.go?.('study', 'utilities');
+} else if (chip.kind === 'Focus') {
+const minsM = chip.title.match(/(\d+)\s*m/i);
+const estMinutes = minsM ? Math.max(5, Math.min(180, Number(minsM[1]))) : 25;
+onClick = () => {
+globalThis.App?.startFocusTask?.({
+id: chip.id || `note_focus_${Date.now()}`,
+kind: 'free',
+title: chip.title,
+estMinutes
+});
+};
+} else if (chip.kind === 'Subject') {
+label = chip.title;
+onClick = () => globalThis.App?.go?.('tasks');
+}
+const btn = elFn('button', {
+type: 'button',
+className: `note-md__ref${isDone ? ' is-done' : ''}`,
+'data-testid': 'note-md-ref',
+'data-ref-kind': chip.kind,
+'data-ref-id': chip.id || '',
+text: label
+});
+if (onClick) {
+btn.addEventListener?.('click', (e) => onClick(btn, e));
+}
+return btn;
+}
+function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
 const doc = globalThis.document;
 const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task):\s*([^\]]+)\])/g;
+const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus):\s*([^\]]+)\])/g;
 let lastIdx = 0;
 let match;
 while ((match = inlineRe.exec(lineText)) !== null) {
@@ -2900,7 +4611,7 @@ className: 'note-md__link',
 text: match[6]
 }));
 } else if (match[8] !== undefined) {
-parent.appendChild(elFn('span', { className: 'note-md__ref', text: tok }));
+parent.appendChild(buildInteractiveChipNode(tok, elFn, opts));
 } else {
 const node = textNode(tok);
 if (typeof node !== 'string') parent.appendChild(node);
@@ -2912,7 +4623,7 @@ const node = textNode(lineText.slice(lastIdx));
 if (typeof node !== 'string') parent.appendChild(node);
 }
 }
-function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
+function renderMarkdownDom(markdownText, containerEl, elFn, clearFn, opts = {}) {
 if (!containerEl) return;
 clearFn(containerEl);
 const lines = String(markdownText || '').replace(/\r\n/g, '\n').split('\n');
@@ -2937,7 +4648,7 @@ if (hMatch) {
 const lvl = hMatch[1].length;
 const tag = lvl === 1 ? 'h2' : (lvl === 2 ? 'h3' : 'h4');
 const hEl = elFn(tag, { className: 'note-md__h' });
-appendInlineFormatted(hEl, hMatch[2], elFn);
+appendInlineFormatted(hEl, hMatch[2], elFn, opts);
 containerEl.appendChild(hEl);
 i++;
 continue;
@@ -2947,7 +4658,7 @@ const bq = elFn('blockquote', { className: 'note-md__quote' });
 let firstLine = true;
 while (i < lines.length && /^>\s?/.test(lines[i])) {
 if (!firstLine) bq.appendChild(elFn('br'));
-appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn);
+appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn, opts);
 firstLine = false;
 i++;
 }
@@ -2963,9 +4674,9 @@ const li = elFn('li', { className: 'note-md__li' });
 if (chkM) {
 const checked = chkM[1].toLowerCase() === 'x';
 li.appendChild(elFn('span', { className: 'note-md__chk', text: checked ? '[x] ' : '[ ] ' }));
-appendInlineFormatted(li, chkM[2], elFn);
+appendInlineFormatted(li, chkM[2], elFn, opts);
 } else {
-appendInlineFormatted(li, cur.replace(/^\s*[-*]\s+/, ''), elFn);
+appendInlineFormatted(li, cur.replace(/^\s*[-*]\s+/, ''), elFn, opts);
 }
 ul.appendChild(li);
 i++;
@@ -2977,7 +4688,7 @@ if (/^\s*\d+\.\s+/.test(line)) {
 const ol = elFn('ol', { className: 'note-md__list' });
 while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
 const li = elFn('li', { className: 'note-md__li' });
-appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ''), elFn);
+appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ''), elFn, opts);
 ol.appendChild(li);
 i++;
 }
@@ -2990,13 +4701,13 @@ i++;
 continue;
 }
 const pEl = elFn('p', { className: 'note-md__p' });
-appendInlineFormatted(pEl, line, elFn);
+appendInlineFormatted(pEl, line, elFn, opts);
 containerEl.appendChild(pEl);
 i++;
 }
 }
 function createFormattingToolbar(opts = {}) {
-const { el, clear, isZh, textarea, previewEl, onTogglePreview } = opts;
+const { el, clear, isZh, textarea, previewEl, onTogglePreview, storeRef } = opts;
 let previewMode = false;
 const fmtBtns = TOOLBAR_ACTIONS.map((act) => el('button', {
 type: 'button',
@@ -3023,7 +4734,7 @@ modeBtn.textContent = previewMode ? nt('note_write', isZh?.()) : nt('note_previe
 if (textarea) textarea.hidden = previewMode;
 if (previewEl) {
 previewEl.hidden = !previewMode;
-if (previewMode) renderMarkdownDom(textarea?.value || '', previewEl, el, clear);
+if (previewMode) renderMarkdownDom(textarea?.value || '', previewEl, el, clear, { storeRef });
 }
 for (const b of fmtBtns) b.disabled = previewMode;
 onTogglePreview?.(previewMode);
@@ -3057,92 +4768,31 @@ Object.defineProperty(__exp, "applyMarkdownFormat", { enumerable: true, get: () 
 Object.defineProperty(__exp, "renderMarkdownDom", { enumerable: true, get: () => renderMarkdownDom });
 Object.defineProperty(__exp, "createFormattingToolbar", { enumerable: true, get: () => createFormattingToolbar });
 });
-__def("notes-desk/calc-expr.js", function(__req, __exp) {
-const { evaluateCasExpression } = __req("cas/index.ts");
-function evaluateCalcExpression(raw) {
-const res = evaluateCasExpression(String(raw || ''), { requireOperator: true });
-if (!res || !res.ok) {
-return {
-ok: false,
-value: null,
-formatted: res?.dimensionError ? res.formatted : '',
-dimensionError: res?.dimensionError || '',
-errorCode: res?.errorCode || '',
-kind: res?.kind || 'error'
-};
-}
-return {
-ok: true,
-value: typeof res.numeric === 'number' ? res.numeric : (typeof res.value === 'number' ? res.value : res.formatted),
-formatted: res.formatted,
-exact: res.exact,
-unit: res.unit,
-kind: res.kind
-};
-}
-Object.defineProperty(__exp, "evaluateCalcExpression", { enumerable: true, get: () => evaluateCalcExpression });
-});
 __def("notes-desk/note-at-menu.js", function(__req, __exp) {
-const { evaluateCalcExpression } = __req("notes-desk/calc-expr.js");
-function collectTaskCandidates(storeRef, isZh) {
-const zh = Boolean(isZh?.());
-const out = [{
-id: 'tool:calculator',
-kind: 'tool',
-title: 'Calculator',
-badge: 'CALC',
-meta: zh ? '行内计算器 (@calculator: )' : 'Inline calculator (@calculator: )'
-}];
-if (!storeRef) return out;
-const openTasks = typeof storeRef.unifiedTasks === 'function'
-? storeRef.unifiedTasks({ includeDone: false })
-: [
-...(storeRef.all?.('homework') || []).filter((x) => x && !x._del && x.status !== 'done')
-.map((x) => ({ kind: 'homework', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
-...(storeRef.all?.('todos') || []).filter((x) => x && !x._del && !x.done)
-.map((x) => ({ kind: 'todo', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
-];
-for (const tk of openTasks) {
-const title = String(tk?.title || '').trim();
-if (!title) continue;
-const isTodo = tk.kind === 'todo';
-const subName = tk.subjectId ? (storeRef.subjectName?.(tk.subjectId) || '') : '';
-const meta = [subName, tk.dueDate || ''].filter(Boolean).join(' · ');
-out.push({
-id: `${tk.kind}:${tk.id}`,
-kind: isTodo ? 'Task' : 'HW',
-title,
-badge: isTodo ? 'Task' : 'HW',
-meta
-});
-}
-return out;
-}
+const { executeAtCommand, extractAtPrediction, filterAtCandidates: kernelFilterAtCandidates } = __req("at-kernel/registry.ts");
 function filterAtCandidates(query, storeRef, isZh) {
-const qLow = String(query || '').toLowerCase();
-const list = collectTaskCandidates(storeRef, isZh);
-if (!qLow) return list.slice(0, 9);
-return list.filter((item) => item.title.toLowerCase().startsWith(qLow)).slice(0, 9);
+return kernelFilterAtCandidates(query, storeRef, isZh);
 }
-function extractCalcPrediction(textBeforeCaret) {
-const raw = String(textBeforeCaret || '');
-const lineStart = raw.lastIndexOf('\n') + 1;
-const line = raw.slice(lineStart);
-const m = line.match(/@calculator:\s*([^=\n]+?)(=)?\s*$/i);
-if (!m) return null;
-const res = evaluateCalcExpression(m[1]);
-if (!res.ok) return null;
-const hasEquals = Boolean(m[2]);
-return {
-lineKey: `${lineStart}:${line}`,
-expr: m[1],
-hasEquals,
-formatted: res.formatted,
-ghostText: hasEquals ? res.formatted : `=${res.formatted}`
-};
+function extractCalcPrediction(textBeforeCaret, ctx = {}) {
+return extractAtPrediction(textBeforeCaret, ctx);
 }
 function attachNoteAtAssistant(opts = {}) {
-const { textarea, editorWrap, toolbarEl, storeRef, el, clear, isZh, ac } = opts;
+const {
+textarea,
+editorWrap,
+toolbarEl,
+storeRef,
+syncRef,
+getU,
+showToast,
+el,
+clear,
+isZh,
+noteId = '',
+getSubjectId,
+getNoteTitle,
+ac
+} = opts;
 if (!textarea || !editorWrap || !el || !clear) {
 return { update: () => {}, hide: () => {}, isPopupOpen: () => false };
 }
@@ -3162,19 +4812,42 @@ className: 'btn btn--xs btn--ghost note-calc-tab-pill',
 title: 'Tab'
 });
 tabPillBtn.hidden = true;
+const actionPillBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary note-at-action-pill',
+'data-testid': 'note-at-action-pill',
+title: 'Enter'
+});
+actionPillBtn.hidden = true;
 editorWrap.insertBefore?.(mirrorEl, textarea);
 editorWrap.appendChild(popupEl);
 if (toolbarEl) {
 const modeBtn = toolbarEl.querySelector?.('[data-testid="fmt-preview-toggle"]');
-if (modeBtn && toolbarEl.insertBefore) toolbarEl.insertBefore(tabPillBtn, modeBtn);
-else toolbarEl.appendChild(tabPillBtn);
+if (modeBtn && toolbarEl.insertBefore) {
+toolbarEl.insertBefore(tabPillBtn, modeBtn);
+toolbarEl.insertBefore(actionPillBtn, modeBtn);
+} else {
+toolbarEl.appendChild(tabPillBtn);
+toolbarEl.appendChild(actionPillBtn);
+}
 }
 let triggerStart = -1;
 let triggerQuery = '';
 let matches = [];
 let activeIdx = 0;
-let activePred = null;
-let dismissedCalcKey = '';
+let activeInlinePred = null;
+let activeActionPred = null;
+let dismissedLineKey = '';
+const buildCtx = () => ({
+storeRef,
+syncRef,
+u: typeof getU === 'function' ? getU() : undefined,
+isZh,
+noteId: String((typeof noteId === 'function' ? noteId() : noteId) || ''),
+subjectId: String(typeof getSubjectId === 'function' ? getSubjectId() : ''),
+getNoteBody: () => String(textarea.value || ''),
+getNoteTitle: () => String(typeof getNoteTitle === 'function' ? getNoteTitle() : '')
+});
 const hidePopup = () => {
 triggerStart = -1;
 triggerQuery = '';
@@ -3184,53 +4857,102 @@ popupEl.hidden = true;
 clear(popupEl);
 };
 const clearGhost = () => {
-activePred = null;
+activeInlinePred = null;
+activeActionPred = null;
 mirrorPre.textContent = '';
 ghostEl.textContent = '';
 mirrorEl.scrollTop = textarea.scrollTop || 0;
 tabPillBtn.hidden = true;
 tabPillBtn.textContent = '';
+actionPillBtn.hidden = true;
+actionPillBtn.textContent = '';
+};
+const emitInput = () => {
+try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
+try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
+}
+};
+const setCaret = (pos) => {
+if (typeof textarea.setSelectionRange === 'function') {
+try { textarea.setSelectionRange(pos, pos); } catch (_) {}
+} else {
+try {
+textarea.selectionStart = pos;
+textarea.selectionEnd = pos;
+} catch (_) {}
+}
 };
 const insertAtSelection = (startIdx, endIdx, inserted) => {
 const val = String(textarea.value || '');
 textarea.value = val.slice(0, startIdx) + inserted + val.slice(endIdx);
-const nextPos = startIdx + inserted.length;
-if (typeof textarea.setSelectionRange === 'function') {
-try { textarea.setSelectionRange(nextPos, nextPos); } catch (_) {}
-} else {
-try {
-textarea.selectionStart = nextPos;
-textarea.selectionEnd = nextPos;
-} catch (_) {}
-}
+setCaret(startIdx + inserted.length);
 textarea.focus?.();
-try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
-try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
-}
+emitInput();
 };
 const commitCandidate = (idx) => {
 const item = matches[idx];
 if (!item || triggerStart < 0) return false;
 const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
-const inserted = item.id === 'tool:calculator'
-? '@calculator: '
-: `@[${item.badge}: ${item.title}] `;
+const inserted = item.insertText || (item.id === 'tool:calculator' ? '@calculator: ' : `@[${item.badge}: ${item.title}] `);
 const startIdx = triggerStart;
 hidePopup();
 insertAtSelection(startIdx, caret, inserted);
 return true;
 };
-const commitCalcPrediction = () => {
-if (!activePred) return false;
+const commitInlinePrediction = () => {
+if (!activeInlinePred) return false;
 const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
-const text = activePred.ghostText;
-dismissedCalcKey = '';
+const text = activeInlinePred.ghostText;
+dismissedLineKey = '';
 clearGhost();
 insertAtSelection(caret, caret, text);
 return true;
 };
+const commitActionPrediction = () => {
+if (!activeActionPred) return false;
+const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
+const fullBeforeVal = String(textarea.value || '');
+const before = fullBeforeVal.slice(0, caret);
+const res = executeAtCommand(before, buildCtx());
+if (!res || !res.ok) return false;
+const origCmd = fullBeforeVal.slice(res.replaceStart, res.replaceEnd);
+dismissedLineKey = '';
+clearGhost();
+insertAtSelection(res.replaceStart, res.replaceEnd, res.replacement);
+syncRef?.now?.();
+showToast?.(res.toastMsg, 'ok', {
+label: isZh?.() ? '撤销' : 'Undo',
+onClick: () => {
+res.undo?.();
+const applyRevert = (curText) => {
+const idx = curText.indexOf(res.replacement, Math.max(0, res.replaceStart - 8));
+if (idx >= 0) {
+return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + res.replacement.length), caretPos: idx + origCmd.length };
+}
+const lastIdx = curText.lastIndexOf(res.replacement);
+if (lastIdx >= 0) {
+return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + res.replacement.length), caretPos: lastIdx + origCmd.length };
+}
+return null;
+};
+if (textarea.isConnected !== false) {
+const patch = applyRevert(String(textarea.value || ''));
+if (patch) {
+textarea.value = patch.next;
+setCaret(patch.caretPos);
+emitInput();
+}
+} else if (typeof opts.onApplyText === 'function') {
+opts.onApplyText(applyRevert);
+}
+}
+});
+return true;
+};
 tabPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
-tabPillBtn.addEventListener('click', () => commitCalcPrediction());
+tabPillBtn.addEventListener('click', () => commitInlinePrediction());
+actionPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
+actionPillBtn.addEventListener('click', () => commitActionPrediction());
 const renderPopup = () => {
 clear(popupEl);
 if (!matches.length) {
@@ -3241,19 +4963,36 @@ text: isZh?.() ? '无匹配项' : 'No matching reference'
 popupEl.hidden = false;
 return;
 }
-const qLen = triggerQuery.length;
+const qParts = triggerQuery.trim().split(/\s+/);
+const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
+let lastCat = '';
+const multiCat = new Set(matches.map((m) => m.category)).size > 1;
 matches.forEach((item, idx) => {
-const titleSpan = el('span', { className: 'note-at__title' });
-if (qLen > 0) {
-titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: item.title.slice(0, qLen) }));
+if (multiCat && item.category && item.category !== lastCat) {
+lastCat = item.category;
+popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
 }
-titleSpan.appendChild(el('span', { text: item.title.slice(qLen) }));
+const titleSpan = el('span', { className: 'note-at__title' });
+const titleStr = String(item.title || '');
+const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
+if (hitIdx >= 0 && hlNeedle.length > 0) {
+if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
+titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
+if (hitIdx + hlNeedle.length < titleStr.length) {
+titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
+}
+} else {
+titleSpan.appendChild(el('span', { text: titleStr }));
+}
+const fallbackTid = item.id === 'tool:calculator'
+? 'note-at-item-calculator'
+: (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
 const row = el('button', {
 type: 'button',
 className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
 role: 'option',
 'aria-selected': String(idx === activeIdx),
-'data-testid': item.id === 'tool:calculator' ? 'note-at-item-calculator' : 'note-at-item-task',
+'data-testid': item.testId || fallbackTid,
 onClick: () => commitCandidate(idx)
 },
 el('span', { className: 'note-at__badge', text: item.badge }),
@@ -3292,28 +5031,43 @@ clearGhost();
 return;
 }
 const before = val.slice(0, start);
-const trig = before.match(/(?:^|[\s([{"'])@([^\s@:]*)$/);
-if (trig) {
+const scopedTrig = before.match(/(?:^|[\s([{"'])(@(note|hw|task|subject|exam|book|reading|mistake|card)\s+([^@\n:]*))$/i);
+const simpleTrig = !scopedTrig ? before.match(/(?:^|[\s([{"'])(@([^\s@:]*))$/) : null;
+if (scopedTrig || simpleTrig) {
 clearGhost();
-triggerQuery = trig[1];
-triggerStart = before.length - (triggerQuery.length + 1);
+triggerQuery = scopedTrig ? `${scopedTrig[2]} ${scopedTrig[3]}` : simpleTrig[2];
+triggerStart = before.length - (scopedTrig ? scopedTrig[1].length : simpleTrig[1].length);
 matches = filterAtCandidates(triggerQuery, storeRef, isZh);
 activeIdx = Math.min(activeIdx, Math.max(0, matches.length - 1));
 renderPopup();
 return;
 }
 hidePopup();
-const pred = extractCalcPrediction(before);
-if (pred && pred.lineKey !== dismissedCalcKey) {
-activePred = pred;
+const pred = extractAtPrediction(before, buildCtx());
+if (pred && pred.lineKey !== dismissedLineKey) {
+if (pred.kind === 'inline') {
+activeActionPred = null;
+actionPillBtn.hidden = true;
+actionPillBtn.textContent = '';
+activeInlinePred = pred;
 syncMirrorMetrics();
 mirrorPre.textContent = before;
 ghostEl.textContent = pred.ghostText;
-tabPillBtn.textContent = `Tab → ${pred.ghostText}`;
+tabPillBtn.textContent = pred.pillLabel || `Tab → ${pred.ghostText}`;
 tabPillBtn.hidden = false;
 } else {
+activeInlinePred = null;
+mirrorPre.textContent = '';
+ghostEl.textContent = '';
+tabPillBtn.hidden = true;
+tabPillBtn.textContent = '';
+activeActionPred = pred;
+actionPillBtn.textContent = pred.pillLabel;
+actionPillBtn.hidden = false;
+}
+} else {
 clearGhost();
-if (!pred) dismissedCalcKey = '';
+if (!pred) dismissedLineKey = '';
 }
 };
 const sig = ac ? { signal: ac.signal } : undefined;
@@ -3330,6 +5084,7 @@ textarea.addEventListener('blur', () => {
 setTimeout(() => { hidePopup(); clearGhost(); }, 120);
 }, sig);
 textarea.addEventListener('keydown', (e) => {
+if (e.isComposing || e.keyCode === 229) return;
 if (!popupEl.hidden) {
 if (e.key === 'ArrowDown' && matches.length) {
 e.preventDefault?.();
@@ -3352,15 +5107,28 @@ hidePopup();
 }
 return;
 }
-if (activePred) {
+if (activeInlinePred) {
 if (e.key === 'Tab') {
 e.preventDefault?.();
 e.stopPropagation?.();
-commitCalcPrediction();
+commitInlinePrediction();
 } else if (e.key === 'Escape') {
 e.preventDefault?.();
 e.stopPropagation?.();
-dismissedCalcKey = activePred.lineKey;
+dismissedLineKey = activeInlinePred.lineKey;
+clearGhost();
+}
+return;
+}
+if (activeActionPred) {
+if (e.key === 'Enter') {
+e.preventDefault?.();
+e.stopPropagation?.();
+commitActionPrediction();
+} else if (e.key === 'Escape') {
+e.preventDefault?.();
+e.stopPropagation?.();
+dismissedLineKey = activeActionPred.lineKey;
 clearGhost();
 }
 }
@@ -3757,6 +5525,7 @@ const toolbar = createFormattingToolbar({
 el,
 clear,
 isZh,
+storeRef,
 textarea,
 previewEl,
 onTogglePreview: (pv) => {
@@ -3769,6 +5538,21 @@ textarea,
 editorWrap,
 toolbarEl: toolbar.el,
 storeRef,
+syncRef,
+getU: runtime.getU,
+showToast,
+noteId: () => rec.linkedNoteId || rec.id,
+getSubjectId: () => '',
+getNoteTitle: () => titleInp.value.trim() || rec.title,
+onApplyText: (applyFn) => {
+const res = applyFn(String(rec.body || ''));
+if (!res) return;
+rec.body = res.next;
+rec.updated = Date.now();
+markDirty(rec.id);
+flushAll();
+renderAll();
+},
 el,
 clear,
 isZh,
@@ -4048,136 +5832,6 @@ Object.defineProperty(__exp, "createInstantNotesManager", { enumerable: true, ge
 Object.defineProperty(__exp, "LS_INSTANT_NOTES", { enumerable: true, get: () => LS_INSTANT_NOTES });
 Object.defineProperty(__exp, "MAX_INSTANT_NOTES", { enumerable: true, get: () => MAX_INSTANT_NOTES });
 });
-__def("fsrs/note-extractor.ts", function(__req, __exp) {
-const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
-function fnv1aHex(input) {
-let hash = 2166136261;
-const s = String(input || "");
-for (let i = 0; i < s.length; i++) {
-hash ^= s.charCodeAt(i);
-hash = Math.imul(hash, 16777619) >>> 0;
-}
-return hash.toString(16).padStart(8, "0");
-}
-function stripFencedCodeBlocks(md) {
-const lines = String(md || "").split(/\r?\n/);
-const out = [];
-let inFence = false;
-for (const ln of lines) {
-if (/^\s*```/.test(ln)) {
-inFence = !inFence;
-continue;
-}
-if (!inFence) out.push(ln);
-}
-return out.join("\n");
-}
-function cleanSubjectId(rawSubj) {
-return String(rawSubj || "").replace(/^ps_/, "").trim();
-}
-function extractCardsFromNote(note) {
-const noteId = String(note?.id || "note");
-const subjectId = cleanSubjectId(note?.subjectId);
-const body = stripFencedCodeBlocks(String(note?.body || ""));
-const lines = body.split(/\r?\n/);
-const out = [];
-const seenKeys =  new Set();
-const pushCard = (kind, frontRaw, backRaw) => {
-const front = frontRaw.trim();
-const back = backRaw.trim();
-if (!front || !back) return;
-const sourceKey = `${noteId}:${fnv1aHex(front)}`;
-if (seenKeys.has(sourceKey)) return;
-seenKeys.add(sourceKey);
-out.push({ kind, sourceKey, noteId, subjectId, front, back });
-};
-for (let i = 0; i < lines.length; i++) {
-const line = lines[i].trim();
-if (!line) continue;
-const qMatch = line.match(/^(?:Q|Question|问)[:：]\s*(.+)$/i);
-if (qMatch) {
-let j = i + 1;
-while (j < lines.length && !lines[j].trim()) j++;
-const nextLine = j < lines.length ? lines[j].trim() : "";
-const aMatch = nextLine.match(/^(?:A|Answer|答)[:：]\s*(.+)$/i);
-if (aMatch) {
-pushCard("qa", qMatch[1], aMatch[1]);
-i = j;
-continue;
-}
-}
-const defIdx = line.indexOf("::");
-if (defIdx > 0) {
-const left = line.slice(0, defIdx).replace(/^[-*•]\s+/, "").trim();
-const right = line.slice(defIdx + 2).trim();
-if (left && right) {
-pushCard("term", left, right);
-continue;
-}
-}
-const clozeMatches = [];
-const frontCloze = line.replace(/^[-*•]\s+/, "").replace(/\{\{([^{}]+)\}\}/g, (_m, inner) => {
-const clean = String(inner || "").trim();
-if (clean) clozeMatches.push(clean);
-return "[...]";
-});
-if (clozeMatches.length > 0 && frontCloze.includes("[...]")) {
-pushCard("cloze", frontCloze, clozeMatches.join(" / "));
-}
-}
-return out;
-}
-function syncExtractedCardsToStore(store, notes, todayKey) {
-const existing = (store.all("flashcards") || []).filter((c) => c && !c._del);
-const bySource =  new Map();
-for (const c of existing) {
-if (typeof c.sourceKey === "string" && c.sourceKey) {
-bySource.set(c.sourceKey, c);
-}
-}
-let created = 0;
-let updated = 0;
-let total = 0;
-for (const note of notes) {
-if (!note || !note.id) continue;
-const cards = extractCardsFromNote(note);
-for (const card of cards) {
-total++;
-const hit = bySource.get(card.sourceKey);
-if (hit && typeof hit.id === "string") {
-if (hit.front !== card.front || hit.back !== card.back || (hit.subjectId || "") !== card.subjectId) {
-store.patch("flashcards", hit.id, {
-front: card.front,
-back: card.back,
-subjectId: card.subjectId,
-noteId: card.noteId
-});
-updated++;
-}
-} else {
-const rec = store.add("flashcards", {
-front: card.front,
-back: card.back,
-subjectId: card.subjectId,
-noteId: card.noteId,
-sourceKey: card.sourceKey,
-nextReview: todayKey,
-box: 0,
-fsrs: migrateLegacyBoxToFsrs(0, todayKey)
-});
-if (rec) bySource.set(card.sourceKey, rec);
-created++;
-}
-}
-}
-return { created, updated, total };
-}
-
-Object.defineProperty(__exp, "cleanSubjectId", { enumerable: true, get: () => cleanSubjectId });
-Object.defineProperty(__exp, "extractCardsFromNote", { enumerable: true, get: () => extractCardsFromNote });
-Object.defineProperty(__exp, "fnv1aHex", { enumerable: true, get: () => fnv1aHex });
-Object.defineProperty(__exp, "syncExtractedCardsToStore", { enumerable: true, get: () => syncExtractedCardsToStore });
-});
 __def("notes-desk/official-note-editor.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
 const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
@@ -4444,6 +6098,7 @@ const toolbar = createFormattingToolbar({
 el,
 clear,
 isZh,
+storeRef,
 textarea: bodyArea,
 previewEl,
 onTogglePreview: (pv) => {
@@ -4456,6 +6111,12 @@ textarea: bodyArea,
 editorWrap,
 toolbarEl: toolbar.el,
 storeRef,
+syncRef,
+getU: runtime.getU,
+showToast,
+noteId: () => currentExisting?.id || activeNoteId,
+getSubjectId: () => subjSel.value || '',
+getNoteTitle: () => titleInp.value.trim(),
 el,
 clear,
 isZh,
@@ -4661,7 +6322,7 @@ if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
 e.preventDefault();
 doSave();
 } else if (e.key === 'Escape') {
-const modal = globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"]');
+const modal = globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"], .dlg, .cmdk');
 if (modal) return;
 e.preventDefault();
 requestClose();
@@ -4715,6 +6376,31 @@ getActiveSession: () => activeSession
 }
 Object.defineProperty(__exp, "createOfficialNoteController", { enumerable: true, get: () => createOfficialNoteController });
 });
+__def("notes-desk/calc-expr.js", function(__req, __exp) {
+const { evaluateCasExpression } = __req("cas/index.ts");
+function evaluateCalcExpression(raw) {
+const res = evaluateCasExpression(String(raw || ''), { requireOperator: true });
+if (!res || !res.ok) {
+return {
+ok: false,
+value: null,
+formatted: res?.dimensionError ? res.formatted : '',
+dimensionError: res?.dimensionError || '',
+errorCode: res?.errorCode || '',
+kind: res?.kind || 'error'
+};
+}
+return {
+ok: true,
+value: typeof res.numeric === 'number' ? res.numeric : (typeof res.value === 'number' ? res.value : res.formatted),
+formatted: res.formatted,
+exact: res.exact,
+unit: res.unit,
+kind: res.kind
+};
+}
+Object.defineProperty(__exp, "evaluateCalcExpression", { enumerable: true, get: () => evaluateCalcExpression });
+});
 __def("notes-desk-entry.js", function(__req, __exp) {
 const { getChunk, registerChunk } = __req("core/chunks.js");
 const { getComputeClient } = __req("core/compute-client.ts");
@@ -4723,6 +6409,7 @@ const { createOfficialNoteController } = __req("notes-desk/official-note-editor.
 const { applyMarkdownFormat, renderMarkdownDom } = __req("notes-desk/markdown-dom.js");
 const { evaluateCalcExpression } = __req("notes-desk/calc-expr.js");
 const { extractCalcPrediction, filterAtCandidates } = __req("notes-desk/note-at-menu.js");
+const { AT_CATEGORIES, executeAtCommand, extractAtPrediction, filterAtCandidates: kernelFilterAtCandidates, parseAtChipToken } = __req("at-kernel/registry.ts");
 let instantMgr = null;
 let officialCtrl = null;
 let lastRuntime = null;
@@ -4798,6 +6485,13 @@ renderMarkdownDom,
 filterAtCandidates,
 extractCalcPrediction,
 evaluateCalcExpression,
+atKernel: {
+categories: AT_CATEGORIES,
+filterCandidates: kernelFilterAtCandidates,
+predictLine: extractAtPrediction,
+executeLine: executeAtCommand,
+parseChip: parseAtChipToken
+},
 compute: getComputeClient
 };
 registerChunk('notes', NOTES_DESK);

@@ -420,10 +420,10 @@ try {
   await cdp.evalJs('location.hash = "#today"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-adaptive-plan]"))'), 8000);
   await cdp.evalJs('document.querySelector("[data-testid=today-reflow-btn]")?.click()');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".toast"))'), 6000);
+  await waitFor(() => cdp.evalJs('/Reflowed|重排/.test(document.querySelector(".toast")?.textContent || "")'), 6000);
 
   await cdp.evalJs('location.hash = "#tasks"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=tasks-list-slot]") && document.querySelector(".quickcap input"))'));
   const hintCollapsedOk = await cdp.evalJs('({ hidden: Boolean(document.querySelector("[data-testid=quickcap-formula]")?.hidden), btn: document.querySelector("[data-testid=quickcap-guide-toggle]")?.textContent || "" })');
   assert.equal(hintCollapsedOk.hidden, true, '2nd-login Quick-Capture formula must start collapsed');
   assert.ok(hintCollapsedOk.btn.includes('Show Hint'), `2nd-login toggle must read Show Hint, got: ${hintCollapsedOk.btn}`);
@@ -445,7 +445,7 @@ try {
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('.quickcap .btn--primary')?.click();
   })()`);
-  await waitFor(() => cdp.evalJs('document.querySelectorAll(".taskrow").length >= 2'));
+  await waitFor(() => cdp.evalJs('document.querySelectorAll(".taskrow").length >= 2 && document.body.textContent.includes("Second Keyed Check")'));
   const keptIdentity = await cdp.evalJs('Array.from(document.querySelectorAll(".taskrow")).includes(window.__firstRow)');
   assert.equal(keptIdentity, true, 'patchKeyedList must preserve untouched taskrow DOM identity');
 
@@ -550,7 +550,25 @@ try {
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-calc-ghost]")?.textContent === "=54 J"'));
   await cdp.evalJs(`(() => {
     const body = document.querySelector('[data-testid="note-desk-body"]');
-    body.value = '**edited**\\n- bullet item\\nQ: Speed of light?\\nA: 299792458 m/s';
+    body.value = '@element: Fe';
+    body.selectionStart = body.value.length; body.selectionEnd = body.value.length;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=note-calc-ghost]")?.textContent || "").includes("55.845 g/mol")'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-calc-tab-pill]")?.click()');
+  await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=note-desk-body]")?.value || "").includes("Iron (Fe, #26)")'));
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value = '@hw: Optics Review tmw 30m';
+    body.selectionStart = body.value.length; body.selectionEnd = body.value.length;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-at-action-pill]")?.hidden === false'));
+  await cdp.evalJs('document.querySelector("[data-testid=note-at-action-pill]")?.click()');
+  await waitFor(() => cdp.evalJs('/@\\[HW: Optics Review\\|[^\\]]+\\]/.test(document.querySelector("[data-testid=note-desk-body]")?.value || "")'));
+  await cdp.evalJs(`(() => {
+    const body = document.querySelector('[data-testid="note-desk-body"]');
+    body.value += '\\n**edited**\\n- bullet item\\nQ: Speed of light?\\nA: 299792458 m/s';
     body.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await cdp.evalJs('document.querySelector("[data-testid=note-extract-cards-btn]")?.click()');
@@ -559,6 +577,10 @@ try {
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-preview]")?.hidden === false'));
   const mdListStyle = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=note-desk-preview] ul.note-md__list")).listStyleType');
   assert.equal(mdListStyle, 'disc', `Markdown preview ul must show disc bullets, got: ${mdListStyle}`);
+  const chipCount = await cdp.evalJs('document.querySelectorAll("[data-testid=note-desk-preview] [data-testid=note-md-ref]").length');
+  assert.ok(chipCount >= 1, 'Preview must render interactive @[HW: ...|id] chip');
+  await cdp.evalJs('document.querySelector("[data-testid=note-desk-preview] [data-testid=note-md-ref]")?.click()');
+  await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=note-desk-preview] [data-testid=note-md-ref]")?.textContent || "").includes("[✓]")'));
   await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
   await cdp.evalJs('document.querySelector("[data-testid=note-desk-close]")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=note-guard-cancel]"))'));
@@ -669,7 +691,7 @@ try {
 
   // 3f. Standalone Quick-Capture Window (?window=capture) + Cross-Window BroadcastChannel Propagation + IndexedDB Migration Check
   await cdp.evalJs('location.hash = "#tasks"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=tasks-list-slot]") && document.querySelector(".quickcap input"))'));
   const capTarget = await (await fetch(`${devOrigin}/json/new?${encodeURIComponent(`${baseUrl}/?window=capture`)}`, { method: 'PUT' })).json();
   assert.ok(capTarget?.webSocketDebuggerUrl, 'Failed to open ?window=capture CDP target');
   const capCdp = new CdpClient(capTarget.webSocketDebuggerUrl);

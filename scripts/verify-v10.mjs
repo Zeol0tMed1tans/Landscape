@@ -72,6 +72,8 @@ import { migrateLegacyBoxToFsrs, previewRatings, scheduleFsrsReview, targetReten
 import { extractCardsFromNote, syncExtractedCardsToStore } from '../src/fsrs/note-extractor.ts';
 import { buildCopilotContext } from '../src/copilot/context-graph.ts';
 import { exportLandscapeIcs, foldIcsLine, importIcsTransactional, parseIcsCalendar } from '../src/ics/ics.ts';
+import { executeAtCommand, extractAtPrediction, filterAtCandidates as kernelFilterAt, parseAtChipToken } from '../src/at-kernel/registry.ts';
+import { NOTES_DESK } from '../src/notes-desk-entry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -753,7 +755,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.269-landscape';
+  const BUILD = '2026-12-12.270-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3226,7 +3228,7 @@ test('Gate X: Strict tsc --noEmit, .ts AST bundling, compute-worker isolation & 
   execFileSync(process.execPath, [tscBin, '--noEmit', '-p', path.join(ROOT, 'tsconfig.json')], { cwd: ROOT, stdio: 'pipe' });
 
   const coreJs = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
-  assert.equal(/__def\(["'](?:cas|planner|fsrs|copilot|ics)\//.test(coreJs), false, 'dist/core.js must contain 0 CAS/Planner/FSRS/Copilot/ICS modules');
+  assert.equal(/__def\(["'](?:cas|planner|fsrs|copilot|ics|at-kernel)\//.test(coreJs), false, 'dist/core.js must contain 0 CAS/Planner/FSRS/Copilot/ICS/AtKernel modules');
   assert.equal(coreJs.includes('compute-client.ts'), false, 'dist/core.js must contain 0 compute-client.ts');
 
   const workerPath = path.join(ROOT, 'app/dist/compute-worker.js');
@@ -3307,7 +3309,7 @@ test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate con
     stdio: 'pipe'
   });
   const trM = fuzzOut.match(/(\d+)\s+trials/);
-  assert.ok(trM && Number(trM[1]) >= 12000, `Expected >=12000 trials in fuzzer output, got: ${fuzzOut}`);
+  assert.ok(trM && Number(trM[1]) >= 13000, `Expected >=13000 trials in fuzzer output, got: ${fuzzOut}`);
   const elM = fuzzOut.match(/elapsed=(\d+)ms/);
   assert.ok(elM && Number(elM[1]) < 5000, `Fuzzer exceeded 5000ms budget: ${fuzzOut}`);
 
@@ -3473,6 +3475,154 @@ test('Gate AC: Study Copilot context ranking, RFC 5545 .ics round-trip & undo', 
   assert.equal(Store.all('events').filter((e) => !e._del).length, countBeforeDup);
   imp1.undo();
   assert.equal(Store.all('events').filter((e) => !e._del).length, 1, '1-tap Undo must cleanly revert imported .ics events');
+  Store.wipe();
+});
+
+// Gate AD: Tier 1 Read-Only @ Compute, Science & Academic State Kernel (0 Store mutations)
+test('Gate AD: Tier 1 @ calc/solve/diff/integrate/unit/stats/element/chem/formula/gpa/date/nextclass/free + 0 Store side-effects', () => {
+  Store.wipe();
+  const baseRecords = Store.countRecords();
+  const ctx = { storeRef: Store, u: U, todayKey: '2026-12-12', nowDate: new Date(2026, 11, 12, 9, 0) };
+
+  assert.equal(extractAtPrediction('@calculator: 1+1', ctx)?.ghostText, '=2');
+  assert.equal(extractAtPrediction('@calculator: 1x34', ctx)?.ghostText, '=34');
+  assert.equal(extractAtPrediction('@calculator: 42', ctx), null, 'Gate O: bare integer must return null for @calculator:');
+  assert.equal(extractAtPrediction('@calc: 12 N * 4.5 m', ctx)?.ghostText, '=54 J');
+  assert.ok(extractAtPrediction('@solve: x^2 - 5x + 6 = 0', ctx)?.ghostText.includes('2, 3'));
+  assert.equal(extractAtPrediction('@diff: 3x^2 + 2x', ctx)?.ghostText, ' = 6x + 2');
+  assert.ok(extractAtPrediction('@integrate: 2x + 1', ctx)?.ghostText.includes('x^2 + x'));
+  assert.equal(extractAtPrediction('@unit: 90 km/h to m/s', ctx)?.ghostText, ' = 25 m/s');
+  const statsGhost = extractAtPrediction('@stats: 88, 92, 95, 79, 94', ctx)?.ghostText || '';
+  assert.ok(statsGhost.includes('mean=89.6') && statsGhost.includes('med=92'));
+  assert.ok((extractAtPrediction('@element: Fe', ctx)?.ghostText || '').includes('55.845 g/mol'));
+  assert.equal(extractAtPrediction('@chem: H2O', ctx)?.ghostText, ' → 18.015 g/mol');
+  assert.ok((extractAtPrediction('@chem: Ca(OH)2', ctx)?.ghostText || '').includes('74.092 g/mol'));
+  assert.ok((extractAtPrediction('@formula: quadratic', ctx)?.ghostText || '').includes('sqrt(b^2 - 4ac)'));
+  assert.ok(extractAtPrediction('@gpa:', ctx)?.ghostText?.length > 2);
+  assert.ok((extractAtPrediction('@date: two weeks later', ctx)?.ghostText || '').includes('2026-12-26'));
+  assert.ok((extractAtPrediction('@date: 明天', ctx)?.ghostText || '').includes('2026-12-13'));
+  assert.ok(extractAtPrediction('@nextclass:', ctx)?.ghostText?.length > 2);
+  assert.ok(extractAtPrediction('@free:', ctx)?.ghostText?.length > 2);
+  assert.equal(Store.countRecords(), baseRecords, 'Tier 1 ghost previews must mutate 0 Store records');
+  Store.wipe();
+});
+
+// Gate AE: Tier 2 Entity Graph Chips (0 innerHTML) & Tier 3 Transactional Inline Actions + Undo
+test('Gate AE: Tier 2 entity graph chips, interactive Markdown DOM & Tier 3 inline actions + Undo', () => {
+  Store.wipe();
+  const sub = Store.add('subjects', { name: 'Physics', code: 'PHY' });
+  const hw = Store.add('homework', { title: 'Optics WS3', subjectId: sub.id, dueDate: '2026-12-14', status: 'todo' });
+  const note = Store.add('folio_note', { title: 'Wave Optics Notes', body: 'n = c/v', subjectId: `ps_${sub.id}`, tags: [] });
+  const ex = Store.add('countdowns', { title: 'AP Physics Midterm', date: '2026-12-20', subjectId: sub.id });
+  const bk = Store.add('reading', { title: 'Feynman Lectures', current: 120, total: 240 });
+  const mk = Store.add('mistakes', { topic: 'Sign of lens f', fix: 'Converging +', subjectId: sub.id, reviewed: false });
+
+  // Categorized Tier 2 candidate lookups
+  assert.ok(kernelFilterAt('note optics', Store).some((c) => c.kind === 'Note' && c.title === 'Wave Optics Notes'));
+  assert.ok(kernelFilterAt('exam', Store).some((c) => c.kind === 'Exam' && c.title === 'AP Physics Midterm'));
+  assert.ok(kernelFilterAt('book', Store).some((c) => c.kind === 'Reading' && c.title === 'Feynman Lectures'));
+  assert.ok(kernelFilterAt('mistake', Store).some((c) => c.kind === 'Mistake' && c.title === 'Sign of lens f'));
+  assert.ok(parseAtChipToken(`@[Note: Wave Optics Notes|${note.id}]`)?.id === note.id);
+
+  // Interactive Pure-DOM Markdown chip rendering & live click toggle
+  const mdHost = mockDoc.createElement('div');
+  const md = `@[HW: Optics WS3|${hw.id}] @[Exam: AP Physics Midterm|${ex.id}] @[Reading: Feynman Lectures|${bk.id}]`;
+  renderMarkdownDom(md, mdHost, el, (node) => { node.children = []; }, { storeRef: Store });
+  const chips = mdHost.querySelectorAll('[data-testid="note-md-ref"]');
+  assert.equal(chips.length, 3, 'All 3 @[Kind: Title|id] chips must render interactively');
+  assert.ok(chips[0].textContent.includes('[ ] HW: Optics WS3'));
+  assert.ok(chips[1].textContent.includes('D-'));
+  assert.ok(chips[2].textContent.includes('p.120/240 (50%)'));
+  chips[0].click();
+  assert.equal(Store.get('homework', hw.id)?.status, 'done', 'Clicking HW chip must toggle Store status');
+  assert.ok(chips[0].textContent.includes('[✓]'), 'Clicking HW chip must update chip badge live');
+
+  // Tier 3 preview is pure -> commit adds record & returns working undo()
+  const ctx = { storeRef: Store, u: U, todayKey: '2026-12-12', subjectId: sub.id, noteId: note.id };
+  const actionsToTest = [
+    ['@hw: Quantum Lab tomorrow 40m', 'homework', '@[HW:'],
+    ['@todo: Print formula sheet Friday', 'todos', '@[Task:'],
+    ['@card: Snell Law :: n1 sin1 = n2 sin2', 'flashcards', '@[Card:'],
+    ['@mistake: Unit error :: Check SI', 'mistakes', '@[Mistake:'],
+    ['@countdown: Finals 2026-12-22', 'countdowns', '@[Exam:']
+  ];
+  for (const [cmdText, col, expectTok] of actionsToTest) {
+    const beforeCnt = Store.all(col).filter((r) => !r._del).length;
+    const pred = extractAtPrediction(cmdText, ctx);
+    assert.equal(pred?.kind, 'action', `Preview failed for ${cmdText}`);
+    assert.equal(Store.all(col).filter((r) => !r._del).length, beforeCnt, `Preview mutated ${col}`);
+    const exec = executeAtCommand(cmdText, ctx);
+    assert.ok(exec?.ok && exec.replacement.includes(expectTok), `Execute failed for ${cmdText}`);
+    assert.equal(Store.all(col).filter((r) => !r._del).length, beforeCnt + 1, `Execute did not add to ${col}`);
+    exec.undo?.();
+    assert.equal(Store.all(col).filter((r) => !r._del).length, beforeCnt, `Undo did not revert ${col}`);
+  }
+
+  // @alarm: persistence & undo
+  const baseAlarms = getCustomAlarms({ store: Store }).length;
+  assert.equal(extractAtPrediction('@alarm: 07:15 Lab', ctx)?.tier, 3);
+  const alExec = executeAtCommand('@alarm: 07:15 Lab', ctx);
+  assert.ok(alExec?.ok && alExec.replacement.includes('@[Alarm: 07:15 Lab|'));
+  assert.equal(getCustomAlarms({ store: Store }).length, baseAlarms + 1);
+  alExec.undo?.();
+  assert.equal(getCustomAlarms({ store: Store }).length, baseAlarms);
+
+  // @focus: execution token
+  const focExec = executeAtCommand('@focus: 25m Diffraction', ctx);
+  assert.ok(focExec?.ok && focExec.replacement.includes('@[Focus: 25m Diffraction|'));
+  Store.wipe();
+});
+
+// Gate AF: Tier 4 Multi-Step @workflow Pipelines, 3-Surface Parity & Build 270 Core/Release Budgets
+test('Gate AF: Tier 4 @workflow study-pack/exam-brief + Undo, 3-surface parity & core.js budget', () => {
+  Store.wipe();
+  const sub = Store.add('subjects', { name: 'Physics', code: 'PHY' });
+  const noteBody = [
+    '# Diffraction Summary',
+    '- [ ] Review grating lab',
+    'Q: Bragg condition?',
+    'A: 2d sin theta = n lambda',
+    'Wavenumber :: k = 2pi / lambda',
+    '@workflow: study-pack'
+  ].join('\n');
+  Store.add('mistakes', { topic: 'Missing factor 2 in Bragg', fix: '2d sin', date: '2026-12-10', reviewed: false, subjectId: sub.id });
+
+  const ctx = {
+    storeRef: Store,
+    u: U,
+    todayKey: '2026-12-12',
+    subjectId: sub.id,
+    noteId: 'fn_wf1',
+    getNoteTitle: () => 'Diffraction Summary',
+    getNoteBody: () => noteBody
+  };
+
+  const wfPred = extractAtPrediction(noteBody, ctx);
+  assert.equal(wfPred?.kind, 'workflow');
+  assert.equal(wfPred?.tier, 4);
+  assert.equal(Store.all('flashcards').filter((c) => !c._del).length, 0, 'Workflow preview must be side-effect-free');
+
+  const wfRes = executeAtCommand(noteBody, ctx);
+  assert.ok(wfRes?.ok && wfRes.replacement.includes('Study Pack Synced'));
+  assert.equal(Store.all('flashcards').filter((c) => !c._del).length, 2, 'study-pack must extract 2 FSRS flashcards');
+  assert.equal(Store.all('todos').filter((t) => !t._del).length, 1, 'study-pack must harvest unchecked checklist item');
+  wfRes.undo?.();
+  assert.equal(Store.all('flashcards').filter((c) => !c._del).length, 0, 'Atomic Undo must revert extracted flashcards');
+  assert.equal(Store.all('todos').filter((t) => !t._del).length, 0, 'Atomic Undo must revert harvested todos');
+
+  const briefRes = executeAtCommand('@workflow: exam-brief', ctx);
+  assert.ok(briefRes?.ok && briefRes.replacement.includes('Exam Review Brief') && briefRes.replacement.includes('Missing factor 2 in Bragg'));
+
+  // 3-Surface parity: NOTES_DESK.atKernel API + galaxy.html bridge + Official/Instant pill support
+  assert.ok(NOTES_DESK.atKernel && typeof NOTES_DESK.atKernel.predictLine === 'function' && typeof NOTES_DESK.atKernel.executeLine === 'function');
+  const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(gHtml.includes('__LANDSCAPE_NOTES_DESK__?.atKernel') && gHtml.includes('executeLine'), 'galaxy.html must delegate to NOTES_DESK.atKernel');
+  const atMenuStr = fs.readFileSync(path.join(ROOT, 'src/notes-desk/note-at-menu.js'), 'utf8');
+  assert.ok(atMenuStr.includes('note-at-action-pill'), 'note-at-menu.js must render shared action confirmation pill');
+
+  // Build 270 zero-bloat core budget vs Build 269 (98461 B gz -> <= 98511 B gz)
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8'), { level: 9 }).length;
+  assert.ok(coreGz <= 98511, `core.js gz exceeded +50 B cap over Build 269 (98461): ${coreGz}`);
   Store.wipe();
 });
 

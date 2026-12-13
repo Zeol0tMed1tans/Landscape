@@ -426,6 +426,7 @@ export function createInstantNotesManager(runtime = {}) {
       el,
       clear,
       isZh,
+      storeRef,
       textarea,
       previewEl,
       onTogglePreview: (pv) => {
@@ -438,6 +439,21 @@ export function createInstantNotesManager(runtime = {}) {
       editorWrap,
       toolbarEl: toolbar.el,
       storeRef,
+      syncRef,
+      getU: runtime.getU,
+      showToast,
+      noteId: () => rec.linkedNoteId || rec.id,
+      getSubjectId: () => '',
+      getNoteTitle: () => titleInp.value.trim() || rec.title,
+      onApplyText: (applyFn) => {
+        const res = applyFn(String(rec.body || ''));
+        if (!res) return;
+        rec.body = res.next;
+        rec.updated = Date.now();
+        markDirty(rec.id);
+        flushAll();
+        renderAll();
+      },
       el,
       clear,
       isZh,

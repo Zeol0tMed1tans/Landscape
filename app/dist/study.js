@@ -14570,6 +14570,7 @@ drawCards();
 return root;
 }
 async function activateGalaxyStage(folioStage) {
+ensureNotesDeskLoaded();
 await ensureFolioLoaded();
 const fh = getFolioHost();
 if (!fh?.mount) return;

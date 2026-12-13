@@ -241,6 +241,7 @@ export function renderFastNotesList(onToggleGalaxy) {
  * @param {HTMLElement} folioStage
  */
 export async function activateGalaxyStage(folioStage) {
+  ensureNotesDeskLoaded();
   await ensureFolioLoaded();
   const fh = getFolioHost();
   if (!fh?.mount) return;

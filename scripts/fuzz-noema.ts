@@ -18,6 +18,7 @@ import {
 import { computeAdaptiveSchedule } from '../src/planner/scheduler.ts';
 import { previewRatings, scheduleFsrsReview } from '../src/fsrs/fsrs.ts';
 import { escapeIcsText, foldIcsLine, parseIcsCalendar } from '../src/ics/ics.ts';
+import { extractAtPrediction, filterAtCandidates } from '../src/at-kernel/registry.ts';
 
 function splitMix32(seed: number): () => number {
   let a = seed >>> 0;
@@ -524,8 +525,31 @@ async function main(): Promise<void> {
     totalTrials++;
   }
 
+  // Suite 8: Universal @ Kernel Fuzz Sandbox (1,000 trials — zero throws, zero Store mutations)
+  const atPrefixes = [
+    '@calc:', '@calculator:', '@cas:', '@solve:', '@diff:', '@integrate:', '@unit:',
+    '@stats:', '@element:', '@chem:', '@formula:', '@gpa:', '@date:', '@time:',
+    '@nextclass:', '@free:', '@hw:', '@todo:', '@card:', '@mistake:', '@alarm:',
+    '@countdown:', '@focus:', '@workflow:', '@note ', '@exam '
+  ];
+  const countFn = Store.countRecords as () => number;
+  const baselineCount = countFn();
+  for (let i = 0; i < 1000; i++) {
+    const line = `${rng.pick(atPrefixes)} ${rng.str(32)} ${rng.pick(['1/0', '::', '=', 'Fe', 'H2O', 'tmw 30m', 'study-pack', ''])}`;
+    try {
+      const cands = filterAtCandidates(rng.str(12), Store, () => (i & 1) === 1);
+      assert.ok(Array.isArray(cands));
+      const pred = extractAtPrediction(line, { storeRef: Store, u: U, todayKey: '2026-12-12' });
+      if (pred) assert.equal(pred.pure, true);
+      assert.equal(countFn(), baselineCount, `Ghost preview mutated Store on: ${line}`);
+    } catch (err) {
+      failFuzz(seed, 'at-kernel-sandbox', { line }, err);
+    }
+    totalTrials++;
+  }
+
   const elapsedMs = Math.round(performance.now() - t0);
-  console.log(`PASS: fuzz-noema.ts (${totalTrials} trials across 7 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
+  console.log(`PASS: fuzz-noema.ts (${totalTrials} trials across 8 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
 }
 
 await main();

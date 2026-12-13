@@ -11,6 +11,13 @@ import { createOfficialNoteController } from './notes-desk/official-note-editor.
 import { applyMarkdownFormat, renderMarkdownDom } from './notes-desk/markdown-dom.js';
 import { evaluateCalcExpression } from './notes-desk/calc-expr.js';
 import { extractCalcPrediction, filterAtCandidates } from './notes-desk/note-at-menu.js';
+import {
+  AT_CATEGORIES,
+  executeAtCommand,
+  extractAtPrediction,
+  filterAtCandidates as kernelFilterAtCandidates,
+  parseAtChipToken
+} from './at-kernel/registry.ts';
 
 let instantMgr = null;
 let officialCtrl = null;
@@ -90,6 +97,13 @@ export const NOTES_DESK = {
   filterAtCandidates,
   extractCalcPrediction,
   evaluateCalcExpression,
+  atKernel: {
+    categories: AT_CATEGORIES,
+    filterCandidates: kernelFilterAtCandidates,
+    predictLine: extractAtPrediction,
+    executeLine: executeAtCommand,
+    parseChip: parseAtChipToken
+  },
   compute: getComputeClient
 };
 

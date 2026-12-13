@@ -646,7 +646,7 @@ export async function packageRelease(opts = {}) {
   }
   for (const rel of CHUNK_FILES) {
     const txt = fs.readFileSync(path.join(REL_APP, rel), 'utf8');
-    const pathLeak = txt.match(/["'](?:core|engines|features|notes-desk|ui|nlp|cas|planner|fsrs|copilot|ics)\/[A-Za-z0-9_/-]+\.(?:js|ts)["']/);
+    const pathLeak = txt.match(/["'](?:core|engines|features|notes-desk|ui|nlp|cas|planner|fsrs|copilot|ics|at-kernel)\/[A-Za-z0-9_/-]+\.(?:js|ts)["']/);
     assert.equal(pathLeak, null, `Zero-Leak Audit FAILED: internal module path ${pathLeak?.[0]} leaked in ${rel}`);
     for (const tok of forbiddenReleaseTokens) {
       assert.equal(txt.includes(tok), false, `Zero-Leak Audit FAILED: forbidden symbol '${tok}' found in release ${rel}`);

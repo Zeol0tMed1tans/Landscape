@@ -474,6 +474,15 @@ declare module '*core/e2ee-crypto.js' {
   export function decryptRow(keys: Record<string, unknown>, wireRow: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
+declare module '*core/alarms.js' {
+  export function parseHm(hhmm: string): { h: number; m: number; totalMins: number; str: string } | null;
+  export function saveCustomAlarm(
+    input: { id?: string; time: string; label?: string; enabled?: boolean; days?: number[]; subjectId?: string },
+    deps?: { store?: unknown }
+  ): Record<string, unknown> | null;
+  export function deleteCustomAlarm(id: string, deps?: { store?: unknown }): Array<Record<string, unknown>>;
+}
+
 declare module '*nlp/omnibar-analyzer.js' {
   export function analyzeOmnibarInput(rawText: string, deps?: Record<string, unknown>): Record<string, unknown>;
 }

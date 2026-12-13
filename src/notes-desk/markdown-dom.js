@@ -5,6 +5,7 @@
  */
 
 import { nt } from './notes-i18n.js';
+import { parseAtChipToken } from '../at-kernel/registry.ts';
 
 const TOOLBAR_ACTIONS = [
   { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
@@ -97,10 +98,106 @@ export function applyMarkdownFormat(textarea, action) {
   dispatchInputEvent(textarea);
 }
 
-function appendInlineFormatted(parent, lineText, elFn) {
+function daysRemainingBadge(dateKey) {
+  const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const diff = Math.round((targetUtc - todayUtc) / 86400000);
+  if (diff === 0) return 'Today';
+  return diff > 0 ? `D-${diff}` : `+${Math.abs(diff)}d`;
+}
+
+function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
+  const store = opts.storeRef || globalThis.Store;
+  const chip = parseAtChipToken(rawTok);
+  if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
+
+  let label = `@[${chip.kind}: ${chip.title}]`;
+  let isDone = false;
+  let extraBadge = '';
+  let onClick = null;
+
+  if (chip.kind === 'HW' || chip.kind === 'Task') {
+    const col = chip.kind === 'HW' ? 'homework' : 'todos';
+    const rec = store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r.title === chip.title));
+    isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
+    label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+    if (rec && store?.patch) {
+      onClick = (btn) => {
+        if (chip.kind === 'HW') {
+          const nextStatus = rec.status === 'done' ? 'todo' : 'done';
+          store.patch('homework', rec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
+          rec.status = nextStatus;
+          isDone = nextStatus === 'done';
+        } else {
+          const nextDone = !rec.done;
+          store.patch('todos', rec.id, { done: nextDone });
+          rec.done = nextDone;
+          isDone = nextDone;
+        }
+        store.flush?.();
+        btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+        btn.classList?.toggle?.('is-done', isDone);
+      };
+    } else {
+      onClick = () => globalThis.App?.go?.('tasks');
+    }
+  } else if (chip.kind === 'Note') {
+    onClick = (_btn, e) => {
+      const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
+      if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
+      else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
+    };
+  } else if (chip.kind === 'Exam') {
+    const cd = store?.all?.('countdowns')?.find((c) => c && !c._del && ((chip.id && c.id === chip.id) || c.title === chip.title));
+    if (cd?.date) extraBadge = daysRemainingBadge(cd.date);
+    label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
+    onClick = () => globalThis.App?.go?.('study', 'utilities');
+  } else if (chip.kind === 'Reading' || chip.kind === 'Book') {
+    const bk = store?.all?.('reading')?.find((b) => b && !b._del && ((chip.id && b.id === chip.id) || b.title === chip.title));
+    if (bk && Number(bk.total) > 0) {
+      const cur = Number(bk.current || 0);
+      const tot = Number(bk.total || 0);
+      extraBadge = `p.${cur}/${tot} (${Math.round((cur / tot) * 100)}%)`;
+    }
+    label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
+    onClick = () => globalThis.App?.go?.('study', 'utilities');
+  } else if (chip.kind === 'Focus') {
+    const minsM = chip.title.match(/(\d+)\s*m/i);
+    const estMinutes = minsM ? Math.max(5, Math.min(180, Number(minsM[1]))) : 25;
+    onClick = () => {
+      globalThis.App?.startFocusTask?.({
+        id: chip.id || `note_focus_${Date.now()}`,
+        kind: 'free',
+        title: chip.title,
+        estMinutes
+      });
+    };
+  } else if (chip.kind === 'Subject') {
+    label = chip.title;
+    onClick = () => globalThis.App?.go?.('tasks');
+  }
+
+  const btn = elFn('button', {
+    type: 'button',
+    className: `note-md__ref${isDone ? ' is-done' : ''}`,
+    'data-testid': 'note-md-ref',
+    'data-ref-kind': chip.kind,
+    'data-ref-id': chip.id || '',
+    text: label
+  });
+  if (onClick) {
+    btn.addEventListener?.('click', (e) => onClick(btn, e));
+  }
+  return btn;
+}
+
+function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
   const doc = globalThis.document;
   const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task):\s*([^\]]+)\])/g;
+  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus):\s*([^\]]+)\])/g;
   let lastIdx = 0;
   let match;
   while ((match = inlineRe.exec(lineText)) !== null) {
@@ -126,7 +223,7 @@ function appendInlineFormatted(parent, lineText, elFn) {
         text: match[6]
       }));
     } else if (match[8] !== undefined) {
-      parent.appendChild(elFn('span', { className: 'note-md__ref', text: tok }));
+      parent.appendChild(buildInteractiveChipNode(tok, elFn, opts));
     } else {
       const node = textNode(tok);
       if (typeof node !== 'string') parent.appendChild(node);
@@ -146,7 +243,7 @@ function appendInlineFormatted(parent, lineText, elFn) {
  * @param {Function} elFn
  * @param {Function} clearFn
  */
-export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
+export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn, opts = {}) {
   if (!containerEl) return;
   clearFn(containerEl);
   const lines = String(markdownText || '').replace(/\r\n/g, '\n').split('\n');
@@ -176,7 +273,7 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
       const lvl = hMatch[1].length;
       const tag = lvl === 1 ? 'h2' : (lvl === 2 ? 'h3' : 'h4');
       const hEl = elFn(tag, { className: 'note-md__h' });
-      appendInlineFormatted(hEl, hMatch[2], elFn);
+      appendInlineFormatted(hEl, hMatch[2], elFn, opts);
       containerEl.appendChild(hEl);
       i++;
       continue;
@@ -188,7 +285,7 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
       let firstLine = true;
       while (i < lines.length && /^>\s?/.test(lines[i])) {
         if (!firstLine) bq.appendChild(elFn('br'));
-        appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn);
+        appendInlineFormatted(bq, lines[i].replace(/^>\s?/, ''), elFn, opts);
         firstLine = false;
         i++;
       }
@@ -206,9 +303,9 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
         if (chkM) {
           const checked = chkM[1].toLowerCase() === 'x';
           li.appendChild(elFn('span', { className: 'note-md__chk', text: checked ? '[x] ' : '[ ] ' }));
-          appendInlineFormatted(li, chkM[2], elFn);
+          appendInlineFormatted(li, chkM[2], elFn, opts);
         } else {
-          appendInlineFormatted(li, cur.replace(/^\s*[-*]\s+/, ''), elFn);
+          appendInlineFormatted(li, cur.replace(/^\s*[-*]\s+/, ''), elFn, opts);
         }
         ul.appendChild(li);
         i++;
@@ -221,7 +318,7 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
       const ol = elFn('ol', { className: 'note-md__list' });
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
         const li = elFn('li', { className: 'note-md__li' });
-        appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ''), elFn);
+        appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ''), elFn, opts);
         ol.appendChild(li);
         i++;
       }
@@ -236,7 +333,7 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
     }
 
     const pEl = elFn('p', { className: 'note-md__p' });
-    appendInlineFormatted(pEl, line, elFn);
+    appendInlineFormatted(pEl, line, elFn, opts);
     containerEl.appendChild(pEl);
     i++;
   }
@@ -246,7 +343,7 @@ export function renderMarkdownDom(markdownText, containerEl, elFn, clearFn) {
  * Create shared pure-DOM formatting toolbar above a textarea + Write/Read preview toggle.
  */
 export function createFormattingToolbar(opts = {}) {
-  const { el, clear, isZh, textarea, previewEl, onTogglePreview } = opts;
+  const { el, clear, isZh, textarea, previewEl, onTogglePreview, storeRef } = opts;
   let previewMode = false;
 
   const fmtBtns = TOOLBAR_ACTIONS.map((act) => el('button', {
@@ -276,7 +373,7 @@ export function createFormattingToolbar(opts = {}) {
     if (textarea) textarea.hidden = previewMode;
     if (previewEl) {
       previewEl.hidden = !previewMode;
-      if (previewMode) renderMarkdownDom(textarea?.value || '', previewEl, el, clear);
+      if (previewMode) renderMarkdownDom(textarea?.value || '', previewEl, el, clear, { storeRef });
     }
     for (const b of fmtBtns) b.disabled = previewMode;
     onTogglePreview?.(previewMode);
