@@ -28,6 +28,103 @@ const STANDALONE_JS = ['sw.js', 'js/build.js', 'folio/folio-bundle.js'];
 const BASE54_ALPHA = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$';
 const RESERVED_KEYS = new Set(['do', 'if', 'in', 'of', 'as', 'is', 'to']);
 
+const CRC_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    tbl[i] = c >>> 0;
+  }
+  return tbl;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function writeZipSync(outZipPath, baseDir, rootEntries) {
+  const files = [];
+  const walk = (absPath, relPosix) => {
+    const st = fs.statSync(absPath);
+    if (st.isDirectory()) {
+      for (const name of fs.readdirSync(absPath).sort()) {
+        walk(path.join(absPath, name), `${relPosix}/${name}`);
+      }
+    } else if (st.isFile()) {
+      files.push({ absPath, relPosix });
+    }
+  };
+  for (const entry of rootEntries) {
+    walk(path.join(baseDir, entry), entry.replace(/\\/g, '/'));
+  }
+
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const { absPath, relPosix } of files) {
+    const raw = fs.readFileSync(absPath);
+    const crc = crc32(raw);
+    const deflated = zlib.deflateRawSync(raw, { level: 9 });
+    const useDeflate = deflated.length < raw.length;
+    const payload = useDeflate ? deflated : raw;
+    const method = useDeflate ? 8 : 0;
+    const nameBuf = Buffer.from(relPosix, 'utf8');
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0x0800, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt16LE(0, 10);
+    lfh.writeUInt16LE(0x5421, 12);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(payload.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+
+    localParts.push(lfh, nameBuf, payload);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(0x0314, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(0x0800, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt16LE(0, 12);
+    cdh.writeUInt16LE(0x5421, 14);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(payload.length, 20);
+    cdh.writeUInt32LE(raw.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt16LE(0, 34);
+    cdh.writeUInt16LE(0, 36);
+    cdh.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+    cdh.writeUInt32LE(offset, 42);
+
+    centralParts.push(cdh, nameBuf);
+    offset += 30 + nameBuf.length + payload.length;
+  }
+
+  const cdBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  fs.writeFileSync(outZipPath, Buffer.concat([...localParts, cdBuf, eocd]));
+}
+
 const CHUNK_SLOTS = [
   'renderStudy', 'renderToday', 'resetTodayState', 'renderTasks', 'resetTasksViewState',
   'renderValley', 'renderTimetable', 'renderSettings', 'openSubjectsManager',
@@ -702,7 +799,7 @@ export async function packageRelease(opts = {}) {
       const cleanPkg = { name: 'landscape', private: true, version: rawPkg.version, main: 'server.js', scripts: { start: 'LANDSCAPE_RELEASE=1 node server.js' }, engines: rawPkg.engines };
       fs.writeFileSync(path.join(stageTmp, 'package.json'), JSON.stringify(cleanPkg, null, 2) + '\n', 'utf8');
       fs.cpSync(REL_APP, path.join(stageTmp, 'app'), { recursive: true });
-      execFileSync('zip', ['-rq', webZipPath, 'server.js', 'package.json', 'NOTICE.txt', 'app'], { cwd: stageTmp });
+      writeZipSync(webZipPath, stageTmp, ['server.js', 'package.json', 'NOTICE.txt', 'app']);
     } finally {
       fs.rmSync(stageTmp, { recursive: true, force: true });
     }

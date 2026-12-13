@@ -4059,6 +4059,8 @@ test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI
     assert.ok(wf.includes('SmartScreen'), 'Workflow must include Windows SmartScreen guidance');
     assert.equal(wf.includes('Landscape-Dev-Unrestricted-Windows-x64'), false, 'Amended bill omits Windows Dev artifact');
   }
+  const relPack = fs.readFileSync(path.join(ROOT, 'scripts/release-packager.mjs'), 'utf8');
+  assert.equal(relPack.includes("execFileSync('zip'"), false, 'release-packager.mjs must not spawn POSIX zip (breaks Windows CI)');
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);
