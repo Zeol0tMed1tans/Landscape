@@ -4191,7 +4191,7 @@ test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI
   assert.ok(mainRs.includes('"CmdOrCtrl+Shift+Space"') && mainRs.includes('"Alt+Space"'), 'main.rs must declare Windows & macOS default hotkeys');
   assert.ok(mainRs.includes('drop(c);'), 'main.rs must explicitly drop rusqlite::Connection before Windows quarantine fs::rename');
 
-  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8').replace(/\r\n/g, '\n');
   const omniJs = fs.readFileSync(path.join(ROOT, 'src/ui/omnibar-widget.js'), 'utf8');
   const setJs = fs.readFileSync(path.join(ROOT, 'src/features/settings/settings-view.js'), 'utf8');
   assert.ok(mainJs.includes("'Ctrl+K'") && mainJs.includes("'windows'") && mainJs.includes("'macos'"), 'src/main.js must support Windows data-platform and Ctrl+K hints');
@@ -4494,7 +4494,7 @@ await asyncTest('Gate AO: Lookbehind-free MD, stacked Escape/onClose, wedged wor
   }
 
   // 5. Static contracts for main.js, galaxy.html, storage-driver.js, main.rs & server.js
-  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(mainJs.includes("onClick: () => navigate('settings')"), 'Sidebar Settings must open general Settings');
   assert.ok(mainJs.includes('renderTimetable?.(c)'), 'renderCurrentView must forward ctx into renderTimetable');
   assert.ok(mainJs.includes("if (globalThis.__TAURI_INTERNALS__) {\n    docEl.setAttribute('data-tauri', '1');"), 'Dev & Release Tauri builds must set data-tauri="1"');
