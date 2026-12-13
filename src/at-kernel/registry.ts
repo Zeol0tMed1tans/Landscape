@@ -273,10 +273,34 @@ const COMMAND_CATALOG: readonly ToolCommandDef[] = [
     tier: 3,
     title: 'Start Focus',
     badge: 'FOC',
-    metaEn: 'Launch Focus Dock (@focus: 25m Wave Optics)',
-    metaZh: '开启专注计时 (@focus: 25m 内容)',
+    metaEn: 'Launch Vigil (@focus: 25m Wave Optics)',
+    metaZh: '开启守夜计时 (@focus: 25m 内容)',
     insertText: '@focus: ',
-    aliases: ['pomodoro', 'timer', '专注', '计时']
+    aliases: ['pomodoro', 'timer', '守夜', '专注', '计时']
+  },
+  {
+    id: 'action:illuminate-plot',
+    cmd: 'illuminate: plot',
+    category: 'ACTIONS',
+    tier: 3,
+    title: 'Illuminate: Plot',
+    badge: 'PLOT',
+    metaEn: 'Embed pixel curve plotter (@illuminate: plot sin(x))',
+    metaZh: '嵌入像素函数图像 (@illuminate: plot x^2 - 4)',
+    insertText: '@illuminate: plot ',
+    aliases: ['illuminate', 'plot', 'graph', '绘图', '图像']
+  },
+  {
+    id: 'action:illuminate-echo',
+    cmd: 'illuminate: echo',
+    category: 'ACTIONS',
+    tier: 3,
+    title: 'Illuminate: Echo',
+    badge: 'ECHO',
+    metaEn: 'Embed FSRS Remembrance block (@illuminate: echo optics)',
+    metaZh: '嵌入抗遗忘回响卡 (@illuminate: echo 光学)',
+    insertText: '@illuminate: echo ',
+    aliases: ['illuminate', 'echo', 'recall', '回响', '闪卡']
   },
   {
     id: 'workflow:study-pack',
@@ -475,7 +499,7 @@ export function filterAtCandidates(
     }
 
     for (const note of storeRef.all?.('folio_note') || []) {
-      if (!note || note._del) continue;
+      if (!note || note._del || note.unspoken) continue;
       const title = String(note.title || '').trim();
       if (!title) continue;
       const subName = note.subjectId ? (storeRef.subjectName?.(cleanSub(note.subjectId)) || '') : '';
@@ -770,7 +794,7 @@ export function extractAtPrediction(
 }
 
 interface ParsedAction {
-  readonly cmd: 'hw' | 'todo' | 'card' | 'mistake' | 'alarm' | 'countdown' | 'focus';
+  readonly cmd: 'hw' | 'todo' | 'card' | 'mistake' | 'alarm' | 'countdown' | 'focus' | 'illuminate';
   readonly arg: string;
   readonly lineKey: string;
   readonly lineStart: number;
@@ -828,7 +852,7 @@ function parseActionLine(textBeforeCaret: string, ctx: AtRuntimeContext): Parsed
   const lineStart = raw.lastIndexOf('\n') + 1;
   const line = raw.slice(lineStart);
   // Ignore inside already-committed `@[Kind: ...]` tokens
-  const m = line.match(/@(hw|todo|card|mistake|alarm|countdown|focus):\s*([^\n]+)$/i);
+  const m = line.match(/@(hw|todo|card|mistake|alarm|countdown|focus|illuminate):\s*([^\n]+)$/i);
   if (!m) return null;
   const cmd = m[1]!.toLowerCase() as ParsedAction['cmd'];
   const arg = m[2]!.trim();
@@ -927,6 +951,36 @@ function parseActionLine(textBeforeCaret: string, ctx: AtRuntimeContext): Parsed
       pillLabel: `↵ ${zh ? '开启专注' : 'Start Focus'}: ${mins}m ${label.slice(0, 24)}`,
       data: { estMinutes: mins, title: label }
     };
+  }
+  if (cmd === 'illuminate') {
+    const plotM = arg.match(/^plot\s+(.+)$/i);
+    if (plotM) {
+      const expr = plotM[1]!.trim();
+      return {
+        cmd,
+        arg,
+        lineKey,
+        lineStart,
+        cmdStart,
+        cmdEnd,
+        pillLabel: `↵ ${zh ? '嵌入函数图' : 'Illuminate Plot'}: ${expr.slice(0, 26)}`,
+        data: { mode: 'plot', expr }
+      };
+    }
+    const echoM = arg.match(/^echo(?:\s+(.*))?$/i);
+    if (echoM) {
+      const topic = (echoM[1] || String(ctx.getNoteTitle?.() || 'Recall')).trim() || 'Recall';
+      return {
+        cmd,
+        arg,
+        lineKey,
+        lineStart,
+        cmdStart,
+        cmdEnd,
+        pillLabel: `↵ ${zh ? '嵌入回响卡' : 'Illuminate Echo'}: ${topic.slice(0, 24)}`,
+        data: { mode: 'echo', topic }
+      };
+    }
   }
   return null;
 }
@@ -1121,11 +1175,24 @@ export function executeAtCommand(
     };
   }
 
+  if (act.cmd === 'illuminate') {
+    const mode = act.data.mode === 'plot' ? 'plot' : 'echo';
+    const val = mode === 'plot' ? act.data.expr : act.data.topic;
+    return {
+      ok: true,
+      replacement: `@[Illuminate: ${mode}|${val}]`,
+      replaceStart: act.cmdStart,
+      replaceEnd: act.cmdEnd,
+      toastMsg: zh ? `已嵌入${mode === 'plot' ? '图像' : '回响'}：${val}` : `Illuminated ${mode}: ${val}`,
+      undo: () => {}
+    };
+  }
+
   return null;
 }
 
 const VALID_CHIP_KINDS = new Set<string>([
-  'HW', 'Task', 'Note', 'Subject', 'Exam', 'Book', 'Reading', 'Mistake', 'Card', 'Alarm', 'Focus'
+  'HW', 'Task', 'Note', 'Subject', 'Exam', 'Book', 'Reading', 'Mistake', 'Card', 'Alarm', 'Focus', 'Illuminate'
 ]);
 
 export function parseAtChipToken(rawToken: string): AtChipToken | null {

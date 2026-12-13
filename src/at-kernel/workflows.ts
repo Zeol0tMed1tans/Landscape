@@ -207,7 +207,7 @@ export function executeWorkflowLine(
     taskId: noteId,
     title: String(ctx.getNoteTitle?.() || body.slice(0, 80) || subjectId || 'Exam'),
     subjectId,
-    notes: (store?.all?.('folio_note') || []).filter((n: Record<string, any>) => n && !n._del).map((n: Record<string, any>) => ({
+    notes: (store?.all?.('folio_note') || []).filter((n: Record<string, any>) => n && !n._del && !n.unspoken).map((n: Record<string, any>) => ({
       id: String(n.id),
       title: String(n.title || ''),
       body: String(n.body || ''),

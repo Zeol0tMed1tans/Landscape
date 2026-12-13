@@ -55,7 +55,8 @@ export type AtChipKind =
   | 'Mistake'
   | 'Card'
   | 'Alarm'
-  | 'Focus';
+  | 'Focus'
+  | 'Illuminate';
 
 export interface AtChipToken {
   readonly raw: string;

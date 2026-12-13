@@ -8,22 +8,22 @@ import { el } from './dom.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const PIXEL_PALETTE = {
-  K: '#18141c', // ink outline
-  W: '#ffffff', // crisp highlight
-  Y: '#ffd166', // gold / warm sun / bell
-  O: '#f97316', // warm amber / flame / autumn orange
-  R: '#e12d39', // festive berry / autumn red
-  P: '#f48fb1', // spring cherry blossom pink
-  L: '#fbcfe8', // light blossom petal
-  G: '#22c55e', // leaf / spring green
-  M: '#15803d', // deep forest green
-  C: '#38bdf8', // crisp ice / calendar blue
-  B: '#1d4ed8', // azure accent
-  I: '#a5f3fc', // frost highlight
-  N: '#8f5633', // oak / wood
-  T: '#d6a36c', // parchment / sand / roof trim
-  V: '#c084fc', // purple tag / arcane
-  S: '#94a3b8'  // stone / steel
+  K: '#121318', // deep winter ink outline
+  W: '#e6dfd1', // warm bone highlight
+  Y: '#d4b06a', // tarnished brass / pale gold
+  O: '#b57b45', // weathered amber / hearth glow
+  R: '#9e2a35', // weathered garnet
+  P: '#8f4f56', // dusty winter rose
+  L: '#cbd5e1', // frost highlight
+  G: '#245239', // silver pine green
+  M: '#163826', // deep pine shadow
+  C: '#7d96ad', // frost slate
+  B: '#2b445e', // winter slate blue
+  I: '#b8cadb', // crisp ice tint
+  N: '#6e4930', // weathered timber
+  T: '#c2a682', // parchment / stone trim
+  V: '#7c6a96', // slate violet
+  S: '#64748b'  // ash slate / steel
 };
 
 const SPRITES = {
@@ -235,16 +235,61 @@ const SPRITES = {
   confetti: {
     size: 10,
     rows: [
-      '.R..Y...C.',
-      '..R..K..C.',
-      '...KKYK...',
-      '..KRRYYK..',
-      '.KROOYYYK.',
-      '.KROYYYYK.',
-      'KKOOOOOK..',
-      '.KKKKKK...',
-      '.G....V...',
-      '..G....P..'
+      '.I..Y...L.',
+      '..Y..I..Y.',
+      '.L.KYWK.I.',
+      '..KYWWYK..',
+      '.IYWWWWYI.',
+      '..KYWWYK..',
+      '.I.KYWK.L.',
+      '..Y..I..Y.',
+      '.S....I...',
+      '..L....S..'
+    ]
+  },
+  preserve: {
+    size: 10,
+    rows: [
+      '..KKKKKK..',
+      '.KRRRRRRK.',
+      'KRRYYYYRRK',
+      'KRYWWWWYRK',
+      'KRYWKKWYRK',
+      'KRYWWWWYRK',
+      'KRRYYYYRRK',
+      '.KRRRRRRK.',
+      '..KRKKRK..',
+      '..KK..KK..'
+    ]
+  },
+  forgotten: {
+    size: 10,
+    rows: [
+      '..SSSS....',
+      '.SS..SS...',
+      '..S..SSS..',
+      '...SSS..S.',
+      '..SS..SS..',
+      '.S..SSS...',
+      '...SS..SS.',
+      '....SSSS..',
+      '.I...S..I.',
+      '......S...'
+    ]
+  },
+  decision: {
+    size: 10,
+    rows: [
+      '.YY....TT.',
+      '.YYY..TTT.',
+      '..KKK.KK..',
+      '..KYYKTK..',
+      '...KYKK...',
+      '...KYYK...',
+      '...KYYK...',
+      '...KYYK...',
+      '..KTTTTK..',
+      '..KKKKKK..'
     ]
   },
   scroll: {
@@ -462,10 +507,10 @@ export function createPixelLandscapeMark(sizePx = 32) {
 /**
  * Render an integer-grid crispEdges inline SVG pixel sprite (works cleanly in DOM & SSR tests).
  * @param {string} name
- * @param {number} [size=14]
+ * @param {number} [size=10]
  * @returns {SVGElement}
  */
-export function createPixelIcon(name, size = 14) {
+export function createPixelIcon(name, size = 10) {
   const spec = SPRITES[name] || SPRITES.sparkle;
   return renderPixelMatrixSvg(spec.rows, size, PIXEL_PALETTE, `px-ico px-ico--${name}`);
 }

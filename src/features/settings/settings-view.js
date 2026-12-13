@@ -5,8 +5,8 @@ import { clear, el } from '../../ui/dom.js';
 import { isZh, setLang, t } from '../../core/i18n.js';
 import { getStore, getSync, getU } from '../../core/env.js';
 import {
-  ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref,
-  setAccent, setDensity, setPixel, setSeasonal, setSnow, setTheme
+  ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getScoreVeilPref, getSeasonalPref, getSnowPref, getThemePref,
+  setAccent, setDensity, setPixel, setScoreVeilPref, setSeasonal, setSnow, setTheme
 } from '../../core/theme.js';
 import { openDialog, confirmDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
@@ -17,6 +17,7 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
+import { renderPhilosophyCard } from '../../ui/philosophy-charter.js';
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -197,7 +198,24 @@ export function renderSettingsView(onGlobalRefresh) {
   root.appendChild(el('div', 'card',
     el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
     el('div', 'card__body',
-      el('div', 'kv-row', el('span', { text: t('set_display_name') }), nameInp),
+      el('div', 'kv-row',
+        el('span', { text: t('set_display_name') }),
+        el('div', 'row row--wrap',
+          nameInp,
+          el('button', {
+            type: 'button',
+            className: 'btn btn--xs btn--ghost',
+            'data-testid': 'settings-forget-name-btn',
+            text: isZh() ? '遗忘吾名' : 'Let My Name Be Forgotten',
+            onClick: () => {
+              store.setSettings({ displayName: '', anonymousAgency: true });
+              nameInp.value = '';
+              showToast(isZh() ? '已将你的名字付诸遗忘。' : 'Your name has been forgotten.', 'ok');
+              onGlobalRefresh?.();
+            }
+          })
+        )
+      ),
       el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
       el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
       el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
@@ -291,6 +309,40 @@ export function renderSettingsView(onGlobalRefresh) {
       el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
       el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
       el('div', 'kv-row',
+        el('span', { text: isZh() ? '分数与绩点缄默幕' : 'Institutional Score Veil' }),
+        el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-score-veil-seg' },
+          ...[['visible', isZh() ? '显现' : 'Visible'], ['veiled', isZh() ? '缄默遮蔽' : 'Veiled']].map(([mode, lbl]) => {
+            const veiled = getScoreVeilPref();
+            const act = (mode === 'veiled') === veiled;
+            return el('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': String(act),
+              className: `seg__btn${act ? ' is-active' : ''}`,
+              text: lbl,
+              onClick: () => { setScoreVeilPref(mode); onGlobalRefresh?.(); }
+            });
+          })
+        )
+      ),
+      el('div', 'kv-row',
+        el('span', { text: isZh() ? '远期推演视窗' : 'Predicted Long-Horizon Window' }),
+        el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-foresight-seg' },
+          ...[7, 14, 30].map((d) => {
+            const curH = Number(s.foresightHorizonDays) || 14;
+            const act = curH === d;
+            return el('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': String(act),
+              className: `seg__btn${act ? ' is-active' : ''}`,
+              text: `${d}d`,
+              onClick: () => { store.setSettings({ foresightHorizonDays: d }); onGlobalRefresh?.(); }
+            });
+          })
+        )
+      ),
+      el('div', 'kv-row',
         el('span', { text: t('set_subjects') }),
         el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
       )
@@ -380,7 +432,7 @@ export function renderSettingsView(onGlobalRefresh) {
           type: 'button',
           className: 'btn btn--sm',
           'data-testid': 'quarantine-disconnect-btn',
-          text: isZh() ? '断开并保留本地数据' : 'Disconnect & Keep Local Data',
+          text: isZh() ? '断开并留存本机账册' : 'Sever Link & Preserve Local Ledger',
           onClick: () => {
             if (health.syncBlocked) store.acknowledgeRecovery?.();
             sync?.disable?.();
@@ -393,12 +445,12 @@ export function renderSettingsView(onGlobalRefresh) {
             type: 'button',
             className: 'btn btn--sm btn--danger',
             'data-testid': 'quarantine-skip-btn',
-            text: isZh() ? '跳过此损坏记录' : 'Skip Unreadable Row',
+            text: isZh() ? '令此坏片段归于遗忘' : 'Let Unreadable Fragment Be Forgotten',
             onClick: async () => {
               const ok = await confirmDialog({
-                title: isZh() ? '跳过损坏记录' : 'Skip Unreadable Row',
-                message: isZh() ? `将永久跳过序号 #${qState.seq || 0} 的无法解密记录，确定继续吗？` : `Skip unreadable remote row #${qState.seq || 0} permanently and resume?`,
-                confirmLabel: isZh() ? '确认跳过' : 'Skip Row',
+                title: isZh() ? '令不可读片段归于遗忘' : 'Let Unreadable Fragment Be Forgotten',
+                message: isZh() ? `确认永久遗忘序号 #${qState.seq || 0} 的无法解密片段并恢复同步吗？` : `Let unreadable remote fragment #${qState.seq || 0} be forgotten permanently and resume?`,
+                confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
                 kind: 'danger'
               });
               if (!ok) return;
@@ -546,6 +598,22 @@ export function renderSettingsView(onGlobalRefresh) {
           el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
           el('button', {
             type: 'button',
+            className: 'btn btn--sm',
+            'data-testid': 'settings-forget-traces-btn',
+            text: isZh() ? '遗忘行为与诊断痕迹' : 'Forget Usage & Diagnostic Traces',
+            onClick: () => {
+              try {
+                globalThis.localStorage?.removeItem?.('sp.v10.usage_log.v1');
+                globalThis.localStorage?.removeItem?.('sp.v10.usage_outbox.v1');
+                globalThis.localStorage?.removeItem?.('sp.v10.crash_seal.v1');
+              } catch (_) {}
+              clearCrashSeals();
+              showToast(isZh() ? '行为与诊断痕迹已归于遗忘。' : 'Behavioral and diagnostic traces forgotten.', 'ok');
+              onGlobalRefresh?.();
+            }
+          }),
+          el('button', {
+            type: 'button',
             className: 'btn btn--sm btn--danger',
             text: t('set_reset_data'),
             onClick: async () => {
@@ -603,8 +671,15 @@ export function renderSettingsView(onGlobalRefresh) {
     )
   ));
 
-  // 4. Data & Privacy Act Charter (directly above About) + 5. About Big K at very bottom
   const studyChunk = getChunk('study');
+  // 4. The Folio of Memory & Decision (strictly above Privacy Charter!)
+  if (studyChunk?.renderPhilosophyCard) {
+    root.appendChild(studyChunk.renderPhilosophyCard());
+  } else {
+    root.appendChild(renderPhilosophyCard());
+  }
+
+  // 5. Data & Privacy Act Charter (strictly children[length - 2]) + 6. About Big K at very bottom (children[length - 1])
   if (studyChunk?.renderPrivacyCard) {
     root.appendChild(studyChunk.renderPrivacyCard());
   } else {

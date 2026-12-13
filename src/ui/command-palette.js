@@ -33,7 +33,7 @@ export function openCommandPalette(navigate) {
     [t('studio_math'), t('nav_study'), () => navigate('study', 'math')],
     [t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
     [t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
-    [t('studio_utils'), t('nav_study'), () => navigate('study', 'utilities')],
+    [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
     [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')]
   ];
@@ -64,7 +64,7 @@ export function openCommandPalette(navigate) {
   }
   // Notes (deep-open Note Modal)
   for (const n of store.all('folio_note')) {
-    if (!n || n._del) continue;
+    if (!n || n._del || n.unspoken) continue;
     entries.push({
       label: n.title || 'Note',
       meta: t('nav_notes'),

@@ -1,14 +1,15 @@
 /**
  * @fileoverview Today Command Center — Default V10 Home View.
  * Grounded in Zeigarnik Effect, Implementation Intentions, and Self-Compassion:
- * Now/Up Next Class Card + Effort Budget Bar + 1-Tap Overdue Forgiveness +
+ * Now/Up Next Class Card + Weight of Tonight Strip + 1-Tap Unresolved Decision +
  * Tonight's Top 3 + Interactive Week Strip & Month Drawer.
  */
 import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getStore, getU } from '../../core/env.js';
-import { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } from '../../core/tasks.js';
+import { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } from '../../core/tasks.js';
+import { getSilencePref, setSilencePref } from '../../core/theme.js';
 import { resolveEffortHorizon } from '../../core/usage-log.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
@@ -47,7 +48,7 @@ function buildNowCard(today) {
   const lessons = store.lessonsFor?.(today) || [];
   const nowM = Math.floor(new Date().getHours() * 60 + new Date().getMinutes());
 
-  const card = el('div', 'hero-now');
+  const card = el('div', 'hero-now card--quiet');
   if (cur?.entry) {
     const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
     const endMin = parseHmMin(cur.end || cur.period?.end);
@@ -161,7 +162,7 @@ function buildBudgetCard(budget, onRefresh, horizon = 'today') {
     ? `budget_${budget.status}_today`
     : `budget_${budget.status}`;
 
-  return el('div', 'card card--pad budget-card',
+  return el('div', 'card card--quiet card--pad budget-card',
     el('div', 'budget-card__row',
       el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
       el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
@@ -200,6 +201,18 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
     }
   };
 
+  const forgetAll = () => {
+    const overdue = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate < today);
+    const undos = overdue.map((tk) => setTaskDone(tk, true, { store }));
+    onRefresh();
+    if (undos.length) {
+      showToast(t('toast_deleted'), 'ok', {
+        label: t('undo'),
+        onClick: () => { undos.forEach((fn) => fn()); onRefresh(); }
+      });
+    }
+  };
+
   return el('div', 'card card--pad forgiveness-card stack',
     el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
     el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
@@ -211,7 +224,8 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
         text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
         onClick: () => move(today)
       }),
-      el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
+      el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) }),
+      el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'forgive-forget-btn', text: isZh() ? '任其皆归遗忘' : 'Let Them Be Forgotten', onClick: forgetAll })
     )
   );
 }
@@ -228,7 +242,7 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
     type: 'button',
     className: 'btn btn--xs btn--primary',
     'data-testid': 'today-reflow-btn',
-    text: zh ? '一键重排' : '1-Tap Reflow',
+    text: zh ? '重决时序' : 'Redecide Hours',
     onClick: async () => {
       reflowBtn.disabled = true;
       try {
@@ -258,7 +272,7 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
         store.flush?.();
         onRefresh();
         showToast(
-          zh ? `已重排 ${out.todayBlocks.length} 个今日学习时段` : `Reflowed ${out.todayBlocks.length} study blocks`,
+          zh ? `已重决 ${out.todayBlocks.length} 个时辰` : `Redecided ${out.todayBlocks.length} hours`,
           'ok',
           {
             label: t('undo'),
@@ -300,18 +314,18 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
           })
         })
       ))
-    : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待排任务，点击「一键重排」生成自适应计划。' : 'No queued tasks for today — tap 1-Tap Reflow to adapt.' })];
+    : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待决时序，点击「重决时序」推演今日。' : 'No hours queued today — select Redecide Hours to project.' })];
 
   const metaChips = el('div', 'row row--wrap',
-    savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已同步计划' : 'Saved Plan' }) : null,
+    savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
     previewOut.overloadMins > 0
-      ? el('span', { className: 'chip chip--danger', text: zh ? `超负荷 ${previewOut.overloadMins}m` : `Overload +${previewOut.overloadMins}m` })
+      ? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
       : null
   );
 
-  return el('div', { className: 'card card--pad stack', 'data-testid': 'today-adaptive-plan' },
+  return el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'today-adaptive-plan' },
     el('div', 'card__head',
-      el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '自适应学习计划' : 'Adaptive Study Plan' })),
+      el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '推演时序' : 'Predicted Hours' })),
       el('div', 'row', metaChips, reflowBtn)
     ),
     ...rows,
@@ -356,7 +370,7 @@ export function renderTodayView(ctx) {
   const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
   const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
     el('div', 'card__head',
-      el('div', 'card__title', icon('today', 17), topTitleEl),
+      el('div', 'card__title', icon('today', 16), topTitleEl),
       seeAllBtn
     ),
     topBody
@@ -373,12 +387,54 @@ export function renderTodayView(ctx) {
     topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
     const budget = computeEffortBudget(today, undefined, { store, u });
     const frag = document.createDocumentFragment();
+    const silenceOn = getSilencePref();
+    const zh = isZh();
 
-    // Top 2-column command grid: Now Card + Effort Budget
+    // Top-right Silence Sanctuary Trigger
+    frag.appendChild(el('div', 'row row--between',
+      el('span', { className: 'cmdk__meta', text: zh ? '抉择，而非训令。' : 'Decision over obedience.' }),
+      el('button', {
+        type: 'button',
+        className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`,
+        'data-testid': 'decisions-silence-btn',
+        'aria-pressed': String(silenceOn),
+        onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
+      }, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '缄默: 开' : 'Silence: ON') : (zh ? '缄默' : 'Silence') }))
+    ));
+
+    // Top 2-column command grid: Now Card + Weight Strip
     frag.appendChild(el('div', 'today-grid',
       buildNowCard(today),
       buildBudgetCard(budget, rerender, horizon)
     ));
+
+    // Long-Horizon Predicted Execution Omen Strip (7 / 14 / 30d window)
+    const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
+    const horizonEnd = u.addDays(today, horizonDays);
+    const openH = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate <= horizonEnd);
+    const totalHMin = openH.reduce((acc, tk) => acc + (Number(tk.estMinutes) || 25), 0);
+    const horizonExams = (store.all('countdowns') || []).filter((c) => c && !c._del && (!c.date || c.date <= horizonEnd));
+    const dueCardsAll = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= horizonEnd));
+    frag.appendChild(el('div', {
+      className: 'card card--quiet card--pad row row--between row--wrap',
+      'data-testid': 'long-horizon-foresight-strip'
+    },
+    el('div', 'row',
+      createPixelIcon('decision', 10),
+      el('strong', { text: zh ? `${horizonDays}日远期推演` : `${horizonDays}d Long-Horizon Foresight` }),
+      el('span', {
+        className: 'cmdk__meta',
+        text: zh
+          ? `${openH.length} 项负重 (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} 场远考 · ${dueCardsAll.length} 张回响衰减`
+          : `${openH.length} burdens (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} exam horizons · ${dueCardsAll.length} decaying memories`
+      })
+    ),
+    el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--ghost',
+      text: zh ? '远期推演 →' : 'Forecast →',
+      onClick: () => ctx.navigate('tasks', 'forecast')
+    })));
 
     // Inline Quick-Capture
     frag.appendChild(renderQuickCapture({
@@ -391,19 +447,19 @@ export function renderTodayView(ctx) {
       }
     }));
 
-    // 1-Tap Forgiveness Triage if overdue items exist
+    // 1-Tap Decision Triage if unresolved burdens exist
     if (budget.overdueCount > 0) {
       frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
     }
 
-    // Calm #today Due Recall Pill when flashcards are due
+    // Calm #today Remembrance Due Pill when echoes are due
     const dueCards = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
     if (dueCards.length > 0) {
       frag.appendChild(el('button', {
         type: 'button',
         className: 'btn btn--xs btn--soft',
         'data-testid': 'today-due-recall-pill',
-        text: isZh() ? `待复习闪卡 · ${dueCards.length} 张 →` : `Due Recall · ${dueCards.length} cards →`,
+        text: zh ? `待回响记忆 · ${dueCards.length} 条 →` : `Remembrance Due · ${dueCards.length} →`,
         onClick: () => ctx.navigate('study', 'recall')
       }));
     }
@@ -540,7 +596,7 @@ export function renderTodayView(ctx) {
 
     frag.appendChild(el('div', 'card',
       el('div', 'card__head',
-        el('div', 'card__title', icon('calendar', 17), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+        el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
         el('div', 'row',
           el('button', {
             type: 'button',

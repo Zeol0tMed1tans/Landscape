@@ -68,7 +68,7 @@ export function openDialog(opts) {
       className: 'iconbtn',
       'aria-label': t('close'),
       onClick: () => close()
-    }, icon('close', 17))
+    }, icon('close', 16))
   );
 
   const body = el('div', 'dlg__body');

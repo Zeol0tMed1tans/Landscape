@@ -162,7 +162,7 @@ export function mountModularTagShelf(opts) {
         input.focus?.();
         onChange?.();
       }
-    }, createPixelIcon(spec.icon, 11), el('span', { text: spec.token }));
+    }, createPixelIcon(spec.icon, 10), el('span', { text: spec.token }));
 
     btn.addEventListener('pointerdown', (e) => {
       if (e.button && e.button !== 0) return;
@@ -192,7 +192,7 @@ export function mountModularTagShelf(opts) {
           dragging = true;
           btn.classList?.add('is-dragging');
           ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-            createPixelIcon(spec.icon, 11),
+            createPixelIcon(spec.icon, 10),
             el('span', { text: spec.token })
           );
           document.body?.appendChild?.(ghost);

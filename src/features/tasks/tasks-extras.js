@@ -95,8 +95,19 @@ export function renderForecastPane(viewState) {
         : [el('div', { className: 'cmdk__meta', text: t('task_empty') })])
     );
 
-    out.appendChild(el('div', 'card',
-      el('div', 'card__head', el('div', 'card__title', icon('chart', 17), el('span', { text: t('task_tab_forecast') }))),
+    const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
+    const hEnd = u.addDays(today, horizonDays);
+    const hBurdens = open.filter((tk) => tk.dueDate && tk.dueDate <= hEnd).length;
+    const hStrip = el('div', {
+      className: 'card card--quiet card--pad row row--between',
+      'data-testid': 'long-horizon-foresight-strip'
+    },
+    el('strong', { text: isZh() ? `${horizonDays} 日远期视窗` : `${horizonDays}d Long-Horizon Window` }),
+    el('span', { className: 'cmdk__meta', text: isZh() ? `视窗内负重：${hBurdens} 项` : `Projected burdens in horizon: ${hBurdens}` }));
+
+    out.appendChild(hStrip);
+    out.appendChild(el('div', 'card card--quiet',
+      el('div', 'card__head', el('div', 'card__title', icon('chart', 16), el('span', { text: t('task_tab_forecast') }))),
       el('div', 'card__body', toolbar, bars, inspector)
     ));
   };

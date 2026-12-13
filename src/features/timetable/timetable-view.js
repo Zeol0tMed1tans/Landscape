@@ -230,7 +230,7 @@ export function renderTimetableView() {
             const imp = getTimetableImport();
             if (imp?.open) imp.open(rerender);
           }
-        }, icon('upload', 15), el('span', { text: t('tt_import') })),
+        }, icon('upload', 16), el('span', { text: t('tt_import') })),
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--soft',

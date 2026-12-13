@@ -143,7 +143,7 @@
   /* Pixel Santa + Christmas Tree Diorama */
   .seasonal-stage {
     display: flex;
-    margin-top: 14px;
+    margin-top: 12px;
     padding: 10px;
     border: 2px solid var(--px-edge);
     background: var(--px-panel-2);
@@ -331,6 +331,11 @@
     border: 2px solid var(--px-edge);
     box-shadow: inset 2px 2px 0 var(--px-drop), inset -2px -2px 0 var(--px-hi);
   }
+  .input:focus, .select:focus, .textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: inset 2px 2px 0 var(--px-drop), 0 0 0 2px var(--accent);
+  }
 
   .progress {
     height: 14px;
@@ -364,8 +369,12 @@
   }
 
   .toast {
+    background: var(--px-panel);
     color: var(--text);
   }
+  .toast--ok { box-shadow: inset 4px 0 0 var(--ok), var(--px-bevel); }
+  .toast--warn { box-shadow: inset 4px 0 0 var(--warn), var(--px-bevel); }
+  .toast--error { box-shadow: inset 4px 0 0 var(--danger), var(--px-bevel); }
 
   .toast__action {
     background: var(--accent);
@@ -456,8 +465,9 @@
   .identity-perch { position: absolute; top: -32px; left: 50%; transform: translateX(-50%); width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
   .identity-gw__title { font-family: var(--font-sans); font-size: 19px; font-weight: 700; color: var(--accent-ink); }
   .identity-gw__sub { font-size: 12px; color: var(--text-dim); margin-top: -4px; }
-  .home-launchpad { max-width: 720px; margin: 28px auto 0; display: flex; flex-direction: column; gap: 18px; align-items: stretch; }
-  .home-greeting { margin: 0; text-align: center; font-family: var(--font-sans); font-size: clamp(24px, 4vw, 34px); color: var(--text); letter-spacing: .01em; }
+  .home-launchpad{max-width:720px;min-height:calc(100dvh - var(--topbar-h) - 116px);justify-content:center;margin:0 auto;padding-bottom:clamp(20px,7vh,64px);display:flex;flex-direction:column;gap:18px;align-items:stretch}
+  .topbar__title,.card__title,.dlg__title,.hero-now__title{letter-spacing:.01em}
+  .home-greeting{margin:0;text-align:center;font-family:var(--font-note,var(--font-sans));font-size:clamp(24px,4vw,34px);color:var(--text);letter-spacing:.01em}
   .home-omni { border-width: 2px; }
   .home-omni__row { align-items: stretch; gap: 8px; }
   .omni-side-select { width: auto; min-width: 82px; flex: 0 0 auto; border: 2px solid var(--px-edge); background: var(--px-panel-2); }
@@ -533,52 +543,13 @@
   .is-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .is-fly-landed { border-color: var(--accent); }
 
-  .quickcap__formula {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-    padding: 7px 9px;
-    background: var(--px-panel-2);
-    border: 2px solid var(--px-edge);
-  }
-
-  .quickcap__formula[hidden] {
-    display: none;
-  }
-
-  .quickcap__eq {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    font-size: 11px;
-  }
-
-  .quickcap__eq .chip {
-    border-color: var(--px-edge);
-    color: var(--text-dim);
-  }
-
-  .quickcap__plus {
-    font-family: var(--font-sans);
-    color: var(--text-faint);
-    padding: 0 1px;
-  }
-
-  .quickcap__live {
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding-top: 4px;
-  }
-
-  .quickcap__saving {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--accent-ink);
-  }
+  .quickcap__formula{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 9px;background:var(--px-panel-2);border:2px solid var(--px-edge)}
+  .quickcap__formula[hidden]{display:none}
+  .quickcap__eq{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px}
+  .quickcap__eq .chip{border-color:var(--px-edge);color:var(--text-dim)}
+  .quickcap__plus{font-family:var(--font-sans);color:var(--text-faint);padding:0 1px}
+  .quickcap__live{align-items:center;flex-wrap:wrap;gap:6px;padding-top:4px}
+  .quickcap__saving{font-size:12px;font-weight:700;color:var(--accent-ink)}
 
   /* Slim 4-Season Study Valley Living Strip */
   .study-valley {
@@ -950,5 +921,18 @@
   .px-time__cols { display: flex; gap: 8px; }
   .px-time__wrap { display: flex; flex-direction: column; gap: 3px; }
   .px-time__col { display: grid; grid-template-columns: repeat(4, 34px); gap: 3px; max-height: 150px; overflow-y: auto; }
-  .px-time__cell { font-family: var(--font-mono); font-size: 11.5px; }
+  .topbar__actions .iconbtn{width:32px;height:32px;color:var(--text-faint);border:2px solid transparent}
+  .topbar__actions .iconbtn:hover{border-color:var(--px-edge);color:var(--text);background:var(--px-panel-2)}
+  .topbar__actions .iconbtn.is-armed{border-color:var(--accent);color:var(--accent-ink)}
+  .alarm-topbtn{width:auto;min-width:32px;padding:0 6px}
+  .card--quiet{background:var(--px-bg);border:1px solid var(--px-edge);box-shadow:none}
+  .main__inner>.stack{gap:16px}
+  body[data-focus-open="1"] .onboarding-card{bottom:86px}
+  html[data-silence="1"] .navitem__badge.is-alert,html[data-silence="1"] .forgiveness-card,html[data-silence="1"] .chip--danger,html[data-silence="1"] .topbar::after{filter:saturate(.25);opacity:.65}
+  html[data-silence="1"] .score-veil,html[data-score-veil="1"] .score-veil{background:var(--px-panel-2);color:transparent;border:1px dashed var(--px-edge);cursor:pointer;user-select:none}
+  .score-veil:hover,.score-veil.is-revealed{background:transparent;color:inherit;border-color:transparent;user-select:text}
+  .unspoken-card{border-style:dashed;background:var(--px-bg)}
+  .unspoken-canvas{width:100%;height:72px;display:block;border:1px solid var(--px-edge);image-rendering:pixelated}
+  .atelier-arr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+  .opus-pill{font-family:var(--font-pixel);font-size:11px}
 }

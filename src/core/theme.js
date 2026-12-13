@@ -17,10 +17,11 @@ export const ACCENTS = [
 ];
 
 export const PIXEL_STYLES = [
-  { id: 'hearth', en: 'Hearth', zh: '暖炉' },
-  { id: 'pine', en: 'Evergreen', zh: '冷杉' },
-  { id: 'ginger', en: 'Gingerbread', zh: '姜饼' },
-  { id: 'frost', en: 'Frostbite', zh: '霜晶' }
+  { id: 'hearth', en: 'Hearth', zh: '炉火' },
+  { id: 'pine', en: 'Evergreen', zh: '寒松' },
+  { id: 'ginger', en: 'Gingerbread', zh: '陶褐' },
+  { id: 'frost', en: 'Frostbite', zh: '霜灰' },
+  { id: 'obsidian', en: 'Obsidian', zh: '寒曜' }
 ];
 
 const LS_THEME = 'sp.theme';
@@ -37,178 +38,48 @@ export function registerThemeHook(fn) {
   return () => themeHooks.delete(fn);
 }
 
+const mkMode = (a) => ({
+  bg: a[0], panel: a[1], panel2: a[2], panel3: a[3],
+  sidebar: a[4], topbar: a[5], edge: a[6], border: a[7], hi: a[8], lo: a[9], drop: a[10]
+});
+const mkCandy = (a, b, c, d) => `repeating-linear-gradient(90deg,${a} 0 8px,${b} 8px 16px,${c} 16px 24px,${d} 24px 32px)`;
+const W_LIGHTS = 'repeating-linear-gradient(90deg,#7a1c24 0 6px,transparent 6px 12px,#b89047 12px 18px,transparent 18px 24px,#1e3f2d 24px 30px,transparent 30px 36px,#475569 36px 42px,transparent 42px 48px)';
+
 const PIXEL_PALETTES = {
   hearth: {
-    oled: {
-      bg: '#000000',
-      panel: '#120e0c',
-      panel2: '#1d1613',
-      panel3: '#281f1a',
-      sidebar: '#080605',
-      topbar: '#0b0807',
-      edge: '#5a4334',
-      border: '#34271e',
-      hi: '#4c382b',
-      lo: '#050403',
-      drop: '#201711'
-    },
-    dark: {
-      bg: '#15100e',
-      panel: '#201815',
-      panel2: '#2c211c',
-      panel3: '#382a23',
-      sidebar: '#191311',
-      topbar: '#1b1412',
-      edge: '#684d3b',
-      border: '#3f2f25',
-      hi: '#523d2f',
-      lo: '#0c0908',
-      drop: '#070504'
-    },
-    light: {
-      bg: '#f6efe4',
-      panel: '#fffaf2',
-      panel2: '#efe3d1',
-      panel3: '#e3d2bb',
-      sidebar: '#f1e6d5',
-      topbar: '#f6efe4',
-      edge: '#4b3425',
-      border: '#c4ad90',
-      hi: '#ffffff',
-      lo: '#cbb69b',
-      drop: '#8d7255'
-    },
-    candy: 'repeating-linear-gradient(90deg, #e12d39 0 8px, #f7f1e3 8px 16px, #2e8b57 16px 24px, #f5b82e 24px 32px)',
-    lights: 'repeating-linear-gradient(90deg, #e12d39 0 6px, transparent 6px 12px, #f5b82e 12px 18px, transparent 18px 24px, #22c55e 24px 30px, transparent 30px 36px, #fb923c 36px 42px, transparent 42px 48px)'
+    oled: mkMode(['#000000', '#120e0c', '#1d1613', '#281f1a', '#080605', '#0b0807', '#5a4334', '#34271e', '#4c382b', '#050403', '#201711']),
+    dark: mkMode(['#15100e', '#201815', '#2c211c', '#382a23', '#191311', '#1b1412', '#684d3b', '#3f2f25', '#523d2f', '#0c0908', '#070504']),
+    light: mkMode(['#f6efe4', '#fffaf2', '#efe3d1', '#e3d2bb', '#f1e6d5', '#f6efe4', '#4b3425', '#c4ad90', '#ffffff', '#cbb69b', '#8d7255']),
+    candy: mkCandy('#7a1c24', '#cbd5e1', '#1e3f2d', '#b89047'),
+    lights: W_LIGHTS
   },
   pine: {
-    oled: {
-      bg: '#000000',
-      panel: '#0a120d',
-      panel2: '#121f17',
-      panel3: '#1a2c21',
-      sidebar: '#050907',
-      topbar: '#070c09',
-      edge: '#2f523d',
-      border: '#1d3426',
-      hi: '#284735',
-      lo: '#030604',
-      drop: '#0f1e15'
-    },
-    dark: {
-      bg: '#0d1511',
-      panel: '#14211a',
-      panel2: '#1c2e24',
-      panel3: '#253c2f',
-      sidebar: '#101a15',
-      topbar: '#111d17',
-      edge: '#3d664e',
-      border: '#274332',
-      hi: '#325641',
-      lo: '#080e0a',
-      drop: '#050906'
-    },
-    light: {
-      bg: '#ecf4ed',
-      panel: '#f8fcf8',
-      panel2: '#deece0',
-      panel3: '#cde0d0',
-      sidebar: '#e3efe4',
-      topbar: '#ecf4ed',
-      edge: '#23422f',
-      border: '#a6c6ac',
-      hi: '#ffffff',
-      lo: '#b2ceb6',
-      drop: '#5b8065'
-    },
-    candy: 'repeating-linear-gradient(90deg, #2e8b57 0 8px, #f4f7f2 8px 16px, #e12d39 16px 24px, #f5b82e 24px 32px)',
-    lights: 'repeating-linear-gradient(90deg, #4ade80 0 6px, transparent 6px 12px, #f5b82e 12px 18px, transparent 18px 24px, #e12d39 24px 30px, transparent 30px 36px, #38bdf8 36px 42px, transparent 42px 48px)'
+    oled: mkMode(['#000000', '#0a120d', '#121f17', '#1a2c21', '#050907', '#070c09', '#2f523d', '#1d3426', '#284735', '#030604', '#0f1e15']),
+    dark: mkMode(['#0d1511', '#14211a', '#1c2e24', '#253c2f', '#101a15', '#111d17', '#3d664e', '#274332', '#325641', '#080e0a', '#050906']),
+    light: mkMode(['#ecf4ed', '#f8fcf8', '#deece0', '#cde0d0', '#e3efe4', '#ecf4ed', '#23422f', '#a6c6ac', '#ffffff', '#b2ceb6', '#5b8065']),
+    candy: mkCandy('#1e3f2d', '#cbd5e1', '#7a1c24', '#b89047'),
+    lights: W_LIGHTS
   },
   ginger: {
-    oled: {
-      bg: '#000000',
-      panel: '#140e09',
-      panel2: '#21170e',
-      panel3: '#2e2014',
-      sidebar: '#0a0704',
-      topbar: '#0d0906',
-      edge: '#634329',
-      border: '#3e2919',
-      hi: '#523722',
-      lo: '#060402',
-      drop: '#23170d'
-    },
-    dark: {
-      bg: '#18110b',
-      panel: '#241a11',
-      panel2: '#312317',
-      panel3: '#402e1e',
-      sidebar: '#1d140d',
-      topbar: '#20160f',
-      edge: '#775234',
-      border: '#4e3521',
-      hi: '#62432a',
-      lo: '#0f0a06',
-      drop: '#080503'
-    },
-    light: {
-      bg: '#f7ece0',
-      panel: '#fff8f0',
-      panel2: '#f0dec9',
-      panel3: '#e4cab0',
-      sidebar: '#f3e4d2',
-      topbar: '#f7ece0',
-      edge: '#5a381e',
-      border: '#caa684',
-      hi: '#ffffff',
-      lo: '#cfb090',
-      drop: '#8c613f'
-    },
-    candy: 'repeating-linear-gradient(90deg, #e12d39 0 8px, #fff4e6 8px 16px, #d97706 16px 24px, #fff4e6 24px 32px)',
-    lights: 'repeating-linear-gradient(90deg, #fbbf24 0 6px, transparent 6px 12px, #f43f5e 12px 18px, transparent 18px 24px, #fff7ed 24px 30px, transparent 30px 36px, #34d399 36px 42px, transparent 42px 48px)'
+    oled: mkMode(['#000000', '#140e09', '#21170e', '#2e2014', '#0a0704', '#0d0906', '#634329', '#3e2919', '#523722', '#060402', '#23170d']),
+    dark: mkMode(['#18110b', '#241a11', '#312317', '#402e1e', '#1d140d', '#20160f', '#775234', '#4e3521', '#62432a', '#0f0a06', '#080503']),
+    light: mkMode(['#f7ece0', '#fff8f0', '#f0dec9', '#e4cab0', '#f3e4d2', '#f7ece0', '#5a381e', '#caa684', '#ffffff', '#cfb090', '#8c613f']),
+    candy: mkCandy('#7a1c24', '#e6dfd1', '#8f5633', '#b89047'),
+    lights: W_LIGHTS
   },
   frost: {
-    oled: {
-      bg: '#000000',
-      panel: '#091018',
-      panel2: '#101a26',
-      panel3: '#182636',
-      sidebar: '#05080d',
-      topbar: '#070b11',
-      edge: '#2f4e6d',
-      border: '#1d3247',
-      hi: '#294561',
-      lo: '#03060a',
-      drop: '#101c2a'
-    },
-    dark: {
-      bg: '#0d1520',
-      panel: '#142030',
-      panel2: '#1c2c40',
-      panel3: '#253952',
-      sidebar: '#101926',
-      topbar: '#121c2a',
-      edge: '#3e658c',
-      border: '#28425e',
-      hi: '#35577a',
-      lo: '#080d14',
-      drop: '#05080d'
-    },
-    light: {
-      bg: '#edf3fa',
-      panel: '#f8fbff',
-      panel2: '#deeaf6',
-      panel3: '#cdddee',
-      sidebar: '#e3eef8',
-      topbar: '#edf3fa',
-      edge: '#24405c',
-      border: '#a8c2dc',
-      hi: '#ffffff',
-      lo: '#b5cbe0',
-      drop: '#5d7b99'
-    },
-    candy: 'repeating-linear-gradient(90deg, #38bdf8 0 8px, #f8fafc 8px 16px, #2563eb 16px 24px, #e2e8f0 24px 32px)',
-    lights: 'repeating-linear-gradient(90deg, #38bdf8 0 6px, transparent 6px 12px, #e0f2fe 12px 18px, transparent 18px 24px, #818cf8 24px 30px, transparent 30px 36px, #f5b82e 36px 42px, transparent 42px 48px)'
+    oled: mkMode(['#000000', '#091018', '#101a26', '#182636', '#05080d', '#070b11', '#2f4e6d', '#1d3247', '#294561', '#03060a', '#101c2a']),
+    dark: mkMode(['#0d1520', '#142030', '#1c2c40', '#253952', '#101926', '#121c2a', '#3e658c', '#28425e', '#35577a', '#080d14', '#05080d']),
+    light: mkMode(['#edf3fa', '#f8fbff', '#deeaf6', '#cdddee', '#e3eef8', '#edf3fa', '#24405c', '#a8c2dc', '#ffffff', '#b5cbe0', '#5d7b99']),
+    candy: mkCandy('#475569', '#cbd5e1', '#1e3f2d', '#b89047'),
+    lights: W_LIGHTS
+  },
+  obsidian: {
+    oled: mkMode(['#000000', '#0b0c10', '#14161d', '#1d2029', '#050608', '#08090c', '#474c5c', '#262933', '#353947', '#030305', '#101218']),
+    dark: mkMode(['#0b0c10', '#13151c', '#1c1f29', '#262a37', '#0e1015', '#101218', '#4f5568', '#2c303c', '#3c4152', '#060709', '#040406']),
+    light: mkMode(['#eceef2', '#f7f8fa', '#dde1e8', '#cdd3dd', '#e3e6ed', '#eceef2', '#2f3440', '#a9b1bf', '#ffffff', '#b8c0cd', '#5c6473']),
+    candy: mkCandy('#475569', '#e6dfd1', '#7a1c24', '#b89047'),
+    lights: W_LIGHTS
   }
 };
 
@@ -217,28 +88,16 @@ function safeStorage() {
   try { return globalThis.localStorage || null; } catch (_) { return null; }
 }
 
+const SNOW_DOTS = {
+  light: [[14, 16, 'rgba(36,64,92,.09)'], [42, 28, 'rgba(180,83,9,.08)'], [74, 12, 'rgba(36,64,92,.08)'], [88, 58, 'rgba(36,64,92,.09)'], [26, 74, 'rgba(36,64,92,.08)'], [62, 84, 'rgba(180,83,9,.07)']],
+  dark: [[12, 14, 'rgba(255,250,240,.22)'], [34, 26, 'rgba(245,184,46,.2)'], [68, 10, 'rgba(255,255,255,.18)'], [86, 32, 'rgba(125,211,252,.18)'], [22, 68, 'rgba(255,255,255,.14)'], [56, 54, 'rgba(245,184,46,.16)'], [78, 78, 'rgba(255,250,240,.18)'], [92, 88, 'rgba(255,255,255,.14)']]
+};
+
 function buildPixelSnowBg(eff, seasonalOn) {
   if (!seasonalOn) return 'none';
-  if (eff === 'light') {
-    return [
-      'radial-gradient(2px 2px at 14% 16%, rgba(36, 64, 92, 0.09) 99%, transparent 100%)',
-      'radial-gradient(2px 2px at 42% 28%, rgba(180, 83, 9, 0.08) 99%, transparent 100%)',
-      'radial-gradient(2px 2px at 74% 12%, rgba(36, 64, 92, 0.08) 99%, transparent 100%)',
-      'radial-gradient(2px 2px at 88% 58%, rgba(36, 64, 92, 0.09) 99%, transparent 100%)',
-      'radial-gradient(2px 2px at 26% 74%, rgba(36, 64, 92, 0.08) 99%, transparent 100%)',
-      'radial-gradient(2px 2px at 62% 84%, rgba(180, 83, 9, 0.07) 99%, transparent 100%)'
-    ].join(',');
-  }
-  return [
-    'radial-gradient(2px 2px at 12% 14%, rgba(255, 250, 240, 0.22) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 34% 26%, rgba(245, 184, 46, 0.20) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 68% 10%, rgba(255, 255, 255, 0.18) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 86% 32%, rgba(125, 211, 252, 0.18) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 22% 68%, rgba(255, 255, 255, 0.14) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 56% 54%, rgba(245, 184, 46, 0.16) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 78% 78%, rgba(255, 250, 240, 0.18) 99%, transparent 100%)',
-    'radial-gradient(2px 2px at 92% 88%, rgba(255, 255, 255, 0.14) 99%, transparent 100%)'
-  ].join(',');
+  return (eff === 'light' ? SNOW_DOTS.light : SNOW_DOTS.dark)
+    .map(([x, y, c]) => `radial-gradient(2px 2px at ${x}% ${y}%,${c} 99%,transparent 100%)`)
+    .join(',');
 }
 
 export function getThemePref() {
@@ -349,6 +208,24 @@ export function applyPixelTheme(
   set('--bg-grad', snowBg);
 }
 
+export function getSilencePref() {
+  return Boolean(getStore()?.settings?.()?.silenceMode);
+}
+
+export function setSilencePref(on) {
+  getStore()?.setSettings?.({ silenceMode: Boolean(on) });
+  applyThemeAttributes();
+}
+
+export function getScoreVeilPref() {
+  return getStore()?.settings?.()?.showStandingNumbers === 'veiled';
+}
+
+export function setScoreVeilPref(mode) {
+  getStore()?.setSettings?.({ showStandingNumbers: mode === 'veiled' ? 'veiled' : 'visible' });
+  applyThemeAttributes();
+}
+
 export function applyThemeAttributes() {
   const root = globalThis.document?.documentElement;
   if (!root) return;
@@ -368,6 +245,8 @@ export function applyThemeAttributes() {
   root.setAttribute('data-pixel', pixelPreset.id);
   root.setAttribute('data-seasonal', seasonal ? '1' : '0');
   root.setAttribute('data-snow', snow ? '1' : '0');
+  root.setAttribute('data-silence', getSilencePref() ? '1' : '0');
+  root.setAttribute('data-score-veil', getScoreVeilPref() ? '1' : '0');
 
   applyPixelTheme(root, eff, accentObj, pixelPreset);
 

@@ -86,9 +86,9 @@ function guardDirtyNote(onProceed) {
   }
   if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
     confirmDialog({
-      title: isZh() ? '放弃未保存的笔记修改？' : 'Discard unsaved note changes?',
-      message: isZh() ? '你在小镇笔记编辑器中有未保存的内容。离开将丢失这些修改。' : 'You have unsaved edits in the Village note editor. Leaving will discard them.',
-      confirmLabel: isZh() ? '放弃修改' : 'Discard',
+      title: isZh() ? '离开而未留存？' : 'Leave without preserving?',
+      message: isZh() ? '寂谷笔记编辑器中尚有未留存的文字。若离开，这些改动将归于遗忘。' : 'Unpreserved edits remain in The Hollow note editor. Leaving will let them be forgotten.',
+      confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
       kind: 'danger'
     }).then((ok) => {
       if (!ok) return;
@@ -166,11 +166,12 @@ function renderSidebar() {
       className: 'iconbtn sidebar__close',
       'aria-label': t('close'),
       onClick: () => setDrawer(false)
-    }, icon('close', 17))
+    }, icon('close', 16))
   ));
 
   const list = el('div', 'navlist');
   for (const [id, ic, key] of NAV_TABS) {
+    if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
     const badge = id === 'tasks' && openTasks > 0
       ? el('span', { className: `navitem__badge${overdueTasks ? ' is-alert' : ''}`, text: String(openTasks) })
       : null;
@@ -179,7 +180,7 @@ function renderSidebar() {
       className: `navitem${route.view === id ? ' is-active' : ''}`,
       dataset: { view: id },
       onClick: () => onNavTabClick(id)
-    }, icon(ic, 17), el('span', { className: 'navitem__label', text: t(key) }), badge));
+    }, icon(ic, 16), el('span', { className: 'navitem__label', text: t(key) }), badge));
   }
   sb.appendChild(list);
   sb.appendChild(el('div', 'sidebar__spacer'));
@@ -190,7 +191,7 @@ function renderSidebar() {
       className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
       dataset: { view: 'settings' },
       onClick: () => navigate('settings')
-    }, icon('settings', 17), el('span', { className: 'navitem__label', text: t('nav_settings') }))
+    }, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
   ));
 
   if (seasonalOn) {
@@ -209,7 +210,7 @@ function renderTabbar() {
       dataset: { view: id },
       'aria-label': t(key),
       onClick: () => onNavTabClick(id)
-    }, icon(ic, 19), el('span', { className: 'tabbar__label', text: t(key) })));
+    }, icon(ic, 18), el('span', { className: 'tabbar__label', text: t(key) })));
   }
 }
 
@@ -243,7 +244,7 @@ function renderTopbar() {
             renderShell();
           });
         }
-      }, notesMode === 'list' ? createPixelIcon('village', 12) : null, el('span', {
+      }, notesMode === 'list' ? createPixelIcon('village', 10) : null, el('span', {
         text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
       }))
     : null;
@@ -252,12 +253,11 @@ function renderTopbar() {
   const syncBtn = el('button', {
     type: 'button',
     id: 'sync-btn',
-    className: `iconbtn${qWarn ? ' iconbtn--bordered' : ''}`,
+    className: `iconbtn${qWarn ? ' is-armed' : ''}`,
     'aria-label': t('set_sync'),
     title: qWarn ? 'Sync Paused (Safe Desync)' : (syncSt.code ? (syncSt.e2ee ? 'Synced (E2EE)' : 'Synced') : t('set_sync')),
-    style: qWarn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined,
     onClick: () => navigate('settings')
-  }, icon('cloud', 17));
+  }, icon('cloud', 16));
 
   const themeBtn = el('button', {
     type: 'button',
@@ -269,11 +269,11 @@ function renderTopbar() {
       const idx = order.indexOf(cur);
       setTheme(order[(idx + 1) % order.length]);
     }
-  }, icon(getThemePref() === 'light' ? 'sun' : 'moon', 17));
+  }, icon(getThemePref() === 'light' ? 'sun' : 'moon', 16));
 
   const cmdBtn = el('button', {
     type: 'button',
-    className: 'iconbtn iconbtn--bordered',
+    className: 'iconbtn',
     'aria-label': t('search'),
     title: '⌘K',
     onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
@@ -287,7 +287,7 @@ function renderTopbar() {
     'aria-pressed': String(snowOn),
     'aria-label': snowOn ? t('snow_hide') : t('snow_show'),
     title: snowOn ? t('snow_hide') : t('snow_show'),
-    className: `iconbtn iconbtn--bordered${snowOn ? ' is-snow-on' : ''}`,
+    className: `iconbtn${snowOn ? ' is-snow-on' : ''}`,
     onClick: () => {
       setSnow(!getSnowPref());
       syncSnowLazy();

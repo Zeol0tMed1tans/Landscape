@@ -12,29 +12,29 @@ export { createPixelLandscapeMark };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const PALETTE = {
-  K: '#18141c', // pixel dark outline
-  R: '#e12d39', // festive bright crimson
-  D: '#a61b29', // deep hat/coat/berry shade
-  W: '#ffffff', // snow-white fur, beard & specular
-  C: '#dce4ef', // fur shadow
-  S: '#ffd4ac', // warm skin
-  P: '#f48fb1', // rosy cheek
+  K: '#121318', // deep winter ink outline
+  R: '#7a1c24', // weathered claret-oxblood cloak
+  D: '#4a1016', // deep claret coat shadow
+  W: '#e2e8f0', // pale frost-white trim & snow highlight
+  C: '#cbd5e1', // frost-ash fur & snow shade
+  S: '#d8c2ab', // weathered winter skin
+  P: '#8f4f56', // subdued cold cheek
   E: '#14151a', // crisp pixel eye
-  G: '#f6c445', // gold buckle & star
-  Y: '#fde68a', // bright star/ornament glow
-  B: '#26242c', // boots & belt
-  T: '#2dd4bf', // festive sparkle / cyan ornament
-  L: '#22c55e', // bright evergreen / holly highlight
-  F: '#15803d', // mid forest pine
-  M: '#0d4a26', // deep pine shadow
-  N: '#784421', // warm wood trunk
-  O: '#542c12'  // dark wood trunk
+  G: '#d4b06a', // tarnished brass lantern frame & solstice star
+  Y: '#fef08a', // warm ember lantern glow
+  B: '#1e2028', // charcoal boots & belt
+  T: '#e9d8a6', // pale-gold solstice glint
+  L: '#245239', // frost-dusted silver pine highlight
+  F: '#163826', // dark silver pine midtone
+  M: '#0d2217', // deep pine shadow
+  N: '#5b3c28', // weathered timber trunk
+  O: '#3a2417'  // dark timber trunk
 };
 
 const HAT_14X10 = [
   '..........KK..',
-  '.........KWWK.',
-  '.......KKKWWK.',
+  '.........KCCK.',
+  '.......KKKCCK.',
   '......KRRRRK..',
   '.....KRRRRRDK.',
   '....KRRRRRRRK.',
@@ -48,31 +48,31 @@ const TREE_FRAMES = {
   a: [
     '.....GY.....',
     '....KGGK....',
-    '....KLFK....',
-    '...KLFFMK...',
-    '...KLRFMK...',
-    '..KLFGTFMK..',
+    '....KCFK....',
+    '...KCFCMK...',
+    '...KLFMMK...',
+    '..KCCFYFMK..',
     '...KFFMFK...',
-    '..KLRFFMFK..',
-    '.KLFFGYFFMK.',
-    '..KFFTFMFK..',
-    '.KLFRFFRFMK.',
+    '..KLCCFFMK..',
+    '.KLFFGFCMK..',
+    '..KFCFMFK...',
+    '.KCFFCCFMK..',
     '.KKKKKKKKKK.',
     '....KNOK....',
     '....KKKK....'
   ],
   b: [
-    '.....YG.....',
-    '....KYGK....',
-    '....KLFK....',
-    '...KLFFMK...',
-    '...KLYFMK...',
-    '..KLFRTFMK..',
+    '.....TG.....',
+    '....KTGK....',
+    '....KCFK....',
+    '...KCFCMK...',
+    '...KLFCMK...',
+    '..KLCFTFMK..',
     '...KFFMFK...',
-    '..KLTFFMFK..',
-    '.KLFFGRFFMK.',
-    '..KFFYFMFK..',
-    '.KLFGFFTFMK.',
+    '..KLCCFMFK..',
+    '.KLFCCFMMK..',
+    '..KFGFMFK...',
+    '.KCFCCFFMK..',
     '.KKKKKKKKKK.',
     '....KNOK....',
     '....KKKK....'
@@ -84,7 +84,7 @@ const HOLLY_12X8 = [
   '.KLFK..KFLK.',
   'KLFMFKKFMFLK',
   'KFMKRRRRKMFK',
-  '.KKKRWRRKKK.',
+  '.KKKRCWRKKK.',
   '...KRDRRK...',
   '....KRRK....',
   '.....KK.....'
@@ -94,18 +94,18 @@ const SANTA_FRAMES = {
   idleA: [
     '.....KKKKKK.....',
     '....KRRRRRRK....',
-    '...KRRRRRDWWK...',
-    '..KWWWWWWWWWWK..',
+    '...KRRRRRDCCK...',
+    '..KCCCCCCCCCCK..',
     '..KSSSSSSSSSSK..',
     '..KSESSSSSSESK..',
-    '..KPWWWWWWWWPK..',
-    '...KWWWWWWWWK...',
+    '..KPCCCCCCCCPK..',
+    '...KCCCCCCCCK...',
     '...KRRRRRRRRK...',
-    '..KWRRRRRRRRWK..',
-    '..KWRKKGGKKRWK..',
-    '...KRRRRDRRRK...',
-    '...KWWWWWWWWK...',
-    '....KBBKKBBK....',
+    '..KCRRRRRRRRDK..',
+    '..KCRKKGGKKRKK..',
+    '...KRRRRDRRYGYK.',
+    '...KCCCCCCCCGYK.',
+    '....KBBKKBBK.K..',
     '...KBBBK.KBBBK..',
     '...KKKK...KKKK..'
   ],
@@ -113,17 +113,17 @@ const SANTA_FRAMES = {
     '................',
     '.....KKKKKK.....',
     '....KRRRRRRK....',
-    '...KRRRRRDWWK...',
-    '..KWWWWWWWWWWK..',
+    '...KRRRRRDCCK...',
+    '..KCCCCCCCCCCK..',
     '..KSSSSSSSSSSK..',
     '..KSESSSSSSESK..',
-    '..KPWWWWWWWWPK..',
-    '..KWWWWWWWWWWK..',
-    '.KWRRRRRRRRRRWK.',
-    '..KWRKKGGKKRWK..',
-    '...KRRRRDRRRK...',
-    '...KWWWWWWWWK...',
-    '....KBBKKBBK....',
+    '..KPCCCCCCCCPK..',
+    '..KCCCCCCCCCCK..',
+    '.KCRRRRRRRRRDK..',
+    '..KCRKKGGKKRKK..',
+    '...KRRRRDRRTYTK.',
+    '...KCCCCCCCCGYK.',
+    '....KBBKKBBK.K..',
     '...KBBBK.KBBBK..',
     '...KKKK...KKKK..'
   ],
@@ -131,33 +131,33 @@ const SANTA_FRAMES = {
     '................',
     '.....KKKKKK.....',
     '....KRRRRRRK....',
-    '...KRRRRRDWWK...',
-    '..KWWWWWWWWWWK..',
+    '...KRRRRRDCCK...',
+    '..KCCCCCCCCCCK..',
     '..KSSSSSSSSSSK..',
     '..KSESSSSSSESK..',
-    '..KPWWWWWWWWPK..',
-    '...KWWWWWWWWK...',
-    '..KWRRRRRRRRWK..',
-    '..KWRKKGGKKRWK..',
-    '...KRRRRDRRRK...',
-    '...KWWWWWWWWK...',
-    '....KBBKKBBK....',
+    '..KPCCCCCCCCPK..',
+    '...KCCCCCCCCK...',
+    '..KCRRRRRRRRDK..',
+    '..KCRKKGGKKRKK..',
+    '...KRRRRDRRKGK..',
+    '...KCCCCCCCCGYK.',
+    '....KBBKKBBK.K..',
     '..KBBBK...KBBBK.',
     '..KKKK.....KKKK.'
   ],
   jump: [
-    '..G..........G..',
+    '..T..........T..',
     '.....KKKKKK.....',
-    '.T..KRRRRRRK..T.',
-    '.KKKRRRRRDWWKKK.',
-    'KWKKWWWWWWWWKKWK',
-    'KW.KSSSSSSSSK.WK',
-    '...KSESSSSESK...',
-    '...KWWWWWWWWK...',
+    '.W..KRRRRRRK..G.',
+    '.KKKRRRRRDCCKKK.',
+    'KCKKCCCCCCCCKKGK',
+    'KC.KSSSSSSSSK.YK',
+    '...KSESSSSESK.K.',
+    '...KCCCCCCCCK...',
     '...KRRRRRRRRK...',
     '...KRKKGGKKRK...',
     '...KRRRRDRRRK...',
-    '...KWWWWWWWWK...',
+    '...KCCCCCCCCK...',
     '....KBBKKBBK....',
     '...KBBBK.KBBBK..',
     '...KKKK...KKKK..',
@@ -165,18 +165,18 @@ const SANTA_FRAMES = {
   ],
   wave: [
     '............G...',
-    '.....KKKKKK..KK.',
-    '....KRRRRRRKKWK.',
-    '...KRRRRRDWWKRK.',
-    '..KWWWWWWWWWWK..',
+    '.....KKKKKK.YYK.',
+    '....KRRRRRRKGYK.',
+    '...KRRRRRDCCKRK.',
+    '..KCCCCCCCCCCK..',
     '..KSSSSSSSSSSK..',
     '..KSESSSSSSESK..',
-    '..KPWWWWWWWWPK..',
-    '...KWWWWWWWWK...',
-    '..KWRRRRRRRRK...',
-    '..KWRKKGGKKRK...',
+    '..KPCCCCCCCCPK..',
+    '...KCCCCCCCCK...',
+    '..KCRRRRRRRRK...',
+    '..KCRKKGGKKRK...',
     '...KRRRRDRRRK...',
-    '...KWWWWWWWWK...',
+    '...KCCCCCCCCK...',
     '....KBBKKBBK....',
     '...KBBBK.KBBBK..',
     '...KKKK...KKKK..'
@@ -184,17 +184,17 @@ const SANTA_FRAMES = {
 };
 
 const QUIPS_EN = [
-  'Ho ho ho! Stay sharp ✦',
-  'Crisp focus, warm cocoa',
-  'Finish 1 task → gift unlocked',
-  'Calm sleigh pacing on ✦'
+  'Snow buries what you choose not to carry.',
+  'Midwinter keeps only what was preserved.',
+  'The longest night asks for one quiet decision.',
+  'Cold air, still lantern. Nothing else is owed.'
 ];
 
 const QUIPS_ZH = [
-  '圣诞快乐，保持专注 ✦',
-  '稳住节奏，效率拉满',
-  '完成一项任务再休息 ✦',
-  '冬日专注模式已开启'
+  '大雪会掩埋你决定不再背负的事。',
+  '隆冬只留存被郑重封存之物。',
+  '最长的冬夜，只待一次安静的抉择。',
+  '寒夜灯微，无债相逼。'
 ];
 
 let idleTimer = null;
@@ -266,7 +266,7 @@ export function destroySeasonalLoop() {
  */
 export function createPixelSantaHat() {
   return el('span', { className: 'seasonal-hat', 'aria-hidden': 'true' },
-    createPixelSprite(HAT_14X10, 26, 18, 'seasonal-hat__svg')
+    createPixelSprite(HAT_14X10, 28, 20, 'seasonal-hat__svg')
   );
 }
 
@@ -311,7 +311,7 @@ export function createPixelSantaWidget() {
 
   const setPose = (frameKey, dx = 0, dy = 0) => {
     clear(santaBtn);
-    santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 34, 34));
+    santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 32, 32));
     santaBtn.style.transform = (dx || dy) ? `translate3d(${dx}px, ${dy}px, 0)` : 'none';
   };
 

@@ -1,7 +1,7 @@
 /**
  * @fileoverview Consolidated Study Hub & Studio Router (lazy-loaded in dist/study.js).
  */
-import { el } from '../../ui/dom.js';
+import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { t } from '../../core/i18n.js';
 import { renderFocusStudio } from './focus-studio.js';
@@ -10,6 +10,7 @@ import { renderMathLabStudio } from './math-studio.js';
 import { renderRecallStudio } from './recall-studio.js';
 import { renderWritingStudio } from './writing-studio.js';
 import { renderUtilitiesStudio } from './utilities-studio.js';
+import { renderAtelierTopSection } from './atelier-builder.js';
 
 const STUDIOS = [
   { id: 'records', icon: 'chart', titleKey: 'studio_records', descKey: 'studio_records_desc' },
@@ -21,7 +22,8 @@ const STUDIOS = [
 ];
 
 /**
- * Render either the 5+1 Studio Hub or a selected Studio view.
+ * Render either the Builder Atelier Hub (Active Arrangement -> Opus Shelf -> Six Chambers)
+ * or a selected Studio chamber view.
  * @param {{ sub?: string, scope: any, navigate: (view: string, sub?: string) => void }} ctx
  */
 export function renderStudyFeature(ctx) {
@@ -51,15 +53,20 @@ export function renderStudyFeature(ctx) {
     return el('div', 'stack', backBar, panel);
   }
 
-  return el('div', 'stack',
-    el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }),
-    el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
+  const root = el('div', 'stack');
+  const drawHub = () => {
+    clear(root);
+    root.appendChild(renderAtelierTopSection(ctx, drawHub));
+    root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
+    root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
       type: 'button',
       className: 'studio-card',
       'data-studio': st.id,
       onClick: () => ctx.navigate('study', st.id)
     },
     el('div', 'row', icon(st.icon, 20), el('strong', { text: t(st.titleKey) })),
-    el('span', { className: 'cmdk__meta', text: t(st.descKey) }))))
-  );
+    el('span', { className: 'cmdk__meta', text: t(st.descKey) })))));
+  };
+  drawHub();
+  return root;
 }

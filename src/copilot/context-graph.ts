@@ -1,5 +1,5 @@
 /**
- * @fileoverview Study Copilot Context Graph (`src/copilot/context-graph.ts`).
+ * @fileoverview Echoes Context Graph (`src/copilot/context-graph.ts`).
  * Pure TypeScript BM25 + link/subject graph ranking for active focus sessions:
  * links relevant notes, `@[...]` / `[[...]]` citations, inline formulas & `@calculator:` outputs,
  * related mistakes, and due flashcards with zero DOM dependencies.

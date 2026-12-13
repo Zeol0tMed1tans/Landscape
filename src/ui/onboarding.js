@@ -16,6 +16,34 @@ import { playFanfare, playSuccessChime } from '../core/audio.js';
 const LS_ONBOARDED = 'sp.v10.onboarded';
 const FINALE_TICK_MS = 170; // ~5.8 FPS stepped jiggle boil (zero smooth 60fps tweening!)
 
+const OB_STR = {
+  en: {
+    ob_guide_label: 'Let My Past Be Forgotten',
+    ob_claim_bonus: 'Preserve +Prosperity & Pines',
+    ob_bonus_claimed: 'Preserved · +Prosperity & Pines',
+    ob_skip: 'Leave As Is',
+    ob_back: 'Back',
+    ob_next: 'Next Decision ->',
+    ob_finish: 'Seal & Forget Past',
+    ob_finale_title: 'It Is Forgotten',
+    ob_finale_sub: 'Yesterday holds no claim here. Preserve only what is yours to keep.',
+    ob_finale_cta: 'Make the First Decision'
+  },
+  zh: {
+    ob_guide_label: '任过往归于遗忘',
+    ob_claim_bonus: '留存（+修筑与松林）',
+    ob_bonus_claimed: '已留存 · +修筑与松林',
+    ob_skip: '作罢',
+    ob_back: '返回',
+    ob_next: '下一抉择 ->',
+    ob_finish: '封存并忘却过往',
+    ob_finale_title: '旧事已忘',
+    ob_finale_sub: '昨日已无权索取。只留存值得归你所有之物。',
+    ob_finale_cta: '作出第一项抉择'
+  }
+};
+const obTxt = (k) => (isZh() ? OB_STR.zh[k] : OB_STR.en[k]) || k;
+
 const obState = {
   active: false,
   step: 0,
@@ -32,19 +60,17 @@ const obState = {
   opts: {}
 };
 
-// Micro 3x5 pixel bitmap font for crisp hand-drawn jiggling "QUEST COMPLETE!" banner
+// Micro 3x5 pixel bitmap font for crisp winter-solstice "IT IS FORGOTTEN" banner
 const PX_GLYPHS = {
-  Q: [0b111, 0b101, 0b101, 0b111, 0b001],
-  U: [0b101, 0b101, 0b101, 0b101, 0b111],
-  E: [0b111, 0b100, 0b110, 0b100, 0b111],
-  S: [0b111, 0b100, 0b111, 0b001, 0b111],
+  I: [0b111, 0b010, 0b010, 0b010, 0b111],
   T: [0b111, 0b010, 0b010, 0b010, 0b010],
-  C: [0b111, 0b100, 0b100, 0b100, 0b111],
+  S: [0b111, 0b100, 0b111, 0b001, 0b111],
+  F: [0b111, 0b100, 0b110, 0b100, 0b100],
   O: [0b111, 0b101, 0b101, 0b101, 0b111],
-  M: [0b101, 0b111, 0b111, 0b101, 0b101],
-  P: [0b111, 0b101, 0b111, 0b100, 0b100],
-  L: [0b100, 0b100, 0b100, 0b100, 0b111],
-  '!': [0b010, 0b010, 0b010, 0b000, 0b010],
+  R: [0b110, 0b101, 0b110, 0b101, 0b101],
+  G: [0b111, 0b100, 0b101, 0b101, 0b111],
+  E: [0b111, 0b100, 0b110, 0b100, 0b111],
+  N: [0b101, 0b111, 0b111, 0b101, 0b101],
   ' ': [0, 0, 0, 0, 0]
 };
 
@@ -137,12 +163,12 @@ export function destroyOnboarding() {
 // ============================================================================
 
 function spawnSideRocket(side) {
-  const palette = ['#ffd166', '#ff4d6d', '#2dd4bf', '#c77dff', '#70d6ff'];
+  const palette = ['#e9d8a6', '#d4b06a', '#cbd5e1', '#7d96ad', '#9e2a35'];
   obState.rockets.push({
-    x: side === 'left' ? 22 + ((obState.finaleTick * 3) % 7) : 138 - ((obState.finaleTick * 5) % 7),
+    x: side === 'left' ? 26 + ((obState.finaleTick * 3) % 9) : 134 - ((obState.finaleTick * 5) % 9),
     y: 88,
-    vy: -8,
-    targetY: 20 + ((obState.finaleTick * 7) % 18),
+    vy: -4,
+    targetY: 24 + ((obState.finaleTick * 7) % 20),
     col: palette[(obState.finaleTick + (side === 'left' ? 0 : 2)) % palette.length],
     side
   });
@@ -150,33 +176,28 @@ function spawnSideRocket(side) {
 
 function stepFinaleWorld() {
   const t = obState.finaleTick++;
-
-  // Taper fireworks & bouncy jumps gracefully after ~6s (35 ticks) into calm starlight festival idle!
   const calmPhase = t >= 35;
 
   if (obState.marioJumpIdx >= 0) {
     obState.marioJumpIdx++;
     if (obState.marioJumpIdx > 6) obState.marioJumpIdx = -1;
-  } else if (!calmPhase && t % 10 === 4) {
+  } else if (!calmPhase && t % 12 === 4) {
     obState.marioJumpIdx = 0;
   }
 
-  // Alternating dual-side fireworks launch during active peak salvo only
+  // Gentle rising pale-gold & frost embers
   if (!calmPhase && t % 5 === 0) spawnSideRocket('left');
-  if (!calmPhase && t % 5 === 2) spawnSideRocket('right');
+  if (!calmPhase && t % 5 === 3) spawnSideRocket('right');
 
-  // Step rockets upward cleanly on quantized grid
   const nextRockets = [];
   for (const r of obState.rockets) {
     r.y += r.vy;
     if (r.y <= r.targetY) {
-      // Burst into chunky 8-ray + 4-diag square pixel firework blossoms!
       const dirs = [
-        [0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2],
-        [0, -1.6], [1.6, 0], [0, 1.6], [-1.6, 0]
+        [0, -1.8], [1.4, -1.2], [1.8, 0], [1.4, 1.2], [0, 1.8], [-1.4, 1.2], [-1.8, 0], [-1.4, -1.2]
       ];
       for (const [dx, dy] of dirs) {
-        obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 7 });
+        obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 9 });
       }
     } else {
       nextRockets.push(r);
@@ -184,12 +205,11 @@ function stepFinaleWorld() {
   }
   obState.rockets = nextRockets;
 
-  // Quantized gravity + boil decay on burst sparks
   const nextSparks = [];
   for (const s of obState.sparks) {
-    s.x += s.vx;
-    s.y += s.vy;
-    s.vy += 0.55;
+    s.x += s.vx * 0.7;
+    s.y += s.vy * 0.7;
+    s.vy += 0.18;
     s.life--;
     if (s.life > 0) nextSparks.push(s);
   }
@@ -197,91 +217,67 @@ function stepFinaleWorld() {
 }
 
 function drawBannerJiggle(ctx, tick) {
-  const msg = 'QUEST COMPLETE!';
+  const msg = 'IT IS FORGOTTEN';
   let x = 22;
-  const baseY = 8;
+  const baseY = 9;
   for (let i = 0; i < msg.length; i++) {
     const glyph = PX_GLYPHS[msg[i]];
-    const boilY = ((tick + i) % 3 === 0) ? -1 : ((tick + i) % 3 === 2 ? 1 : 0);
+    const boilY = ((tick + i) % 5 === 0) ? -1 : 0;
     if (glyph) {
       for (let r = 0; r < 5; r++) {
         for (let c = 0; c < 3; c++) {
           if ((glyph[r] >> (2 - c)) & 1) {
-            ctx.fillStyle = '#090503';
+            ctx.fillStyle = '#05070c';
             ctx.fillRect(x + c + 1, baseY + r + boilY + 1, 1, 1);
-            ctx.fillStyle = (i % 2 === 0) ? '#ffd166' : '#fef08a';
+            ctx.fillStyle = msg[i] === ' ' ? 'transparent' : ((i % 2 === 0) ? '#e9d8a6' : '#cbd5e1');
             ctx.fillRect(x + c, baseY + r + boilY, 1, 1);
           }
         }
       }
     }
-    x += msg[i] === ' ' ? 5 : 8;
+    x += msg[i] === ' ' ? 4 : 7;
   }
 }
 
 function drawStardewMarioCharacter(ctx, tick, jumpIdx) {
   const cx = 80;
   const floor = 88;
-  const arcDy = [2, -6, -13, -17, -13, -6, 1];
+  const arcDy = [1, -4, -9, -12, -9, -4, 1];
   const dy = jumpIdx >= 0 ? arcDy[jumpIdx] : 0;
   const isJumping = jumpIdx >= 1 && jumpIdx <= 5;
-  const crouch = jumpIdx === 0 || jumpIdx === 6;
-  const jig = (!isJumping && !crouch) ? (tick % 4) : 0;
+  const sway = tick % 4;
   const px = (dx, yOff, w, h, col) => {
     ctx.fillStyle = col;
     ctx.fillRect(Math.round(cx + dx), Math.round(floor + dy + yOff), Math.round(w), Math.round(h));
   };
 
-  // Floor shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillRect(cx - (isJumping ? 5 : 8), floor, isJumping ? 10 : 16, 3);
+  // Ground shadow on snow ridge
+  ctx.fillStyle = 'rgba(2, 6, 14, 0.5)';
+  ctx.fillRect(cx - (isJumping ? 5 : 7), floor, isJumping ? 10 : 14, 3);
 
-  // Boots (Mario 1-knee-bent kick when jumping, alternating festival jig on ground!)
-  if (isJumping) {
-    px(-6, -4, 4, 4, '#452312'); // back leg down
-    px(2, -7, 5, 4, '#452312');  // front knee bent high!
-  } else {
-    px(-5, jig === 1 ? -5 : -4, 4, 4, '#452312');
-    px(1, jig === 3 ? -5 : -4, 4, 4, '#452312');
-  }
+  // Dark weathered boots
+  px(-4, -4, 3, 4, '#18181f');
+  px(1, -4, 3, 4, '#18181f');
 
-  // Blue Denim Overalls
-  px(-5, crouch ? -9 : -11, 10, crouch ? 6 : 7, '#1d4ed8');
-  px(-4, crouch ? -8 : -10, 8, 4, '#2563eb');
-  px(-3, crouch ? -9 : -10, 2, 2, '#ffd166'); // brass overall buttons
-  px(1, crouch ? -9 : -10, 2, 2, '#ffd166');
+  // Deep slate-claret winter cloak releasing embers skyward
+  px(-6, -15, 12, 11, '#292e3d');
+  px(-5, -14, 10, 9, '#4a1016');
+  px(-6, -15, 12, 2, '#cbd5e1'); // frost collar
 
-  // Red Plaid Shirt & Arms
-  px(-6, crouch ? -13 : -15, 12, 4, '#dc2626');
-  if (isJumping) {
-    // Classic Mario 1-fist-raised skyward + overhead golden pixel coin/star burst!
-    px(-8, -14, 2, 5, '#f8cba6');
-    px(6, -24, 3, 10, '#f8cba6');
-    // Coin / Star burst above raised fist at jump apex!
-    if (jumpIdx >= 2 && jumpIdx <= 4) {
-      const sy = jumpIdx === 3 ? -33 : -30;
-      px(5, sy, 4, 5, '#ffd166');
-      px(6, sy + 1, 2, 3, '#fff9c4');
-    }
-  } else {
-    const lArmY = jig === 0 || jig === 1 ? -19 : -14;
-    const rArmY = jig === 2 || jig === 3 ? -19 : -14;
-    px(-8, lArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
-    px(6, rArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
-  }
+  // Lantern / lifted hand releasing pale-gold ember
+  const handY = isJumping ? -23 : (sway >= 2 ? -18 : -16);
+  px(6, handY, 2, 7, '#d8c2ab');
+  px(6, handY - 4, 3, 4, '#d4b06a');
+  px(7, handY - 3, 1, 2, '#fef08a');
+  px(-8, -14, 2, 5, '#d8c2ab');
 
-  // Head + Rosy Stardew Cheeks
-  px(-5, crouch ? -19 : -21, 10, 6, '#f8cba6');
-  px(-3, crouch ? -18 : -20, 2, 2, '#18141c');
-  px(1, crouch ? -18 : -20, 2, 2, '#18141c');
-  px(-4, crouch ? -16 : -18, 2, 1, '#f48fb1');
-  px(2, crouch ? -16 : -18, 2, 1, '#f48fb1');
-
-  // Straw Sun-Hat with red festival ribbon + 1px jiggle boil
-  const hatBoil = tick % 2 === 0 ? 0 : -1;
-  px(-8, (crouch ? -21 : -23) + hatBoil, 16, 2, '#eab308');
-  px(-5, (crouch ? -24 : -26) + hatBoil, 10, 3, '#facc15');
-  px(-5, (crouch ? -22 : -24) + hatBoil, 10, 1, '#e12d39');
+  // Hooded head & winter eyes
+  px(-4, -22, 8, 7, '#1e2028');
+  px(-3, -20, 6, 5, '#d8c2ab');
+  px(-2, -18, 1, 2, '#121318');
+  px(1, -18, 1, 2, '#121318');
+  px(-5, -24, 10, 3, '#7a1c24');
+  px(-4, -25, 8, 2, '#cbd5e1');
 }
 
 function drawFinaleCanvas(canvas) {
@@ -292,49 +288,51 @@ function drawFinaleCanvas(canvas) {
   const H = 104;
   const t = obState.finaleTick;
 
-  // Starry twilight pixel sky
-  ctx.fillStyle = '#11162c';
+  // Deep winter midnight sky
+  ctx.fillStyle = '#090d16';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#1a2342';
+  ctx.fillStyle = '#111827';
   ctx.fillRect(0, 56, W, 32);
 
-  // Jiggling twinkling sky stars
-  ctx.fillStyle = '#fef08a';
-  [[14, 18], [40, 26], [66, 20], [104, 24], [126, 16], [148, 28]].forEach(([sx, sy], i) => {
-    const jx = (t + i) % 2 === 0 ? 0 : 1;
-    ctx.fillRect(sx + jx, sy, 2, 2);
+  // Falling pale snow grains & winter stars
+  ctx.fillStyle = '#cbd5e1';
+  [[14, 22], [38, 30], [64, 19], [98, 26], [124, 20], [146, 32]].forEach(([sx, sy], i) => {
+    const syDrift = 16 + ((sy + t * (1 + (i % 2))) % 68);
+    ctx.fillRect(sx, syDrift, 1, 1);
+  });
+  ctx.fillStyle = '#e9d8a6';
+  [[24, 24], [78, 20], [132, 24]].forEach(([sx, sy], i) => {
+    ctx.fillRect(sx + ((t + i) % 2), sy, 2, 2);
   });
 
-  // Snowy festival ground ridge with hand-drawn boil
-  ctx.fillStyle = '#255c3c';
+  // Snow-covered midnight ridge
+  ctx.fillStyle = '#1e293b';
   ctx.fillRect(0, 88, W, 16);
-  ctx.fillStyle = '#409158';
-  for (let gx = 4; gx < W; gx += 12) {
-    ctx.fillRect(gx + (t % 2), 88, 6, 3);
+  ctx.fillStyle = '#cbd5e1';
+  for (let gx = 2; gx < W; gx += 10) {
+    ctx.fillRect(gx, 88, 6, 2);
   }
 
-  // Dual Left & Right Pixel Mortar Launchers
-  [22, 134].forEach((mx) => {
-    ctx.fillStyle = '#542c12';
+  // Dual winter stone braziers
+  [24, 132].forEach((mx) => {
+    ctx.fillStyle = '#334155';
     ctx.fillRect(mx - 2, 82, 6, 6);
-    ctx.fillStyle = '#ffd166';
-    ctx.fillRect(mx - 1, 83, 4, 2);
+    ctx.fillStyle = '#d4b06a';
+    ctx.fillRect(mx - 1, 81, 4, 2);
   });
 
-  // Rockets ascending cleanly
+  // Ascending embers
   for (const r of obState.rockets) {
-    const jx = (t % 2 === 0) ? -1 : 1;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 4);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 3);
     ctx.fillStyle = r.col;
-    ctx.fillRect(Math.round(r.x + jx), Math.round(r.y + 5), 2, 3);
+    ctx.fillRect(Math.round(r.x), Math.round(r.y + 3), 2, 2);
   }
 
-  // Burst Pixel Sparks with ±1px line boil
+  // Pale-gold & frost drifting embers
   for (const s of obState.sparks) {
-    const j = ((Math.round(s.x) + t) % 2 === 0) ? 0 : 1;
     ctx.fillStyle = s.col;
-    ctx.fillRect(Math.round(s.x + j), Math.round(s.y), s.life > 3 ? 3 : 2, s.life > 3 ? 3 : 2);
+    ctx.fillRect(Math.round(s.x), Math.round(s.y), s.life > 4 ? 2 : 1, s.life > 4 ? 2 : 1);
   }
 
   drawBannerJiggle(ctx, t);
@@ -360,7 +358,7 @@ export function openFinaleCelebration(onClose) {
     width: 160,
     height: 104,
     'data-testid': 'onboarding-finale-canvas',
-    'aria-label': t('ob_finale_title'),
+    'aria-label': obTxt('ob_finale_title'),
     onClick: () => {
       obState.marioJumpIdx = 0; // trigger instant Mario bounce on click!
       spawnSideRocket(obState.finaleTick % 2 === 0 ? 'left' : 'right');
@@ -380,11 +378,11 @@ export function openFinaleCelebration(onClose) {
     'aria-modal': 'true'
   }, el('div', 'modal modal--sm onboarding-finale',
     el('div', 'modal__head',
-      el('div', 'row', createPixelIcon('confetti', 15), el('h2', { className: 'modal__title', text: t('ob_finale_title') }))
+      el('div', 'row', createPixelIcon('confetti', 20), el('h2', { className: 'modal__title', text: obTxt('ob_finale_title') }))
     ),
     el('div', 'modal__body stack',
       canvas,
-      el('p', { className: 'onboarding-finale__copy', text: t('ob_finale_sub') })
+      el('p', { className: 'onboarding-finale__copy', text: obTxt('ob_finale_sub') })
     ),
     el('div', 'modal__foot',
       el('button', {
@@ -392,7 +390,7 @@ export function openFinaleCelebration(onClose) {
         className: 'btn btn--primary',
         'data-testid': 'onboarding-finale-close',
         onClick: closeModal
-      }, createPixelIcon('play', 12), el('span', { text: t('ob_finale_cta') }))
+      }, createPixelIcon('play', 10), el('span', { text: obTxt('ob_finale_cta') }))
     )
   ));
 
@@ -430,40 +428,40 @@ function getSteps(zh) {
       view: 'timetable',
       spotlight: '[data-testid="tt-import-btn"], .card',
       icon: 'scroll',
-      title: zh ? '第 1 步 · 先喂饱课程表' : 'Step 1 · Feed Your Timetable First',
+      title: zh ? '第一重抉择 · 定下你的时序' : 'Decision I · Claim Your Hours',
       body: zh
-        ? '先把课表放进来！后面的“正在上课 / 下节预告”、速记自动认科目、SHSID GPA 学分和像素小镇街区全靠它自动运转。'
-        : 'Feed me your schedule first! Once Timetable is loaded, Right Now / Up Next, Quick-Capture subject matching, GPA credits, and Pixel Village districts wire themselves automatically.',
-      actionLabel: zh ? '填入 1 节示例物理课' : 'Fill 1 Demo Class'
+        ? '先把真实的一周课表落定于此。只要时序既明，当前节次、速记科目与寂谷节律皆会各归其位，不再盲目忙乱。'
+        : 'Map the claimed hours first. Once Hours are known, current periods, subject recognition, GPA credits, and The Hollow fall quietly into order.',
+      actionLabel: zh ? '写入 1 节示例物理课' : 'Place 1 Sample Hour'
     },
     {
       view: 'tasks',
       spotlight: '.quickcap',
-      icon: 'bolt',
-      title: zh ? '第 2 步 · 一句话施法记作业' : 'Step 2 · Cast 1-Line Task Spells',
+      icon: 'decision',
+      title: zh ? '第二重抉择 · 一行落笔记负重' : 'Decision II · Name a Burden in One Line',
       body: zh
-        ? '别再填 6 个下拉框啦！打一行如“物理 练习卷3 明天 40分钟 !! #考试”，或点一下魔法词片，科目、截止时间、预算全自动拆好。'
-        : 'Forget 6 dropdowns. Type one line like "Phy ws3 tmw 40m !! #exam" (or tap the shorthand chips) and watch Subject, Due, Budget, and Tag snap into place live.',
-      actionLabel: zh ? '自动输入示范咒语' : 'Auto-Type Demo Spell'
+        ? '不必填写六格表单。落笔一行“物理 练习卷3 明天 40分钟 !! #考试”，科目、时限与缓急即刻归档；不愿背负之事，亦可延后或遗忘。'
+        : 'No six-box forms. Write one line like "Phy ws3 tmw 40m !! #exam" — subject, deadline, weight, and urgency separate immediately on the page.',
+      actionLabel: zh ? '填入一行示范' : 'Inscribe Sample Burden'
     },
     {
       view: 'today',
       spotlight: '.budget-card',
       icon: 'hourglass',
-      title: zh ? '第 3 步 · 精力预算与学习小镇' : 'Step 3 · Effort Budget & Study Valley',
+      title: zh ? '第三重抉择 · 衡度今夜之重，或归于缄默' : 'Decision III · Weigh Tonight or Invoke Silence',
       body: zh
-        ? '你填的 40m 会自动统计成今晚负载。拖欠别慌——点一下宽容顺延零负罪感调整；底下还有四季像素村民陪你一起专注！'
-        : 'Your 40m estimates guard Tonight\'s Effort Budget so you know if tonight is chill or overloaded. Missed deadlines? Use 1-tap Forgiveness guilt-free—while Study Valley villagers cheer you on!',
-      actionLabel: zh ? '试用 1 键专注计时' : 'Test 1-Click Focus'
+        ? '你的耗时估算将化作今夜之重，不加美化地呈于眼前。未决旧事可延后、纳入今夜或任其遗忘；若数字刺眼，随时开启「缄默」。'
+        : 'Estimated minutes weigh Tonight honestly without lectures. Unresolved burdens can be carried, deferred, or forgotten — and Silence veils the numbers anytime.',
+      actionLabel: zh ? '开启一次 25 分钟守夜' : 'Begin a 25m Vigil'
     },
     {
       view: 'notes',
       spotlight: '#folio-stage, .notes-list, .topbar',
-      icon: 'village',
-      title: zh ? '第 4 步 · 像素小镇与学习工坊' : 'Step 4 · Pixel Village & Study Studios',
+      icon: 'preserve',
+      title: zh ? '第四重抉择 · 留存记忆，并将未言留在身后' : 'Decision IV · Preserve Memories & Leave the Unspoken Behind',
       body: zh
-        ? '每门科目都是一片像素街区，每篇笔记就是一栋小屋（赶时间时随时切回极速列表）！此外“学习”页还藏着 SHSID GPA、科学计算器与公式卡。'
-        : 'Every Subject is a village district and every Note is its own pixel cottage (or switch to Fast List before class!). Plus SHSID GPA, SciCalc & Flashcards live inside Study.',
+        ? '每一篇记忆皆可修筑寂谷；无需人见的念头可写入「未言之页」，随时任其化雪消散。研习斋中亦备有公理推演与抗遗忘回响。'
+        : 'Preserved Memories shape The Hollow; words meant for no eyes live in The Unspoken until you let them be forgotten. Inside Atelier await Principia and Remembrance.',
       actionLabel: ''
     }
   ];
@@ -532,7 +530,7 @@ function renderOnboardingCard() {
       className: 'card onboarding-card',
       'data-testid': 'onboarding-guide',
       role: 'region',
-      'aria-label': t('ob_guide_label')
+      'aria-label': obTxt('ob_guide_label')
     });
     globalThis.document?.body?.appendChild?.(obState.cardEl);
   }
@@ -545,7 +543,7 @@ function renderOnboardingCard() {
     className: bonusClaimed ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--primary',
     'data-testid': 'onboarding-claim-bonus',
     disabled: bonusClaimed,
-    text: bonusClaimed ? t('ob_bonus_claimed') : t('ob_claim_bonus'),
+    text: bonusClaimed ? obTxt('ob_bonus_claimed') : obTxt('ob_claim_bonus'),
     onClick: () => {
       if (bonusClaimed) return;
       bonusClaimed = true;
@@ -553,7 +551,7 @@ function renderOnboardingCard() {
       playSuccessChime();
       bonusBadge.disabled = true;
       bonusBadge.className = 'btn btn--xs btn--soft';
-      bonusBadge.textContent = t('ob_bonus_claimed');
+      bonusBadge.textContent = obTxt('ob_bonus_claimed');
       globalThis.__notifyStudyValley?.('milestone');
       obState.opts.refresh?.();
     }
@@ -566,7 +564,7 @@ function renderOnboardingCard() {
       className: 'btn btn--xs btn--soft',
       'data-testid': 'onboarding-action',
       onClick: () => runStepAction(idx, bonusBadge)
-    }, createPixelIcon(cur.icon, 12), el('span', { text: cur.actionLabel }))
+    }, createPixelIcon(cur.icon, 10), el('span', { text: cur.actionLabel }))
     : null;
 
   const primaryBtn = isLast
@@ -585,7 +583,7 @@ function renderOnboardingCard() {
         obState.active = false;
         openFinaleCelebration(() => obState.opts.refresh?.());
       }
-    }, createPixelIcon('confetti', 12), el('span', { text: t('ob_finish') }))
+    }, createPixelIcon('preserve', 10), el('span', { text: obTxt('ob_finish') }))
     : el('button', {
       type: 'button',
       className: 'btn btn--sm btn--primary',
@@ -596,10 +594,10 @@ function renderOnboardingCard() {
         obState.opts.navigate?.(nxt.view);
         renderOnboardingCard();
       }
-    }, el('span', { text: t('ob_next') }));
+    }, el('span', { text: obTxt('ob_next') }));
 
   obState.cardEl.appendChild(el('div', 'onboarding-card__head',
-    el('div', 'row', createPixelIcon('quest', 13), el('strong', { text: cur.title })),
+    el('div', 'row', createPixelIcon('quest', 10), el('strong', { text: cur.title })),
     el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
   ));
   obState.cardEl.appendChild(el('p', { className: 'onboarding-card__body', text: cur.body }));
@@ -615,7 +613,7 @@ function renderOnboardingCard() {
         markOnboarded();
         destroyOnboarding();
       }
-    }, el('span', { text: t('ob_skip') })),
+    }, el('span', { text: obTxt('ob_skip') })),
     el('div', 'row',
       idx > 0 ? el('button', {
         type: 'button',
@@ -625,7 +623,7 @@ function renderOnboardingCard() {
           obState.opts.navigate?.(steps[obState.step].view);
           renderOnboardingCard();
         }
-      }, el('span', { text: t('ob_back') })) : null,
+      }, el('span', { text: obTxt('ob_back') })) : null,
       primaryBtn
     )
   ));

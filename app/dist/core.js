@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.270-landscape';
+const APP_BUILD = '2026-12-12.271-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -124,33 +124,31 @@ __def("ui/icons.js", function(__req, __exp) {
 const NS = 'http://www.w3.org/2000/svg';
 const ICON_DEFS = {
 home: [
-['path', { d: 'M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6h-5v6H4a1 1 0 01-1-1z' }]
+['path', { d: 'M3 20h18M5 20V6h14v14M9 20V10h6v10M7 6V4h10v2' }]
 ],
 valley: [
-['path', { d: 'M3 20h18M5 20v-7l4-3.5 4 3.5V20M15 20v-4l3-4 3 4v4M9 17v3' }]
+['path', { d: 'M2 20h20M4 20v-7l4-4 4 4v7M14 20v-5l3-4 3 4v5M8 16v4' }]
 ],
 today: [
-['circle', { cx: 12, cy: 12, r: 4.5 }],
-['path', { d: 'M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8' }]
+['path', { d: 'M6 4h12M6 20h12M7 4l5 8 5-8M7 20l5-8 5 8' }]
 ],
 tasks: [
-['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }],
-['path', { d: 'M8.5 12l2.5 2.5L16 9.5' }]
+['rect', { x: 4, y: 4, width: 16, height: 16 }],
+['path', { d: 'M8 9h8M8 13h6M8 17h4' }]
 ],
 timetable: [
-['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }],
+['rect', { x: 3, y: 4, width: 18, height: 16 }],
 ['path', { d: 'M3 10h18M9 4v16M15 4v16' }]
 ],
 notes: [
-['path', { d: 'M6 3h9l5 5v13H6z' }],
-['path', { d: 'M15 3v5h5M9 13h6M9 17h4' }]
+['path', { d: 'M5 3h10l4 4v14H5z' }],
+['path', { d: 'M15 3v4h4M9 3v7l2-1.5L13 10V3M9 14h6M9 17h4' }]
 ],
 study: [
-['path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z' }],
-['path', { d: 'M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z' }]
+['path', { d: 'M12 3v3M5 20l7-14 7 14M7.5 14h9M12 10v9M10 19h4' }]
 ],
 calendar: [
-['rect', { x: 3, y: 5, width: 18, height: 16, rx: 3 }],
+['rect', { x: 3, y: 5, width: 18, height: 16 }],
 ['path', { d: 'M8 3v4M16 3v4M3 10h18' }]
 ],
 clock: [
@@ -159,8 +157,8 @@ clock: [
 ],
 play: [['polygon', { points: '7,5 19,12 7,19', fill: 'currentColor', stroke: 'none' }]],
 pause: [
-['rect', { x: 7, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }],
-['rect', { x: 13.5, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }]
+['rect', { x: 7, y: 5, width: 3.5, height: 14, fill: 'currentColor', stroke: 'none' }],
+['rect', { x: 13.5, y: 5, width: 3.5, height: 14, fill: 'currentColor', stroke: 'none' }]
 ],
 check: [['path', { d: 'M5 12.5l4.5 4.5L19 7' }]],
 plus: [['path', { d: 'M12 5v14M5 12h14' }]],
@@ -181,38 +179,57 @@ edit: [
 chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
 chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
 calc: [
-['rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }],
+['rect', { x: 5, y: 3, width: 14, height: 18 }],
 ['path', { d: 'M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01' }]
 ],
 cards: [
-['rect', { x: 3, y: 7, width: 14, height: 12, rx: 2.5 }],
-['path', { d: 'M7 7V5a2 2 0 012-2h9a2 2 0 012 2v10a2 2 0 01-2 2h-2' }]
+['rect', { x: 3, y: 7, width: 14, height: 12 }],
+['path', { d: 'M7 7V3h13v12h-3' }]
 ],
 book: [
-['path', { d: 'M4 5.5A2.5 2.5 0 016.5 3H19v16H6.5A2.5 2.5 0 004 21.5z' }],
-['path', { d: 'M4 5.5v16' }]
+['path', { d: 'M4 4h15v16H4z' }],
+['path', { d: 'M8 4v16M11 9h5' }]
 ],
-pen: [['path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z' }]],
+pen: [['path', { d: 'M12 20h9M16 4l4 4L8 20H4v-4z' }]],
 chart: [['path', { d: 'M4 20V9M10 20V4M16 20v-7M22 20H2' }]],
-cloud: [['path', { d: 'M7 18h10a4 4 0 000-8 5.5 5.5 0 00-10.6 1.6A3.5 3.5 0 007 18z' }]],
+cloud: [['path', { d: 'M6 18h12V11h-3V7H9v4H6z' }]],
 menu: [['path', { d: 'M4 7h16M4 12h16M4 17h16' }]],
 close: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
 grid: [
-['rect', { x: 3, y: 3, width: 8, height: 8, rx: 2 }],
-['rect', { x: 13, y: 3, width: 8, height: 8, rx: 2 }],
-['rect', { x: 3, y: 13, width: 8, height: 8, rx: 2 }],
-['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
+['rect', { x: 3, y: 3, width: 8, height: 8 }],
+['rect', { x: 13, y: 3, width: 8, height: 8 }],
+['rect', { x: 3, y: 13, width: 8, height: 8 }],
+['rect', { x: 13, y: 13, width: 8, height: 8 }]
 ],
-command: [['path', { d: 'M7 9a2 2 0 110-4 2 2 0 012 2v10a2 2 0 11-2-2h10a2 2 0 11-2 2V7a2 2 0 112 2H7z' }]],
+command: [
+['rect', { x: 4, y: 4, width: 5, height: 5 }],
+['rect', { x: 15, y: 4, width: 5, height: 5 }],
+['rect', { x: 4, y: 15, width: 5, height: 5 }],
+['rect', { x: 15, y: 15, width: 5, height: 5 }],
+['rect', { x: 9, y: 9, width: 6, height: 6 }]
+],
 upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
 download: [['path', { d: 'M12 4v11M7 10l5 5 5-5M4 20h16' }]],
 eye: [
-['path', { d: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z' }],
-['circle', { cx: 12, cy: 12, r: 2.8 }]
+['path', { d: 'M2 12l5-6h10l5 6-5 6H7z' }],
+['rect', { x: 10, y: 10, width: 4, height: 4 }]
 ],
 snow: [
 ['path', { d: 'M12 2v20M4 7l16 10M20 7L4 17' }],
 ['path', { d: 'M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M5 10l2.5-1.5L6.5 6M19 14l-2.5 1.5 1 2.5M19 10l-2.5-1.5 1-2.5M5 14l2.5 1.5L6.5 18' }]
+],
+preserve: [
+['rect', { x: 5, y: 4, width: 14, height: 16 }],
+['path', { d: 'M9 12l2 2 4-4' }]
+],
+forgotten: [
+['path', { d: 'M4 8h10M7 12h13M5 16h8M17 6l3 3M20 6l-3 3' }]
+],
+decision: [
+['path', { d: 'M12 20v-7l-6-6M12 13l6-6M6 10V7h3M18 10V7h-3' }]
+],
+silence: [
+['path', { d: 'M4 12h16M7 7l10 10M17 7L7 17' }]
 ]
 };
 function icon(name, size = 18) {
@@ -223,8 +240,8 @@ svg.setAttribute('height', String(size));
 svg.setAttribute('fill', 'none');
 svg.setAttribute('stroke', 'currentColor');
 svg.setAttribute('stroke-width', '1.9');
-svg.setAttribute('stroke-linecap', 'round');
-svg.setAttribute('stroke-linejoin', 'round');
+svg.setAttribute('stroke-linecap', 'square');
+svg.setAttribute('stroke-linejoin', 'miter');
 svg.setAttribute('aria-hidden', 'true');
 const specs = ICON_DEFS[name] || ICON_DEFS.grid;
 for (const [tag, attrs] of specs) {
@@ -4514,18 +4531,18 @@ const { getStore } = __req("core/env.js");
 const DICT = {
 en: {
 app_name: 'Landscape',
-app_tag: 'Pixel Xmas Flow',
-nav_today: 'Today',
-nav_tasks: 'Tasks',
-nav_timetable: 'Timetable',
-nav_notes: 'Notes',
-nav_study: 'Study',
+app_tag: 'Winter Solstice Folio',
+nav_today: 'Decisions',
+nav_tasks: 'Burdens',
+nav_timetable: 'Hours',
+nav_notes: 'Memories',
+nav_study: 'Atelier',
 nav_settings: 'Settings',
 menu: 'Menu',
 close: 'Close',
-save: 'Save',
-cancel: 'Cancel',
-delete: 'Delete',
+save: 'Preserve',
+cancel: 'Leave As Is',
+delete: 'Forget',
 edit: 'Edit',
 add: 'Add',
 undo: 'Undo',
@@ -4545,32 +4562,32 @@ after_school_sub: 'Pick a manageable evening block and take breaks cleanly.',
 no_classes_today: 'No classes scheduled today',
 ends_in: 'Ends in {m}m · {room}',
 starts_in: 'Starts in {m}m · {room}',
-budget_title: "Tonight's Effort Budget",
-budget_title_today: "Today's Effort Budget",
-budget_calm: 'Comfortable pace — plenty of margin.',
-budget_steady: 'Steady evening — stick to your top 3.',
-budget_steady_today: 'Steady pace — stick to your top 3.',
-budget_heavy: 'Heavy load — consider shifting 1 non-urgent item to tomorrow.',
-budget_clear: 'Evening clear — zero pending load.',
-budget_clear_today: 'No workload queued for today.',
+budget_title: 'Weight of Tonight',
+budget_title_today: 'Weight of Today',
+budget_calm: 'Light weight. Keep your stillness.',
+budget_steady: 'Measured weight. Hold to three decisions.',
+budget_steady_today: 'Measured weight. Hold to three decisions.',
+budget_heavy: 'Heavy weight. Defer or let one burden be forgotten.',
+budget_clear: 'Nothing weighs on tonight.',
+budget_clear_today: 'Nothing weighs on today.',
 budget_custom: 'Custom',
 budget_custom_ph: 'e.g. 6h',
 budget_custom_err: 'Enter 15m–12h (e.g. 6h, 1.5h, 45m).',
-forgive_title: '{n} slipped past due — reset calmly',
-forgive_sub: 'Falling behind happens. Move them to tonight or tomorrow in one tap.',
-forgive_sub_today: 'Falling behind happens. Move them to today or tomorrow in one tap.',
-forgive_tonight: 'Move to Tonight',
-forgive_today: 'Move to Today',
-forgive_tomorrow: 'Shift to Tomorrow',
-forgive_moved: 'Moved {n} item(s) smoothly.',
-top3_title: "Tonight's Top 3",
-top3_title_today: "Today's Top 3",
+forgive_title: '{n} Unresolved Burdens Remain',
+forgive_sub: 'Make a decision: carry into tonight, defer to tomorrow, or let them be forgotten.',
+forgive_sub_today: 'Make a decision: carry into today, defer to tomorrow, or let them be forgotten.',
+forgive_tonight: 'Carry Into Tonight',
+forgive_today: 'Carry Into Today',
+forgive_tomorrow: 'Defer to Tomorrow',
+forgive_moved: 'Redecided {n} item(s).',
+top3_title: 'Three Decisions',
+top3_title_today: 'Three Decisions',
 see_all_tasks: 'See all ({n})',
 month_toggle: 'Month view',
 hide_month: 'Hide month',
 add_event: '+ Event',
-digest_title: 'Weekly Effort',
-digest_val: '{mins}m focused · {done} completed',
+digest_title: 'Preserved Hours',
+digest_val: '{mins}m preserved · {done} resolved',
 quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
 qc_show_hint: 'Show Hint',
 qc_hide_hint: 'Hide Hint',
@@ -4585,7 +4602,7 @@ task_all_subj: 'All subjects',
 task_tab_list: 'List',
 task_tab_forecast: 'Forecast',
 task_tab_matrix: 'Matrix',
-task_empty: 'Nothing here — enjoy the breathing room.',
+task_empty: 'Nothing remains here. Silence holds.',
 task_defer: 'Tomorrow',
 task_new: 'New task',
 task_title_req: 'Please enter a title.',
@@ -4643,28 +4660,28 @@ tt_imp_paste_toggle: 'Paste text or Excel / Sheets table',
 tt_imp_apply: 'Import timetable',
 tt_imp_sync_periods: 'Sync detected period times',
 tt_imp_replace: 'Replace occupied slots instead of skipping',
-notes_fast_list: 'Notes · Fast List',
-notes_to_galaxy: 'Pixel Village',
+notes_fast_list: 'Memories · Fast List',
+notes_to_galaxy: 'The Hollow',
 notes_to_list: 'Fast List',
-notes_new: '+ New note',
-notes_search_ph: 'Search titles, text or tags…',
+notes_new: '+ New memory',
+notes_search_ph: 'Search preserved titles, text or tags…',
 notes_starred: 'Starred',
-notes_empty: 'No notes yet. Tap "+ New note" to capture a thought.',
-notes_body: 'Notes',
-study_hub_sub: 'Focused academic tools — organized into 5 studios + essentials.',
-studio_focus: 'Focus Studio',
-studio_focus_desc: 'Serene Pomodoro, stopwatch, study log & habit streaks',
-studio_records: 'Academic Records',
-studio_records_desc: 'Grades breakdown, SHSID GPA (Art=1 & custom credits), report card',
-studio_math: 'Math Lab',
-studio_math_desc: '6-col scientific calculator, equation solver, grapher & converters',
-studio_recall: 'Active Recall Studio',
-studio_recall_desc: 'Spaced flashcards, vocabulary deck & mistake log',
-studio_writing: 'Writing Studio',
-studio_writing_desc: 'Essay outliner, CJK + word counter & MLA/APA citations',
-studio_utils: 'Academic Utilities',
-studio_utils_desc: 'Countdowns, attendance, reading log, formulas, periodic table, subjects & transfer',
-back_to_study: '← Study',
+notes_empty: 'Nothing preserved here yet. Tap "+ New memory" to keep a trace.',
+notes_body: 'Memories',
+study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
+studio_focus: 'Vigil',
+studio_focus_desc: 'Keeping watch over an hour, stopwatch, log & silent cadence',
+studio_records: 'Standing',
+studio_records_desc: 'Institutional standing breakdown, SHSID GPA (Art=1) & veilable ledger',
+studio_math: 'Principia',
+studio_math_desc: '6-col scientific evaluator, equation solver, grapher & units',
+studio_recall: 'Remembrance',
+studio_recall_desc: 'FSRS spaced recall against forgetting, vocabulary & mistake scars',
+studio_writing: 'Fable & Prose',
+studio_writing_desc: 'Manuscript outline, CJK + word count & MLA/APA citations',
+studio_utils: 'Remnants & Constants',
+studio_utils_desc: 'Countdown horizons, attendance, reading, formulas, elements & subjects',
+back_to_study: '← Atelier',
 set_appearance: 'Appearance & Language',
 set_theme: 'Theme',
 theme_auto: 'Auto',
@@ -4676,35 +4693,24 @@ set_pixel: 'Pixel Palette',
 set_density: 'Density',
 density_comfortable: 'Comfortable',
 density_compact: 'Compact',
-set_seasonal: 'Christmas Decor',
+set_seasonal: 'Winter Solstice Decor',
 seasonal_on: 'On',
 seasonal_off: 'Off',
 set_snow: 'Pixel Snow',
 snow_hide: 'Hide snow',
 snow_show: 'Show snow',
-santa_hint: 'Tap Santa!',
-set_valley: 'Study Valley',
-valley_title: 'Study Valley',
-valley_lush: 'Lush Trees',
-valley_spring: 'Spring Blossom',
-valley_summer: 'Summer Meadow',
-valley_autumn: 'Autumn Harvest',
-valley_winter: 'Winter Star',
+santa_hint: 'Winter Vigil',
+set_valley: 'The Hollow',
+valley_title: 'The Hollow',
+valley_lush: 'Lush Pines',
+valley_spring: 'Spring Thaw',
+valley_summer: 'Summer Solstice',
+valley_autumn: 'Autumn Ash',
+valley_winter: 'Winter Stillness',
 set_sfx: 'Sound Effects',
 set_about: 'About',
-set_replay_guide: 'Starter Quest',
-replay_guide_btn: 'Replay Starter Guide',
-ob_guide_label: 'Interactive Starter Quest',
-ob_quest_bonus: 'Quest Bonus!',
-ob_claim_bonus: 'Claim Bonus (+Prosperity & Trees)',
-ob_bonus_claimed: 'Claimed! +Prosperity & Lush Trees',
-ob_skip: 'Skip Guide',
-ob_back: 'Back',
-ob_next: 'Next Step ->',
-ob_finish: 'Finish Quest!',
-ob_finale_title: 'Quest Complete!',
-ob_finale_sub: 'Your Study Valley villagers are celebrating! Tap the stage to make them bounce.',
-ob_finale_cta: 'Start Planning!',
+set_replay_guide: 'Let My Past Be Forgotten',
+replay_guide_btn: 'Begin Anew (Forget the Past)',
 set_lang: 'Language',
 set_academic: 'Academic Preferences',
 set_daily_cap: 'Evening Effort Cap (min)',
@@ -4740,19 +4746,19 @@ repeat_none: 'Does not repeat',
 repeat_daily: 'Daily',
 repeat_weekly: 'Weekly',
 repeat_monthly: 'Monthly',
-set_import_mode: 'Choose how to import this JSON backup:',
-set_import_merge: 'Merge with existing',
-set_import_replace: 'Replace all local data',
-set_reset_data: 'Reset local data',
-set_reset_confirm: 'Snapshot and clear all local Landscape records on this device? Paired sync rooms stay untouched.',
+set_import_mode: 'Choose how to fold this JSON archive into local memory:',
+set_import_merge: 'Weave Into Memory',
+set_import_replace: 'Overwrite & Forget Old',
+set_reset_data: 'Let All Local Records Be Forgotten',
+set_reset_confirm: 'Create a silent local snapshot and let all Landscape records on this device be forgotten? Paired sync rooms stay untouched.',
 set_connect: 'Connect',
 set_sync_now: 'Sync now',
 set_unpair: 'Disconnect',
 set_export: 'Export JSON',
 set_import: 'Import JSON',
-toast_saved: 'Saved',
-toast_deleted: 'Deleted',
-toast_restored: 'Restored',
+toast_saved: 'Preserved.',
+toast_deleted: 'Left to be forgotten.',
+toast_restored: 'Recalled from memory.',
 toast_error: 'Action failed — try again.',
 dev_default_phone: 'Phone',
 dev_default_tablet: 'Tablet',
@@ -4781,8 +4787,8 @@ alarm_high_msg: 'Important Task',
 alarm_repeat_once: 'Once',
 alarm_repeat_daily: 'Daily',
 alarm_repeat_weekdays: 'Weekdays',
-alarm_save: 'Save Alarm',
-alarm_delete: 'Delete',
+alarm_save: 'Preserve Bell',
+alarm_delete: 'Forget',
 alarm_label_ph: 'e.g. Pack Physics lab notebook',
 alarm_time_label: 'Time',
 alarm_days_label: 'Repeat',
@@ -4790,11 +4796,11 @@ alarm_link_label: 'Subject (optional)',
 alarm_none_link: 'General',
 alarm_next_bell: 'Next Bell',
 alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
-nav_home: 'Home',
-nav_valley: 'Valley',
-home_sub: 'Type anything — task, exam, note, or alarm (Tab to complete)',
-home_ph: 'Ask or capture anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
-set_display_name: 'Your Name',
+nav_home: 'Threshold',
+nav_valley: 'The Hollow',
+home_sub: 'Inscribe a thought — burden, exam, memory, or bell (Tab to complete)',
+home_ph: 'Inscribe anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
+set_display_name: 'Name in Ledger',
 omni_homework: 'Homework',
 omni_todo: 'Task',
 omni_note: 'Note',
@@ -4802,41 +4808,41 @@ omni_alarm: 'Alarm',
 omni_event: 'Event',
 omni_next_step: 'Next ->',
 omni_back: '<- Edit text',
-omni_review_title: 'Step 2 · Review & Next Action',
+omni_review_title: 'Step 2 · Weigh & Decide',
 omni_ai_local: 'Local AI',
-omni_save_focus: 'Save & Focus',
-omni_save_open: 'Save & Open',
-omni_step_hint: 'Enter saves now · Shift+Enter or Next reviews tags',
+omni_save_focus: 'Preserve & Keep Vigil',
+omni_save_open: 'Preserve & Open',
+omni_step_hint: 'Enter preserves now · Shift+Enter or Next inspects tags',
 omni_tags_label: 'Tags',
 omni_disambig_q: 'Do you mean "{phrase}" as duration for your {item}, or {mins}m later ({time})?',
 omni_disambig_dur: '{mins}m duration',
 omni_disambig_later: 'Later ({time})',
 note_popout: 'Pop Out',
 instant_btn_tip: 'Instant Note (Auto-saved)',
-valley_almanac: 'Valley Almanac',
-valley_enable_btn: 'Enable Study Valley',
-valley_disabled_msg: 'Study Valley is currently hidden. Enable it anytime to see companions and homestead vitality.',
+valley_almanac: 'Hollow Chronicle',
+valley_enable_btn: 'Unveil The Hollow',
+valley_disabled_msg: 'The Hollow rests unseen. Unveil it anytime to keep the winter quiet and structures you preserved.',
 valley_clock: 'Clocktower',
 valley_hearth: 'Hearth',
-valley_prosperity: 'Prosperity',
-valley_open_village: 'Enter Fairhaven Village →',
+valley_prosperity: 'Stewardship',
+valley_open_village: 'Enter The Hollow →',
 sw_update_ready: 'A new Landscape update is ready.',
 sw_reload_now: 'Reload Now'
 },
 zh: {
 app_name: 'Landscape',
-app_tag: '像素圣诞专注',
-nav_today: '今天',
-nav_tasks: '任务',
-nav_timetable: '课表',
-nav_notes: '笔记',
-nav_study: '研习',
+app_tag: '冬至静录',
+nav_today: '抉择',
+nav_tasks: '负重',
+nav_timetable: '时序',
+nav_notes: '记忆',
+nav_study: '研习斋',
 nav_settings: '设置',
 menu: '菜单',
 close: '关闭',
-save: '保存',
-cancel: '取消',
-delete: '删除',
+save: '留存',
+cancel: '作罢',
+delete: '遗忘',
 edit: '编辑',
 add: '添加',
 undo: '撤销',
@@ -4856,32 +4862,32 @@ after_school_sub: '安排可控的晚间专注时段，保持节奏与休息。'
 no_classes_today: '今日暂无排课',
 ends_in: '距下课 {m} 分钟 · {room}',
 starts_in: '{m} 分钟后上课 · {room}',
-budget_title: '今晚精力预算',
-budget_title_today: '今日精力预算',
-budget_calm: '节奏从容，留有充足余量。',
-budget_steady: '任务适中，先攻克前三项。',
-budget_steady_today: '节奏稳健，先攻克前三项。',
-budget_heavy: '负荷偏高，建议把 1 项非紧急任务顺延到明天。',
-budget_clear: '今晚暂无待办负荷。',
-budget_clear_today: '今日暂无待办负荷。',
+budget_title: '今夜之重',
+budget_title_today: '今日之重',
+budget_calm: '负重尚轻，守住静默。',
+budget_steady: '负重可控，守此三项抉择。',
+budget_steady_today: '负重可控，守此三项抉择。',
+budget_heavy: '负重过沉，延后或遗忘一事。',
+budget_clear: '今夜无事相迫。',
+budget_clear_today: '今日无事相迫。',
 budget_custom: '自定义',
 budget_custom_ph: '如 6h',
 budget_custom_err: '请输入 15m–12h（如 6h、1.5h、45m）。',
-forgive_title: '有 {n} 项任务已逾期 —— 轻松重整',
-forgive_sub: '进度落后很正常，一键重新安排到今晚或明天即可。',
-forgive_sub_today: '进度落后很正常，一键重新安排到今日或明天即可。',
-forgive_tonight: '全部移至今晚',
-forgive_today: '全部移至今日',
-forgive_tomorrow: '顺延到明天',
-forgive_moved: '已重新安排 {n} 项任务。',
-top3_title: '今晚优先 Top 3',
-top3_title_today: '今日优先 Top 3',
+forgive_title: '{n} 项旧日未决之重',
+forgive_sub: '作出抉择：纳入今夜、延至明日，或任其遗忘。',
+forgive_sub_today: '作出抉择：纳入今日、延至明日，或任其遗忘。',
+forgive_tonight: '纳入今夜',
+forgive_today: '纳入今日',
+forgive_tomorrow: '延至明日',
+forgive_moved: '已重决 {n} 项。',
+top3_title: '三项抉择',
+top3_title_today: '三项抉择',
 see_all_tasks: '查看全部 ({n})',
 month_toggle: '月视图',
 hide_month: '收起月视图',
 add_event: '+ 日程',
-digest_title: '本周专注统计',
-digest_val: '专注 {mins} 分钟 · 完成 {done} 项',
+digest_title: '已留存时辰',
+digest_val: '已留存 {mins} 分钟 · 了结 {done} 项',
 quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
 qc_show_hint: '显示提示',
 qc_hide_hint: '隐藏提示',
@@ -4896,7 +4902,7 @@ task_all_subj: '全部科目',
 task_tab_list: '列表',
 task_tab_forecast: '工作量预测',
 task_tab_matrix: '四象限',
-task_empty: '暂无任务，保持好节奏。',
+task_empty: '此处已空，唯有静默。',
 task_defer: '明天再做',
 task_new: '新建任务',
 task_title_req: '请输入任务名称。',
@@ -4954,28 +4960,28 @@ tt_imp_paste_toggle: '粘贴文本或 Excel / 表格内容',
 tt_imp_apply: '确认导入课表',
 tt_imp_sync_periods: '同步识别到的节次作息时间',
 tt_imp_replace: '覆盖已有冲突课程（默认跳过）',
-notes_fast_list: '笔记 · 极速列表',
-notes_to_galaxy: '像素小镇',
-notes_to_list: '极速列表',
-notes_new: '+ 新建笔记',
-notes_search_ph: '搜索标题、正文或标签…',
+notes_fast_list: '记忆 · 静录列表',
+notes_to_galaxy: '寂谷',
+notes_to_list: '静录列表',
+notes_new: '+ 新建记忆',
+notes_search_ph: '搜索已留存的标题、正文或标签…',
 notes_starred: '星标',
-notes_empty: '还没有笔记，点击“+ 新建笔记”记录灵感。',
-notes_body: '正文',
-study_hub_sub: '高内聚学术工作室 —— 五大核心工坊与实用工具。',
-studio_focus: '专注工坊',
-studio_focus_desc: '静心番茄钟、秒表、学习记录与习惯打卡',
-studio_records: '学业档案',
-studio_records_desc: '成绩分析、SHSID GPA (Art=1 与自定义学分) 及成绩单',
-studio_math: '数学实验室',
+notes_empty: '此处尚无留存之物。点击“+ 新建记忆”记下一痕。',
+notes_body: '记忆',
+study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
+studio_focus: '守夜',
+studio_focus_desc: '守望一小时、秒表、时辰录与静默节律',
+studio_records: '位阶与衡度',
+studio_records_desc: '成绩位阶、SHSID GPA (Art=1 与自定义学分) 及可缄默成绩单',
+studio_math: '公理与推演',
 studio_math_desc: '6 列科学计算器、方程求解、函数绘图与换算',
-studio_recall: '主动回忆工坊',
-studio_recall_desc: '间隔重复闪卡、词汇本与错题本',
-studio_writing: '写作工坊',
-studio_writing_desc: '论文大纲、中英字数统计与引用生成',
-studio_utils: '实用学术工具',
-studio_utils_desc: '倒计时、考勤、阅读记录、公式表、元素周期表、科目与文件快传',
-back_to_study: '← 返回研习',
+studio_recall: '回响 · 抗遗忘',
+studio_recall_desc: 'FSRS 间隔回响、词汇本与错题伤痕',
+studio_writing: '寓言与篇章',
+studio_writing_desc: '手稿大纲、中英字数统计与引用体例',
+studio_utils: '常数与遗物',
+studio_utils_desc: '远期倒计时、考勤、阅读录、公式表、元素周期表与科目',
+back_to_study: '← 返回研习斋',
 set_appearance: '外观与语言',
 set_theme: '主题模式',
 theme_auto: '跟随系统',
@@ -4987,35 +4993,24 @@ set_pixel: '像素配色',
 set_density: '界面密度',
 density_comfortable: '舒适',
 density_compact: '紧凑',
-set_seasonal: '圣诞像素装饰',
+set_seasonal: '冬至像素装饰',
 seasonal_on: '开启',
 seasonal_off: '关闭',
 set_snow: '像素飘雪',
 snow_hide: '关闭飘雪',
 snow_show: '开启飘雪',
-santa_hint: '点圣诞老人互动',
-set_valley: '四季像素小镇',
-valley_title: '四季自习村',
-valley_lush: '繁茂树冠',
-valley_spring: '春樱萌芽',
-valley_summer: '夏夜流萤',
-valley_autumn: '秋收南瓜',
-valley_winter: '冬日星雪',
+santa_hint: '冬夜守灯',
+set_valley: '寂谷',
+valley_title: '寂谷',
+valley_lush: '常青深松',
+valley_spring: '初融春雪',
+valley_summer: '夏至夜灯',
+valley_autumn: '秋尽灰烬',
+valley_winter: '冬至寂雪',
 set_sfx: '像素音效',
 set_about: '关于',
-set_replay_guide: '新手引导任务',
-replay_guide_btn: '重播新手引导',
-ob_guide_label: '互动新手村指引',
-ob_quest_bonus: '任务奖励达成!',
-ob_claim_bonus: '领取奖励 (+繁荣度与繁茂树)',
-ob_bonus_claimed: '已领取！+繁荣度与繁茂树',
-ob_skip: '跳过引导',
-ob_back: '上一步',
-ob_next: '下一步 ->',
-ob_finish: '完成新手任务!',
-ob_finale_title: '新手村毕业!',
-ob_finale_sub: '自习村的小伙伴为你放起了烟花！点击舞台可让他们继续雀跃跳跃。',
-ob_finale_cta: '开始规划!',
+set_replay_guide: '任过往归于遗忘',
+replay_guide_btn: '重启此门（遗忘旧日）',
 set_lang: '语言',
 set_academic: '学习与成绩偏好',
 set_daily_cap: '晚间精力上限 (分钟)',
@@ -5051,19 +5046,19 @@ repeat_none: '不重复',
 repeat_daily: '每天',
 repeat_weekly: '每周',
 repeat_monthly: '每月',
-set_import_mode: '请选择如何导入此 JSON 备份：',
-set_import_merge: '与现有数据合并',
-set_import_replace: '清空并完全替换',
-set_reset_data: '重置本地数据',
-set_reset_confirm: '确定创建恢复点并清空本机所有 Landscape 记录吗？已同步的云端房间不会受影响。',
+set_import_mode: '请选择如何将此 JSON 档案织入记忆：',
+set_import_merge: '织入现有记忆',
+set_import_replace: '覆盖并遗忘旧录',
+set_reset_data: '任本机所有记录归于遗忘',
+set_reset_confirm: '创建本地恢复点并任此设备上的全部记录归于遗忘？已配对的同步房间不受影响。',
 set_connect: '连接同步',
 set_sync_now: '立即同步',
 set_unpair: '断开配对',
 set_export: '导出 JSON',
 set_import: '导入 JSON',
-toast_saved: '已保存',
-toast_deleted: '已删除',
-toast_restored: '已恢复',
+toast_saved: '已留存。',
+toast_deleted: '已付诸遗忘。',
+toast_restored: '已自记忆召回。',
 toast_error: '操作失败，请重试。',
 dev_default_phone: '手机',
 dev_default_tablet: '平板',
@@ -5092,8 +5087,8 @@ alarm_high_msg: '重要优先任务',
 alarm_repeat_once: '单次',
 alarm_repeat_daily: '每天',
 alarm_repeat_weekdays: '工作日',
-alarm_save: '保存闹钟',
-alarm_delete: '删除',
+alarm_save: '留存响铃',
+alarm_delete: '遗忘',
 alarm_label_ph: '例：带物理实验记录本',
 alarm_time_label: '时间',
 alarm_days_label: '重复',
@@ -5101,11 +5096,11 @@ alarm_link_label: '关联科目（可选）',
 alarm_none_link: '通用',
 alarm_next_bell: '下一响铃',
 alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
-nav_home: '主页',
-nav_valley: '学习谷',
-home_sub: '输入任何内容 —— 作业、测验、笔记或闹钟（Tab 补全）',
-home_ph: '记录任何想法…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
-set_display_name: '你的称呼',
+nav_home: '静阈',
+nav_valley: '寂谷',
+home_sub: '落笔任何念头 —— 负重、大考、记忆或响铃（Tab 补全）',
+home_ph: '记下任何事…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
+set_display_name: '账册署名',
 omni_homework: '作业',
 omni_todo: '待办',
 omni_note: '笔记',
@@ -5113,24 +5108,24 @@ omni_alarm: '闹钟',
 omni_event: '日程',
 omni_next_step: '下一步 ->',
 omni_back: '<- 返回修改',
-omni_review_title: '第二步 · 确认标签与后续动作',
+omni_review_title: '第二步 · 权衡与抉择',
 omni_ai_local: '本地AI',
-omni_save_focus: '保存并专注',
-omni_save_open: '保存并打开',
-omni_step_hint: 'Enter 直接写入 · Shift+Enter 或“下一步”核对标签',
+omni_save_focus: '留存并守夜',
+omni_save_open: '留存并打开',
+omni_step_hint: 'Enter 直接留存 · Shift+Enter 或“下一步”核对标签',
 omni_tags_label: '智能标签',
 omni_disambig_q: '你说的“{phrase}”是指这个{item}的预计耗时，还是 {mins} 分钟后 ({time})？',
 omni_disambig_dur: '预计耗时 {mins}m',
 omni_disambig_later: '{mins} 分钟后 ({time})',
 note_popout: '独立窗口',
 instant_btn_tip: '随手悬浮记（自动保存）',
-valley_almanac: '山谷年鉴',
-valley_enable_btn: '开启学习谷',
-valley_disabled_msg: '学习谷目前已隐藏，随时点击即可重新开启村庄与伙伴陪伴。',
+valley_almanac: '寂谷纪略',
+valley_enable_btn: '开启寂谷',
+valley_disabled_msg: '寂谷现已隐去。随时可重开此境，守住冬夜与所留存之筑。',
 valley_clock: '钟楼',
 valley_hearth: '壁炉',
-valley_prosperity: '繁荣度',
-valley_open_village: '进入星露谷全屏村庄 →',
+valley_prosperity: '营建',
+valley_open_village: '步入寂谷 →',
 sw_update_ready: 'Landscape 有新版本可用。',
 sw_reload_now: '立即更新'
 }
@@ -5405,10 +5400,11 @@ const ACCENTS = [
 { id: 'slate', hex: '#64748b', hex2: '#94a3b8', en: 'Snow Slate', zh: '霜雪灰' }
 ];
 const PIXEL_STYLES = [
-{ id: 'hearth', en: 'Hearth', zh: '暖炉' },
-{ id: 'pine', en: 'Evergreen', zh: '冷杉' },
-{ id: 'ginger', en: 'Gingerbread', zh: '姜饼' },
-{ id: 'frost', en: 'Frostbite', zh: '霜晶' }
+{ id: 'hearth', en: 'Hearth', zh: '炉火' },
+{ id: 'pine', en: 'Evergreen', zh: '寒松' },
+{ id: 'ginger', en: 'Gingerbread', zh: '陶褐' },
+{ id: 'frost', en: 'Frostbite', zh: '霜灰' },
+{ id: 'obsidian', en: 'Obsidian', zh: '寒曜' }
 ];
 const LS_THEME = 'sp.theme';
 const LS_ACCENT = 'sp.v10.accent';
@@ -5421,206 +5417,62 @@ function registerThemeHook(fn) {
 if (typeof fn === 'function') themeHooks.add(fn);
 return () => themeHooks.delete(fn);
 }
+const mkMode = (a) => ({
+bg: a[0], panel: a[1], panel2: a[2], panel3: a[3],
+sidebar: a[4], topbar: a[5], edge: a[6], border: a[7], hi: a[8], lo: a[9], drop: a[10]
+});
+const mkCandy = (a, b, c, d) => `repeating-linear-gradient(90deg,${a} 0 8px,${b} 8px 16px,${c} 16px 24px,${d} 24px 32px)`;
+const W_LIGHTS = 'repeating-linear-gradient(90deg,#7a1c24 0 6px,transparent 6px 12px,#b89047 12px 18px,transparent 18px 24px,#1e3f2d 24px 30px,transparent 30px 36px,#475569 36px 42px,transparent 42px 48px)';
 const PIXEL_PALETTES = {
 hearth: {
-oled: {
-bg: '#000000',
-panel: '#120e0c',
-panel2: '#1d1613',
-panel3: '#281f1a',
-sidebar: '#080605',
-topbar: '#0b0807',
-edge: '#5a4334',
-border: '#34271e',
-hi: '#4c382b',
-lo: '#050403',
-drop: '#201711'
-},
-dark: {
-bg: '#15100e',
-panel: '#201815',
-panel2: '#2c211c',
-panel3: '#382a23',
-sidebar: '#191311',
-topbar: '#1b1412',
-edge: '#684d3b',
-border: '#3f2f25',
-hi: '#523d2f',
-lo: '#0c0908',
-drop: '#070504'
-},
-light: {
-bg: '#f6efe4',
-panel: '#fffaf2',
-panel2: '#efe3d1',
-panel3: '#e3d2bb',
-sidebar: '#f1e6d5',
-topbar: '#f6efe4',
-edge: '#4b3425',
-border: '#c4ad90',
-hi: '#ffffff',
-lo: '#cbb69b',
-drop: '#8d7255'
-},
-candy: 'repeating-linear-gradient(90deg, #e12d39 0 8px, #f7f1e3 8px 16px, #2e8b57 16px 24px, #f5b82e 24px 32px)',
-lights: 'repeating-linear-gradient(90deg, #e12d39 0 6px, transparent 6px 12px, #f5b82e 12px 18px, transparent 18px 24px, #22c55e 24px 30px, transparent 30px 36px, #fb923c 36px 42px, transparent 42px 48px)'
+oled: mkMode(['#000000', '#120e0c', '#1d1613', '#281f1a', '#080605', '#0b0807', '#5a4334', '#34271e', '#4c382b', '#050403', '#201711']),
+dark: mkMode(['#15100e', '#201815', '#2c211c', '#382a23', '#191311', '#1b1412', '#684d3b', '#3f2f25', '#523d2f', '#0c0908', '#070504']),
+light: mkMode(['#f6efe4', '#fffaf2', '#efe3d1', '#e3d2bb', '#f1e6d5', '#f6efe4', '#4b3425', '#c4ad90', '#ffffff', '#cbb69b', '#8d7255']),
+candy: mkCandy('#7a1c24', '#cbd5e1', '#1e3f2d', '#b89047'),
+lights: W_LIGHTS
 },
 pine: {
-oled: {
-bg: '#000000',
-panel: '#0a120d',
-panel2: '#121f17',
-panel3: '#1a2c21',
-sidebar: '#050907',
-topbar: '#070c09',
-edge: '#2f523d',
-border: '#1d3426',
-hi: '#284735',
-lo: '#030604',
-drop: '#0f1e15'
-},
-dark: {
-bg: '#0d1511',
-panel: '#14211a',
-panel2: '#1c2e24',
-panel3: '#253c2f',
-sidebar: '#101a15',
-topbar: '#111d17',
-edge: '#3d664e',
-border: '#274332',
-hi: '#325641',
-lo: '#080e0a',
-drop: '#050906'
-},
-light: {
-bg: '#ecf4ed',
-panel: '#f8fcf8',
-panel2: '#deece0',
-panel3: '#cde0d0',
-sidebar: '#e3efe4',
-topbar: '#ecf4ed',
-edge: '#23422f',
-border: '#a6c6ac',
-hi: '#ffffff',
-lo: '#b2ceb6',
-drop: '#5b8065'
-},
-candy: 'repeating-linear-gradient(90deg, #2e8b57 0 8px, #f4f7f2 8px 16px, #e12d39 16px 24px, #f5b82e 24px 32px)',
-lights: 'repeating-linear-gradient(90deg, #4ade80 0 6px, transparent 6px 12px, #f5b82e 12px 18px, transparent 18px 24px, #e12d39 24px 30px, transparent 30px 36px, #38bdf8 36px 42px, transparent 42px 48px)'
+oled: mkMode(['#000000', '#0a120d', '#121f17', '#1a2c21', '#050907', '#070c09', '#2f523d', '#1d3426', '#284735', '#030604', '#0f1e15']),
+dark: mkMode(['#0d1511', '#14211a', '#1c2e24', '#253c2f', '#101a15', '#111d17', '#3d664e', '#274332', '#325641', '#080e0a', '#050906']),
+light: mkMode(['#ecf4ed', '#f8fcf8', '#deece0', '#cde0d0', '#e3efe4', '#ecf4ed', '#23422f', '#a6c6ac', '#ffffff', '#b2ceb6', '#5b8065']),
+candy: mkCandy('#1e3f2d', '#cbd5e1', '#7a1c24', '#b89047'),
+lights: W_LIGHTS
 },
 ginger: {
-oled: {
-bg: '#000000',
-panel: '#140e09',
-panel2: '#21170e',
-panel3: '#2e2014',
-sidebar: '#0a0704',
-topbar: '#0d0906',
-edge: '#634329',
-border: '#3e2919',
-hi: '#523722',
-lo: '#060402',
-drop: '#23170d'
-},
-dark: {
-bg: '#18110b',
-panel: '#241a11',
-panel2: '#312317',
-panel3: '#402e1e',
-sidebar: '#1d140d',
-topbar: '#20160f',
-edge: '#775234',
-border: '#4e3521',
-hi: '#62432a',
-lo: '#0f0a06',
-drop: '#080503'
-},
-light: {
-bg: '#f7ece0',
-panel: '#fff8f0',
-panel2: '#f0dec9',
-panel3: '#e4cab0',
-sidebar: '#f3e4d2',
-topbar: '#f7ece0',
-edge: '#5a381e',
-border: '#caa684',
-hi: '#ffffff',
-lo: '#cfb090',
-drop: '#8c613f'
-},
-candy: 'repeating-linear-gradient(90deg, #e12d39 0 8px, #fff4e6 8px 16px, #d97706 16px 24px, #fff4e6 24px 32px)',
-lights: 'repeating-linear-gradient(90deg, #fbbf24 0 6px, transparent 6px 12px, #f43f5e 12px 18px, transparent 18px 24px, #fff7ed 24px 30px, transparent 30px 36px, #34d399 36px 42px, transparent 42px 48px)'
+oled: mkMode(['#000000', '#140e09', '#21170e', '#2e2014', '#0a0704', '#0d0906', '#634329', '#3e2919', '#523722', '#060402', '#23170d']),
+dark: mkMode(['#18110b', '#241a11', '#312317', '#402e1e', '#1d140d', '#20160f', '#775234', '#4e3521', '#62432a', '#0f0a06', '#080503']),
+light: mkMode(['#f7ece0', '#fff8f0', '#f0dec9', '#e4cab0', '#f3e4d2', '#f7ece0', '#5a381e', '#caa684', '#ffffff', '#cfb090', '#8c613f']),
+candy: mkCandy('#7a1c24', '#e6dfd1', '#8f5633', '#b89047'),
+lights: W_LIGHTS
 },
 frost: {
-oled: {
-bg: '#000000',
-panel: '#091018',
-panel2: '#101a26',
-panel3: '#182636',
-sidebar: '#05080d',
-topbar: '#070b11',
-edge: '#2f4e6d',
-border: '#1d3247',
-hi: '#294561',
-lo: '#03060a',
-drop: '#101c2a'
+oled: mkMode(['#000000', '#091018', '#101a26', '#182636', '#05080d', '#070b11', '#2f4e6d', '#1d3247', '#294561', '#03060a', '#101c2a']),
+dark: mkMode(['#0d1520', '#142030', '#1c2c40', '#253952', '#101926', '#121c2a', '#3e658c', '#28425e', '#35577a', '#080d14', '#05080d']),
+light: mkMode(['#edf3fa', '#f8fbff', '#deeaf6', '#cdddee', '#e3eef8', '#edf3fa', '#24405c', '#a8c2dc', '#ffffff', '#b5cbe0', '#5d7b99']),
+candy: mkCandy('#475569', '#cbd5e1', '#1e3f2d', '#b89047'),
+lights: W_LIGHTS
 },
-dark: {
-bg: '#0d1520',
-panel: '#142030',
-panel2: '#1c2c40',
-panel3: '#253952',
-sidebar: '#101926',
-topbar: '#121c2a',
-edge: '#3e658c',
-border: '#28425e',
-hi: '#35577a',
-lo: '#080d14',
-drop: '#05080d'
-},
-light: {
-bg: '#edf3fa',
-panel: '#f8fbff',
-panel2: '#deeaf6',
-panel3: '#cdddee',
-sidebar: '#e3eef8',
-topbar: '#edf3fa',
-edge: '#24405c',
-border: '#a8c2dc',
-hi: '#ffffff',
-lo: '#b5cbe0',
-drop: '#5d7b99'
-},
-candy: 'repeating-linear-gradient(90deg, #38bdf8 0 8px, #f8fafc 8px 16px, #2563eb 16px 24px, #e2e8f0 24px 32px)',
-lights: 'repeating-linear-gradient(90deg, #38bdf8 0 6px, transparent 6px 12px, #e0f2fe 12px 18px, transparent 18px 24px, #818cf8 24px 30px, transparent 30px 36px, #f5b82e 36px 42px, transparent 42px 48px)'
+obsidian: {
+oled: mkMode(['#000000', '#0b0c10', '#14161d', '#1d2029', '#050608', '#08090c', '#474c5c', '#262933', '#353947', '#030305', '#101218']),
+dark: mkMode(['#0b0c10', '#13151c', '#1c1f29', '#262a37', '#0e1015', '#101218', '#4f5568', '#2c303c', '#3c4152', '#060709', '#040406']),
+light: mkMode(['#eceef2', '#f7f8fa', '#dde1e8', '#cdd3dd', '#e3e6ed', '#eceef2', '#2f3440', '#a9b1bf', '#ffffff', '#b8c0cd', '#5c6473']),
+candy: mkCandy('#475569', '#e6dfd1', '#7a1c24', '#b89047'),
+lights: W_LIGHTS
 }
 };
 function safeStorage() {
 if (typeof globalThis.document === 'undefined') return null;
 try { return globalThis.localStorage || null; } catch (_) { return null; }
 }
+const SNOW_DOTS = {
+light: [[14, 16, 'rgba(36,64,92,.09)'], [42, 28, 'rgba(180,83,9,.08)'], [74, 12, 'rgba(36,64,92,.08)'], [88, 58, 'rgba(36,64,92,.09)'], [26, 74, 'rgba(36,64,92,.08)'], [62, 84, 'rgba(180,83,9,.07)']],
+dark: [[12, 14, 'rgba(255,250,240,.22)'], [34, 26, 'rgba(245,184,46,.2)'], [68, 10, 'rgba(255,255,255,.18)'], [86, 32, 'rgba(125,211,252,.18)'], [22, 68, 'rgba(255,255,255,.14)'], [56, 54, 'rgba(245,184,46,.16)'], [78, 78, 'rgba(255,250,240,.18)'], [92, 88, 'rgba(255,255,255,.14)']]
+};
 function buildPixelSnowBg(eff, seasonalOn) {
 if (!seasonalOn) return 'none';
-if (eff === 'light') {
-return [
-'radial-gradient(2px 2px at 14% 16%, rgba(36, 64, 92, 0.09) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 42% 28%, rgba(180, 83, 9, 0.08) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 74% 12%, rgba(36, 64, 92, 0.08) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 88% 58%, rgba(36, 64, 92, 0.09) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 26% 74%, rgba(36, 64, 92, 0.08) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 62% 84%, rgba(180, 83, 9, 0.07) 99%, transparent 100%)'
-].join(',');
-}
-return [
-'radial-gradient(2px 2px at 12% 14%, rgba(255, 250, 240, 0.22) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 34% 26%, rgba(245, 184, 46, 0.20) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 68% 10%, rgba(255, 255, 255, 0.18) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 86% 32%, rgba(125, 211, 252, 0.18) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 22% 68%, rgba(255, 255, 255, 0.14) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 56% 54%, rgba(245, 184, 46, 0.16) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 78% 78%, rgba(255, 250, 240, 0.18) 99%, transparent 100%)',
-'radial-gradient(2px 2px at 92% 88%, rgba(255, 255, 255, 0.14) 99%, transparent 100%)'
-].join(',');
+return (eff === 'light' ? SNOW_DOTS.light : SNOW_DOTS.dark)
+.map(([x, y, c]) => `radial-gradient(2px 2px at ${x}% ${y}%,${c} 99%,transparent 100%)`)
+.join(',');
 }
 function getThemePref() {
 const s = getStore()?.settings?.()?.theme;
@@ -5710,6 +5562,20 @@ set('--accent-2', acHex2);
 set('--grad-brand', `linear-gradient(135deg, ${acHex} 0%, ${acHex2} 100%)`);
 set('--bg-grad', snowBg);
 }
+function getSilencePref() {
+return Boolean(getStore()?.settings?.()?.silenceMode);
+}
+function setSilencePref(on) {
+getStore()?.setSettings?.({ silenceMode: Boolean(on) });
+applyThemeAttributes();
+}
+function getScoreVeilPref() {
+return getStore()?.settings?.()?.showStandingNumbers === 'veiled';
+}
+function setScoreVeilPref(mode) {
+getStore()?.setSettings?.({ showStandingNumbers: mode === 'veiled' ? 'veiled' : 'visible' });
+applyThemeAttributes();
+}
 function applyThemeAttributes() {
 const root = globalThis.document?.documentElement;
 if (!root) return;
@@ -5728,6 +5594,8 @@ root.setAttribute('data-surface', 'pixel');
 root.setAttribute('data-pixel', pixelPreset.id);
 root.setAttribute('data-seasonal', seasonal ? '1' : '0');
 root.setAttribute('data-snow', snow ? '1' : '0');
+root.setAttribute('data-silence', getSilencePref() ? '1' : '0');
+root.setAttribute('data-score-veil', getScoreVeilPref() ? '1' : '0');
 applyPixelTheme(root, eff, accentObj, pixelPreset);
 const ls = safeStorage();
 if (ls) {
@@ -5807,6 +5675,10 @@ Object.defineProperty(__exp, "getPixelPref", { enumerable: true, get: () => getP
 Object.defineProperty(__exp, "getSeasonalPref", { enumerable: true, get: () => getSeasonalPref });
 Object.defineProperty(__exp, "getSnowPref", { enumerable: true, get: () => getSnowPref });
 Object.defineProperty(__exp, "applyPixelTheme", { enumerable: true, get: () => applyPixelTheme });
+Object.defineProperty(__exp, "getSilencePref", { enumerable: true, get: () => getSilencePref });
+Object.defineProperty(__exp, "setSilencePref", { enumerable: true, get: () => setSilencePref });
+Object.defineProperty(__exp, "getScoreVeilPref", { enumerable: true, get: () => getScoreVeilPref });
+Object.defineProperty(__exp, "setScoreVeilPref", { enumerable: true, get: () => setScoreVeilPref });
 Object.defineProperty(__exp, "applyThemeAttributes", { enumerable: true, get: () => applyThemeAttributes });
 Object.defineProperty(__exp, "setTheme", { enumerable: true, get: () => setTheme });
 Object.defineProperty(__exp, "setAccent", { enumerable: true, get: () => setAccent });
@@ -5823,22 +5695,22 @@ __def("ui/pixel-icons.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PIXEL_PALETTE = {
-K: '#18141c',
-W: '#ffffff',
-Y: '#ffd166',
-O: '#f97316',
-R: '#e12d39',
-P: '#f48fb1',
-L: '#fbcfe8',
-G: '#22c55e',
-M: '#15803d',
-C: '#38bdf8',
-B: '#1d4ed8',
-I: '#a5f3fc',
-N: '#8f5633',
-T: '#d6a36c',
-V: '#c084fc',
-S: '#94a3b8'
+K: '#121318',
+W: '#e6dfd1',
+Y: '#d4b06a',
+O: '#b57b45',
+R: '#9e2a35',
+P: '#8f4f56',
+L: '#cbd5e1',
+G: '#245239',
+M: '#163826',
+C: '#7d96ad',
+B: '#2b445e',
+I: '#b8cadb',
+N: '#6e4930',
+T: '#c2a682',
+V: '#7c6a96',
+S: '#64748b'
 };
 const SPRITES = {
 spring: {
@@ -6049,16 +5921,61 @@ rows: [
 confetti: {
 size: 10,
 rows: [
-'.R..Y...C.',
-'..R..K..C.',
-'...KKYK...',
-'..KRRYYK..',
-'.KROOYYYK.',
-'.KROYYYYK.',
-'KKOOOOOK..',
-'.KKKKKK...',
-'.G....V...',
-'..G....P..'
+'.I..Y...L.',
+'..Y..I..Y.',
+'.L.KYWK.I.',
+'..KYWWYK..',
+'.IYWWWWYI.',
+'..KYWWYK..',
+'.I.KYWK.L.',
+'..Y..I..Y.',
+'.S....I...',
+'..L....S..'
+]
+},
+preserve: {
+size: 10,
+rows: [
+'..KKKKKK..',
+'.KRRRRRRK.',
+'KRRYYYYRRK',
+'KRYWWWWYRK',
+'KRYWKKWYRK',
+'KRYWWWWYRK',
+'KRRYYYYRRK',
+'.KRRRRRRK.',
+'..KRKKRK..',
+'..KK..KK..'
+]
+},
+forgotten: {
+size: 10,
+rows: [
+'..SSSS....',
+'.SS..SS...',
+'..S..SSS..',
+'...SSS..S.',
+'..SS..SS..',
+'.S..SSS...',
+'...SS..SS.',
+'....SSSS..',
+'.I...S..I.',
+'......S...'
+]
+},
+decision: {
+size: 10,
+rows: [
+'.YY....TT.',
+'.YYY..TTT.',
+'..KKK.KK..',
+'..KYYKTK..',
+'...KYKK...',
+'...KYYK...',
+'...KYYK...',
+'...KYYK...',
+'..KTTTTK..',
+'..KKKKKK..'
 ]
 },
 scroll: {
@@ -6262,7 +6179,7 @@ return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-ma
 renderPixelMatrixSvg(LANDSCAPE_MARK_32X32, sizePx, LANDSCAPE_MARK_PALETTE, 'brand__icon-svg')
 );
 }
-function createPixelIcon(name, size = 14) {
+function createPixelIcon(name, size = 10) {
 const spec = SPRITES[name] || SPRITES.sparkle;
 return renderPixelMatrixSvg(spec.rows, size, PIXEL_PALETTE, `px-ico px-ico--${name}`);
 }
@@ -6601,7 +6518,7 @@ type: 'button',
 className: 'iconbtn',
 'aria-label': t('close'),
 onClick: () => close()
-}, icon('close', 17))
+}, icon('close', 16))
 );
 const body = el('div', 'dlg__body');
 if (typeof opts.body === 'string') {
@@ -7881,11 +7798,11 @@ return el('button', {
 type: 'button',
 id: 'alarm-btn',
 'data-testid': 'alarm-btn',
-className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
+className: `iconbtn alarm-topbtn${hot ? ' is-alarm-hot is-armed' : ''}`,
 'aria-label': t('alarm_title'),
 title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
 onClick: () => openAlarmPanelLazy()
-}, createPixelIcon('alarm', 16), badge);
+}, createPixelIcon('alarm', 12), badge);
 }
 function initAlarmEngine() {
 destroyAlarmEngine();
@@ -8483,7 +8400,7 @@ input.value = insertModularToken(input.value, spec.token, spec.group, null);
 input.focus?.();
 onChange?.();
 }
-}, createPixelIcon(spec.icon, 11), el('span', { text: spec.token }));
+}, createPixelIcon(spec.icon, 10), el('span', { text: spec.token }));
 btn.addEventListener('pointerdown', (e) => {
 if (e.button && e.button !== 0) return;
 const startX = Number(e.clientX) || 0;
@@ -8510,7 +8427,7 @@ if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
 dragging = true;
 btn.classList?.add('is-dragging');
 ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-createPixelIcon(spec.icon, 11),
+createPixelIcon(spec.icon, 10),
 el('span', { text: spec.token })
 );
 document.body?.appendChild?.(ghost);
@@ -8703,122 +8620,58 @@ const { isZh } = __req("core/i18n.js");
 const OMNIBAR_TARGETS = ['homework', 'todo', 'note', 'alarm', 'event'];
 const WILDCARD_GREETINGS = {
 en: [
-'Orchestrating life, {name}',
-'Architecting the hours, {name}',
-'Fortune favors the curious, {name}',
-'What shall we conjure today, {name}?'
+'Preserve what matters, {name}',
+'Measured hours, {name}',
+'What will you keep against oblivion, {name}?',
+'A quiet decision awaits, {name}'
 ],
 zh: [
-'谱写生活，{name}',
-'执笔岁月，{name}',
-'运筹帷幄，{name}',
-'今日当有何妙笔，{name}？'
+'留存值得之物，{name}',
+'静守此时此刻，{name}',
+'何物将免于遗忘，{name}？',
+'唯有安静的抉择，{name}'
+]
+};
+const ANON_GREETINGS = {
+en: [
+'The ledger keeps your work, and forgets your name.',
+'Unnamed, uncounted — only this hour is yours.'
+],
+zh: [
+'账册只认笔墨，不问姓名。',
+'无名无署，唯此时辰归你所有。'
 ]
 };
 const GREETINGS = {
 morning: {
-en: [
-'Seek for truth, {name}',
-'Hark, the morning breaks — onward, {name}',
-'What fortune hath the dawn prepared, {name}?',
-'Seize the golden hour, {name}',
-'The day is yours to command, {name}'
-],
-zh: [
-'求索真理，{name}',
-'晨钟初响，万象更新，{name}',
-'一日之计在于晨，{name}',
-'朝气蓬勃，今日可期，{name}'
-]
+en: ['Seek truth quietly, {name}', 'Pale frost on the sill — one decision, {name}', 'No haste owed to the bell, {name}'],
+zh: ['于静默中求索，{name}', '晨霜微冷，先定一事，{name}', '不必仓皇，自守节律，{name}']
 },
 afternoon: {
-en: [
-'Seek for truth, {name}',
-'Strike while the noon sun burns bright, {name}',
-'Stand steadfast in the high noon, {name}',
-'Momentum favors the bold, {name}',
-'Half the sun remains — make it count, {name}'
-],
-zh: [
-'求索真理，{name}',
-'日正中天，趁势而行，{name}',
-'稳如磐石，专注当下，{name}',
-'午后乘风，势不可挡，{name}'
-]
+en: ['Seek truth quietly, {name}', 'Midday stillness holds, {name}', 'Half the day remains — decide cleanly, {name}'],
+zh: ['于静默中求索，{name}', '午后尘嚣自散，守此一事，{name}', '余日尚宽，安静落笔，{name}']
 },
 evening: {
-en: [
-'At dusk, the wise gather their stars, {name}',
-'Twilight descends — light thy lamp, {name}',
-'The evening hush belongs to thee, {name}',
-'Crown the day in quiet brilliance, {name}'
-],
-zh: [
-'暮色四合，智者拾星，{name}',
-'华灯初上，秉烛夜读，{name}',
-'晚风拂面，静享此刻，{name}',
-'以从容收尾今日，{name}'
-]
+en: ['At dusk, keep only what endures, {name}', 'Twilight descends — light one quiet lamp, {name}', 'Let unchosen burdens be forgotten tonight, {name}'],
+zh: ['暮色既落，只留存能经久者，{name}', '点灯观夜，不必兼顾一切，{name}', '不选之事，可令其归于遗忘，{name}']
 },
 night: {
-en: [
-'Dance the night away, {name}!',
-'Keep thy candle lit, {name}',
-'The witching hour bids thee onward, {name}',
-'In the deep of night, minds burn brightest, {name}',
-'Stars keep watch with thee tonight, {name}'
-],
-zh: [
-'尽情起舞于星夜，{name}！',
-'秉烛长明，独步星河，{name}',
-'万籁俱寂，思绪最明，{name}',
-'今夜星辰与你同守，{name}'
-]
+en: ['Stillness holds through winter night, {name}', 'Keep your lantern steady, {name}', 'Darkness asks no hurry, {name}'],
+zh: ['冬夜深沉，唯静默可依，{name}', '守一盏微灯，勿惊扰心绪，{name}', '寒夜长明，你自行其决，{name}']
 }
 };
 const CHRISTMAS_GREETINGS = {
 eve: {
-en: [
-'Silent night, bright hearth — merry Christmas Eve, {name}',
-"Twas the night before Christmas, {name} — hang thy lantern high",
-'Snow falls softly on Christmas Eve, {name}',
-'Keep thy hearth aglow this Christmas Eve, {name}',
-'Bells wait for midnight — dance the Eve away, {name}!'
-],
-zh: [
-'平安夜钟声将近，灯火可亲，{name}',
-'冬雪落窗前，平安夜安好，{name}',
-'平安夜星河璀璨，愿你顺遂，{name}',
-'今宵平安夜，围炉听雪，{name}'
-]
+en: ['Silent winter night — quiet Christmas Eve, {name}', 'Midwinter frost this Christmas Eve, {name}', 'Snow falls softly on Christmas Eve, {name}'],
+zh: ['平安夜寒霜微灯，静度今宵，{name}', '冬雪落窗前，平安夜安稳，{name}', '今宵平安夜，围炉守灯，{name}']
 },
 day: {
-en: [
-'Merry Christmas, {name} — may joy crown thy day',
-'Glad tidings of great joy, {name} — Merry Christmas!',
-'Yuletide greetings, {name} — feast, rest, and shine',
-'A bright and merry Christmas to thee, {name}',
-'Hark, the Christmas bells ring for thee, {name}!'
-],
-zh: [
-'圣诞快乐，{name}！愿喜乐与星光常伴',
-'佳节安康，圣诞快乐，{name}',
-'冬日暖阳，圣诞欢愉，{name}',
-'岁末欢歌，圣诞吉庆，{name}'
-]
+en: ['Winter solstice stillness this Christmas day, {name}', 'Quiet Yuletide hours, {name} — preserve what rests', 'Still pine and lantern light this Christmas, {name}'],
+zh: ['圣诞冬日静好，{name}', '圣诞佳节，愿静默与微光相伴，{name}', '雪落无声，圣诞吉安，{name}']
 },
 days: {
-en: [
-'Merry Yuletide days, {name} — linger in the warmth',
-'The Christmas days glow softly onward, {name}',
-'Keep the Yuletide spirit bright, {name}',
-'Winter rest and festive cheer belong to thee, {name}'
-],
-zh: [
-'圣诞佳节余韵犹温，慢享冬日，{name}',
-'岁末冬日暖意长存，{name}',
-'佳节连日，愿你从容欢喜，{name}'
-]
+en: ['Quiet Yuletide days, {name} — let noise recede', 'Midwinter Christmas days pass gently, {name}', 'Keep the solstice lantern lit through Yuletide, {name}'],
+zh: ['圣诞余寒静好，慢守此刻，{name}', '岁末冬日微灯长明，{name}', '圣诞冬夜从容相伴，{name}']
 }
 };
 function getPoeticGreeting(name = '', now = new Date(), zh = isZh(), opts = {}) {
@@ -8828,17 +8681,27 @@ const d = dt.getDate();
 const h = dt.getHours();
 const bucket = (h < 5 || h >= 21) ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
 const langKey = zh ? 'zh' : 'en';
-const roll = typeof opts?.roll === 'number' ? opts.roll : Math.random();
+const cleanName = String(name || '').trim();
+const st = getStore()?.settings?.() || {};
+const anonymous = Boolean(opts?.anonymous ?? st.anonymousAgency);
+if (!cleanName && anonymous) {
+const anonList = ANON_GREETINGS[langKey];
+const seedIdx = Number.isFinite(opts?.seed)
+? Math.abs(Math.floor(opts.seed)) % anonList.length
+: Math.floor((Number.isFinite(opts?.roll) ? Math.abs(opts.roll) * 97 : Math.random() * anonList.length)) % anonList.length;
+return anonList[seedIdx];
+}
+const roll = Number.isFinite(opts?.roll) ? opts.roll : Math.random();
 let list;
 if (m === 11 && d === 24) list = CHRISTMAS_GREETINGS.eve[langKey];
 else if (m === 11 && d === 25) list = CHRISTMAS_GREETINGS.day[langKey];
 else if (m === 11 && d >= 26 && d <= 28) list = CHRISTMAS_GREETINGS.days[langKey];
 else list = roll < 0.15 ? WILDCARD_GREETINGS[langKey] : GREETINGS[bucket][langKey];
 let idx;
-if (typeof opts?.seed === 'number') idx = Math.abs(Math.floor(opts.seed)) % list.length;
-else if (typeof opts?.roll === 'number') idx = Math.floor(Math.abs(roll) * 97) % list.length;
+if (Number.isFinite(opts?.seed)) idx = Math.abs(Math.floor(opts.seed)) % list.length;
+else if (Number.isFinite(opts?.roll)) idx = Math.floor(Math.abs(roll) * 97) % list.length;
 else idx = Math.floor(Math.random() * list.length);
-const display = String(name || '').trim() || (zh ? '旅人' : 'Traveler');
+const display = cleanName || (zh ? '无名者' : 'Unnamed');
 return list[idx].replace('{name}', display);
 }
 function extractTimeToken(str) {
@@ -9112,7 +8975,7 @@ onClick: () => {
 playUiTick();
 captureInstantNote();
 }
-}, createPixelIcon('instantNote', 22));
+}, createPixelIcon('instantNote', 24));
 const sideSelect = el('select', {
 className: 'select omni-side-select',
 'data-testid': 'omni-side-selector',
@@ -9385,7 +9248,7 @@ navigate: ctx.navigate
 });
 const navBar = el('div', 'row row--center row--wrap',
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 12), el('span', { text: t('nav_valley') })),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 10), el('span', { text: t('nav_valley') })),
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_notes'), onClick: () => ctx.navigate?.('notes') }),
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => openAlarmPanelLazy() }, createPixelIcon('alarm', 12), el('span', { text: t('alarm_title') }))
 );
@@ -9509,9 +9372,9 @@ return;
 }
 if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
 confirmDialog({
-title: isZh() ? '放弃未保存的笔记修改？' : 'Discard unsaved note changes?',
-message: isZh() ? '你在小镇笔记编辑器中有未保存的内容。离开将丢失这些修改。' : 'You have unsaved edits in the Village note editor. Leaving will discard them.',
-confirmLabel: isZh() ? '放弃修改' : 'Discard',
+title: isZh() ? '离开而未留存？' : 'Leave without preserving?',
+message: isZh() ? '寂谷笔记编辑器中尚有未留存的文字。若离开，这些改动将归于遗忘。' : 'Unpreserved edits remain in The Hollow note editor. Leaving will let them be forgotten.',
+confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
 kind: 'danger'
 }).then((ok) => {
 if (!ok) return;
@@ -9581,10 +9444,11 @@ type: 'button',
 className: 'iconbtn sidebar__close',
 'aria-label': t('close'),
 onClick: () => setDrawer(false)
-}, icon('close', 17))
+}, icon('close', 16))
 ));
 const list = el('div', 'navlist');
 for (const [id, ic, key] of NAV_TABS) {
+if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
 const badge = id === 'tasks' && openTasks > 0
 ? el('span', { className: `navitem__badge${overdueTasks ? ' is-alert' : ''}`, text: String(openTasks) })
 : null;
@@ -9593,7 +9457,7 @@ type: 'button',
 className: `navitem${route.view === id ? ' is-active' : ''}`,
 dataset: { view: id },
 onClick: () => onNavTabClick(id)
-}, icon(ic, 17), el('span', { className: 'navitem__label', text: t(key) }), badge));
+}, icon(ic, 16), el('span', { className: 'navitem__label', text: t(key) }), badge));
 }
 sb.appendChild(list);
 sb.appendChild(el('div', 'sidebar__spacer'));
@@ -9603,7 +9467,7 @@ type: 'button',
 className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
 dataset: { view: 'settings' },
 onClick: () => navigate('settings')
-}, icon('settings', 17), el('span', { className: 'navitem__label', text: t('nav_settings') }))
+}, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
 ));
 if (seasonalOn) {
 mountSeasonalSlot(sb, 'santa');
@@ -9620,7 +9484,7 @@ className: `tabbar__btn${route.view === id ? ' is-active' : ''}`,
 dataset: { view: id },
 'aria-label': t(key),
 onClick: () => onNavTabClick(id)
-}, icon(ic, 19), el('span', { className: 'tabbar__label', text: t(key) })));
+}, icon(ic, 18), el('span', { className: 'tabbar__label', text: t(key) })));
 }
 }
 function viewSubtitle() {
@@ -9650,7 +9514,7 @@ setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
 renderShell();
 });
 }
-}, notesMode === 'list' ? createPixelIcon('village', 12) : null, el('span', {
+}, notesMode === 'list' ? createPixelIcon('village', 10) : null, el('span', {
 text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
 }))
 : null;
@@ -9658,12 +9522,11 @@ const qWarn = syncSt.phase === 'quarantined' || Boolean(getStore()?.dataHealth?.
 const syncBtn = el('button', {
 type: 'button',
 id: 'sync-btn',
-className: `iconbtn${qWarn ? ' iconbtn--bordered' : ''}`,
+className: `iconbtn${qWarn ? ' is-armed' : ''}`,
 'aria-label': t('set_sync'),
 title: qWarn ? 'Sync Paused (Safe Desync)' : (syncSt.code ? (syncSt.e2ee ? 'Synced (E2EE)' : 'Synced') : t('set_sync')),
-style: qWarn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined,
 onClick: () => navigate('settings')
-}, icon('cloud', 17));
+}, icon('cloud', 16));
 const themeBtn = el('button', {
 type: 'button',
 className: 'iconbtn',
@@ -9674,10 +9537,10 @@ const cur = getThemePref();
 const idx = order.indexOf(cur);
 setTheme(order[(idx + 1) % order.length]);
 }
-}, icon(getThemePref() === 'light' ? 'sun' : 'moon', 17));
+}, icon(getThemePref() === 'light' ? 'sun' : 'moon', 16));
 const cmdBtn = el('button', {
 type: 'button',
-className: 'iconbtn iconbtn--bordered',
+className: 'iconbtn',
 'aria-label': t('search'),
 title: '⌘K',
 onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
@@ -9690,7 +9553,7 @@ id: 'snow-toggle-btn',
 'aria-pressed': String(snowOn),
 'aria-label': snowOn ? t('snow_hide') : t('snow_show'),
 title: snowOn ? t('snow_hide') : t('snow_show'),
-className: `iconbtn iconbtn--bordered${snowOn ? ' is-snow-on' : ''}`,
+className: `iconbtn${snowOn ? ' is-snow-on' : ''}`,
 onClick: () => {
 setSnow(!getSnowPref());
 syncSnowLazy();

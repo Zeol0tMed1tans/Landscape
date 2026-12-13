@@ -309,7 +309,12 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.getElementById("pixel-snow-canvas") && document.querySelector("[data-testid=pixel-santa]"))'), 8000);
   assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]"))'), false, '#today must not embed Study Valley strip');
   const budgetTitleTxt = await cdp.evalJs('document.querySelector("[data-testid=budget-title]")?.textContent || ""');
-  assert.ok(budgetTitleTxt.includes("Today's Effort Budget"), `Weekend/daytime #today must show Today's Effort Budget, got: ${budgetTitleTxt}`);
+  assert.ok(budgetTitleTxt.includes("Weight of"), `Weekend/daytime #today must show Weight of Today/Tonight, got: ${budgetTitleTxt}`);
+  await cdp.evalJs('document.querySelector("[data-testid=decisions-silence-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-silence") === "1"'));
+  await cdp.evalJs('document.querySelector("[data-testid=decisions-silence-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-silence") === "0"'));
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=long-horizon-foresight-strip]"))'), true, 'Decisions view must render Long-Horizon Foresight strip');
   await cdp.evalJs('document.querySelector("[data-testid=budget-custom-chip]")?.click()');
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=budget-custom-form]")?.hidden === false'));
   await cdp.evalJs(`(() => {
@@ -420,7 +425,7 @@ try {
   await cdp.evalJs('location.hash = "#today"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-adaptive-plan]"))'), 8000);
   await cdp.evalJs('document.querySelector("[data-testid=today-reflow-btn]")?.click()');
-  await waitFor(() => cdp.evalJs('/Reflowed|重排/.test(document.querySelector(".toast")?.textContent || "")'), 6000);
+  await waitFor(() => cdp.evalJs('/Redecided|Reflowed|重决|重排/.test(document.querySelector(".toast")?.textContent || "")'), 6000);
 
   await cdp.evalJs('location.hash = "#tasks"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=tasks-list-slot]") && document.querySelector(".quickcap input"))'));
@@ -458,7 +463,7 @@ try {
 
   // Launch Focus Dock on task & verify fixed centered positioning across 1280x800 + unmaximized 960x680
   await cdp.evalJs(`(() => {
-    const btn = Array.from(document.querySelectorAll('.taskrow button')).find((b) => /Focus|专注/i.test(b.textContent || ''));
+    const btn = Array.from(document.querySelectorAll('.taskrow button')).find((b) => /Vigil|Focus|守夜|专注/i.test(b.textContent || ''));
     btn?.click();
   })()`);
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".focusdock"))'));
@@ -607,9 +612,34 @@ try {
   assert.ok(frameBounds.fTop >= frameBounds.tbBottom - 1, `Embedded village iframe (${frameBounds.fTop}) overlaps topbar (${frameBounds.tbBottom})`);
   assert.ok(frameBounds.nvFont.includes('Atkinson Hyperlegible Next') && !frameBounds.nvFont.includes('Pixel'), `Village #nvEditor must use clear note font: ${frameBounds.nvFont}`);
 
-  // 3d. Dedicated Top-Level #valley Route Check
+  // 3d. Dedicated Top-Level #valley Route Check + Hollow Stewardship
   await cdp.evalJs('location.hash = "#valley"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]") && document.querySelector("[data-testid=valley-open-village-btn]"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=study-valley-strip]") && document.querySelector("[data-testid=valley-open-village-btn]") && document.querySelector("[data-testid=village-stewardship-btn]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=village-stewardship-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=hollow-plot-0]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=hollow-plot-0]")?.click()');
+
+  // 3d-2. Builder's Atelier (#study hub) Active Arrangement & Opus Shelf Check
+  await cdp.evalJs('location.hash = "#study"');
+  await waitFor(() => cdp.evalJs('Boolean(window.__SP_V10_STUDY__ && document.querySelector("[data-testid=atelier-arrangement-table]") && document.querySelector("[data-testid=atelier-opus-shelf]"))'), 10000);
+
+  // 3d-3. #notes The Unspoken compose -> preserve -> forget flow (switch back from Folio Village to List if needed)
+  await cdp.evalJs('location.hash = "#notes"');
+  await waitFor(() => cdp.evalJs('Boolean(document.getElementById("notes-mode-btn") || document.querySelector("[data-testid=memories-unspoken-tab]"))'));
+  await cdp.evalJs('if (!document.querySelector("[data-testid=memories-unspoken-tab]")) document.getElementById("notes-mode-btn")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=memories-unspoken-tab]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=memories-unspoken-tab]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=unspoken-body-input]"))'));
+  await cdp.evalJs(`(() => {
+    const t = document.querySelector('[data-testid="unspoken-title-input"]');
+    const b = document.querySelector('[data-testid="unspoken-body-input"]');
+    if (t) t.value = 'E2E Unspoken Smoke';
+    if (b) b.value = 'Quiet snow dissolves all traces';
+    document.querySelector('[data-testid="unspoken-preserve-btn"]')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('document.body.textContent.includes("E2E Unspoken Smoke")'));
+  await cdp.evalJs('document.querySelector("[data-unspoken-id] [data-testid=unspoken-forget-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('!document.body.textContent.includes("E2E Unspoken Smoke")'), 6000);
 
   // 3d. Study Lazy Chunk + SHSID GPA + SciCalc + CAS Web Worker + Formula Reference
   await cdp.evalJs('location.hash = "#study/math"');
@@ -646,13 +676,19 @@ try {
 
   // 3e. Settings + Privacy Charter + Pixel ZH font verification + Pixel Christmas Style Switching + Seasonal Toggle
   await cdp.evalJs('location.hash = "#settings"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=philosophy-manifesto-card]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
   const privOrderOk = await cdp.evalJs(`(() => {
+    const ph = document.querySelector('[data-testid="philosophy-manifesto-card"]');
     const p = document.querySelector('[data-testid="settings-privacy-card"]');
     const a = document.querySelector('[data-testid="settings-about-card"]');
-    return Boolean(p && a && p.nextElementSibling === a && p.textContent.includes('SECTION 1'));
+    return Boolean(ph && p && a && p.nextElementSibling === a && ph.querySelectorAll('.kv-row').length === 6 && p.textContent.includes('SECTION 1'));
   })()`);
-  assert.equal(privOrderOk, true, 'Settings Privacy Charter card must appear directly above About card');
+  assert.equal(privOrderOk, true, 'Settings Philosophy manifesto + Privacy Charter card order failed');
+
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="settings-score-veil-seg"] .seg__btn')).find((b) => b.textContent.trim() === 'Veiled')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-score-veil") === "1"'));
+  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="settings-score-veil-seg"] .seg__btn')).find((b) => b.textContent.trim() === 'Visible')?.click()`);
+  await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-score-veil") === "0"'));
 
   // Switch language to ZH -> confirm Pixel ZH font loads and Privacy Charter updates to ZH with 断开配对 -> switch back to EN
   await cdp.evalJs(`Array.from(document.querySelectorAll('.seg__btn')).find((b) => b.textContent.trim() === '中文')?.click()`);
@@ -673,6 +709,7 @@ try {
     ['Evergreen', 'pine'],
     ['Gingerbread', 'ginger'],
     ['Frostbite', 'frost'],
+    ['Obsidian', 'obsidian'],
     ['Hearth', 'hearth']
   ]) {
     await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="pixel-style-seg"] .seg__btn')).find((b) => b.textContent.trim().includes(${JSON.stringify(label)}))?.click()`);
@@ -745,7 +782,7 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".btn--danger"))'));
   await cdp.evalJs(`(() => {
     const btns = Array.from(document.querySelectorAll('.btn--danger'));
-    const resetBtn = btns.find((b) => /Reset/i.test(b.textContent || ''));
+    const resetBtn = btns.find((b) => /Let All Local Records Be Forgotten|Reset/i.test(b.textContent || ''));
     resetBtn?.click();
   })()`);
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".dlg__foot .btn--danger"))'));

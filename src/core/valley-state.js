@@ -1,6 +1,6 @@
 /**
  * @fileoverview Pure Behavioral-Psychology World State Engine (`valley-state.js`).
- * Connects Landscape's Timetable, Tasks, Overdue Forgiveness & Focus Timing
+ * Connects Landscape's Timetable, Tasks, Decision Redecide & Focus Vigil Timing
  * to non-punitive named companions (Pip, Milo, Nori), landmarks (Clocktower,
  * 3-stage Study Hearth, Active-Subject Cottage), non-perishable Prosperity (0..4),
  * and per-subject Homestead Vitality across both #today and #notes.
@@ -485,36 +485,50 @@ export function computeValleyState(store, focusState = null, now = Date.now()) {
  * @param {ReturnType<typeof computeValleyState>} vState
  * @param {boolean} [zh]
  */
+export function computeHollowMaterials(storeOverride) {
+  const store = storeOverride || getStore();
+  const sess = (store?.all?.('studySessions') || []).filter((x) => x && !x._del);
+  const hw = (store?.all?.('homework') || []).filter((x) => x && !x._del && x.status === 'done');
+  const td = (store?.all?.('todos') || []).filter((x) => x && !x._del && x.done);
+  const notes = (store?.all?.('folio_note') || []).filter((x) => x && !x._del && !x.unspoken);
+  const rawNotes = (store?.all?.('notes') || []).filter((x) => x && !x._del && !x.unspoken);
+  const focusMins = sess.reduce((acc, s) => acc + Math.max(0, Number(s.minutes) || 0), 0);
+  const timber = 4 + Math.floor(focusMins / 15) + hw.length * 2;
+  const stone = 3 + hw.length * 2 + td.length * 2;
+  const winterglass = 2 + notes.length + rawNotes.length;
+  return { timber, stone, winterglass };
+}
+
 export function formatValleyStatus(vState, zh = false) {
   if (!vState) return '';
   if (vState.companionPosture === 'reading_together') {
     return zh
-      ? 'Milo 和 Pip 正安静地在炉火旁陪你自习。'
-      : 'Milo & Pip are studying quietly beside you by the hearth.';
+      ? 'Milo 与 Pip 正陪你守夜于炉火之侧。'
+      : 'Milo & Pip are keeping the quiet vigil beside you.';
   }
   if (vState.clocktower?.status === 'class_soon' && vState.clocktower.upcomingSubject) {
     const { name } = vState.clocktower.upcomingSubject;
     const m = vState.clocktower.minsUntil ?? 10;
     return zh
-      ? `Milo 戴上了${name}围巾 — ${m}分钟后上课。`
-      : `Milo put on a ${name} scarf — class starts in ${m}m.`;
+      ? `Milo 系上了${name}冬巾 —— ${m} 分钟后入席。`
+      : `Milo holds the ${name} scarf — ${m}m until the hour.`;
   }
   if (vState.prosperityTier >= 4) {
     return zh
-      ? '山谷繁荣 4 阶 · 小猫 Nori 正在暮色灯笼旁打盹。'
-      : 'Valley Hearth Tier 4 · Valley cat Nori is napping by the dusk lanterns.';
+      ? '寂谷修筑 ${vState.prosperityTier} 阶 · Nori 栖息于冬灯之下。'.replace('${vState.prosperityTier}', String(vState.prosperityTier))
+      : 'Hollow Stewardship Tier 4 · Nori rests beneath the winter lantern.';
   }
   if (vState.prosperityTier >= 3) {
     return zh
-      ? '山谷繁荣 3 阶 · 季节手作小摊已温暖开张。'
-      : 'Valley Hearth Tier 3 · Seasonal craft stall is open.';
+      ? '寂谷修筑 3 阶 · 冬夜石砌工坊微光长明。'
+      : 'Hollow Stewardship Tier 3 · Winter stone workshop keeps its lantern lit.';
   }
   if (vState.effortMood === 'busy') {
     return zh
-      ? 'Milo 正抱着一叠课本稳稳前行 — 可在上方轻松顺延任务。'
-      : 'Milo is carrying a neat book stack — forgive or defer overdue tasks anytime.';
+      ? 'Milo 捧着旧册静立廊下 —— 随时可抉择延后或遗忘。'
+      : 'Milo carries bound traces — defer or let unresolved burdens be forgotten anytime.';
   }
   return zh
-    ? `山谷繁荣 ${vState.prosperityTier} 阶 · 小镇安宁静候。`
-    : `Valley Hearth Tier ${vState.prosperityTier} · The village waits calmly at your pace.`;
+    ? `寂谷修筑 ${vState.prosperityTier} 阶 · 雪落无声，静候落笔。`
+    : `Hollow Stewardship Tier ${vState.prosperityTier} · Snow settles quietly over what endures.`;
 }

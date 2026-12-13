@@ -13,124 +13,61 @@ export const OMNIBAR_TARGETS = ['homework', 'todo', 'note', 'alarm', 'event'];
 
 export const WILDCARD_GREETINGS = {
   en: [
-    'Orchestrating life, {name}',
-    'Architecting the hours, {name}',
-    'Fortune favors the curious, {name}',
-    'What shall we conjure today, {name}?'
+    'Preserve what matters, {name}',
+    'Measured hours, {name}',
+    'What will you keep against oblivion, {name}?',
+    'A quiet decision awaits, {name}'
   ],
   zh: [
-    '谱写生活，{name}',
-    '执笔岁月，{name}',
-    '运筹帷幄，{name}',
-    '今日当有何妙笔，{name}？'
+    '留存值得之物，{name}',
+    '静守此时此刻，{name}',
+    '何物将免于遗忘，{name}？',
+    '唯有安静的抉择，{name}'
+  ]
+};
+
+const ANON_GREETINGS = {
+  en: [
+    'The ledger keeps your work, and forgets your name.',
+    'Unnamed, uncounted — only this hour is yours.'
+  ],
+  zh: [
+    '账册只认笔墨，不问姓名。',
+    '无名无署，唯此时辰归你所有。'
   ]
 };
 
 const GREETINGS = {
   morning: {
-    en: [
-      'Seek for truth, {name}',
-      'Hark, the morning breaks — onward, {name}',
-      'What fortune hath the dawn prepared, {name}?',
-      'Seize the golden hour, {name}',
-      'The day is yours to command, {name}'
-    ],
-    zh: [
-      '求索真理，{name}',
-      '晨钟初响，万象更新，{name}',
-      '一日之计在于晨，{name}',
-      '朝气蓬勃，今日可期，{name}'
-    ]
+    en: ['Seek truth quietly, {name}', 'Pale frost on the sill — one decision, {name}', 'No haste owed to the bell, {name}'],
+    zh: ['于静默中求索，{name}', '晨霜微冷，先定一事，{name}', '不必仓皇，自守节律，{name}']
   },
   afternoon: {
-    en: [
-      'Seek for truth, {name}',
-      'Strike while the noon sun burns bright, {name}',
-      'Stand steadfast in the high noon, {name}',
-      'Momentum favors the bold, {name}',
-      'Half the sun remains — make it count, {name}'
-    ],
-    zh: [
-      '求索真理，{name}',
-      '日正中天，趁势而行，{name}',
-      '稳如磐石，专注当下，{name}',
-      '午后乘风，势不可挡，{name}'
-    ]
+    en: ['Seek truth quietly, {name}', 'Midday stillness holds, {name}', 'Half the day remains — decide cleanly, {name}'],
+    zh: ['于静默中求索，{name}', '午后尘嚣自散，守此一事，{name}', '余日尚宽，安静落笔，{name}']
   },
   evening: {
-    en: [
-      'At dusk, the wise gather their stars, {name}',
-      'Twilight descends — light thy lamp, {name}',
-      'The evening hush belongs to thee, {name}',
-      'Crown the day in quiet brilliance, {name}'
-    ],
-    zh: [
-      '暮色四合，智者拾星，{name}',
-      '华灯初上，秉烛夜读，{name}',
-      '晚风拂面，静享此刻，{name}',
-      '以从容收尾今日，{name}'
-    ]
+    en: ['At dusk, keep only what endures, {name}', 'Twilight descends — light one quiet lamp, {name}', 'Let unchosen burdens be forgotten tonight, {name}'],
+    zh: ['暮色既落，只留存能经久者，{name}', '点灯观夜，不必兼顾一切，{name}', '不选之事，可令其归于遗忘，{name}']
   },
   night: {
-    en: [
-      'Dance the night away, {name}!',
-      'Keep thy candle lit, {name}',
-      'The witching hour bids thee onward, {name}',
-      'In the deep of night, minds burn brightest, {name}',
-      'Stars keep watch with thee tonight, {name}'
-    ],
-    zh: [
-      '尽情起舞于星夜，{name}！',
-      '秉烛长明，独步星河，{name}',
-      '万籁俱寂，思绪最明，{name}',
-      '今夜星辰与你同守，{name}'
-    ]
+    en: ['Stillness holds through winter night, {name}', 'Keep your lantern steady, {name}', 'Darkness asks no hurry, {name}'],
+    zh: ['冬夜深沉，唯静默可依，{name}', '守一盏微灯，勿惊扰心绪，{name}', '寒夜长明，你自行其决，{name}']
   }
 };
 
 export const CHRISTMAS_GREETINGS = {
   eve: {
-    en: [
-      'Silent night, bright hearth — merry Christmas Eve, {name}',
-      "Twas the night before Christmas, {name} — hang thy lantern high",
-      'Snow falls softly on Christmas Eve, {name}',
-      'Keep thy hearth aglow this Christmas Eve, {name}',
-      'Bells wait for midnight — dance the Eve away, {name}!'
-    ],
-    zh: [
-      '平安夜钟声将近，灯火可亲，{name}',
-      '冬雪落窗前，平安夜安好，{name}',
-      '平安夜星河璀璨，愿你顺遂，{name}',
-      '今宵平安夜，围炉听雪，{name}'
-    ]
+    en: ['Silent winter night — quiet Christmas Eve, {name}', 'Midwinter frost this Christmas Eve, {name}', 'Snow falls softly on Christmas Eve, {name}'],
+    zh: ['平安夜寒霜微灯，静度今宵，{name}', '冬雪落窗前，平安夜安稳，{name}', '今宵平安夜，围炉守灯，{name}']
   },
   day: {
-    en: [
-      'Merry Christmas, {name} — may joy crown thy day',
-      'Glad tidings of great joy, {name} — Merry Christmas!',
-      'Yuletide greetings, {name} — feast, rest, and shine',
-      'A bright and merry Christmas to thee, {name}',
-      'Hark, the Christmas bells ring for thee, {name}!'
-    ],
-    zh: [
-      '圣诞快乐，{name}！愿喜乐与星光常伴',
-      '佳节安康，圣诞快乐，{name}',
-      '冬日暖阳，圣诞欢愉，{name}',
-      '岁末欢歌，圣诞吉庆，{name}'
-    ]
+    en: ['Winter solstice stillness this Christmas day, {name}', 'Quiet Yuletide hours, {name} — preserve what rests', 'Still pine and lantern light this Christmas, {name}'],
+    zh: ['圣诞冬日静好，{name}', '圣诞佳节，愿静默与微光相伴，{name}', '雪落无声，圣诞吉安，{name}']
   },
   days: {
-    en: [
-      'Merry Yuletide days, {name} — linger in the warmth',
-      'The Christmas days glow softly onward, {name}',
-      'Keep the Yuletide spirit bright, {name}',
-      'Winter rest and festive cheer belong to thee, {name}'
-    ],
-    zh: [
-      '圣诞佳节余韵犹温，慢享冬日，{name}',
-      '岁末冬日暖意长存，{name}',
-      '佳节连日，愿你从容欢喜，{name}'
-    ]
+    en: ['Quiet Yuletide days, {name} — let noise recede', 'Midwinter Christmas days pass gently, {name}', 'Keep the solstice lantern lit through Yuletide, {name}'],
+    zh: ['圣诞余寒静好，慢守此刻，{name}', '岁末冬日微灯长明，{name}', '圣诞冬夜从容相伴，{name}']
   }
 };
 
@@ -141,17 +78,27 @@ export function getPoeticGreeting(name = '', now = new Date(), zh = isZh(), opts
   const h = dt.getHours();
   const bucket = (h < 5 || h >= 21) ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
   const langKey = zh ? 'zh' : 'en';
-  const roll = typeof opts?.roll === 'number' ? opts.roll : Math.random();
+  const cleanName = String(name || '').trim();
+  const st = getStore()?.settings?.() || {};
+  const anonymous = Boolean(opts?.anonymous ?? st.anonymousAgency);
+  if (!cleanName && anonymous) {
+    const anonList = ANON_GREETINGS[langKey];
+    const seedIdx = Number.isFinite(opts?.seed)
+      ? Math.abs(Math.floor(opts.seed)) % anonList.length
+      : Math.floor((Number.isFinite(opts?.roll) ? Math.abs(opts.roll) * 97 : Math.random() * anonList.length)) % anonList.length;
+    return anonList[seedIdx];
+  }
+  const roll = Number.isFinite(opts?.roll) ? opts.roll : Math.random();
   let list;
   if (m === 11 && d === 24) list = CHRISTMAS_GREETINGS.eve[langKey];
   else if (m === 11 && d === 25) list = CHRISTMAS_GREETINGS.day[langKey];
   else if (m === 11 && d >= 26 && d <= 28) list = CHRISTMAS_GREETINGS.days[langKey];
   else list = roll < 0.15 ? WILDCARD_GREETINGS[langKey] : GREETINGS[bucket][langKey];
   let idx;
-  if (typeof opts?.seed === 'number') idx = Math.abs(Math.floor(opts.seed)) % list.length;
-  else if (typeof opts?.roll === 'number') idx = Math.floor(Math.abs(roll) * 97) % list.length;
+  if (Number.isFinite(opts?.seed)) idx = Math.abs(Math.floor(opts.seed)) % list.length;
+  else if (Number.isFinite(opts?.roll)) idx = Math.floor(Math.abs(roll) * 97) % list.length;
   else idx = Math.floor(Math.random() * list.length);
-  const display = String(name || '').trim() || (zh ? '旅人' : 'Traveler');
+  const display = cleanName || (zh ? '无名者' : 'Unnamed');
   return list[idx].replace('{name}', display);
 }
 

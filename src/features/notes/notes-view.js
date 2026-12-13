@@ -18,6 +18,34 @@ export { getNotesModePref, setNotesModePref };
 
 let filterQ = '';
 let filterSubject = 'all';
+let notesSubTab = 'memories';
+let lastForgottenNotice = '';
+
+export function getUnspokenPages(storeOverride) {
+  const store = storeOverride || getStore();
+  const raw = store?.settings?.()?.unspokenPages;
+  return Array.isArray(raw) ? raw.filter((p) => p && !p._del) : [];
+}
+
+export function addUnspokenPage(entry, storeOverride) {
+  const store = storeOverride || getStore();
+  if (!store?.setSettings) return null;
+  const body = String(entry?.body || '').trim();
+  const rawTitle = String(entry?.title || '').trim();
+  if (!body && !rawTitle) return null;
+  const title = rawTitle || 'Unsent';
+  const page = { id: `unsp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, title, body, updated: Date.now() };
+  store.setSettings({ unspokenPages: [page, ...getUnspokenPages(store)] });
+  return page;
+}
+
+export function forgetUnspokenPage(id, storeOverride) {
+  const store = storeOverride || getStore();
+  if (!store?.setSettings) return false;
+  const next = getUnspokenPages(store).filter((p) => p.id !== id);
+  store.setSettings({ unspokenPages: next });
+  return true;
+}
 
 function resolveSubjectMeta(sid) {
   if (!sid) return null;
@@ -38,6 +66,8 @@ function resolveSubjectMeta(sid) {
 export function resetNotesFilterState() {
   filterQ = '';
   filterSubject = 'all';
+  notesSubTab = 'memories';
+  lastForgottenNotice = '';
 }
 
 function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
@@ -106,7 +136,7 @@ export function renderFastNotesList(onToggleGalaxy) {
 
   function drawChips() {
     clear(chipsSlot);
-    const notes = store.all('folio_note').filter((n) => n && !n._del);
+    const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
     subTitle.textContent = isZh() ? `${notes.length} 篇笔记 · 极速列表` : `${notes.length} notes · Fast List`;
 
     const mk = (key, label) => el('button', {
@@ -130,7 +160,7 @@ export function renderFastNotesList(onToggleGalaxy) {
     clear(listSlot);
     const q = filterQ.trim().toLowerCase();
     const notes = store.all('folio_note')
-      .filter((n) => n && !n._del)
+      .filter((n) => n && !n._del && !n.unspoken)
       .slice()
       .sort((a, b) => {
         if (Boolean(a.starred) !== Boolean(b.starred)) return a.starred ? -1 : 1;
@@ -179,7 +209,7 @@ export function renderFastNotesList(onToggleGalaxy) {
             if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
           });
         }
-      }, createPixelIcon('popout', 13));
+      }, createPixelIcon('popout', 10));
 
       listSlot.appendChild(el('div', {
         className: 'note-card',
@@ -212,27 +242,141 @@ export function renderFastNotesList(onToggleGalaxy) {
   });
   searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
 
-  const headerCard = el('div', 'card card--pad stack',
-    el('div', 'row row--between row--wrap',
-      el('div', null, el('strong', { text: t('notes_fast_list') }), subTitle),
-      el('div', 'row',
-        el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('notes_new'), onClick: () => openNoteModal(null) }),
-        el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
-      )
-    ),
-    searchInp,
-    chipsSlot
+  const subTabs = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'memories-mode-seg' },
+    el('button', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(notesSubTab === 'memories'),
+      className: `seg__btn${notesSubTab === 'memories' ? ' is-active' : ''}`,
+      text: t('nav_notes'),
+      onClick: () => { notesSubTab = 'memories'; renderUnspokenOrMemories(); }
+    }),
+    el('button', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(notesSubTab === 'unspoken'),
+      className: `seg__btn${notesSubTab === 'unspoken' ? ' is-active' : ''}`,
+      'data-testid': 'memories-unspoken-tab',
+      text: isZh() ? '未言之页' : 'The Unspoken',
+      onClick: () => { notesSubTab = 'unspoken'; renderUnspokenOrMemories(); }
+    })
   );
-  if (store.all('folio_note').filter((n) => n && !n._del).length === 0) {
-    mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
-  } else {
-    mountSeasonalTraceLazy(headerCard);
-  }
-  root.appendChild(headerCard);
-  root.appendChild(listSlot);
 
-  drawChips();
-  drawCards();
+  const bodyHost = el('div', 'stack');
+  function renderUnspokenOrMemories() {
+    clear(bodyHost);
+    Array.from(subTabs.children).forEach((b, i) => {
+      const act = (i === 0 && notesSubTab === 'memories') || (i === 1 && notesSubTab === 'unspoken');
+      b.classList.toggle('is-active', act);
+      b.setAttribute('aria-selected', String(act));
+    });
+
+    if (notesSubTab === 'unspoken') {
+      const zh = isZh();
+      const pages = getUnspokenPages(store);
+      const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
+      const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不入典册，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Opuses. Release to winter ash anytime.' });
+      const ashCanvas = el('canvas', { width: 220, height: 72, className: 'unspoken-canvas', hidden: true });
+      const notice = el('div', { className: 'chip', hidden: !lastForgottenNotice, text: lastForgottenNotice || '' });
+
+      const burnEntry = (pageId) => {
+        forgetUnspokenPage(pageId, store);
+        lastForgottenNotice = zh ? '已归于遗忘。' : 'It has been forgotten.';
+        ashCanvas.hidden = false;
+        const ctx = ashCanvas.getContext?.('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = false;
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(0, 0, 220, 72);
+          ctx.fillStyle = '#cbd5e1';
+          for (let k = 0; k < 40; k++) ctx.fillRect((k * 17) % 218, (k * 23) % 68, 2, 2);
+        }
+        notice.hidden = false;
+        notice.textContent = lastForgottenNotice;
+        const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+        if (reduced || typeof globalThis.setTimeout !== 'function') {
+          renderUnspokenOrMemories();
+        } else {
+          setTimeout(() => renderUnspokenOrMemories(), 180);
+        }
+      };
+
+      const compCard = el('div', { className: 'card card--pad stack unspoken-card', 'data-testid': 'unspoken-composer' },
+        el('div', 'row row--between',
+          el('strong', { text: zh ? '未言之页' : 'The Unspoken' }),
+          el('span', { className: 'cmdk__meta', text: zh ? '不索引 · 不进检索 · 仅留于你或归于遗忘' : 'Unindexed · Private · Release to oblivion anytime' })
+        ),
+        tInp,
+        bInp,
+        ashCanvas,
+        notice,
+        el('div', 'row row--between row--wrap',
+          el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--primary',
+            'data-testid': 'unspoken-preserve-btn',
+            text: t('save'),
+            onClick: () => {
+              const added = addUnspokenPage({ title: tInp.value, body: bInp.value }, store);
+              if (added) { lastForgottenNotice = ''; renderUnspokenOrMemories(); }
+            }
+          }),
+          pages[0]
+            ? el('button', {
+                type: 'button',
+                className: 'btn btn--sm btn--ghost',
+                'data-testid': 'unspoken-forget-btn',
+                text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+                onClick: () => burnEntry(pages[0].id)
+              })
+            : null
+        )
+      );
+      bodyHost.appendChild(compCard);
+
+      for (const pg of pages) {
+        bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack', 'data-unspoken-id': pg.id },
+          el('div', 'row row--between',
+            el('strong', { text: pg.title }),
+            el('button', {
+              type: 'button',
+              className: 'btn btn--xs btn--ghost',
+              'data-testid': 'unspoken-forget-btn',
+              text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+              onClick: () => burnEntry(pg.id)
+            })
+          ),
+          pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap' }, text: pg.body }) : null
+        ));
+      }
+      return;
+    }
+
+    const headerCard = el('div', 'card card--pad stack',
+      el('div', 'row row--between row--wrap',
+        el('div', null, el('strong', { text: t('notes_fast_list') }), subTitle),
+        el('div', 'row',
+          el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('notes_new'), onClick: () => openNoteModal(null) }),
+          el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
+        )
+      ),
+      searchInp,
+      chipsSlot
+    );
+    if (store.all('folio_note').filter((n) => n && !n._del && !n.unspoken).length === 0) {
+      mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
+    } else {
+      mountSeasonalTraceLazy(headerCard);
+    }
+    bodyHost.appendChild(headerCard);
+    bodyHost.appendChild(listSlot);
+    drawChips();
+    drawCards();
+  }
+
+  root.appendChild(subTabs);
+  root.appendChild(bodyHost);
+  renderUnspokenOrMemories();
   return root;
 }
 

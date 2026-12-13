@@ -993,7 +993,7 @@ export function renderStudyValleyStrip() {
       'data-season': 'auto',
       title: isZh() ? '按日自动轮换四季' : 'Auto rotate daily',
       onClick: () => setValleySeasonOverride('auto')
-    }, createPixelIcon('auto', 11), el('span', { text: isZh() ? '日轮' : 'Auto' })),
+    }, createPixelIcon('auto', 12), el('span', { text: isZh() ? '日轮' : 'Auto' })),
     ...VALLEY_SEASONS.map((s) => el('button', {
       type: 'button',
       className: 'valley-pill',
@@ -1002,7 +1002,7 @@ export function renderStudyValleyStrip() {
       'data-season': s,
       title: t(`valley_${s}`),
       onClick: () => setValleySeasonOverride(s)
-    }, createPixelIcon(s, 11)))
+    }, createPixelIcon(s, 12)))
   ];
 
   const fullMapBtn = el('button', {
@@ -1014,11 +1014,11 @@ export function renderStudyValleyStrip() {
       try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
       if (globalThis.location) globalThis.location.hash = '#notes';
     }
-  }, createPixelIcon('village', 11), el('span', { text: isZh() ? '全屏村' : 'Full Map' }));
+  }, createPixelIcon('village', 10), el('span', { text: isZh() ? '全屏村' : 'Full Map' }));
 
   const seasonTagEl = el('span', { className: 'study-valley__tag' });
   const bar = el('div', 'study-valley__bar',
-    el('div', 'study-valley__title', createPixelIcon('village', 12), el('strong', { text: t('valley_title') }), seasonTagEl),
+    el('div', 'study-valley__title', createPixelIcon('village', 20), el('strong', { text: t('valley_title') }), seasonTagEl),
     el('div', 'study-valley__seasons', ...seasonButtons, fullMapBtn)
   );
 

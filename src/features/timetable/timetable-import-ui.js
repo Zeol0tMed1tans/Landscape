@@ -621,7 +621,7 @@ export function openTimetableImport(onImported) {
           className: 'iconbtn',
           'aria-label': t('delete'),
           onClick: () => { rows.splice(idx, 1); renderEditor(); }
-        }, icon('close', 14));
+        }, icon('close', 16));
 
         tbody.appendChild(el('tr', r.subject && !r.confirmed ? 'needs-review' : '',
           el('td', null, daySel),

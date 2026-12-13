@@ -118,7 +118,7 @@ export function renderOmnibarWidget(opts = {}) {
       playUiTick();
       captureInstantNote();
     }
-  }, createPixelIcon('instantNote', 22));
+  }, createPixelIcon('instantNote', 24));
 
   const sideSelect = el('select', {
     className: 'select omni-side-select',

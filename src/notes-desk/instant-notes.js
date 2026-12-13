@@ -361,7 +361,7 @@ export function createInstantNotesManager(runtime = {}) {
       'data-testid': 'instant-note-close-btn',
       'aria-label': t?.('close') || 'Close',
       onClick: () => closePad(rec.id)
-    }, icon ? icon('close', 14) : '×');
+    }, icon ? icon('close', 16) : '×');
 
     const head = el('div', { className: 'instant-pad__head', 'data-testid': 'instant-note-drag-handle' },
       titleInp,

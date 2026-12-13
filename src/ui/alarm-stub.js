@@ -73,11 +73,11 @@ export function createTopbarAlarmButton() {
     type: 'button',
     id: 'alarm-btn',
     'data-testid': 'alarm-btn',
-    className: `iconbtn iconbtn--bordered alarm-topbtn${hot ? ' is-alarm-hot' : ''}`,
+    className: `iconbtn alarm-topbtn${hot ? ' is-alarm-hot is-armed' : ''}`,
     'aria-label': t('alarm_title'),
     title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
     onClick: () => openAlarmPanelLazy()
-  }, createPixelIcon('alarm', 16), badge);
+  }, createPixelIcon('alarm', 12), badge);
 }
 
 export function initAlarmEngine() {

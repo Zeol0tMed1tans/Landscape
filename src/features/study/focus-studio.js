@@ -70,8 +70,8 @@ function buildCopilotDrawer(task, store, u, ctx) {
     title: String(task?.title || ''),
     subjectId: String(task?.subjectId || ''),
     notes: [
-      ...(store.all('folio_note') || []).filter((n) => n && !n._del),
-      ...(store.all('notes') || []).filter((n) => n && !n._del)
+      ...(store.all('folio_note') || []).filter((n) => n && !n._del && !n.unspoken),
+      ...(store.all('notes') || []).filter((n) => n && !n._del && !n.unspoken)
     ].map((n) => ({
       id: String(n.id),
       title: String(n.title || ''),
@@ -159,7 +159,7 @@ function buildCopilotDrawer(task, store, u, ctx) {
   }).catch(() => {});
 
   wrap.appendChild(el('div', 'card__head',
-    el('div', 'card__title', el('span', { text: zh ? '学习副驾 · 关联上下文' : 'Study Copilot · Related Context' })),
+    el('div', 'card__title', el('span', { text: zh ? '旧忆回响 · 关联上下文' : 'Echoes · Related Context' })),
     toggleBtn
   ));
   wrap.appendChild(bodySlot);
@@ -234,7 +234,7 @@ export function renderFocusStudio(ctx) {
               });
               draw();
             }
-          }, icon('play', 15), el('span', { text: t('focus_btn') }))
+          }, icon('play', 16), el('span', { text: t('focus_btn') }))
         ));
         const previewTask = boundTaskIdx >= 0 ? openTasks[boundTaskIdx] : null;
         if (previewTask) slot.appendChild(buildCopilotDrawer(previewTask, store, u, ctx));

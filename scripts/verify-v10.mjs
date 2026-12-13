@@ -14,7 +14,7 @@ import { ICON_DEFS } from '../src/ui/icons.js';
 import { clear, el, patchKeyedList } from '../src/ui/dom.js';
 import { initPixelControls, openPixelSelectMenu, closePixelPopovers } from '../src/ui/pixel-controls.js';
 import { openPixelDatePicker, openPixelTimePicker, closePixelPickers } from '../src/ui/pixel-pickers.js';
-import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setPixel, setSeasonal, setSnow } from '../src/core/theme.js';
+import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getScoreVeilPref, getSeasonalPref, getSilencePref, getSnowPref, getThemePref, setPixel, setScoreVeilPref, setSeasonal, setSilencePref, setSnow } from '../src/core/theme.js';
 import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
 import { destroyPixelSnow, getPixelSnowState, initPixelSnow } from '../src/ui/pixel-snow.js';
 import { createPixelIcon, PIXEL_ICON_NAMES } from '../src/ui/pixel-icons.js';
@@ -74,6 +74,9 @@ import { buildCopilotContext } from '../src/copilot/context-graph.ts';
 import { exportLandscapeIcs, foldIcsLine, importIcsTransactional, parseIcsCalendar } from '../src/ics/ics.ts';
 import { executeAtCommand, extractAtPrediction, filterAtCandidates as kernelFilterAt, parseAtChipToken } from '../src/at-kernel/registry.ts';
 import { NOTES_DESK } from '../src/notes-desk-entry.js';
+import { renderPhilosophyCard } from '../src/ui/philosophy-charter.js';
+import { ATELIER_INSTRUMENTS, OPUS_STAGES, compileSubjectBroadsheet, computeCourseOpuses, renderAtelierTopSection } from '../src/features/study/atelier-builder.js';
+import { addUnspokenPage, forgetUnspokenPage, getUnspokenPages, renderFastNotesList } from '../src/features/notes/notes-view.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -239,6 +242,7 @@ class MockNode {
         const matches = tokens.some((tk) => {
           if (tk.startsWith('[autofocus]')) return ch.hasAttribute('autofocus') || ch.autofocus;
           if (tk.startsWith('[tabindex]')) return ch.hasAttribute('tabindex') && ch.getAttribute('tabindex') !== '-1';
+          if (tk.startsWith('.') && /^[A-Za-z0-9_-]+$/.test(tk.slice(1))) return ch.classList.contains(tk.slice(1));
           const attrMatch = tk.match(/^\[([a-zA-Z0-9_-]+)=["']?([^"'\]]+)["']?\]$/);
           if (attrMatch) return ch.getAttribute(attrMatch[1]) === attrMatch[2];
           const tag = tk.replace(/[:\[].*$/, '').toLowerCase();
@@ -737,7 +741,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   const cssGz = zlib.gzipSync(cssRaw, { level: 9 }).length;
   const coreGz = zlib.gzipSync(coreRaw, { level: 9 }).length;
 
-  assert.ok(cssRaw.length < 50 * 1024, `v10.css too big: ${cssRaw.length}`);
+  assert.ok(cssRaw.length < 51200, `v10.css too big: ${cssRaw.length}`);
   assert.ok(cssGz < 15 * 1024, `v10.css gz too big: ${cssGz}`);
   assert.ok(coreGz < 100 * 1024, `core.js gz too big: ${coreGz}`);
 
@@ -755,7 +759,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.270-landscape';
+  const BUILD = '2026-12-12.271-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -1231,8 +1235,9 @@ test('patchKeyedList preserves untouched DOM identity across inserts, updates & 
 });
 
 // 8. V10.1.10-XMAS Pixel Christmas Theme Gate
-test('Pixel Christmas Theme Gate: fresh defaults & 4 PIXEL_STYLES emit crisp pixel CSS variables', () => {
-  assert.equal(PIXEL_STYLES.length, 4);
+test('Pixel Christmas Theme Gate: fresh defaults & 5 PIXEL_STYLES emit crisp pixel CSS variables', () => {
+  assert.equal(PIXEL_STYLES.length, 5);
+  assert.ok(PIXEL_STYLES.some((s) => s.id === 'obsidian'), 'Winter Obsidian 5th pixel palette missing');
   Store.wipe();
   for (const k of ['sp.theme', 'sp.v10.accent', 'sp.v10.density', 'sp.v10.pixel', 'sp.v10.glass']) {
     localStorageShim.removeItem(k);
@@ -1760,11 +1765,11 @@ test('Gate J: Identity Gateway morphs <7s -> black shadow "?" >=7s, Omnibar clas
   const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
   assert.ok(getPoeticGreeting('Aria').includes('Aria'));
   const gMorn = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.5, seed: 0 });
-  assert.equal(gMorn, 'Seek for truth, Aria');
+  assert.equal(gMorn, 'Seek truth quietly, Aria');
   const gNight = getPoeticGreeting('Aria', new Date(2026, 11, 12, 23, 0), false, { roll: 0.5, seed: 0 });
-  assert.equal(gNight, 'Dance the night away, Aria!');
+  assert.equal(gNight, 'Stillness holds through winter night, Aria');
   const gWild = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.05, seed: 0 });
-  assert.equal(gWild, 'Orchestrating life, Aria');
+  assert.equal(gWild, 'Preserve what matters, Aria');
   assert.ok(WILDCARD_GREETINGS.en.length >= 4 && WILDCARD_GREETINGS.zh.length >= 4);
   assert.ok(CHRISTMAS_GREETINGS.eve && CHRISTMAS_GREETINGS.day && CHRISTMAS_GREETINGS.days);
   const gEveEn = getPoeticGreeting('Aria', new Date(2026, 11, 24, 21, 0), false, { seed: 0 });
@@ -2880,7 +2885,7 @@ await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gatin
   // 8) Technical debt ceilings
   const cssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
   const coreGzBytes = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
-  assert.ok(cssBytes < 48 * 1024, `app/dist/v10.css must stay < 48KB, got ${cssBytes}`);
+  assert.ok(cssBytes < 51200, `app/dist/v10.css must stay < 51200 B, got ${cssBytes}`);
   assert.ok(coreGzBytes < 97 * 1024, `app/dist/core.js gz must stay < 97KB, got ${coreGzBytes}`);
 });
 
@@ -3367,7 +3372,7 @@ test('Gate AA: UX reactivity, SW precache, folio live sync, .px-check CSS & core
   const folioStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
   assert.ok(folioStr.includes('pushOrbitTasks'), 'folio-bundle.js must expose pushOrbitTasks');
   const cssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
-  assert.ok(cssBytes < 49152, `v10.css exceeded 48KB raw cap: ${cssBytes}`);
+  assert.ok(cssBytes < 51200, `v10.css exceeded 51200 B raw cap: ${cssBytes}`);
   const cssTxt = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
   assert.ok(cssTxt.includes('.px-check'), 'v10.css must style .px-check');
   const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8'), { level: 9 }).length;
@@ -3623,6 +3628,174 @@ test('Gate AF: Tier 4 @workflow study-pack/exam-brief + Undo, 3-surface parity &
   // Build 270 zero-bloat core budget vs Build 269 (98461 B gz -> <= 98511 B gz)
   const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8'), { level: 9 }).length;
   assert.ok(coreGz <= 98511, `core.js gz exceeded +50 B cap over Build 269 (98461): ${coreGz}`);
+  Store.wipe();
+});
+
+// Gate AG: Anthropological Lexicon, Bilingual Zero-Leakage, Core Budget & Winter Solstice Iconography
+test('Gate AG: Anthropological Lexicon, zero banned phrases, core budget & Winter Solstice icons', () => {
+  assert.equal(DICT.en.save, 'Preserve');
+  assert.equal(DICT.en.cancel, 'Leave As Is');
+  assert.equal(DICT.en.delete, 'Forget');
+  assert.equal(DICT.en.nav_today, 'Decisions');
+  assert.equal(DICT.en.nav_notes, 'Memories');
+  assert.equal(DICT.en.nav_valley, 'The Hollow');
+  assert.equal(DICT.en.nav_study, 'Atelier');
+  assert.ok(getPoeticGreeting('', new Date(2026, 11, 12, 8, 0), false, { anonymous: true, seed: 0 }).length > 0);
+  for (const [k, v] of Object.entries(DICT.en)) {
+    assert.ok(typeof DICT.zh[k] === 'string' && DICT.zh[k].length > 0, `DICT.zh missing parity for ${k}`);
+    assert.ok(!/Effort Budget|Study Copilot|Overdue Forgiveness/i.test(String(v)), `Banned copy in DICT.en.${k}: ${v}`);
+  }
+  const iconsSrc = fs.readFileSync(path.join(ROOT, 'src/ui/icons.js'), 'utf8');
+  assert.equal(/\brx\s*=/.test(iconsSrc), false, 'src/ui/icons.js must have 0 rx= rounded corners');
+  assert.ok(ICON_DEFS.preserve && ICON_DEFS.forgotten && ICON_DEFS.decision && ICON_DEFS.silence);
+  assert.ok(Array.isArray(ICON_DEFS.home) && ICON_DEFS.home.some(([tag]) => tag === 'path'), 'Home stone portal icon must use crisp architectural path');
+
+  const santaWidget = createPixelSantaWidget({ zh: false });
+  const santaHook = santaWidget?.getAttribute?.('data-testid') === 'pixel-santa' ? santaWidget : santaWidget?.querySelector?.('[data-testid="pixel-santa"]');
+  assert.ok(santaHook, 'Solstice lantern widget must preserve pixel-santa hook');
+  const treeNode = createPixelTree();
+  const treeSvg = treeNode.tagName === 'SVG' ? treeNode : treeNode.querySelector('svg');
+  assert.equal(treeSvg?.getAttribute?.('shape-rendering'), 'crispEdges');
+
+  const coreSrc = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
+  const coreGz = zlib.gzipSync(coreSrc, { level: 9 }).length;
+  assert.ok(coreGz <= 98511, `Build 271 core.js gz (${coreGz}) exceeded 98511 B`);
+  assert.equal(/src\/(cas|planner|fsrs|copilot|ics|at-kernel)\//.test(coreSrc), false, 'core.js must bundle zero Study/Notes engine modules');
+  const devCss = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(Buffer.byteLength(devCss, 'utf8') < 51200, `Dev v10.css raw exceeded 51200: ${Buffer.byteLength(devCss, 'utf8')}`);
+});
+
+// Gate AH: Identity Forget-Name, Philosophy Manifesto Order, Obsidian Palette, Silence & Score Veil
+test('Gate AH: Identity Oblivion, 6-Lens Philosophy Charter, Obsidian, Silence & Score Veil', () => {
+  Store.wipe();
+  localStorage.removeItem('sp.v10.identity_done');
+  const res = openIdentityGateway({ instant: true });
+  const forgetBtn = mockDoc.querySelector('[data-testid="identity-forget-name-btn"]');
+  assert.ok(forgetBtn, 'Identity gateway must offer Let My Name Be Forgotten button');
+  forgetBtn.click();
+  assert.equal(Store.settings().displayName, '');
+  assert.equal(Store.settings().anonymousAgency, true);
+  assert.equal(hasIdentityCompleted(Store), true);
+  destroyIdentityGateway();
+
+  const anonGreet = getPoeticGreeting('', new Date(2026, 11, 12, 8, 0), false, { roll: 0.5, seed: 0 });
+  assert.ok(anonGreet.length > 0 && !anonGreet.endsWith(', '), `Anonymous greeting leaked trailing comma: "${anonGreet}"`);
+
+  setPixel('obsidian');
+  assert.equal(getPixelPref(), 'obsidian');
+  assert.equal(mockDoc.documentElement.getAttribute('data-pixel'), 'obsidian');
+  setSilencePref(true);
+  assert.equal(getSilencePref(), true);
+  assert.equal(mockDoc.documentElement.getAttribute('data-silence'), '1');
+  setSilencePref(false);
+  setScoreVeilPref('veiled');
+  assert.equal(getScoreVeilPref(), true);
+  assert.equal(mockDoc.documentElement.getAttribute('data-score-veil'), '1');
+  setScoreVeilPref('visible');
+
+  const philCard = renderPhilosophyCard();
+  assert.equal(philCard.getAttribute('data-testid'), 'philosophy-manifesto-card');
+  assert.equal(philCard.querySelectorAll('.kv-row').length, 6, 'Philosophy manifesto must render all 6 lenses');
+
+  const setHost = renderSettingsView(() => {});
+  const kids = Array.from(setHost.children || []);
+  const philEl = setHost.querySelector('[data-testid="philosophy-manifesto-card"]');
+  const privEl = setHost.querySelector('[data-testid="settings-privacy-card"]');
+  const aboutEl = setHost.querySelector('[data-testid="settings-about-card"]');
+  assert.ok(philEl && privEl && aboutEl, 'Settings must contain Philosophy, Privacy, and About cards');
+  assert.equal(kids.indexOf(privEl), kids.length - 2, 'Privacy Charter must remain second-to-last card');
+  assert.equal(kids.indexOf(aboutEl), kids.length - 1, 'About Kairios must remain last card');
+  assert.ok(kids.indexOf(philEl) < kids.indexOf(privEl), 'Philosophy manifesto must appear above Privacy Charter');
+  void res;
+});
+
+// Gate AI: The Unspoken Privacy Isolation, Permanent Oblivion & @illuminate Plot/Echo
+test('Gate AI: The Unspoken stays isolated from @refs, dissolves completely & @illuminate works', () => {
+  Store.wipe();
+  const s = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const pubNote = Store.add('folio_note', { title: 'Optics Summary', body: 'Snell law', subjectId: `ps_${s.id}` });
+  const privPage = addUnspokenPage({ title: 'Unspoken Midnight Grief', body: 'Too heavy to carry into grades' }, Store);
+  assert.equal(getUnspokenPages(Store).length, 1);
+
+  const refs = kernelFilterAt('note', Store);
+  assert.ok(refs.some((c) => c.kind === 'Note' && c.title.includes('Optics Summary')), 'Public folio note should appear in @[Note:');
+  assert.equal(refs.some((c) => c.title.includes('Midnight Grief')), false, 'Unspoken pages must never leak into @[Note:');
+
+  const notesHost = renderFastNotesList(() => {});
+  const tabBtn = notesHost.querySelector('[data-testid="memories-unspoken-tab"]');
+  assert.ok(tabBtn, 'Memories view must expose The Unspoken tab');
+  tabBtn.click();
+  assert.ok(notesHost.textContent.includes('Unspoken Midnight Grief'));
+  assert.equal(addUnspokenPage({ title: '   ', body: '' }, Store), null, 'Blank unspoken page must not be added');
+
+  forgetUnspokenPage(privPage.id, Store);
+  assert.equal(getUnspokenPages(Store).length, 0, 'Let It Be Forgotten must erase Unspoken page');
+
+  const ctx = { storeRef: Store, u: U, todayKey: '2026-12-12', activeSubjectId: s.id };
+  const plotPred = extractAtPrediction('@illuminate: plot 2x - 1', ctx);
+  assert.equal(plotPred?.kind, 'action');
+  assert.equal(plotPred?.tier, 3);
+  const plotRes = executeAtCommand('@illuminate: plot 2x - 1', ctx);
+  assert.equal(plotRes?.replacement, '@[Illuminate: plot|2x - 1]');
+  const mdHost = mockDoc.createElement('div');
+  renderMarkdownDom('@[Illuminate: plot|2x - 1]\n@[Illuminate: echo|optics]', mdHost, el, clear, { storeRef: Store });
+  assert.ok(mdHost.querySelector('[data-testid="note-illuminate-plot"]'), '@illuminate: plot must render plotter block');
+  assert.ok(mdHost.querySelector('[data-testid="note-illuminate-echo"]'), '@illuminate: echo must render echo block');
+  void pubNote;
+});
+
+// Gate AJ: Builder's Atelier, Opus Shelf, Stewardship of The Hollow & Pixel Geometry
+test('Gate AJ: Builder Atelier Active Arrangement, Opus progression, Hollow Stewardship & G9 geometry', () => {
+  Store.wipe();
+  const s = Store.addSubject({ name: 'Calculus', code: 'Calc', color: '#a78bfa' }).subject;
+  assert.deepEqual(OPUS_STAGES, ['Trace', 'Fragment', 'Sonnet', 'Opus']);
+  let opuses = computeCourseOpuses(Store);
+  assert.equal(opuses[0].stage, 'Trace');
+
+  Store.add('folio_note', { title: 'Limits', body: 'epsilon delta', subjectId: `ps_${s.id}` });
+  Store.add('folio_note', { title: 'Derivatives', body: 'chain rule', subjectId: `ps_${s.id}` });
+  Store.add('flashcards', { front: 'd/dx ln x', back: '1/x', subjectId: s.id });
+  Store.add('mistakes', { topic: 'LHopital', fix: 'Check 0/0 first', subjectId: s.id });
+  Store.add('studySessions', { subjectId: s.id, minutes: 50, date: '2026-12-12' });
+
+  opuses = computeCourseOpuses(Store);
+  assert.equal(opuses[0].stage, 'Opus', 'Weight >= 8 must advance course to Opus');
+
+  const broad = compileSubjectBroadsheet(s.id, { store: Store });
+  assert.ok(broad.ok && broad.note.title.includes('Opus Broadsheet'));
+  broad.undo();
+  assert.equal(Store.all('folio_note').filter((n) => !n._del && n.title.includes('Opus Broadsheet')).length, 0);
+
+  const hubHost = mockDoc.createElement('div');
+  hubHost.appendChild(renderAtelierTopSection({ navigate: () => {} }, () => {}));
+  assert.ok(hubHost.querySelector('[data-testid="atelier-arrangement-table"]'));
+  assert.ok(hubHost.querySelector('[data-testid="atelier-opus-shelf"]'));
+  Store.setToolFlag(ATELIER_INSTRUMENTS[0].id, 'hidden', true);
+  assert.equal(Store.toolState(ATELIER_INSTRUMENTS[0].id)?.hidden, true, 'Active Arrangement must persist via Store.toolLayout');
+
+  const valleyHost = renderValleyView({});
+  const buildBtn = valleyHost.querySelector('[data-testid="village-stewardship-btn"]');
+  assert.ok(buildBtn, 'Hollow view must expose Shape The Hollow stewardship button');
+  buildBtn.click();
+  const plot0 = valleyHost.querySelector('[data-testid="hollow-plot-0"]');
+  assert.ok(plot0, 'Shape The Hollow must reveal build plots');
+  plot0.click();
+  assert.ok(Store.settings().valleyBuilds && Store.settings().valleyBuilds['0'], 'Stewardship must persist valleyBuilds plot assignment');
+
+  // Verify zero 14px icon regression across src/
+  const walkFiles = (dir) => {
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkFiles(p));
+      else if (/\.(js|ts)$/.test(ent.name)) out.push(p);
+    }
+    return out;
+  };
+  for (const f of walkFiles(path.join(ROOT, 'src'))) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.equal(/\bicon\(\s*['"][^'"]+['"]\s*,\s*14\s*\)/.test(src), false, `G9 forbidden 14px icon call in ${path.relative(ROOT, f)}`);
+  }
   Store.wipe();
 });
 

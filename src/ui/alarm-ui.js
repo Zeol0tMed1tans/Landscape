@@ -139,7 +139,7 @@ export function showRingingAlarm(alarm, options = {}) {
   }
 
   let ringFlip = false;
-  const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 44));
+  const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 48));
   const snoozeBtn = el('button', {
     type: 'button',
     className: 'btn btn--primary',
@@ -206,7 +206,7 @@ export function showRingingAlarm(alarm, options = {}) {
       }
       ringFlip = !ringFlip;
       clear(bellWrap);
-      bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 44));
+      bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 48));
     }, 160);
   }
 

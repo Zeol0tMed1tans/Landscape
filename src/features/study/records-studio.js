@@ -87,10 +87,22 @@ function renderGpaPane() {
       onClick: () => { state.activeSemester = k; saveGpaState(state); draw(); }
     })));
 
-    const weightedValEl = el('div', { className: 'stat-tile__val', text: live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3) });
-    const unweightedValEl = el('div', { className: 'stat-tile__val', text: live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3) });
+    const toggleVeil = (e) => e.currentTarget?.classList?.toggle('is-revealed');
+    const veilAttrs = (text) => ({
+      className: 'stat-tile__val score-veil',
+      role: 'button',
+      tabIndex: 0,
+      'aria-label': isZh() ? '点击显隐数值' : 'Toggle veiled score',
+      onClick: toggleVeil,
+      onKeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleVeil(e); }
+      },
+      text
+    });
+    const weightedValEl = el('div', veilAttrs(live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3)));
+    const unweightedValEl = el('div', veilAttrs(live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3)));
     const semCredValEl = el('div', { className: 'stat-tile__val', text: String(semData.credits || 0) });
-    const maxValEl = el('div', { className: 'stat-tile__val', text: live.maxGPA?.gpa ? live.maxGPA.gpa.toFixed(3) : '—' });
+    const maxValEl = el('div', veilAttrs(live.maxGPA?.gpa ? live.maxGPA.gpa.toFixed(3) : '—'));
 
     const hero = el('div', 'stat-row',
       el('div', 'stat-tile',

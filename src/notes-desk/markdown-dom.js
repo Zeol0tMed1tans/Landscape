@@ -6,6 +6,7 @@
 
 import { nt } from './notes-i18n.js';
 import { parseAtChipToken } from '../at-kernel/registry.ts';
+import { evaluateCasExpression } from '../cas/index.ts';
 
 const TOOLBAR_ACTIONS = [
   { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
@@ -180,6 +181,67 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
     onClick = () => globalThis.App?.go?.('tasks');
   }
 
+  if (chip.kind === 'Illuminate') {
+    if (chip.title === 'plot') {
+      const expr = chip.id || 'x^2';
+      const wrap = elFn('div', { className: 'note-md__illuminate stack' });
+      const canvas = elFn('canvas', {
+        width: 220,
+        height: 96,
+        className: 'graph-canvas',
+        'data-testid': 'note-illuminate-plot',
+        'data-expr': expr
+      });
+      const ctx = canvas.getContext?.('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#0b0c10';
+        ctx.fillRect(0, 0, 220, 96);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, 48, 220, 1);
+        ctx.fillRect(110, 0, 1, 96);
+        ctx.fillStyle = '#d4b06a';
+        for (let px = 0; px < 220; px += 2) {
+          const xVal = ((px - 110) / 110) * 6;
+          const substituted = expr.replace(/(\d)(x\b)/gi, '$1*($2)').replace(/\bx\b/gi, `(${xVal.toFixed(3)})`);
+          const res = evaluateCasExpression(substituted);
+          const yVal = Number(res?.numeric ?? NaN);
+          if (Number.isFinite(yVal)) {
+            const py = Math.round(48 - (yVal / 6) * 40);
+            if (py >= 0 && py < 95) ctx.fillRect(px, py, 2, 2);
+          }
+        }
+      }
+      wrap.appendChild(canvas);
+      wrap.appendChild(elFn('span', { className: 'cmdk__meta mono', text: `f(x) = ${expr}` }));
+      return wrap;
+    }
+    const topic = chip.id || 'Recall';
+    const qLow = topic.toLowerCase();
+    const cards = (store?.all?.('flashcards') || []).filter((c) => c && !c._del);
+    const hit = cards.find((c) => `${c.front || ''} ${c.back || ''}`.toLowerCase().includes(qLow)) || cards[0];
+    const echoWrap = elFn('div', {
+      className: 'note-md__illuminate stack',
+      'data-testid': 'note-illuminate-echo',
+      'data-topic': topic
+    });
+    echoWrap.appendChild(elFn('strong', { text: hit ? `Echo: ${hit.front || ''}` : `Echo: ${topic}` }));
+    if (hit) {
+      const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
+      const revBtn = elFn('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        text: 'Reveal Echo',
+        onClick: () => { backEl.hidden = !backEl.hidden; }
+      });
+      echoWrap.appendChild(backEl);
+      echoWrap.appendChild(revBtn);
+    } else {
+      echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching Remembrance cards logged yet.' }));
+    }
+    return echoWrap;
+  }
+
   const btn = elFn('button', {
     type: 'button',
     className: `note-md__ref${isDone ? ' is-done' : ''}`,
@@ -197,7 +259,7 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
 function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
   const doc = globalThis.document;
   const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus):\s*([^\]]+)\])/g;
+  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
   let lastIdx = 0;
   let match;
   while ((match = inlineRe.exec(lineText)) !== null) {

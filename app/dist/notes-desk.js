@@ -2726,53 +2726,53 @@ __def("notes-desk/notes-i18n.js", function(__req, __exp) {
 const NOTES_DICT = {
 en: {
 note_popout: 'Pop Out',
-note_unsaved_title: 'Unsaved Changes',
-note_unsaved_msg: 'Save changes to this note before closing?',
-note_dont_save: "Don't Save",
-note_dirty: 'Unsaved',
-note_saved_badge: 'Saved',
+note_unsaved_title: 'Unpreserved Changes',
+note_unsaved_msg: 'Preserve these words before closing, or let them be forgotten?',
+note_dont_save: 'Let It Be Forgotten',
+note_dirty: 'Unpreserved',
+note_saved_badge: 'Preserved',
 note_tags_ph: 'Tags (comma separated)',
 note_write: 'Write',
 note_preview: 'Read Preview',
 note_conflict_msg: 'Linked Instant Note has newer edits.',
 note_load_instant: 'Load Instant Note',
-note_keep_official: 'Keep Official Copy',
+note_keep_official: 'Keep Preserved Copy',
 instant_btn_tip: 'Instant Note (Auto-saved)',
 instant_title_ph: 'Instant Note…',
 instant_autosaved: 'Auto-saved',
 instant_history: 'History',
 instant_history_empty: 'No instant notes yet.',
-instant_save_official: 'Save Note',
+instant_save_official: 'Preserve Memory',
 instant_max5_warn: 'Maximum 5 hovering Instant Notes open.',
 instant_parked_msg: '{n} Instant Note(s) safely parked · auto-saved',
 instant_restore: 'Restore',
-instant_promoted: 'Saved as Official Note',
+instant_promoted: 'Preserved as Memory',
 instant_storage_warn: 'Recovered Instant Notes cache cleanly.',
 note_popup_blocked: 'Popup blocked — opened in full-window workspace.'
 },
 zh: {
 note_popout: '独立窗口',
-note_unsaved_title: '未保存的更改',
-note_unsaved_msg: '关闭前是否保存对当前笔记的更改？',
-note_dont_save: '不保存',
-note_dirty: '未保存',
-note_saved_badge: '已保存',
+note_unsaved_title: '尚未留存的改动',
+note_unsaved_msg: '关闭前留存这些文字，还是任其遗忘？',
+note_dont_save: '任其遗忘',
+note_dirty: '未留存',
+note_saved_badge: '已留存',
 note_tags_ph: '标签（逗号分隔）',
 note_write: '编辑',
 note_preview: '阅读预览',
 note_conflict_msg: '关联的随手记存在较新修改。',
 note_load_instant: '载入随手记内容',
-note_keep_official: '保留正式版',
+note_keep_official: '保留已留存版本',
 instant_btn_tip: '随手悬浮记（自动保存）',
 instant_title_ph: '随手记标题…',
 instant_autosaved: '自动保存',
 instant_history: '历史记录',
 instant_history_empty: '暂无随手记历史。',
-instant_save_official: '存入正式笔记',
+instant_save_official: '留存为记忆',
 instant_max5_warn: '最多同时悬浮打开 5 张随手记。',
 instant_parked_msg: '已安全暂存 {n} 张随手记 · 自动保存',
-instant_restore: '恢复显示',
-instant_promoted: '已保存为正式笔记',
+instant_restore: '召回显示',
+instant_promoted: '已留存为记忆',
 instant_storage_warn: '已安全恢复随手记本地缓存。',
 note_popup_blocked: '弹窗被拦截，已在全屏窗口中打开。'
 }
@@ -3305,7 +3305,7 @@ const copilot = buildCopilotContext({
 taskId: noteId,
 title: String(ctx.getNoteTitle?.() || body.slice(0, 80) || subjectId || "Exam"),
 subjectId,
-notes: (store?.all?.("folio_note") || []).filter((n) => n && !n._del).map((n) => ({
+notes: (store?.all?.("folio_note") || []).filter((n) => n && !n._del && !n.unspoken).map((n) => ({
 id: String(n.id),
 title: String(n.title || ""),
 body: String(n.body || ""),
@@ -3604,10 +3604,34 @@ category: "ACTIONS",
 tier: 3,
 title: "Start Focus",
 badge: "FOC",
-metaEn: "Launch Focus Dock (@focus: 25m Wave Optics)",
-metaZh: "\u5F00\u542F\u4E13\u6CE8\u8BA1\u65F6 (@focus: 25m \u5185\u5BB9)",
+metaEn: "Launch Vigil (@focus: 25m Wave Optics)",
+metaZh: "\u5F00\u542F\u5B88\u591C\u8BA1\u65F6 (@focus: 25m \u5185\u5BB9)",
 insertText: "@focus: ",
-aliases: ["pomodoro", "timer", "\u4E13\u6CE8", "\u8BA1\u65F6"]
+aliases: ["pomodoro", "timer", "\u5B88\u591C", "\u4E13\u6CE8", "\u8BA1\u65F6"]
+},
+{
+id: "action:illuminate-plot",
+cmd: "illuminate: plot",
+category: "ACTIONS",
+tier: 3,
+title: "Illuminate: Plot",
+badge: "PLOT",
+metaEn: "Embed pixel curve plotter (@illuminate: plot sin(x))",
+metaZh: "\u5D4C\u5165\u50CF\u7D20\u51FD\u6570\u56FE\u50CF (@illuminate: plot x^2 - 4)",
+insertText: "@illuminate: plot ",
+aliases: ["illuminate", "plot", "graph", "\u7ED8\u56FE", "\u56FE\u50CF"]
+},
+{
+id: "action:illuminate-echo",
+cmd: "illuminate: echo",
+category: "ACTIONS",
+tier: 3,
+title: "Illuminate: Echo",
+badge: "ECHO",
+metaEn: "Embed FSRS Remembrance block (@illuminate: echo optics)",
+metaZh: "\u5D4C\u5165\u6297\u9057\u5FD8\u56DE\u54CD\u5361 (@illuminate: echo \u5149\u5B66)",
+insertText: "@illuminate: echo ",
+aliases: ["illuminate", "echo", "recall", "\u56DE\u54CD", "\u95EA\u5361"]
 },
 {
 id: "workflow:study-pack",
@@ -3780,7 +3804,7 @@ testId: "note-at-item-task"
 });
 }
 for (const note of storeRef.all?.("folio_note") || []) {
-if (!note || note._del) continue;
+if (!note || note._del || note.unspoken) continue;
 const title = String(note.title || "").trim();
 if (!title) continue;
 const subName = note.subjectId ? storeRef.subjectName?.(cleanSub(note.subjectId)) || "" : "";
@@ -4072,7 +4096,7 @@ function parseActionLine(textBeforeCaret, ctx) {
 const raw = String(textBeforeCaret || "");
 const lineStart = raw.lastIndexOf("\n") + 1;
 const line = raw.slice(lineStart);
-const m = line.match(/@(hw|todo|card|mistake|alarm|countdown|focus):\s*([^\n]+)$/i);
+const m = line.match(/@(hw|todo|card|mistake|alarm|countdown|focus|illuminate):\s*([^\n]+)$/i);
 if (!m) return null;
 const cmd = m[1].toLowerCase();
 const arg = m[2].trim();
@@ -4166,6 +4190,36 @@ cmdEnd,
 pillLabel: `\u21B5 ${zh ? "\u5F00\u542F\u4E13\u6CE8" : "Start Focus"}: ${mins}m ${label.slice(0, 24)}`,
 data: { estMinutes: mins, title: label }
 };
+}
+if (cmd === "illuminate") {
+const plotM = arg.match(/^plot\s+(.+)$/i);
+if (plotM) {
+const expr = plotM[1].trim();
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u5D4C\u5165\u51FD\u6570\u56FE" : "Illuminate Plot"}: ${expr.slice(0, 26)}`,
+data: { mode: "plot", expr }
+};
+}
+const echoM = arg.match(/^echo(?:\s+(.*))?$/i);
+if (echoM) {
+const topic = (echoM[1] || String(ctx.getNoteTitle?.() || "Recall")).trim() || "Recall";
+return {
+cmd,
+arg,
+lineKey,
+lineStart,
+cmdStart,
+cmdEnd,
+pillLabel: `\u21B5 ${zh ? "\u5D4C\u5165\u56DE\u54CD\u5361" : "Illuminate Echo"}: ${topic.slice(0, 24)}`,
+data: { mode: "echo", topic }
+};
+}
 }
 return null;
 }
@@ -4370,6 +4424,19 @@ globalThis.document?.querySelector?.("#focus-dock button.btn--ghost")?.click?.()
 }
 };
 }
+if (act.cmd === "illuminate") {
+const mode = act.data.mode === "plot" ? "plot" : "echo";
+const val = mode === "plot" ? act.data.expr : act.data.topic;
+return {
+ok: true,
+replacement: `@[Illuminate: ${mode}|${val}]`,
+replaceStart: act.cmdStart,
+replaceEnd: act.cmdEnd,
+toastMsg: zh ? `\u5DF2\u5D4C\u5165${mode === "plot" ? "\u56FE\u50CF" : "\u56DE\u54CD"}\uFF1A${val}` : `Illuminated ${mode}: ${val}`,
+undo: () => {
+}
+};
+}
 return null;
 }
 const VALID_CHIP_KINDS =  new Set([
@@ -4383,7 +4450,8 @@ const VALID_CHIP_KINDS =  new Set([
 "Mistake",
 "Card",
 "Alarm",
-"Focus"
+"Focus",
+"Illuminate"
 ]);
 function parseAtChipToken(rawToken) {
 const s = String(rawToken || "").trim();
@@ -4413,6 +4481,7 @@ Object.defineProperty(__exp, "resolveTemporalOffline", { enumerable: true, get: 
 __def("notes-desk/markdown-dom.js", function(__req, __exp) {
 const { nt } = __req("notes-desk/notes-i18n.js");
 const { parseAtChipToken } = __req("at-kernel/registry.ts");
+const { evaluateCasExpression } = __req("cas/index.ts");
 const TOOLBAR_ACTIONS = [
 { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
 { id: 'italic', label: 'I', title: 'Italic (Ctrl/⌘+I)' },
@@ -4569,6 +4638,66 @@ estMinutes
 label = chip.title;
 onClick = () => globalThis.App?.go?.('tasks');
 }
+if (chip.kind === 'Illuminate') {
+if (chip.title === 'plot') {
+const expr = chip.id || 'x^2';
+const wrap = elFn('div', { className: 'note-md__illuminate stack' });
+const canvas = elFn('canvas', {
+width: 220,
+height: 96,
+className: 'graph-canvas',
+'data-testid': 'note-illuminate-plot',
+'data-expr': expr
+});
+const ctx = canvas.getContext?.('2d');
+if (ctx) {
+ctx.imageSmoothingEnabled = false;
+ctx.fillStyle = '#0b0c10';
+ctx.fillRect(0, 0, 220, 96);
+ctx.fillStyle = '#334155';
+ctx.fillRect(0, 48, 220, 1);
+ctx.fillRect(110, 0, 1, 96);
+ctx.fillStyle = '#d4b06a';
+for (let px = 0; px < 220; px += 2) {
+const xVal = ((px - 110) / 110) * 6;
+const substituted = expr.replace(/(\d)(x\b)/gi, '$1*($2)').replace(/\bx\b/gi, `(${xVal.toFixed(3)})`);
+const res = evaluateCasExpression(substituted);
+const yVal = Number(res?.numeric ?? NaN);
+if (Number.isFinite(yVal)) {
+const py = Math.round(48 - (yVal / 6) * 40);
+if (py >= 0 && py < 95) ctx.fillRect(px, py, 2, 2);
+}
+}
+}
+wrap.appendChild(canvas);
+wrap.appendChild(elFn('span', { className: 'cmdk__meta mono', text: `f(x) = ${expr}` }));
+return wrap;
+}
+const topic = chip.id || 'Recall';
+const qLow = topic.toLowerCase();
+const cards = (store?.all?.('flashcards') || []).filter((c) => c && !c._del);
+const hit = cards.find((c) => `${c.front || ''} ${c.back || ''}`.toLowerCase().includes(qLow)) || cards[0];
+const echoWrap = elFn('div', {
+className: 'note-md__illuminate stack',
+'data-testid': 'note-illuminate-echo',
+'data-topic': topic
+});
+echoWrap.appendChild(elFn('strong', { text: hit ? `Echo: ${hit.front || ''}` : `Echo: ${topic}` }));
+if (hit) {
+const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
+const revBtn = elFn('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: 'Reveal Echo',
+onClick: () => { backEl.hidden = !backEl.hidden; }
+});
+echoWrap.appendChild(backEl);
+echoWrap.appendChild(revBtn);
+} else {
+echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching Remembrance cards logged yet.' }));
+}
+return echoWrap;
+}
 const btn = elFn('button', {
 type: 'button',
 className: `note-md__ref${isDone ? ' is-done' : ''}`,
@@ -4585,7 +4714,7 @@ return btn;
 function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
 const doc = globalThis.document;
 const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus):\s*([^\]]+)\])/g;
+const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
 let lastIdx = 0;
 let match;
 while ((match = inlineRe.exec(lineText)) !== null) {
@@ -5467,7 +5596,7 @@ className: 'iconbtn instant-pad__close',
 'data-testid': 'instant-note-close-btn',
 'aria-label': t?.('close') || 'Close',
 onClick: () => closePad(rec.id)
-}, icon ? icon('close', 14) : '×');
+}, icon ? icon('close', 16) : '×');
 const head = el('div', { className: 'instant-pad__head', 'data-testid': 'instant-note-drag-handle' },
 titleInp,
 el('span', { className: 'cmdk__meta instant-pad__badge', text: nt('instant_autosaved', isZh?.()) }),
@@ -5918,7 +6047,7 @@ el('p', { text: nt('note_unsaved_msg', isZh?.()) })
 size: 'sm',
 actions: [
 {
-label: t?.('cancel') || 'Cancel',
+label: t?.('cancel') || 'Leave As Is',
 kind: 'ghost',
 onClick: () => true
 },
@@ -5931,7 +6060,7 @@ return true;
 }
 },
 {
-label: t?.('save') || 'Save',
+label: t?.('save') || 'Preserve',
 kind: 'primary',
 submit: true,
 onClick: () => onSaveChoice?.() !== false
@@ -5957,9 +6086,9 @@ el('div', { className: 'dlg dlg--sm' },
 el('div', { className: 'dlg__head' }, el('h3', { className: 'dlg__title', text: nt('note_unsaved_title', isZh?.()) })),
 el('div', { className: 'dlg__body' }, el('p', { text: nt('note_unsaved_msg', isZh?.()) })),
 el('div', { className: 'dlg__foot' },
-el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Cancel', onClick: () => wrap.remove?.() }),
+el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Leave As Is', onClick: () => wrap.remove?.() }),
 el('button', { type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'note-guard-discard', text: nt('note_dont_save', isZh?.()), onClick: () => { wrap.remove?.(); onDiscardChoice?.(); } }),
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Save', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Preserve', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
 )
 )
 );
@@ -6251,14 +6380,14 @@ type: 'button',
 className: 'btn btn--xs btn--danger',
 'data-testid': 'note-desk-delete',
 hidden: !currentExisting,
-text: t?.('delete') || 'Delete',
+text: t?.('delete') || 'Forget',
 onClick: () => {
 if (!currentExisting) return;
 storeRef?.remove?.('folio_note', currentExisting.id);
 storeRef?.flush?.();
 syncRef?.now?.();
 broadcastNotesEvent({ type: 'note-updated', noteId: currentExisting.id });
-showToast?.(t?.('toast_deleted') || 'Deleted', 'ok');
+showToast?.(t?.('toast_deleted') || 'Left to be forgotten.', 'ok');
 opts.onSaved?.(null);
 destroySession(true);
 }
@@ -6267,7 +6396,7 @@ const saveBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'note-desk-save',
-text: t?.('save') || 'Save',
+text: t?.('save') || 'Preserve',
 onClick: () => { doSave(); }
 });
 const syncCardsBtn = el('button', {

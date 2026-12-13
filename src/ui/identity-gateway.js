@@ -181,13 +181,24 @@ export function openIdentityGateway(opts = {}) {
   const commit = () => {
     const clean = nameInp.value.trim().slice(0, 40);
     const store = getStore();
-    if (clean) store?.setSettings?.({ displayName: clean });
+    if (clean) store?.setSettings?.({ displayName: clean, anonymousAgency: false });
     try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
     destroyIdentityGateway();
     opts.onDone?.(clean);
   };
 
   const skip = () => {
+    try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
+    destroyIdentityGateway();
+    opts.onSkip?.();
+  };
+
+  const forgetName = () => {
+    const store = getStore();
+    idState.mode = 'mystery';
+    perchCanvas.setAttribute('data-state', 'mystery');
+    drawPerchCharacter(perchCanvas);
+    store?.setSettings?.({ displayName: '', anonymousAgency: true });
     try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
     destroyIdentityGateway();
     opts.onSkip?.();
@@ -207,25 +218,32 @@ export function openIdentityGateway(opts = {}) {
     'data-testid': 'identity-gateway'
   },
   perchCanvas,
-  el('div', { className: 'identity-gw__title', text: 'What should we call you?' }),
-  el('div', { className: 'identity-gw__sub', text: '怎么称呼你？ (可随时在设置中修改)' }),
+  el('div', { className: 'identity-gw__title', text: 'What name shall the ledger keep?' }),
+  el('div', { className: 'identity-gw__sub', text: '账册将如何署名？（亦可随时令吾名被遗忘）' }),
   nameInp,
   el('div', 'row row--between',
     el('button', {
       type: 'button',
       className: 'btn btn--xs btn--ghost',
       'data-testid': 'identity-skip-btn',
-      text: 'Skip / 跳过',
+      text: 'Ask Not Now / 暂不作答',
       onClick: skip
     }),
     el('button', {
       type: 'button',
       className: 'btn btn--sm btn--primary',
       'data-testid': 'identity-submit-btn',
-      text: 'Continue / 继续 →',
+      text: 'Inscribe Name / 铭记此名 →',
       onClick: commit
     })
-  ));
+  ),
+  el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost',
+    'data-testid': 'identity-forget-name-btn',
+    text: 'Prefer not to say · Let my name be forgotten / 不愿具名 · 任吾名被遗忘',
+    onClick: forgetName
+  }));
 
   const backdrop = el('div', { className: 'modal-backdrop' }, card);
   doc.body.appendChild(backdrop);

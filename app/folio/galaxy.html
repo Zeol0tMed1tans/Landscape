@@ -576,8 +576,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <button class="btn" id="nvPin" type="button">★ Star</button>
       <button class="btn" id="nvPopout" type="button" data-tip="Open in Window">Pop Out</button>
       <button class="btn" id="nvExport" type="button">Export</button>
-      <button class="btn danger" id="nvDelete" type="button">Delete</button>
-      <button class="btn primary" id="nvSave" type="button">Save &amp; Done</button>
+      <button class="btn danger" id="nvDelete" type="button">Forget</button>
+      <button class="btn primary" id="nvSave" type="button">Preserve</button>
     </div>
   </div>
   <div class="nv-body">
@@ -2084,20 +2084,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
   function requestNvClose() {
     if (!isNvDirty()) { closeNoteEditor(false); return; }
-    qs('#modalTitle').textContent = 'Unsaved Changes';
+    qs('#modalTitle').textContent = 'Unpreserved Changes';
     const mb = qs('#modalBody');
     mb.innerHTML = '';
     const msg = document.createElement('p');
     msg.style.margin = '0';
-    msg.textContent = 'Save changes to this house note before leaving?';
+    msg.textContent = 'Preserve changes to this memory before leaving, or let them be forgotten?';
     const bar = document.createElement('div');
     bar.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap';
-    const bCancel = document.createElement('button'); bCancel.type = 'button'; bCancel.className = 'btn'; bCancel.textContent = 'Cancel';
-    const bDiscard = document.createElement('button'); bDiscard.type = 'button'; bDiscard.className = 'btn danger'; bDiscard.textContent = "Don't Save";
-    const bSave = document.createElement('button'); bSave.type = 'button'; bSave.className = 'btn primary'; bSave.textContent = 'Save';
+    const bCancel = document.createElement('button'); bCancel.type = 'button'; bCancel.className = 'btn'; bCancel.textContent = 'Leave As Is';
+    const bDiscard = document.createElement('button'); bDiscard.type = 'button'; bDiscard.className = 'btn danger'; bDiscard.textContent = 'Let It Be Forgotten';
+    const bSave = document.createElement('button'); bSave.type = 'button'; bSave.className = 'btn primary'; bSave.textContent = 'Preserve';
     bCancel.onclick = () => closeModal();
     bDiscard.onclick = () => { closeModal(); closeNoteEditor(false); };
-    bSave.onclick = () => { closeModal(); closeNoteEditor(true); showToast('House saved!'); };
+    bSave.onclick = () => { closeModal(); closeNoteEditor(true); showToast('Memory preserved.'); };
     bar.append(bCancel, bDiscard, bSave);
     mb.append(msg, bar);
     qs('#modal').classList.add('show');
@@ -2618,6 +2618,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     else if (msg.type === 'orbit-toggle-blur') toggleSnow();
     else if (msg.type === 'orbit-reset-view') goHome();
     else if (msg.type === 'orbit-tasks') state.parentTasks = Array.isArray(msg.items) ? msg.items : [];
+    else if (msg.type === 'landscape-hollow-builds') {
+      state.hollowBuilds = msg.builds && typeof msg.builds === 'object' ? msg.builds : {};
+      renderFrame();
+    }
     else if (msg.type === 'orbit-close-noteview-discard') {
       state.nvCleanSnap = null;
       closeNoteEditor(false);

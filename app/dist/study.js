@@ -5331,38 +5331,51 @@ activeCottage,
 subjectVitality
 };
 }
+function computeHollowMaterials(storeOverride) {
+const store = storeOverride || getStore();
+const sess = (store?.all?.('studySessions') || []).filter((x) => x && !x._del);
+const hw = (store?.all?.('homework') || []).filter((x) => x && !x._del && x.status === 'done');
+const td = (store?.all?.('todos') || []).filter((x) => x && !x._del && x.done);
+const notes = (store?.all?.('folio_note') || []).filter((x) => x && !x._del && !x.unspoken);
+const rawNotes = (store?.all?.('notes') || []).filter((x) => x && !x._del && !x.unspoken);
+const focusMins = sess.reduce((acc, s) => acc + Math.max(0, Number(s.minutes) || 0), 0);
+const timber = 4 + Math.floor(focusMins / 15) + hw.length * 2;
+const stone = 3 + hw.length * 2 + td.length * 2;
+const winterglass = 2 + notes.length + rawNotes.length;
+return { timber, stone, winterglass };
+}
 function formatValleyStatus(vState, zh = false) {
 if (!vState) return '';
 if (vState.companionPosture === 'reading_together') {
 return zh
-? 'Milo 和 Pip 正安静地在炉火旁陪你自习。'
-: 'Milo & Pip are studying quietly beside you by the hearth.';
+? 'Milo 与 Pip 正陪你守夜于炉火之侧。'
+: 'Milo & Pip are keeping the quiet vigil beside you.';
 }
 if (vState.clocktower?.status === 'class_soon' && vState.clocktower.upcomingSubject) {
 const { name } = vState.clocktower.upcomingSubject;
 const m = vState.clocktower.minsUntil ?? 10;
 return zh
-? `Milo 戴上了${name}围巾 — ${m}分钟后上课。`
-: `Milo put on a ${name} scarf — class starts in ${m}m.`;
+? `Milo 系上了${name}冬巾 —— ${m} 分钟后入席。`
+: `Milo holds the ${name} scarf — ${m}m until the hour.`;
 }
 if (vState.prosperityTier >= 4) {
 return zh
-? '山谷繁荣 4 阶 · 小猫 Nori 正在暮色灯笼旁打盹。'
-: 'Valley Hearth Tier 4 · Valley cat Nori is napping by the dusk lanterns.';
+? '寂谷修筑 ${vState.prosperityTier} 阶 · Nori 栖息于冬灯之下。'.replace('${vState.prosperityTier}', String(vState.prosperityTier))
+: 'Hollow Stewardship Tier 4 · Nori rests beneath the winter lantern.';
 }
 if (vState.prosperityTier >= 3) {
 return zh
-? '山谷繁荣 3 阶 · 季节手作小摊已温暖开张。'
-: 'Valley Hearth Tier 3 · Seasonal craft stall is open.';
+? '寂谷修筑 3 阶 · 冬夜石砌工坊微光长明。'
+: 'Hollow Stewardship Tier 3 · Winter stone workshop keeps its lantern lit.';
 }
 if (vState.effortMood === 'busy') {
 return zh
-? 'Milo 正抱着一叠课本稳稳前行 — 可在上方轻松顺延任务。'
-: 'Milo is carrying a neat book stack — forgive or defer overdue tasks anytime.';
+? 'Milo 捧着旧册静立廊下 —— 随时可抉择延后或遗忘。'
+: 'Milo carries bound traces — defer or let unresolved burdens be forgotten anytime.';
 }
 return zh
-? `山谷繁荣 ${vState.prosperityTier} 阶 · 小镇安宁静候。`
-: `Valley Hearth Tier ${vState.prosperityTier} · The village waits calmly at your pace.`;
+? `寂谷修筑 ${vState.prosperityTier} 阶 · 雪落无声，静候落笔。`
+: `Hollow Stewardship Tier ${vState.prosperityTier} · Snow settles quietly over what endures.`;
 }
 Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
 Object.defineProperty(__exp, "setValleySeasonOverride", { enumerable: true, get: () => setValleySeasonOverride });
@@ -5370,6 +5383,7 @@ Object.defineProperty(__exp, "resetValleyIntegrityState", { enumerable: true, ge
 Object.defineProperty(__exp, "claimQuestBonus", { enumerable: true, get: () => claimQuestBonus });
 Object.defineProperty(__exp, "getActiveValleySeason", { enumerable: true, get: () => getActiveValleySeason });
 Object.defineProperty(__exp, "computeValleyState", { enumerable: true, get: () => computeValleyState });
+Object.defineProperty(__exp, "computeHollowMaterials", { enumerable: true, get: () => computeHollowMaterials });
 Object.defineProperty(__exp, "formatValleyStatus", { enumerable: true, get: () => formatValleyStatus });
 Object.defineProperty(__exp, "VALLEY_SEASONS", { enumerable: true, get: () => VALLEY_SEASONS });
 Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
@@ -5677,8 +5691,8 @@ taskId: String(task?.id || ''),
 title: String(task?.title || ''),
 subjectId: String(task?.subjectId || ''),
 notes: [
-...(store.all('folio_note') || []).filter((n) => n && !n._del),
-...(store.all('notes') || []).filter((n) => n && !n._del)
+...(store.all('folio_note') || []).filter((n) => n && !n._del && !n.unspoken),
+...(store.all('notes') || []).filter((n) => n && !n._del && !n.unspoken)
 ].map((n) => ({
 id: String(n.id),
 title: String(n.title || ''),
@@ -5761,7 +5775,7 @@ getComputeClient().copilotContext(req, ctx?.scope?.signal).then((res) => {
 if (!ctx?.scope?.signal?.aborted && res) renderHits(res);
 }).catch(() => {});
 wrap.appendChild(el('div', 'card__head',
-el('div', 'card__title', el('span', { text: zh ? '学习副驾 · 关联上下文' : 'Study Copilot · Related Context' })),
+el('div', 'card__title', el('span', { text: zh ? '旧忆回响 · 关联上下文' : 'Echoes · Related Context' })),
 toggleBtn
 ));
 wrap.appendChild(bodySlot);
@@ -5831,7 +5845,7 @@ withBreath
 });
 draw();
 }
-}, icon('play', 15), el('span', { text: t('focus_btn') }))
+}, icon('play', 16), el('span', { text: t('focus_btn') }))
 ));
 const previewTask = boundTaskIdx >= 0 ? openTasks[boundTaskIdx] : null;
 if (previewTask) slot.appendChild(buildCopilotDrawer(previewTask, store, u, ctx));
@@ -6078,10 +6092,22 @@ className: `seg__btn${state.activeSemester === k ? ' is-active' : ''}`,
 text: lbl,
 onClick: () => { state.activeSemester = k; saveGpaState(state); draw(); }
 })));
-const weightedValEl = el('div', { className: 'stat-tile__val', text: live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3) });
-const unweightedValEl = el('div', { className: 'stat-tile__val', text: live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3) });
+const toggleVeil = (e) => e.currentTarget?.classList?.toggle('is-revealed');
+const veilAttrs = (text) => ({
+className: 'stat-tile__val score-veil',
+role: 'button',
+tabIndex: 0,
+'aria-label': isZh() ? '点击显隐数值' : 'Toggle veiled score',
+onClick: toggleVeil,
+onKeydown: (e) => {
+if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleVeil(e); }
+},
+text
+});
+const weightedValEl = el('div', veilAttrs(live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3)));
+const unweightedValEl = el('div', veilAttrs(live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3)));
 const semCredValEl = el('div', { className: 'stat-tile__val', text: String(semData.credits || 0) });
-const maxValEl = el('div', { className: 'stat-tile__val', text: live.maxGPA?.gpa ? live.maxGPA.gpa.toFixed(3) : '—' });
+const maxValEl = el('div', veilAttrs(live.maxGPA?.gpa ? live.maxGPA.gpa.toFixed(3) : '—'));
 const hero = el('div', 'stat-row',
 el('div', 'stat-tile',
 el('span', { className: 'stat-tile__label', text: isZh() ? '累计加权 GPA' : 'Weighted GPA' }),
@@ -7718,11 +7744,87 @@ Object.defineProperty(__exp, "parseIcsCalendar", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "unescapeIcsText", { enumerable: true, get: () => unescapeIcsText });
 Object.defineProperty(__exp, "unfoldIcsLines", { enumerable: true, get: () => unfoldIcsLines });
 });
+__def("ui/philosophy-charter.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { isZh } = __req("core/i18n.js");
+const LENSES = [
+{
+id: 'memory',
+enTitle: 'I · Sovereignty Over Memory & Oblivion',
+zhTitle: '一 · 记忆与遗忘之主权',
+enBody: 'Institutions preserve every stumble against you and decide your hours for you. Dignity returns when you command both halves: Preserve what deserves to endure, and say Let It Be Forgotten to drafts, old failures, traces, or even your own name.',
+zhBody: '制度往往替你记住每一次失误，却替你决定每一小时。真正的尊严在于同时握有两半权柄：郑重留存值得经久之物，亦能对旧稿、过失、痕迹乃至自己的姓名说一声“任其遗忘”。'
+},
+{
+id: 'interiority',
+enTitle: 'II · Unredeemed Honesty & Silence',
+zhTitle: '二 · 无需粉饰的幽暗与缄默',
+enBody: 'Tiredness, resentment, and institutional pressure do not need forced positivity slogans. Landscape offers quiet winter darkness, Silence when scores cut too sharply, and The Unspoken where unshared words can rest or turn to ash.',
+zhBody: '疲惫、怨怼与制度重压从不需要虚伪的安慰口号。Landscape 只留下一片安静的冬夜：当分数刺痛时可令数字缄默；无人诉说的话语，可安放于未言之页，直至化雪消散。'
+},
+{
+id: 'decision',
+enTitle: 'III · Existence as Quiet Decision',
+zhTitle: '三 · 以抉择取代训令',
+enBody: 'Nothing in your ledger is an unquestionable command. Every unresolved burden asks for a free human Decision: carry into tonight, defer to tomorrow, or let it be forgotten without lecture or guilt.',
+zhBody: '账册里没有任何一条是不容置疑的训令。每一项未决之重，都在等待一次清醒的人类抉择：纳入今夜、延至明日，或令其归于遗忘——没有说教，也无负罪。'
+},
+{
+id: 'poiesis',
+enTitle: 'IV · Compounding Craft (Trace → Fragment → Sonnet → Opus)',
+zhTitle: '四 · 聚痕成册（微痕 → 残章 → 十四行 → 典册）',
+enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Trace to Fragment, Sonnet, and bound Opus — shaping The Hollow you keep against time.',
+zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题印记，皆自微痕而残章、而十四行、而典册，在寂谷之中筑起不被时间抹平的器物。'
+},
+{
+id: 'foresight',
+enTitle: 'V · Predicted Long-Horizon Execution',
+zhTitle: '五 · 远期推演胜于今日恐慌',
+enBody: 'Myopic 24-hour panic strips away judgment. By projecting 7, 14, and 30-day execution horizons, velocity drift, and memory decay across upcoming exams, foresight restores calm structural choice weeks ahead.',
+zhBody: '二十四小时的短视恐慌会剥夺判断力。通过推演七日、十四日与三十日的负荷碰撞、个人速率漂移与遗忘曲线，你在危机未至之前便已重掌先手。'
+},
+{
+id: 'winter',
+enTitle: 'VI · Midwinter Stillness',
+zhTitle: '六 · 冬至静夜',
+enBody: 'Even winter festivity here speaks softly: slow snow burying old footsteps, silver pine, a hooded solstice lantern, and quiet hours where nothing more is owed.',
+zhBody: '此处的冬日节令亦从不喧哗：细雪静静掩埋旧迹，寒松深翠，冬至灯火微明，漫长冬夜里再无他债相逼。'
+}
+];
+function renderPhilosophyCard() {
+const zh = isZh();
+return el('div', {
+className: 'card card--quiet',
+'data-testid': 'philosophy-manifesto-card'
+},
+el('div', 'card__head',
+el('div', 'card__title',
+createPixelIcon('preserve', 10),
+el('span', { text: zh ? '记忆、遗忘与抉择之册 · 六重观照' : 'The Folio of Memory & Decision · Six Lenses' })
+),
+el('span', { className: 'chip opus-pill', text: zh ? '常驻宪章' : 'CHARTER' })
+),
+el('div', 'card__body stack',
+...LENSES.map((lens) => el('div', {
+className: 'kv-row',
+style: { alignItems: 'flex-start', flexDirection: 'column', gap: '4px' }
+},
+el('strong', { text: zh ? lens.zhTitle : lens.enTitle }),
+el('p', {
+className: 'cmdk__meta',
+style: { margin: 0, lineHeight: '1.5', fontFamily: 'var(--font-note, var(--font-sans))' },
+text: zh ? lens.zhBody : lens.enBody
+})))
+));
+}
+Object.defineProperty(__exp, "renderPhilosophyCard", { enumerable: true, get: () => renderPhilosophyCard });
+});
 __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
-const { ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getSeasonalPref, getSnowPref, getThemePref, setAccent, setDensity, setPixel, setSeasonal, setSnow, setTheme } = __req("core/theme.js");
+const { ACCENTS, PIXEL_STYLES, THEMES, getAccentPref, getDensityPref, getPixelPref, getScoreVeilPref, getSeasonalPref, getSnowPref, getThemePref, setAccent, setDensity, setPixel, setScoreVeilPref, setSeasonal, setSnow, setTheme } = __req("core/theme.js");
 const { openDialog, confirmDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
 const { getValleyPref, setValleyPref } = __req("core/valley-pref.js");
@@ -7732,6 +7834,7 @@ const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
 const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
+const { renderPhilosophyCard } = __req("ui/philosophy-charter.js");
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -7895,7 +7998,24 @@ onGlobalRefresh?.();
 root.appendChild(el('div', 'card',
 el('div', 'card__head', el('div', 'card__title', el('span', { text: t('set_appearance') }))),
 el('div', 'card__body',
-el('div', 'kv-row', el('span', { text: t('set_display_name') }), nameInp),
+el('div', 'kv-row',
+el('span', { text: t('set_display_name') }),
+el('div', 'row row--wrap',
+nameInp,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'settings-forget-name-btn',
+text: isZh() ? '遗忘吾名' : 'Let My Name Be Forgotten',
+onClick: () => {
+store.setSettings({ displayName: '', anonymousAgency: true });
+nameInp.value = '';
+showToast(isZh() ? '已将你的名字付诸遗忘。' : 'Your name has been forgotten.', 'ok');
+onGlobalRefresh?.();
+}
+})
+)
+),
 el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
 el('div', 'kv-row', el('span', { text: t('set_accent') }), accRow),
 el('div', 'kv-row', el('span', { text: t('set_pixel') }), pixelSeg),
@@ -7983,6 +8103,40 @@ el('div', 'kv-row', el('span', { text: t('set_def_est') }), estInp),
 el('div', 'kv-row', el('span', { text: t('set_cutoff') }), cutInp),
 el('div', 'kv-row', el('span', { text: t('set_method') }), methodSeg),
 el('div', 'kv-row',
+el('span', { text: isZh() ? '分数与绩点缄默幕' : 'Institutional Score Veil' }),
+el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-score-veil-seg' },
+...[['visible', isZh() ? '显现' : 'Visible'], ['veiled', isZh() ? '缄默遮蔽' : 'Veiled']].map(([mode, lbl]) => {
+const veiled = getScoreVeilPref();
+const act = (mode === 'veiled') === veiled;
+return el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(act),
+className: `seg__btn${act ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => { setScoreVeilPref(mode); onGlobalRefresh?.(); }
+});
+})
+)
+),
+el('div', 'kv-row',
+el('span', { text: isZh() ? '远期推演视窗' : 'Predicted Long-Horizon Window' }),
+el('div', { className: 'seg', role: 'tablist', 'data-testid': 'settings-foresight-seg' },
+...[7, 14, 30].map((d) => {
+const curH = Number(s.foresightHorizonDays) || 14;
+const act = curH === d;
+return el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(act),
+className: `seg__btn${act ? ' is-active' : ''}`,
+text: `${d}d`,
+onClick: () => { store.setSettings({ foresightHorizonDays: d }); onGlobalRefresh?.(); }
+});
+})
+)
+),
+el('div', 'kv-row',
 el('span', { text: t('set_subjects') }),
 el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects'), onClick: () => openSubjectsManager(onGlobalRefresh) })
 )
@@ -8067,7 +8221,7 @@ el('button', {
 type: 'button',
 className: 'btn btn--sm',
 'data-testid': 'quarantine-disconnect-btn',
-text: isZh() ? '断开并保留本地数据' : 'Disconnect & Keep Local Data',
+text: isZh() ? '断开并留存本机账册' : 'Sever Link & Preserve Local Ledger',
 onClick: () => {
 if (health.syncBlocked) store.acknowledgeRecovery?.();
 sync?.disable?.();
@@ -8080,12 +8234,12 @@ qReason === 'e2ee_tamper_or_wrong_key'
 type: 'button',
 className: 'btn btn--sm btn--danger',
 'data-testid': 'quarantine-skip-btn',
-text: isZh() ? '跳过此损坏记录' : 'Skip Unreadable Row',
+text: isZh() ? '令此坏片段归于遗忘' : 'Let Unreadable Fragment Be Forgotten',
 onClick: async () => {
 const ok = await confirmDialog({
-title: isZh() ? '跳过损坏记录' : 'Skip Unreadable Row',
-message: isZh() ? `将永久跳过序号 #${qState.seq || 0} 的无法解密记录，确定继续吗？` : `Skip unreadable remote row #${qState.seq || 0} permanently and resume?`,
-confirmLabel: isZh() ? '确认跳过' : 'Skip Row',
+title: isZh() ? '令不可读片段归于遗忘' : 'Let Unreadable Fragment Be Forgotten',
+message: isZh() ? `确认永久遗忘序号 #${qState.seq || 0} 的无法解密片段并恢复同步吗？` : `Let unreadable remote fragment #${qState.seq || 0} be forgotten permanently and resume?`,
+confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
 kind: 'danger'
 });
 if (!ok) return;
@@ -8232,6 +8386,22 @@ onClick: () => getU().download(`landscape-backup-${getU().today()}.json`, store.
 el('button', { type: 'button', className: 'btn btn--sm', text: t('set_import'), onClick: () => fileInp.click() }),
 el('button', {
 type: 'button',
+className: 'btn btn--sm',
+'data-testid': 'settings-forget-traces-btn',
+text: isZh() ? '遗忘行为与诊断痕迹' : 'Forget Usage & Diagnostic Traces',
+onClick: () => {
+try {
+globalThis.localStorage?.removeItem?.('sp.v10.usage_log.v1');
+globalThis.localStorage?.removeItem?.('sp.v10.usage_outbox.v1');
+globalThis.localStorage?.removeItem?.('sp.v10.crash_seal.v1');
+} catch (_) {}
+clearCrashSeals();
+showToast(isZh() ? '行为与诊断痕迹已归于遗忘。' : 'Behavioral and diagnostic traces forgotten.', 'ok');
+onGlobalRefresh?.();
+}
+}),
+el('button', {
+type: 'button',
 className: 'btn btn--sm btn--danger',
 text: t('set_reset_data'),
 onClick: async () => {
@@ -8289,6 +8459,11 @@ onClick: () => { clearCrashSeals(); onGlobalRefresh?.(); }
 )
 ));
 const studyChunk = getChunk('study');
+if (studyChunk?.renderPhilosophyCard) {
+root.appendChild(studyChunk.renderPhilosophyCard());
+} else {
+root.appendChild(renderPhilosophyCard());
+}
 if (studyChunk?.renderPrivacyCard) {
 root.appendChild(studyChunk.renderPrivacyCard());
 } else {
@@ -8692,8 +8867,285 @@ return root;
 }
 Object.defineProperty(__exp, "renderUtilitiesStudio", { enumerable: true, get: () => renderUtilitiesStudio });
 });
+__def("features/study/atelier-builder.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { showToast } = __req("ui/toast.js");
+const { evaluateCasExpression } = __req("cas/index.ts");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const ATELIER_INSTRUMENTS = [
+{ id: 'inst_principia', order: 0, hidden: false, en: 'Principia Evaluator', zh: '公理速算器' },
+{ id: 'inst_echo', order: 1, hidden: false, en: 'Remembrance Peek', zh: '抗遗忘回响' },
+{ id: 'inst_vigil', order: 2, hidden: false, en: 'Vigil Watch', zh: '守夜计时' },
+{ id: 'inst_omen', order: 3, hidden: false, en: 'Long-Horizon Omen', zh: '远期推演' }
+];
+const OPUS_STAGES = ['Trace', 'Fragment', 'Sonnet', 'Opus'];
+function subjMatches(recSubjId, sid) {
+const r = String(recSubjId || '');
+return r === sid || r === `ps_${sid}`;
+}
+function computeCourseOpuses(storeOverride) {
+const store = storeOverride || getStore();
+if (!store) return [];
+const subs = store.activeSubjects?.() || [];
+const fNotes = (store.all?.('folio_note') || []).filter((n) => n && !n._del && !n.unspoken);
+const rawNotes = (store.all?.('notes') || []).filter((n) => n && !n._del && !n.unspoken);
+const cards = (store.all?.('flashcards') || []).filter((c) => c && !c._del);
+const mistakes = (store.all?.('mistakes') || []).filter((m) => m && !m._del);
+const sessions = (store.all?.('studySessions') || []).filter((s) => s && !s._del);
+return subs.map((s) => {
+const sid = s.id;
+const notesCount = fNotes.filter((n) => subjMatches(n.subjectId, sid)).length
++ rawNotes.filter((n) => subjMatches(n.subjectId, sid)).length;
+const cardsCount = cards.filter((c) => subjMatches(c.subjectId, sid)).length;
+const mistakesCount = mistakes.filter((m) => subjMatches(m.subjectId, sid)).length;
+const focusMins = sessions
+.filter((ss) => subjMatches(ss.subjectId, sid))
+.reduce((acc, ss) => acc + Math.max(0, Number(ss.minutes) || 0), 0);
+const weight = notesCount * 2 + cardsCount + mistakesCount + Math.floor(focusMins / 25);
+const stage = weight >= 8 ? 'Opus' : weight >= 4 ? 'Sonnet' : weight >= 2 ? 'Fragment' : 'Trace';
+return {
+subjectId: sid,
+name: store.subjectName?.(sid) || s.name || sid,
+color: store.subjectColor?.(sid) || s.color || '#d4b06a',
+notesCount,
+cardsCount,
+mistakesCount,
+focusMins,
+weight,
+stage
+};
+});
+}
+function compileSubjectBroadsheet(subjectId, deps = {}) {
+const store = deps.store || getStore();
+if (!store || !subjectId) return { ok: false };
+const sName = store.subjectName?.(subjectId) || subjectId;
+const notes = [
+...(store.all?.('folio_note') || []),
+...(store.all?.('notes') || [])
+].filter((n) => n && !n._del && !n.unspoken && subjMatches(n.subjectId, subjectId));
+const cards = (store.all?.('flashcards') || []).filter((c) => c && !c._del && subjMatches(c.subjectId, subjectId));
+const mistakes = (store.all?.('mistakes') || []).filter((m) => m && !m._del && subjMatches(m.subjectId, subjectId));
+const lines = [
+`# ${sName} — Opus Broadsheet`,
+'',
+`## Preserved Memories (${notes.length})`,
+...(notes.length
+? notes.slice(0, 12).map((n) => `- **${n.title || 'Untitled'}**: ${String(n.body || '').replace(/\s+/g, ' ').slice(0, 140)}`)
+: ['- (None preserved yet)']),
+'',
+`## Remembrance Echoes (${cards.length})`,
+...(cards.length
+? cards.slice(0, 12).map((c) => `- **Q:** ${c.front || ''} · **A:** ${c.back || ''}`)
+: ['- (No echoes logged yet)']),
+'',
+`## Mistake Scars (${mistakes.length})`,
+...(mistakes.length
+? mistakes.slice(0, 10).map((m) => `- **${m.topic || m.title || 'Error'}**: ${m.fix || m.correction || m.notes || ''}`)
+: ['- (No scars recorded)'])
+];
+const nowIso = new Date().toISOString();
+const added = store.add?.('folio_note', {
+title: `${sName} — Opus Broadsheet`,
+body: lines.join('\n'),
+subjectId: `ps_${subjectId}`,
+category: 'summary',
+tags: ['opus', 'broadsheet'],
+updatedAt: nowIso,
+createdAt: nowIso
+});
+return added
+? { ok: true, note: added, undo: () => store.remove?.('folio_note', added.id) }
+: { ok: false };
+}
+function renderInstrumentBody(instId, ctx, zh) {
+const store = getStore();
+const u = getU();
+if (instId === 'inst_principia') {
+const out = el('div', { className: 'chip mono', text: 'x^2 - 5x + 6 = 0 -> x = 2, 3' });
+const inp = el('input', {
+type: 'text',
+className: 'input',
+placeholder: zh ? '输入表达式如 integrate(x^2, x)' : 'e.g. diff(x^3, x) or 2^10',
+'aria-label': 'Principia expression'
+});
+const run = () => {
+const val = inp.value.trim();
+if (!val) return;
+const res = evaluateCasExpression(val);
+out.textContent = res.ok ? res.formatted : (zh ? '无法化简' : 'Cannot evaluate');
+};
+inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+return el('div', 'stack',
+el('div', 'row', inp, el('button', { type: 'button', className: 'btn btn--xs btn--primary', text: '=', onClick: run })),
+out
+);
+}
+if (instId === 'inst_echo') {
+const today = u?.today?.() || new Date().toISOString().slice(0, 10);
+const due = (store?.all?.('flashcards') || []).filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
+const headCard = due[0];
+if (!headCard) {
+return el('div', 'stack',
+el('span', { className: 'cmdk__meta', text: zh ? '今日暂无待回响卡片。' : 'No Remembrance cards due right now.' }),
+el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '前往回响室' : 'Open Remembrance', onClick: () => ctx.navigate?.('study', 'recall') })
+);
+}
+const ans = el('div', { className: 'cmdk__meta', hidden: true, text: headCard.back || '' });
+return el('div', 'stack',
+el('strong', { text: headCard.front || '' }),
+ans,
+el('div', 'row',
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: zh ? '揭示答案' : 'Reveal', onClick: () => { ans.hidden = !ans.hidden; } }),
+el('button', { type: 'button', className: 'btn btn--xs', text: `${due.length} due →`, onClick: () => ctx.navigate?.('study', 'recall') })
+)
+);
+}
+if (instId === 'inst_vigil') {
+return el('div', 'stack',
+el('span', { className: 'cmdk__meta', text: zh ? '保持二十五分钟静默守夜。' : 'Hold a quiet 25-minute Vigil without distraction.' }),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+text: zh ? '开始 25m 守夜' : 'Begin 25m Vigil',
+onClick: () => startFocusTask({ id: 'atelier_vigil', kind: 'free', title: zh ? '研习斋守夜' : 'Atelier Vigil', estMinutes: 25, withBreath: false })
+}),
+el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '进入守夜室' : 'Open Vigil', onClick: () => ctx.navigate?.('study', 'focus') })
+)
+);
+}
+const days = Number(store?.settings?.()?.foresightHorizonDays) || 14;
+const openHw = (store?.all?.('homework') || []).filter((h) => h && !h._del && h.status !== 'done').length;
+const exams = (store?.all?.('countdowns') || []).filter((c) => c && !c._del).length;
+return el('div', 'stack',
+el('span', {
+className: 'cmdk__meta',
+text: zh
+? `未来 ${days} 日视野：${openHw} 项未决负重 · ${exams} 场远期大考`
+: `${days}d Foresight: ${openHw} open burdens · ${exams} distant exam horizons`
+}),
+el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '查看抉择视野' : 'Inspect Horizon', onClick: () => ctx.navigate?.('today') })
+);
+}
+function renderAtelierTopSection(ctx = {}, onRefresh) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+const rawOrdered = store?.orderedTools
+? store.orderedTools(ATELIER_INSTRUMENTS)
+: ATELIER_INSTRUMENTS.map((d, idx) => ({ tool: d, order: idx, hidden: false, fav: false }));
+const ordered = rawOrdered.map((entry, idx) => ({
+...(entry.tool || entry),
+order: entry.order ?? idx,
+hidden: Boolean(entry.hidden),
+fav: Boolean(entry.fav)
+}));
+const visible = ordered.filter((tItem) => !tItem.hidden);
+const cfgBar = el('div', 'row row--wrap',
+...ordered.map((item, idx) => {
+const label = zh ? item.zh : item.en;
+return el('button', {
+type: 'button',
+className: `chip${!item.hidden ? ' is-active' : ''}`,
+text: `${idx + 1}. ${label}`,
+onClick: () => {
+store?.setToolFlag?.(item.id, 'hidden', !item.hidden);
+onRefresh?.();
+}
+});
+})
+);
+const arrangementCard = el('div', {
+className: 'card card--pad stack',
+'data-testid': 'atelier-arrangement-table'
+},
+el('div', 'row row--between row--wrap',
+el('div', 'card__title',
+createPixelIcon('decision', 10),
+el('span', { text: zh ? '当前器物陈列 · 研习台' : 'Active Arrangement' })
+),
+el('span', { className: 'cmdk__meta', text: zh ? '点击器物名切换显隐（已持久同步）' : 'Toggle instruments (persisted in toolLayout)' })
+),
+cfgBar,
+visible.length
+? el('div', 'atelier-arr-grid',
+...visible.map((item, pos) => el('div', { className: 'card card--quiet card--pad stack', 'data-instrument': item.id },
+el('div', 'row row--between',
+el('strong', { text: zh ? item.zh : item.en }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: pos > 0 ? '↑ Pin' : 'Hide',
+onClick: () => {
+if (pos > 0) {
+const reordered = [item.id, ...ordered.map((o) => o.id).filter((id) => id !== item.id)];
+store?.setToolOrder?.(reordered);
+store?.setToolFlag?.(item.id, 'hidden', false);
+} else {
+store?.setToolFlag?.(item.id, 'hidden', true);
+}
+onRefresh?.();
+}
+})
+),
+renderInstrumentBody(item.id, ctx, zh)
+))
+)
+: el('p', { className: 'cmdk__meta', text: zh ? '所有器物已收起，点击上方芯片重新陈列。' : 'All instruments veiled — select any chip above to arrange.' })
+);
+const opuses = computeCourseOpuses(store);
+const opusShelf = el('div', {
+className: 'card card--quiet card--pad stack',
+'data-testid': 'atelier-opus-shelf'
+},
+el('div', 'row row--between row--wrap',
+el('div', 'card__title',
+createPixelIcon('preserve', 10),
+el('span', { text: zh ? '学科典册架 · 微痕至典册' : 'Opus Shelf · Trace → Fragment → Sonnet → Opus' })
+),
+el('span', { className: 'cmdk__meta', text: zh ? '来自留存记忆、回响与错题印记' : 'Grown from preserved Memories, Echoes & Scars' })
+),
+opuses.length
+? el('div', 'stack', ...opuses.map((op) => el('div', 'kv-row',
+el('div', 'row',
+el('span', { className: 'taskrow__dot', style: { background: op.color } }),
+el('strong', { text: op.name }),
+el('span', { className: 'chip opus-pill', text: op.stage }),
+el('span', { className: 'cmdk__meta mono', text: `${op.notesCount}n · ${op.cardsCount}c · ${op.focusMins}m` })
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'opus-compile-broadsheet',
+text: zh ? '汇纂并留存大页' : 'Preserve Broadsheet',
+onClick: () => {
+const res = compileSubjectBroadsheet(op.subjectId, { store, u });
+if (res.ok) {
+showToast(t('toast_saved'), 'ok', {
+label: t('undo'),
+onClick: () => { res.undo?.(); onRefresh?.(); }
+});
+onRefresh?.();
+}
+}
+})
+)))
+: el('p', { className: 'cmdk__meta', text: zh ? '先于设置或时序中添加学科，即可生长典册。' : 'Add subjects in Settings or Hours to grow course Opuses.' })
+);
+return el('div', 'stack', arrangementCard, opusShelf);
+}
+Object.defineProperty(__exp, "computeCourseOpuses", { enumerable: true, get: () => computeCourseOpuses });
+Object.defineProperty(__exp, "compileSubjectBroadsheet", { enumerable: true, get: () => compileSubjectBroadsheet });
+Object.defineProperty(__exp, "renderAtelierTopSection", { enumerable: true, get: () => renderAtelierTopSection });
+Object.defineProperty(__exp, "ATELIER_INSTRUMENTS", { enumerable: true, get: () => ATELIER_INSTRUMENTS });
+Object.defineProperty(__exp, "OPUS_STAGES", { enumerable: true, get: () => OPUS_STAGES });
+});
 __def("features/study/study-hub.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
+const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { t } = __req("core/i18n.js");
 const { renderFocusStudio } = __req("features/study/focus-studio.js");
@@ -8702,6 +9154,7 @@ const { renderMathLabStudio } = __req("features/study/math-studio.js");
 const { renderRecallStudio } = __req("features/study/recall-studio.js");
 const { renderWritingStudio } = __req("features/study/writing-studio.js");
 const { renderUtilitiesStudio } = __req("features/study/utilities-studio.js");
+const { renderAtelierTopSection } = __req("features/study/atelier-builder.js");
 const STUDIOS = [
 { id: 'records', icon: 'chart', titleKey: 'studio_records', descKey: 'studio_records_desc' },
 { id: 'focus', icon: 'clock', titleKey: 'studio_focus', descKey: 'studio_focus_desc' },
@@ -8733,17 +9186,22 @@ else if (studioId === 'utilities') panel = renderUtilitiesStudio(utilSub);
 else return renderStudyFeature({ ...ctx, sub: '' });
 return el('div', 'stack', backBar, panel);
 }
-return el('div', 'stack',
-el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }),
-el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
+const root = el('div', 'stack');
+const drawHub = () => {
+clear(root);
+root.appendChild(renderAtelierTopSection(ctx, drawHub));
+root.appendChild(el('p', { className: 'cmdk__meta', text: t('study_hub_sub') }));
+root.appendChild(el('div', 'studio-grid', ...STUDIOS.map((st) => el('button', {
 type: 'button',
 className: 'studio-card',
 'data-studio': st.id,
 onClick: () => ctx.navigate('study', st.id)
 },
 el('div', 'row', icon(st.icon, 20), el('strong', { text: t(st.titleKey) })),
-el('span', { className: 'cmdk__meta', text: t(st.descKey) }))))
-);
+el('span', { className: 'cmdk__meta', text: t(st.descKey) })))));
+};
+drawHub();
+return root;
 }
 Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
 });
@@ -8864,7 +9322,7 @@ inp.value = sampleText;
 inp.focus();
 updatePreview();
 }
-}, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
+}, createPixelIcon('bolt', 10), el('span', { text: t('qc_try_example') }))
 );
 formulaCard.hidden = !showFormula;
 const guideLabel = el('span', { text: showFormula ? t('qc_hide_hint') : t('qc_show_hint') });
@@ -8881,7 +9339,7 @@ guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
 guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
 playUiTick();
 }
-}, createPixelIcon('sparkle', 11), guideLabel);
+}, createPixelIcon('sparkle', 10), guideLabel);
 const submit = (overrideRect) => {
 const raw = inp.value.trim();
 if (!raw) {
@@ -8920,7 +9378,7 @@ const addBtn = el('button', {
 type: 'button',
 className: 'btn btn--primary btn--sm',
 onClick: () => submit()
-}, icon('plus', 15), el('span', { text: t('add') }));
+}, icon('plus', 16), el('span', { text: t('add') }));
 const row = el('div', 'quickcap__row', inp, addBtn);
 const top = el('div', 'row row--between row--wrap',
 el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
@@ -8964,7 +9422,7 @@ opts.onMutate?.();
 }
 });
 }
-}, icon('check', 13));
+}, icon('check', 16));
 const metaParts = [];
 if (task.subjectId) {
 const sName = store.subjectName(task.subjectId);
@@ -9017,7 +9475,7 @@ estMinutes: task.estMinutes,
 withBreath: true
 });
 }
-}, icon('play', 12), el('span', { text: t('focus_btn') })));
+}, icon('play', 16), el('span', { text: t('focus_btn') })));
 if (opts.showDefer !== false && task.dueDate !== tomorrow) {
 actions.push(el('button', {
 type: 'button',
@@ -9077,7 +9535,8 @@ const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
-const { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } = __req("core/tasks.js");
+const { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } = __req("core/tasks.js");
+const { getSilencePref, setSilencePref } = __req("core/theme.js");
 const { resolveEffortHorizon } = __req("core/usage-log.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
@@ -9111,7 +9570,7 @@ const cur = store.currentPeriod?.();
 const nxt = store.nextPeriod?.();
 const lessons = store.lessonsFor?.(today) || [];
 const nowM = Math.floor(new Date().getHours() * 60 + new Date().getMinutes());
-const card = el('div', 'hero-now');
+const card = el('div', 'hero-now card--quiet');
 if (cur?.entry) {
 const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
 const endMin = parseHmMin(cur.end || cur.period?.end);
@@ -9219,7 +9678,7 @@ const titleKey = horizon === 'today' ? 'budget_title_today' : 'budget_title';
 const statusKey = horizon === 'today' && (budget.status === 'clear' || budget.status === 'steady')
 ? `budget_${budget.status}_today`
 : `budget_${budget.status}`;
-return el('div', 'card card--pad budget-card',
+return el('div', 'card card--quiet card--pad budget-card',
 el('div', 'budget-card__row',
 el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
 el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
@@ -9255,6 +9714,17 @@ onRefresh();
 });
 }
 };
+const forgetAll = () => {
+const overdue = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate < today);
+const undos = overdue.map((tk) => setTaskDone(tk, true, { store }));
+onRefresh();
+if (undos.length) {
+showToast(t('toast_deleted'), 'ok', {
+label: t('undo'),
+onClick: () => { undos.forEach((fn) => fn()); onRefresh(); }
+});
+}
+};
 return el('div', 'card card--pad forgiveness-card stack',
 el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
 el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
@@ -9266,7 +9736,8 @@ className: 'btn btn--sm btn--primary',
 text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
 onClick: () => move(today)
 }),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
+el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) }),
+el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'forgive-forget-btn', text: isZh() ? '任其皆归遗忘' : 'Let Them Be Forgotten', onClick: forgetAll })
 )
 );
 }
@@ -9281,7 +9752,7 @@ const reflowBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'today-reflow-btn',
-text: zh ? '一键重排' : '1-Tap Reflow',
+text: zh ? '重决时序' : 'Redecide Hours',
 onClick: async () => {
 reflowBtn.disabled = true;
 try {
@@ -9311,7 +9782,7 @@ store.patch(col, tk.id, { dueDate: tomorrow, due: tomorrow });
 store.flush?.();
 onRefresh();
 showToast(
-zh ? `已重排 ${out.todayBlocks.length} 个今日学习时段` : `Reflowed ${out.todayBlocks.length} study blocks`,
+zh ? `已重决 ${out.todayBlocks.length} 个时辰` : `Redecided ${out.todayBlocks.length} hours`,
 'ok',
 {
 label: t('undo'),
@@ -9352,16 +9823,16 @@ estMinutes: b.minutes || 25
 })
 })
 ))
-: [el('div', { className: 'cmdk__meta', text: zh ? '暂无待排任务，点击「一键重排」生成自适应计划。' : 'No queued tasks for today — tap 1-Tap Reflow to adapt.' })];
+: [el('div', { className: 'cmdk__meta', text: zh ? '暂无待决时序，点击「重决时序」推演今日。' : 'No hours queued today — select Redecide Hours to project.' })];
 const metaChips = el('div', 'row row--wrap',
-savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已同步计划' : 'Saved Plan' }) : null,
+savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
 previewOut.overloadMins > 0
-? el('span', { className: 'chip chip--danger', text: zh ? `超负荷 ${previewOut.overloadMins}m` : `Overload +${previewOut.overloadMins}m` })
+? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
 : null
 );
-return el('div', { className: 'card card--pad stack', 'data-testid': 'today-adaptive-plan' },
+return el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'today-adaptive-plan' },
 el('div', 'card__head',
-el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '自适应学习计划' : 'Adaptive Study Plan' })),
+el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '推演时序' : 'Predicted Hours' })),
 el('div', 'row', metaChips, reflowBtn)
 ),
 ...rows,
@@ -9399,7 +9870,7 @@ onClick: () => ctx.navigate('tasks', 'list')
 const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
 const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
 el('div', 'card__head',
-el('div', 'card__title', icon('today', 17), topTitleEl),
+el('div', 'card__title', icon('today', 16), topTitleEl),
 seeAllBtn
 ),
 topBody
@@ -9414,10 +9885,48 @@ const horizon = resolveEffortHorizon(new Date());
 topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
 const budget = computeEffortBudget(today, undefined, { store, u });
 const frag = document.createDocumentFragment();
+const silenceOn = getSilencePref();
+const zh = isZh();
+frag.appendChild(el('div', 'row row--between',
+el('span', { className: 'cmdk__meta', text: zh ? '抉择，而非训令。' : 'Decision over obedience.' }),
+el('button', {
+type: 'button',
+className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`,
+'data-testid': 'decisions-silence-btn',
+'aria-pressed': String(silenceOn),
+onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
+}, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '缄默: 开' : 'Silence: ON') : (zh ? '缄默' : 'Silence') }))
+));
 frag.appendChild(el('div', 'today-grid',
 buildNowCard(today),
 buildBudgetCard(budget, rerender, horizon)
 ));
+const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
+const horizonEnd = u.addDays(today, horizonDays);
+const openH = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate <= horizonEnd);
+const totalHMin = openH.reduce((acc, tk) => acc + (Number(tk.estMinutes) || 25), 0);
+const horizonExams = (store.all('countdowns') || []).filter((c) => c && !c._del && (!c.date || c.date <= horizonEnd));
+const dueCardsAll = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= horizonEnd));
+frag.appendChild(el('div', {
+className: 'card card--quiet card--pad row row--between row--wrap',
+'data-testid': 'long-horizon-foresight-strip'
+},
+el('div', 'row',
+createPixelIcon('decision', 10),
+el('strong', { text: zh ? `${horizonDays}日远期推演` : `${horizonDays}d Long-Horizon Foresight` }),
+el('span', {
+className: 'cmdk__meta',
+text: zh
+? `${openH.length} 项负重 (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} 场远考 · ${dueCardsAll.length} 张回响衰减`
+: `${openH.length} burdens (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} exam horizons · ${dueCardsAll.length} decaying memories`
+})
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: zh ? '远期推演 →' : 'Forecast →',
+onClick: () => ctx.navigate('tasks', 'forecast')
+})));
 frag.appendChild(renderQuickCapture({
 onCreated: (added, flyMeta) => {
 rerender();
@@ -9436,7 +9945,7 @@ frag.appendChild(el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'today-due-recall-pill',
-text: isZh() ? `待复习闪卡 · ${dueCards.length} 张 →` : `Due Recall · ${dueCards.length} cards →`,
+text: zh ? `待回响记忆 · ${dueCards.length} 条 →` : `Remembrance Due · ${dueCards.length} →`,
 onClick: () => ctx.navigate('study', 'recall')
 }));
 }
@@ -9561,7 +10070,7 @@ ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
 }
 frag.appendChild(el('div', 'card',
 el('div', 'card__head',
-el('div', 'card__title', icon('calendar', 17), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
 el('div', 'row',
 el('button', {
 type: 'button',
@@ -10713,7 +11222,7 @@ className: 'valley-pill',
 'data-season': 'auto',
 title: isZh() ? '按日自动轮换四季' : 'Auto rotate daily',
 onClick: () => setValleySeasonOverride('auto')
-}, createPixelIcon('auto', 11), el('span', { text: isZh() ? '日轮' : 'Auto' })),
+}, createPixelIcon('auto', 12), el('span', { text: isZh() ? '日轮' : 'Auto' })),
 ...VALLEY_SEASONS.map((s) => el('button', {
 type: 'button',
 className: 'valley-pill',
@@ -10722,7 +11231,7 @@ className: 'valley-pill',
 'data-season': s,
 title: t(`valley_${s}`),
 onClick: () => setValleySeasonOverride(s)
-}, createPixelIcon(s, 11)))
+}, createPixelIcon(s, 12)))
 ];
 const fullMapBtn = el('button', {
 type: 'button',
@@ -10733,10 +11242,10 @@ onClick: () => {
 try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
 if (globalThis.location) globalThis.location.hash = '#notes';
 }
-}, createPixelIcon('village', 11), el('span', { text: isZh() ? '全屏村' : 'Full Map' }));
+}, createPixelIcon('village', 10), el('span', { text: isZh() ? '全屏村' : 'Full Map' }));
 const seasonTagEl = el('span', { className: 'study-valley__tag' });
 const bar = el('div', 'study-valley__bar',
-el('div', 'study-valley__title', createPixelIcon('village', 12), el('strong', { text: t('valley_title') }), seasonTagEl),
+el('div', 'study-valley__title', createPixelIcon('village', 20), el('strong', { text: t('valley_title') }), seasonTagEl),
 el('div', 'study-valley__seasons', ...seasonButtons, fullMapBtn)
 );
 const stripEl = el('div', {
@@ -10781,19 +11290,29 @@ Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => get
 Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
 });
 __def("features/valley/valley-view.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
+const { clear, el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore } = __req("core/env.js");
-const { computeValleyState, formatValleyStatus, getValleyPref, setValleyPref } = __req("core/valley-state.js");
+const { computeHollowMaterials, computeValleyState, formatValleyStatus, getValleyPref, setValleyPref } = __req("core/valley-state.js");
 const { getFocusState } = __req("ui/focus-dock.js");
 const { destroyStudyValley, renderStudyValleyStrip } = __req("ui/study-valley.js");
+const { showToast } = __req("ui/toast.js");
+const HOLLOW_ARCHETYPES = [
+{ id: 'observatory', en: 'Observatory', zh: '观星台' },
+{ id: 'greenhouse', en: 'Winter Greenhouse', zh: '冬日温室' },
+{ id: 'scriptorium', en: 'Scriptorium', zh: '抄经阁' },
+{ id: 'workshop', en: 'Clockwork Workshop', zh: '钟表作坊' },
+{ id: 'cottage', en: 'Cottage', zh: '守夜木屋' }
+];
+let builderOpen = false;
+let activeArch = 'observatory';
 function renderValleyView(ctx = {}) {
 const store = getStore();
 const root = el('div', { className: 'stack', 'data-testid': 'valley-view' });
 if (!getValleyPref()) {
 root.appendChild(el('div', 'card card--pad stack',
-el('div', 'row', createPixelIcon('village', 16), el('strong', { text: t('valley_title') })),
+el('div', 'row', createPixelIcon('village', 20), el('strong', { text: t('valley_title') })),
 el('p', { className: 'cmdk__meta', text: t('valley_disabled_msg') }),
 el('div', 'row',
 el('button', {
@@ -10812,12 +11331,61 @@ return root;
 root.appendChild(renderStudyValleyStrip());
 ctx.scope?.onCleanup?.(destroyStudyValley);
 const vs = computeValleyState(store, getFocusState());
+const mats = computeHollowMaterials(store);
 const statusLine = formatValleyStatus(vs, isZh());
 const ctLabel = vs.clocktower?.status === 'in_class' && vs.clocktower.currentSubject
 ? vs.clocktower.currentSubject.name
 : vs.clocktower?.status === 'class_soon' && vs.clocktower.upcomingSubject
 ? `${vs.clocktower.upcomingSubject.name} (${vs.clocktower.minsUntil}m)`
 : (isZh() ? '安宁' : 'Calm');
+const buildsSlot = el('div', 'card card--quiet card--pad stack');
+buildsSlot.hidden = !builderOpen;
+const syncBuildsToFolio = (builds) => {
+try {
+globalThis.document?.querySelector?.('#folio-stage iframe')?.contentWindow?.postMessage?.({
+type: 'landscape-hollow-builds',
+builds
+}, '*');
+} catch (_) {}
+};
+const renderBuilder = () => {
+clear(buildsSlot);
+const zh = isZh();
+const builds = { ...(store?.settings?.()?.valleyBuilds || {}) };
+buildsSlot.appendChild(el('div', 'row row--between row--wrap',
+el('strong', { text: zh ? '寂谷修筑台 · 五种冬夜建筑' : 'Hollow Preservation Builder' }),
+el('span', { className: 'cmdk__meta', text: zh ? '选择形制后点击地块安放' : 'Choose an archetype then place onto a plot' })
+));
+buildsSlot.appendChild(el('div', 'row row--wrap', ...HOLLOW_ARCHETYPES.map((a) => el('button', {
+type: 'button',
+className: `chip${activeArch === a.id ? ' is-active' : ''}`,
+'data-arch': a.id,
+text: zh ? a.zh : a.en,
+onClick: () => { activeArch = a.id; renderBuilder(); }
+}))));
+const grid = el('div', 'row row--wrap');
+for (let i = 0; i < 6; i++) {
+const placedId = builds[String(i)] || '';
+const archObj = HOLLOW_ARCHETYPES.find((a) => a.id === placedId);
+grid.appendChild(el('button', {
+type: 'button',
+className: `btn btn--xs${archObj ? ' btn--soft' : ''}`,
+'data-testid': `hollow-plot-${i}`,
+text: archObj ? `#${i + 1} · ${zh ? archObj.zh : archObj.en}` : `#${i + 1} · +`,
+onClick: () => {
+const next = { ...(store?.settings?.()?.valleyBuilds || {}) };
+if (next[String(i)] === activeArch) delete next[String(i)];
+else next[String(i)] = activeArch;
+store?.setSettings?.({ valleyBuilds: next });
+syncBuildsToFolio(next);
+showToast(t('toast_saved'), 'ok');
+renderBuilder();
+}
+}));
+}
+buildsSlot.appendChild(grid);
+};
+renderBuilder();
 const openVillageBtn = el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
@@ -10826,28 +11394,48 @@ onClick: () => {
 try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
 ctx.navigate?.('notes');
 }
-}, createPixelIcon('village', 13), el('span', { text: t('valley_open_village') }));
+}, createPixelIcon('village', 10), el('span', { text: t('valley_open_village') }));
+const shapeBtn = el('button', {
+type: 'button',
+className: `btn btn--sm${builderOpen ? ' btn--primary' : ' btn--soft'}`,
+'data-testid': 'village-stewardship-btn',
+onClick: () => {
+builderOpen = !builderOpen;
+buildsSlot.hidden = !builderOpen;
+if (builderOpen) renderBuilder();
+}
+}, createPixelIcon('preserve', 10), el('span', { text: isZh() ? '修筑寂谷' : 'Shape The Hollow' }));
+const folioBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: isZh() ? '阅读宪章 →' : 'Read The Folio →',
+onClick: () => ctx.navigate?.('settings')
+});
 root.appendChild(el('div', 'card card--pad stack',
 el('div', 'row row--between row--wrap',
-el('div', 'row', createPixelIcon('sparkle', 14), el('strong', { text: t('valley_almanac') })),
-openVillageBtn
+el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: t('valley_almanac') })),
+el('div', 'row row--wrap', folioBtn, shapeBtn, openVillageBtn)
 ),
 el('div', { className: 'cmdk__meta', text: statusLine }),
 vs.integrityReverted ? el('div', {
 className: 'cmdk__meta',
 'data-testid': 'valley-integrity-notice',
 text: isZh()
-? '检测到未验证的山谷修改并已重置加成 — 小镇繁荣度仅反映真实学习积累。'
-: 'Unverified Valley modification reset — village prosperity reflects genuine study effort.'
+? '检测到未验证的寂谷修改并已重置加成 —— 修筑仅反映真实留存积累。'
+: 'Unverified Hollow modification reset — stewardship reflects genuine preserved effort.'
 }) : null,
 el('div', 'row row--wrap',
 el('span', { className: 'chip is-active', 'data-testid': 'valley-clock-chip', text: `${t('valley_clock')}: ${ctLabel}` }),
 el('span', { className: 'chip', text: `${t('valley_hearth')}: ${vs.hearthStage}/3` }),
 el('span', { className: 'chip', 'data-testid': 'valley-prosperity-chip', text: `${t('valley_prosperity')}: Tier ${vs.prosperityTier}` }),
 vs.lushTrees ? el('span', { className: 'chip is-active', 'data-testid': 'valley-lush-chip', text: t('valley_lush') }) : null,
+el('span', { className: 'chip', 'data-testid': 'hollow-mat-timber', text: isZh() ? `陈木 ${mats.timber}` : `Weathered Timber ${mats.timber}` }),
+el('span', { className: 'chip', 'data-testid': 'hollow-mat-stone', text: isZh() ? `苍石 ${mats.stone}` : `Pale Stone ${mats.stone}` }),
+el('span', { className: 'chip', 'data-testid': 'hollow-mat-glass', text: isZh() ? `冬琉璃 ${mats.winterglass}` : `Winterglass ${mats.winterglass}` }),
 vs.activeCottage ? el('span', { className: 'chip', text: vs.activeCottage.name }) : null
 )
 ));
+root.appendChild(buildsSlot);
 return root;
 }
 Object.defineProperty(__exp, "renderValleyView", { enumerable: true, get: () => renderValleyView });
@@ -11064,7 +11652,7 @@ await ensureStudyLoaded();
 const imp = getTimetableImport();
 if (imp?.open) imp.open(rerender);
 }
-}, icon('upload', 15), el('span', { text: t('tt_import') })),
+}, icon('upload', 16), el('span', { text: t('tt_import') })),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--soft',
@@ -11434,7 +12022,7 @@ className: 'btn btn--sm lang-opt',
 onMouseenter: startEnglishStage,
 onFocus: startEnglishStage,
 onClick: () => choose('en')
-}, createPixelIcon('hourglass', 12), el('span', { text: 'English' }));
+}, createPixelIcon('hourglass', 10), el('span', { text: 'English' }));
 const btnZh = el('button', {
 type: 'button',
 className: 'btn btn--sm lang-opt',
@@ -11442,7 +12030,7 @@ className: 'btn btn--sm lang-opt',
 onMouseenter: triggerDragonFlight,
 onFocus: triggerDragonFlight,
 onClick: () => choose('zh')
-}, createPixelIcon('flame', 12), el('span', { text: '中文' }));
+}, createPixelIcon('flame', 10), el('span', { text: '中文' }));
 const hintEl = el('div', {
 className: 'lang-gateway__hint',
 'data-testid': 'lang-gateway-hint',
@@ -11455,7 +12043,7 @@ role: 'region',
 'aria-label': 'Language Gateway'
 },
 el('div', 'onboarding-card__head',
-el('div', 'row', createPixelIcon('sparkle', 13), el('strong', { text: 'Choose Language / 选择语言' })),
+el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: 'Choose Language / 选择语言' })),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
@@ -11630,12 +12218,22 @@ idState.inputEl = nameInp;
 const commit = () => {
 const clean = nameInp.value.trim().slice(0, 40);
 const store = getStore();
-if (clean) store?.setSettings?.({ displayName: clean });
+if (clean) store?.setSettings?.({ displayName: clean, anonymousAgency: false });
 try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
 destroyIdentityGateway();
 opts.onDone?.(clean);
 };
 const skip = () => {
+try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
+destroyIdentityGateway();
+opts.onSkip?.();
+};
+const forgetName = () => {
+const store = getStore();
+idState.mode = 'mystery';
+perchCanvas.setAttribute('data-state', 'mystery');
+drawPerchCharacter(perchCanvas);
+store?.setSettings?.({ displayName: '', anonymousAgency: true });
 try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
 destroyIdentityGateway();
 opts.onSkip?.();
@@ -11653,25 +12251,32 @@ role: 'dialog',
 'data-testid': 'identity-gateway'
 },
 perchCanvas,
-el('div', { className: 'identity-gw__title', text: 'What should we call you?' }),
-el('div', { className: 'identity-gw__sub', text: '怎么称呼你？ (可随时在设置中修改)' }),
+el('div', { className: 'identity-gw__title', text: 'What name shall the ledger keep?' }),
+el('div', { className: 'identity-gw__sub', text: '账册将如何署名？（亦可随时令吾名被遗忘）' }),
 nameInp,
 el('div', 'row row--between',
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 'data-testid': 'identity-skip-btn',
-text: 'Skip / 跳过',
+text: 'Ask Not Now / 暂不作答',
 onClick: skip
 }),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
 'data-testid': 'identity-submit-btn',
-text: 'Continue / 继续 →',
+text: 'Inscribe Name / 铭记此名 →',
 onClick: commit
 })
-));
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'identity-forget-name-btn',
+text: 'Prefer not to say · Let my name be forgotten / 不愿具名 · 任吾名被遗忘',
+onClick: forgetName
+}));
 const backdrop = el('div', { className: 'modal-backdrop' }, card);
 doc.body.appendChild(backdrop);
 idState.cardEl = backdrop;
@@ -11706,6 +12311,33 @@ const { claimQuestBonus } = __req("core/valley-state.js");
 const { playFanfare, playSuccessChime } = __req("core/audio.js");
 const LS_ONBOARDED = 'sp.v10.onboarded';
 const FINALE_TICK_MS = 170;
+const OB_STR = {
+en: {
+ob_guide_label: 'Let My Past Be Forgotten',
+ob_claim_bonus: 'Preserve +Prosperity & Pines',
+ob_bonus_claimed: 'Preserved · +Prosperity & Pines',
+ob_skip: 'Leave As Is',
+ob_back: 'Back',
+ob_next: 'Next Decision ->',
+ob_finish: 'Seal & Forget Past',
+ob_finale_title: 'It Is Forgotten',
+ob_finale_sub: 'Yesterday holds no claim here. Preserve only what is yours to keep.',
+ob_finale_cta: 'Make the First Decision'
+},
+zh: {
+ob_guide_label: '任过往归于遗忘',
+ob_claim_bonus: '留存（+修筑与松林）',
+ob_bonus_claimed: '已留存 · +修筑与松林',
+ob_skip: '作罢',
+ob_back: '返回',
+ob_next: '下一抉择 ->',
+ob_finish: '封存并忘却过往',
+ob_finale_title: '旧事已忘',
+ob_finale_sub: '昨日已无权索取。只留存值得归你所有之物。',
+ob_finale_cta: '作出第一项抉择'
+}
+};
+const obTxt = (k) => (isZh() ? OB_STR.zh[k] : OB_STR.en[k]) || k;
 const obState = {
 active: false,
 step: 0,
@@ -11722,17 +12354,15 @@ keyHandler: null,
 opts: {}
 };
 const PX_GLYPHS = {
-Q: [0b111, 0b101, 0b101, 0b111, 0b001],
-U: [0b101, 0b101, 0b101, 0b101, 0b111],
-E: [0b111, 0b100, 0b110, 0b100, 0b111],
-S: [0b111, 0b100, 0b111, 0b001, 0b111],
+I: [0b111, 0b010, 0b010, 0b010, 0b111],
 T: [0b111, 0b010, 0b010, 0b010, 0b010],
-C: [0b111, 0b100, 0b100, 0b100, 0b111],
+S: [0b111, 0b100, 0b111, 0b001, 0b111],
+F: [0b111, 0b100, 0b110, 0b100, 0b100],
 O: [0b111, 0b101, 0b101, 0b101, 0b111],
-M: [0b101, 0b111, 0b111, 0b101, 0b101],
-P: [0b111, 0b101, 0b111, 0b100, 0b100],
-L: [0b100, 0b100, 0b100, 0b100, 0b111],
-'!': [0b010, 0b010, 0b010, 0b000, 0b010],
+R: [0b110, 0b101, 0b110, 0b101, 0b101],
+G: [0b111, 0b100, 0b101, 0b101, 0b111],
+E: [0b111, 0b100, 0b110, 0b100, 0b111],
+N: [0b101, 0b111, 0b111, 0b101, 0b101],
 ' ': [0, 0, 0, 0, 0]
 };
 function shouldAutoLaunchOnboarding(storeOverride) {
@@ -11807,12 +12437,12 @@ obState.finaleEl = null;
 obState.active = false;
 }
 function spawnSideRocket(side) {
-const palette = ['#ffd166', '#ff4d6d', '#2dd4bf', '#c77dff', '#70d6ff'];
+const palette = ['#e9d8a6', '#d4b06a', '#cbd5e1', '#7d96ad', '#9e2a35'];
 obState.rockets.push({
-x: side === 'left' ? 22 + ((obState.finaleTick * 3) % 7) : 138 - ((obState.finaleTick * 5) % 7),
+x: side === 'left' ? 26 + ((obState.finaleTick * 3) % 9) : 134 - ((obState.finaleTick * 5) % 9),
 y: 88,
-vy: -8,
-targetY: 20 + ((obState.finaleTick * 7) % 18),
+vy: -4,
+targetY: 24 + ((obState.finaleTick * 7) % 20),
 col: palette[(obState.finaleTick + (side === 'left' ? 0 : 2)) % palette.length],
 side
 });
@@ -11823,21 +12453,20 @@ const calmPhase = t >= 35;
 if (obState.marioJumpIdx >= 0) {
 obState.marioJumpIdx++;
 if (obState.marioJumpIdx > 6) obState.marioJumpIdx = -1;
-} else if (!calmPhase && t % 10 === 4) {
+} else if (!calmPhase && t % 12 === 4) {
 obState.marioJumpIdx = 0;
 }
 if (!calmPhase && t % 5 === 0) spawnSideRocket('left');
-if (!calmPhase && t % 5 === 2) spawnSideRocket('right');
+if (!calmPhase && t % 5 === 3) spawnSideRocket('right');
 const nextRockets = [];
 for (const r of obState.rockets) {
 r.y += r.vy;
 if (r.y <= r.targetY) {
 const dirs = [
-[0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2],
-[0, -1.6], [1.6, 0], [0, 1.6], [-1.6, 0]
+[0, -1.8], [1.4, -1.2], [1.8, 0], [1.4, 1.2], [0, 1.8], [-1.4, 1.2], [-1.8, 0], [-1.4, -1.2]
 ];
 for (const [dx, dy] of dirs) {
-obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 7 });
+obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 9 });
 }
 } else {
 nextRockets.push(r);
@@ -11846,85 +12475,65 @@ nextRockets.push(r);
 obState.rockets = nextRockets;
 const nextSparks = [];
 for (const s of obState.sparks) {
-s.x += s.vx;
-s.y += s.vy;
-s.vy += 0.55;
+s.x += s.vx * 0.7;
+s.y += s.vy * 0.7;
+s.vy += 0.18;
 s.life--;
 if (s.life > 0) nextSparks.push(s);
 }
 obState.sparks = nextSparks;
 }
 function drawBannerJiggle(ctx, tick) {
-const msg = 'QUEST COMPLETE!';
+const msg = 'IT IS FORGOTTEN';
 let x = 22;
-const baseY = 8;
+const baseY = 9;
 for (let i = 0; i < msg.length; i++) {
 const glyph = PX_GLYPHS[msg[i]];
-const boilY = ((tick + i) % 3 === 0) ? -1 : ((tick + i) % 3 === 2 ? 1 : 0);
+const boilY = ((tick + i) % 5 === 0) ? -1 : 0;
 if (glyph) {
 for (let r = 0; r < 5; r++) {
 for (let c = 0; c < 3; c++) {
 if ((glyph[r] >> (2 - c)) & 1) {
-ctx.fillStyle = '#090503';
+ctx.fillStyle = '#05070c';
 ctx.fillRect(x + c + 1, baseY + r + boilY + 1, 1, 1);
-ctx.fillStyle = (i % 2 === 0) ? '#ffd166' : '#fef08a';
+ctx.fillStyle = msg[i] === ' ' ? 'transparent' : ((i % 2 === 0) ? '#e9d8a6' : '#cbd5e1');
 ctx.fillRect(x + c, baseY + r + boilY, 1, 1);
 }
 }
 }
 }
-x += msg[i] === ' ' ? 5 : 8;
+x += msg[i] === ' ' ? 4 : 7;
 }
 }
 function drawStardewMarioCharacter(ctx, tick, jumpIdx) {
 const cx = 80;
 const floor = 88;
-const arcDy = [2, -6, -13, -17, -13, -6, 1];
+const arcDy = [1, -4, -9, -12, -9, -4, 1];
 const dy = jumpIdx >= 0 ? arcDy[jumpIdx] : 0;
 const isJumping = jumpIdx >= 1 && jumpIdx <= 5;
-const crouch = jumpIdx === 0 || jumpIdx === 6;
-const jig = (!isJumping && !crouch) ? (tick % 4) : 0;
+const sway = tick % 4;
 const px = (dx, yOff, w, h, col) => {
 ctx.fillStyle = col;
 ctx.fillRect(Math.round(cx + dx), Math.round(floor + dy + yOff), Math.round(w), Math.round(h));
 };
-ctx.fillStyle = 'rgba(0,0,0,0.45)';
-ctx.fillRect(cx - (isJumping ? 5 : 8), floor, isJumping ? 10 : 16, 3);
-if (isJumping) {
-px(-6, -4, 4, 4, '#452312');
-px(2, -7, 5, 4, '#452312');
-} else {
-px(-5, jig === 1 ? -5 : -4, 4, 4, '#452312');
-px(1, jig === 3 ? -5 : -4, 4, 4, '#452312');
-}
-px(-5, crouch ? -9 : -11, 10, crouch ? 6 : 7, '#1d4ed8');
-px(-4, crouch ? -8 : -10, 8, 4, '#2563eb');
-px(-3, crouch ? -9 : -10, 2, 2, '#ffd166');
-px(1, crouch ? -9 : -10, 2, 2, '#ffd166');
-px(-6, crouch ? -13 : -15, 12, 4, '#dc2626');
-if (isJumping) {
-px(-8, -14, 2, 5, '#f8cba6');
-px(6, -24, 3, 10, '#f8cba6');
-if (jumpIdx >= 2 && jumpIdx <= 4) {
-const sy = jumpIdx === 3 ? -33 : -30;
-px(5, sy, 4, 5, '#ffd166');
-px(6, sy + 1, 2, 3, '#fff9c4');
-}
-} else {
-const lArmY = jig === 0 || jig === 1 ? -19 : -14;
-const rArmY = jig === 2 || jig === 3 ? -19 : -14;
-px(-8, lArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
-px(6, rArmY + (crouch ? 2 : 0), 2, 5, '#f8cba6');
-}
-px(-5, crouch ? -19 : -21, 10, 6, '#f8cba6');
-px(-3, crouch ? -18 : -20, 2, 2, '#18141c');
-px(1, crouch ? -18 : -20, 2, 2, '#18141c');
-px(-4, crouch ? -16 : -18, 2, 1, '#f48fb1');
-px(2, crouch ? -16 : -18, 2, 1, '#f48fb1');
-const hatBoil = tick % 2 === 0 ? 0 : -1;
-px(-8, (crouch ? -21 : -23) + hatBoil, 16, 2, '#eab308');
-px(-5, (crouch ? -24 : -26) + hatBoil, 10, 3, '#facc15');
-px(-5, (crouch ? -22 : -24) + hatBoil, 10, 1, '#e12d39');
+ctx.fillStyle = 'rgba(2, 6, 14, 0.5)';
+ctx.fillRect(cx - (isJumping ? 5 : 7), floor, isJumping ? 10 : 14, 3);
+px(-4, -4, 3, 4, '#18181f');
+px(1, -4, 3, 4, '#18181f');
+px(-6, -15, 12, 11, '#292e3d');
+px(-5, -14, 10, 9, '#4a1016');
+px(-6, -15, 12, 2, '#cbd5e1');
+const handY = isJumping ? -23 : (sway >= 2 ? -18 : -16);
+px(6, handY, 2, 7, '#d8c2ab');
+px(6, handY - 4, 3, 4, '#d4b06a');
+px(7, handY - 3, 1, 2, '#fef08a');
+px(-8, -14, 2, 5, '#d8c2ab');
+px(-4, -22, 8, 7, '#1e2028');
+px(-3, -20, 6, 5, '#d8c2ab');
+px(-2, -18, 1, 2, '#121318');
+px(1, -18, 1, 2, '#121318');
+px(-5, -24, 10, 3, '#7a1c24');
+px(-4, -25, 8, 2, '#cbd5e1');
 }
 function drawFinaleCanvas(canvas) {
 const ctx = canvas.getContext?.('2d');
@@ -11933,38 +12542,40 @@ ctx.imageSmoothingEnabled = false;
 const W = 160;
 const H = 104;
 const t = obState.finaleTick;
-ctx.fillStyle = '#11162c';
+ctx.fillStyle = '#090d16';
 ctx.fillRect(0, 0, W, H);
-ctx.fillStyle = '#1a2342';
+ctx.fillStyle = '#111827';
 ctx.fillRect(0, 56, W, 32);
-ctx.fillStyle = '#fef08a';
-[[14, 18], [40, 26], [66, 20], [104, 24], [126, 16], [148, 28]].forEach(([sx, sy], i) => {
-const jx = (t + i) % 2 === 0 ? 0 : 1;
-ctx.fillRect(sx + jx, sy, 2, 2);
+ctx.fillStyle = '#cbd5e1';
+[[14, 22], [38, 30], [64, 19], [98, 26], [124, 20], [146, 32]].forEach(([sx, sy], i) => {
+const syDrift = 16 + ((sy + t * (1 + (i % 2))) % 68);
+ctx.fillRect(sx, syDrift, 1, 1);
 });
-ctx.fillStyle = '#255c3c';
+ctx.fillStyle = '#e9d8a6';
+[[24, 24], [78, 20], [132, 24]].forEach(([sx, sy], i) => {
+ctx.fillRect(sx + ((t + i) % 2), sy, 2, 2);
+});
+ctx.fillStyle = '#1e293b';
 ctx.fillRect(0, 88, W, 16);
-ctx.fillStyle = '#409158';
-for (let gx = 4; gx < W; gx += 12) {
-ctx.fillRect(gx + (t % 2), 88, 6, 3);
+ctx.fillStyle = '#cbd5e1';
+for (let gx = 2; gx < W; gx += 10) {
+ctx.fillRect(gx, 88, 6, 2);
 }
-[22, 134].forEach((mx) => {
-ctx.fillStyle = '#542c12';
+[24, 132].forEach((mx) => {
+ctx.fillStyle = '#334155';
 ctx.fillRect(mx - 2, 82, 6, 6);
-ctx.fillStyle = '#ffd166';
-ctx.fillRect(mx - 1, 83, 4, 2);
+ctx.fillStyle = '#d4b06a';
+ctx.fillRect(mx - 1, 81, 4, 2);
 });
 for (const r of obState.rockets) {
-const jx = (t % 2 === 0) ? -1 : 1;
-ctx.fillStyle = '#ffffff';
-ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 4);
+ctx.fillStyle = '#fef08a';
+ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 3);
 ctx.fillStyle = r.col;
-ctx.fillRect(Math.round(r.x + jx), Math.round(r.y + 5), 2, 3);
+ctx.fillRect(Math.round(r.x), Math.round(r.y + 3), 2, 2);
 }
 for (const s of obState.sparks) {
-const j = ((Math.round(s.x) + t) % 2 === 0) ? 0 : 1;
 ctx.fillStyle = s.col;
-ctx.fillRect(Math.round(s.x + j), Math.round(s.y), s.life > 3 ? 3 : 2, s.life > 3 ? 3 : 2);
+ctx.fillRect(Math.round(s.x), Math.round(s.y), s.life > 4 ? 2 : 1, s.life > 4 ? 2 : 1);
 }
 drawBannerJiggle(ctx, t);
 drawStardewMarioCharacter(ctx, t, obState.marioJumpIdx);
@@ -11983,7 +12594,7 @@ className: 'onboarding-finale__canvas',
 width: 160,
 height: 104,
 'data-testid': 'onboarding-finale-canvas',
-'aria-label': t('ob_finale_title'),
+'aria-label': obTxt('ob_finale_title'),
 onClick: () => {
 obState.marioJumpIdx = 0;
 spawnSideRocket(obState.finaleTick % 2 === 0 ? 'left' : 'right');
@@ -12001,11 +12612,11 @@ role: 'dialog',
 'aria-modal': 'true'
 }, el('div', 'modal modal--sm onboarding-finale',
 el('div', 'modal__head',
-el('div', 'row', createPixelIcon('confetti', 15), el('h2', { className: 'modal__title', text: t('ob_finale_title') }))
+el('div', 'row', createPixelIcon('confetti', 20), el('h2', { className: 'modal__title', text: obTxt('ob_finale_title') }))
 ),
 el('div', 'modal__body stack',
 canvas,
-el('p', { className: 'onboarding-finale__copy', text: t('ob_finale_sub') })
+el('p', { className: 'onboarding-finale__copy', text: obTxt('ob_finale_sub') })
 ),
 el('div', 'modal__foot',
 el('button', {
@@ -12013,7 +12624,7 @@ type: 'button',
 className: 'btn btn--primary',
 'data-testid': 'onboarding-finale-close',
 onClick: closeModal
-}, createPixelIcon('play', 12), el('span', { text: t('ob_finale_cta') }))
+}, createPixelIcon('play', 10), el('span', { text: obTxt('ob_finale_cta') }))
 )
 ));
 obState.finaleEl = modal;
@@ -12043,40 +12654,40 @@ return [
 view: 'timetable',
 spotlight: '[data-testid="tt-import-btn"], .card',
 icon: 'scroll',
-title: zh ? '第 1 步 · 先喂饱课程表' : 'Step 1 · Feed Your Timetable First',
+title: zh ? '第一重抉择 · 定下你的时序' : 'Decision I · Claim Your Hours',
 body: zh
-? '先把课表放进来！后面的“正在上课 / 下节预告”、速记自动认科目、SHSID GPA 学分和像素小镇街区全靠它自动运转。'
-: 'Feed me your schedule first! Once Timetable is loaded, Right Now / Up Next, Quick-Capture subject matching, GPA credits, and Pixel Village districts wire themselves automatically.',
-actionLabel: zh ? '填入 1 节示例物理课' : 'Fill 1 Demo Class'
+? '先把真实的一周课表落定于此。只要时序既明，当前节次、速记科目与寂谷节律皆会各归其位，不再盲目忙乱。'
+: 'Map the claimed hours first. Once Hours are known, current periods, subject recognition, GPA credits, and The Hollow fall quietly into order.',
+actionLabel: zh ? '写入 1 节示例物理课' : 'Place 1 Sample Hour'
 },
 {
 view: 'tasks',
 spotlight: '.quickcap',
-icon: 'bolt',
-title: zh ? '第 2 步 · 一句话施法记作业' : 'Step 2 · Cast 1-Line Task Spells',
+icon: 'decision',
+title: zh ? '第二重抉择 · 一行落笔记负重' : 'Decision II · Name a Burden in One Line',
 body: zh
-? '别再填 6 个下拉框啦！打一行如“物理 练习卷3 明天 40分钟 !! #考试”，或点一下魔法词片，科目、截止时间、预算全自动拆好。'
-: 'Forget 6 dropdowns. Type one line like "Phy ws3 tmw 40m !! #exam" (or tap the shorthand chips) and watch Subject, Due, Budget, and Tag snap into place live.',
-actionLabel: zh ? '自动输入示范咒语' : 'Auto-Type Demo Spell'
+? '不必填写六格表单。落笔一行“物理 练习卷3 明天 40分钟 !! #考试”，科目、时限与缓急即刻归档；不愿背负之事，亦可延后或遗忘。'
+: 'No six-box forms. Write one line like "Phy ws3 tmw 40m !! #exam" — subject, deadline, weight, and urgency separate immediately on the page.',
+actionLabel: zh ? '填入一行示范' : 'Inscribe Sample Burden'
 },
 {
 view: 'today',
 spotlight: '.budget-card',
 icon: 'hourglass',
-title: zh ? '第 3 步 · 精力预算与学习小镇' : 'Step 3 · Effort Budget & Study Valley',
+title: zh ? '第三重抉择 · 衡度今夜之重，或归于缄默' : 'Decision III · Weigh Tonight or Invoke Silence',
 body: zh
-? '你填的 40m 会自动统计成今晚负载。拖欠别慌——点一下宽容顺延零负罪感调整；底下还有四季像素村民陪你一起专注！'
-: 'Your 40m estimates guard Tonight\'s Effort Budget so you know if tonight is chill or overloaded. Missed deadlines? Use 1-tap Forgiveness guilt-free—while Study Valley villagers cheer you on!',
-actionLabel: zh ? '试用 1 键专注计时' : 'Test 1-Click Focus'
+? '你的耗时估算将化作今夜之重，不加美化地呈于眼前。未决旧事可延后、纳入今夜或任其遗忘；若数字刺眼，随时开启「缄默」。'
+: 'Estimated minutes weigh Tonight honestly without lectures. Unresolved burdens can be carried, deferred, or forgotten — and Silence veils the numbers anytime.',
+actionLabel: zh ? '开启一次 25 分钟守夜' : 'Begin a 25m Vigil'
 },
 {
 view: 'notes',
 spotlight: '#folio-stage, .notes-list, .topbar',
-icon: 'village',
-title: zh ? '第 4 步 · 像素小镇与学习工坊' : 'Step 4 · Pixel Village & Study Studios',
+icon: 'preserve',
+title: zh ? '第四重抉择 · 留存记忆，并将未言留在身后' : 'Decision IV · Preserve Memories & Leave the Unspoken Behind',
 body: zh
-? '每门科目都是一片像素街区，每篇笔记就是一栋小屋（赶时间时随时切回极速列表）！此外“学习”页还藏着 SHSID GPA、科学计算器与公式卡。'
-: 'Every Subject is a village district and every Note is its own pixel cottage (or switch to Fast List before class!). Plus SHSID GPA, SciCalc & Flashcards live inside Study.',
+? '每一篇记忆皆可修筑寂谷；无需人见的念头可写入「未言之页」，随时任其化雪消散。研习斋中亦备有公理推演与抗遗忘回响。'
+: 'Preserved Memories shape The Hollow; words meant for no eyes live in The Unspoken until you let them be forgotten. Inside Atelier await Principia and Remembrance.',
 actionLabel: ''
 }
 ];
@@ -12140,7 +12751,7 @@ obState.cardEl = el('div', {
 className: 'card onboarding-card',
 'data-testid': 'onboarding-guide',
 role: 'region',
-'aria-label': t('ob_guide_label')
+'aria-label': obTxt('ob_guide_label')
 });
 globalThis.document?.body?.appendChild?.(obState.cardEl);
 }
@@ -12152,7 +12763,7 @@ type: 'button',
 className: bonusClaimed ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--primary',
 'data-testid': 'onboarding-claim-bonus',
 disabled: bonusClaimed,
-text: bonusClaimed ? t('ob_bonus_claimed') : t('ob_claim_bonus'),
+text: bonusClaimed ? obTxt('ob_bonus_claimed') : obTxt('ob_claim_bonus'),
 onClick: () => {
 if (bonusClaimed) return;
 bonusClaimed = true;
@@ -12160,7 +12771,7 @@ claimQuestBonus(store);
 playSuccessChime();
 bonusBadge.disabled = true;
 bonusBadge.className = 'btn btn--xs btn--soft';
-bonusBadge.textContent = t('ob_bonus_claimed');
+bonusBadge.textContent = obTxt('ob_bonus_claimed');
 globalThis.__notifyStudyValley?.('milestone');
 obState.opts.refresh?.();
 }
@@ -12172,7 +12783,7 @@ type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'onboarding-action',
 onClick: () => runStepAction(idx, bonusBadge)
-}, createPixelIcon(cur.icon, 12), el('span', { text: cur.actionLabel }))
+}, createPixelIcon(cur.icon, 10), el('span', { text: cur.actionLabel }))
 : null;
 const primaryBtn = isLast
 ? el('button', {
@@ -12190,7 +12801,7 @@ if (obState.cardEl) { obState.cardEl.remove(); obState.cardEl = null; }
 obState.active = false;
 openFinaleCelebration(() => obState.opts.refresh?.());
 }
-}, createPixelIcon('confetti', 12), el('span', { text: t('ob_finish') }))
+}, createPixelIcon('preserve', 10), el('span', { text: obTxt('ob_finish') }))
 : el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
@@ -12201,9 +12812,9 @@ const nxt = steps[obState.step];
 obState.opts.navigate?.(nxt.view);
 renderOnboardingCard();
 }
-}, el('span', { text: t('ob_next') }));
+}, el('span', { text: obTxt('ob_next') }));
 obState.cardEl.appendChild(el('div', 'onboarding-card__head',
-el('div', 'row', createPixelIcon('quest', 13), el('strong', { text: cur.title })),
+el('div', 'row', createPixelIcon('quest', 10), el('strong', { text: cur.title })),
 el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
 ));
 obState.cardEl.appendChild(el('p', { className: 'onboarding-card__body', text: cur.body }));
@@ -12219,7 +12830,7 @@ onClick: () => {
 markOnboarded();
 destroyOnboarding();
 }
-}, el('span', { text: t('ob_skip') })),
+}, el('span', { text: obTxt('ob_skip') })),
 el('div', 'row',
 idx > 0 ? el('button', {
 type: 'button',
@@ -12229,7 +12840,7 @@ obState.step = Math.max(0, obState.step - 1);
 obState.opts.navigate?.(steps[obState.step].view);
 renderOnboardingCard();
 }
-}, el('span', { text: t('ob_back') })) : null,
+}, el('span', { text: obTxt('ob_back') })) : null,
 primaryBtn
 )
 ));
@@ -12903,18 +13514,18 @@ const next = renderMatrixSvg(rows, Number(svg.getAttribute('width') || 24), acce
 for (const ch of Array.from(next.children)) svg.appendChild(ch);
 }
 function resolveWhisperText(character, slot, resting, vState, zh) {
-if (resting) return zh ? '休息一下…' : 'Resting a moment...';
-if (slot === 'focus') return zh ? '正安静地陪你自习。' : 'Studying right beside you.';
-if (character === 'nori') return zh ? '安静的喘息角落。' : 'Quiet space to breathe.';
+if (resting) return zh ? '暂歇片刻…' : 'Resting a moment...';
+if (slot === 'focus') return zh ? '同守此夜。' : 'Keeping the vigil beside you.';
+if (character === 'nori') return zh ? '无人追问之地。' : 'A corner where nothing presses.';
 if (character === 'milo') {
 const up = vState?.clocktower?.upcomingSubject;
 const m = vState?.clocktower?.minsUntil;
 if (up && m) {
-return zh ? `${up.name} ${m}分钟后上课，围巾已备好。` : `${up.name} in ${m}m - scarf ready.`;
+return zh ? `${up.name} 将在 ${m} 分钟后开始。` : `${up.name} opens in ${m}m.`;
 }
-return zh ? '课程开始时我会帮你盯紧时钟。' : "Whenever classes start, I'll watch the clock.";
+return zh ? '钟声未响，各自安静。' : 'Still hours before the bell.';
 }
-return zh ? '记下一小行就够啦。' : 'One small line is enough.';
+return zh ? '记下一痕，余下皆可忘却。' : 'One trace kept; the rest may be forgotten.';
 }
 function destroyNpcPerches(preserveFocus = false) {
 const kept = [];
@@ -13045,28 +13656,28 @@ const { getSeasonalPref } = __req("core/theme.js");
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PALETTE = {
-K: '#18141c',
-R: '#e12d39',
-D: '#a61b29',
-W: '#ffffff',
-C: '#dce4ef',
-S: '#ffd4ac',
-P: '#f48fb1',
+K: '#121318',
+R: '#7a1c24',
+D: '#4a1016',
+W: '#e2e8f0',
+C: '#cbd5e1',
+S: '#d8c2ab',
+P: '#8f4f56',
 E: '#14151a',
-G: '#f6c445',
-Y: '#fde68a',
-B: '#26242c',
-T: '#2dd4bf',
-L: '#22c55e',
-F: '#15803d',
-M: '#0d4a26',
-N: '#784421',
-O: '#542c12'
+G: '#d4b06a',
+Y: '#fef08a',
+B: '#1e2028',
+T: '#e9d8a6',
+L: '#245239',
+F: '#163826',
+M: '#0d2217',
+N: '#5b3c28',
+O: '#3a2417'
 };
 const HAT_14X10 = [
 '..........KK..',
-'.........KWWK.',
-'.......KKKWWK.',
+'.........KCCK.',
+'.......KKKCCK.',
 '......KRRRRK..',
 '.....KRRRRRDK.',
 '....KRRRRRRRK.',
@@ -13079,31 +13690,31 @@ const TREE_FRAMES = {
 a: [
 '.....GY.....',
 '....KGGK....',
-'....KLFK....',
-'...KLFFMK...',
-'...KLRFMK...',
-'..KLFGTFMK..',
+'....KCFK....',
+'...KCFCMK...',
+'...KLFMMK...',
+'..KCCFYFMK..',
 '...KFFMFK...',
-'..KLRFFMFK..',
-'.KLFFGYFFMK.',
-'..KFFTFMFK..',
-'.KLFRFFRFMK.',
+'..KLCCFFMK..',
+'.KLFFGFCMK..',
+'..KFCFMFK...',
+'.KCFFCCFMK..',
 '.KKKKKKKKKK.',
 '....KNOK....',
 '....KKKK....'
 ],
 b: [
-'.....YG.....',
-'....KYGK....',
-'....KLFK....',
-'...KLFFMK...',
-'...KLYFMK...',
-'..KLFRTFMK..',
+'.....TG.....',
+'....KTGK....',
+'....KCFK....',
+'...KCFCMK...',
+'...KLFCMK...',
+'..KLCFTFMK..',
 '...KFFMFK...',
-'..KLTFFMFK..',
-'.KLFFGRFFMK.',
-'..KFFYFMFK..',
-'.KLFGFFTFMK.',
+'..KLCCFMFK..',
+'.KLFCCFMMK..',
+'..KFGFMFK...',
+'.KCFCCFFMK..',
 '.KKKKKKKKKK.',
 '....KNOK....',
 '....KKKK....'
@@ -13114,7 +13725,7 @@ const HOLLY_12X8 = [
 '.KLFK..KFLK.',
 'KLFMFKKFMFLK',
 'KFMKRRRRKMFK',
-'.KKKRWRRKKK.',
+'.KKKRCWRKKK.',
 '...KRDRRK...',
 '....KRRK....',
 '.....KK.....'
@@ -13123,18 +13734,18 @@ const SANTA_FRAMES = {
 idleA: [
 '.....KKKKKK.....',
 '....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
+'...KRRRRRDCCK...',
+'..KCCCCCCCCCCK..',
 '..KSSSSSSSSSSK..',
 '..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
+'..KPCCCCCCCCPK..',
+'...KCCCCCCCCK...',
 '...KRRRRRRRRK...',
-'..KWRRRRRRRRWK..',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
+'..KCRRRRRRRRDK..',
+'..KCRKKGGKKRKK..',
+'...KRRRRDRRYGYK.',
+'...KCCCCCCCCGYK.',
+'....KBBKKBBK.K..',
 '...KBBBK.KBBBK..',
 '...KKKK...KKKK..'
 ],
@@ -13142,17 +13753,17 @@ idleB: [
 '................',
 '.....KKKKKK.....',
 '....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
+'...KRRRRRDCCK...',
+'..KCCCCCCCCCCK..',
 '..KSSSSSSSSSSK..',
 '..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'..KWWWWWWWWWWK..',
-'.KWRRRRRRRRRRWK.',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
+'..KPCCCCCCCCPK..',
+'..KCCCCCCCCCCK..',
+'.KCRRRRRRRRRDK..',
+'..KCRKKGGKKRKK..',
+'...KRRRRDRRTYTK.',
+'...KCCCCCCCCGYK.',
+'....KBBKKBBK.K..',
 '...KBBBK.KBBBK..',
 '...KKKK...KKKK..'
 ],
@@ -13160,33 +13771,33 @@ scuttle: [
 '................',
 '.....KKKKKK.....',
 '....KRRRRRRK....',
-'...KRRRRRDWWK...',
-'..KWWWWWWWWWWK..',
+'...KRRRRRDCCK...',
+'..KCCCCCCCCCCK..',
 '..KSSSSSSSSSSK..',
 '..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
-'..KWRRRRRRRRWK..',
-'..KWRKKGGKKRWK..',
-'...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
-'....KBBKKBBK....',
+'..KPCCCCCCCCPK..',
+'...KCCCCCCCCK...',
+'..KCRRRRRRRRDK..',
+'..KCRKKGGKKRKK..',
+'...KRRRRDRRKGK..',
+'...KCCCCCCCCGYK.',
+'....KBBKKBBK.K..',
 '..KBBBK...KBBBK.',
 '..KKKK.....KKKK.'
 ],
 jump: [
-'..G..........G..',
+'..T..........T..',
 '.....KKKKKK.....',
-'.T..KRRRRRRK..T.',
-'.KKKRRRRRDWWKKK.',
-'KWKKWWWWWWWWKKWK',
-'KW.KSSSSSSSSK.WK',
-'...KSESSSSESK...',
-'...KWWWWWWWWK...',
+'.W..KRRRRRRK..G.',
+'.KKKRRRRRDCCKKK.',
+'KCKKCCCCCCCCKKGK',
+'KC.KSSSSSSSSK.YK',
+'...KSESSSSESK.K.',
+'...KCCCCCCCCK...',
 '...KRRRRRRRRK...',
 '...KRKKGGKKRK...',
 '...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
+'...KCCCCCCCCK...',
 '....KBBKKBBK....',
 '...KBBBK.KBBBK..',
 '...KKKK...KKKK..',
@@ -13194,34 +13805,34 @@ jump: [
 ],
 wave: [
 '............G...',
-'.....KKKKKK..KK.',
-'....KRRRRRRKKWK.',
-'...KRRRRRDWWKRK.',
-'..KWWWWWWWWWWK..',
+'.....KKKKKK.YYK.',
+'....KRRRRRRKGYK.',
+'...KRRRRRDCCKRK.',
+'..KCCCCCCCCCCK..',
 '..KSSSSSSSSSSK..',
 '..KSESSSSSSESK..',
-'..KPWWWWWWWWPK..',
-'...KWWWWWWWWK...',
-'..KWRRRRRRRRK...',
-'..KWRKKGGKKRK...',
+'..KPCCCCCCCCPK..',
+'...KCCCCCCCCK...',
+'..KCRRRRRRRRK...',
+'..KCRKKGGKKRK...',
 '...KRRRRDRRRK...',
-'...KWWWWWWWWK...',
+'...KCCCCCCCCK...',
 '....KBBKKBBK....',
 '...KBBBK.KBBBK..',
 '...KKKK...KKKK..'
 ]
 };
 const QUIPS_EN = [
-'Ho ho ho! Stay sharp ✦',
-'Crisp focus, warm cocoa',
-'Finish 1 task → gift unlocked',
-'Calm sleigh pacing on ✦'
+'Snow buries what you choose not to carry.',
+'Midwinter keeps only what was preserved.',
+'The longest night asks for one quiet decision.',
+'Cold air, still lantern. Nothing else is owed.'
 ];
 const QUIPS_ZH = [
-'圣诞快乐，保持专注 ✦',
-'稳住节奏，效率拉满',
-'完成一项任务再休息 ✦',
-'冬日专注模式已开启'
+'大雪会掩埋你决定不再背负的事。',
+'隆冬只留存被郑重封存之物。',
+'最长的冬夜，只待一次安静的抉择。',
+'寒夜灯微，无债相逼。'
 ];
 let idleTimer = null;
 let reactTimers = [];
@@ -13275,7 +13886,7 @@ visHandler = null;
 }
 function createPixelSantaHat() {
 return el('span', { className: 'seasonal-hat', 'aria-hidden': 'true' },
-createPixelSprite(HAT_14X10, 26, 18, 'seasonal-hat__svg')
+createPixelSprite(HAT_14X10, 28, 20, 'seasonal-hat__svg')
 );
 }
 function createPixelTree() {
@@ -13305,7 +13916,7 @@ title: t('santa_hint')
 });
 const setPose = (frameKey, dx = 0, dy = 0) => {
 clear(santaBtn);
-santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 34, 34));
+santaBtn.appendChild(createPixelSprite(SANTA_FRAMES[frameKey] || SANTA_FRAMES.idleA, 32, 32));
 santaBtn.style.transform = (dx || dy) ? `translate3d(${dx}px, ${dy}px, 0)` : 'none';
 };
 const setTreeFrame = (frameKey) => {
@@ -13774,7 +14385,7 @@ if (!options.skipOsNotify) {
 sendOsNotification(alarm);
 }
 let ringFlip = false;
-const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 44));
+const bellWrap = el('div', { className: 'alarm-ring__bell' }, createPixelIcon('alarmRing', 48));
 const snoozeBtn = el('button', {
 type: 'button',
 className: 'btn btn--primary',
@@ -13838,7 +14449,7 @@ return;
 }
 ringFlip = !ringFlip;
 clear(bellWrap);
-bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 44));
+bellWrap.appendChild(createPixelIcon(ringFlip ? 'alarmRing' : 'alarm', 48));
 }, 160);
 }
 return overlay;
@@ -14370,6 +14981,31 @@ const { getNotesModePref, setNotesModePref } = __req("features/notes/notes-shell
 
 let filterQ = '';
 let filterSubject = 'all';
+let notesSubTab = 'memories';
+let lastForgottenNotice = '';
+function getUnspokenPages(storeOverride) {
+const store = storeOverride || getStore();
+const raw = store?.settings?.()?.unspokenPages;
+return Array.isArray(raw) ? raw.filter((p) => p && !p._del) : [];
+}
+function addUnspokenPage(entry, storeOverride) {
+const store = storeOverride || getStore();
+if (!store?.setSettings) return null;
+const body = String(entry?.body || '').trim();
+const rawTitle = String(entry?.title || '').trim();
+if (!body && !rawTitle) return null;
+const title = rawTitle || 'Unsent';
+const page = { id: `unsp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, title, body, updated: Date.now() };
+store.setSettings({ unspokenPages: [page, ...getUnspokenPages(store)] });
+return page;
+}
+function forgetUnspokenPage(id, storeOverride) {
+const store = storeOverride || getStore();
+if (!store?.setSettings) return false;
+const next = getUnspokenPages(store).filter((p) => p.id !== id);
+store.setSettings({ unspokenPages: next });
+return true;
+}
 function resolveSubjectMeta(sid) {
 if (!sid) return null;
 const store = getStore();
@@ -14388,6 +15024,8 @@ return null;
 function resetNotesFilterState() {
 filterQ = '';
 filterSubject = 'all';
+notesSubTab = 'memories';
+lastForgottenNotice = '';
 }
 function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
 const isNew = !existing;
@@ -14450,7 +15088,7 @@ openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refre
 };
 function drawChips() {
 clear(chipsSlot);
-const notes = store.all('folio_note').filter((n) => n && !n._del);
+const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
 subTitle.textContent = isZh() ? `${notes.length} 篇笔记 · 极速列表` : `${notes.length} notes · Fast List`;
 const mk = (key, label) => el('button', {
 type: 'button',
@@ -14471,7 +15109,7 @@ function drawCards() {
 clear(listSlot);
 const q = filterQ.trim().toLowerCase();
 const notes = store.all('folio_note')
-.filter((n) => n && !n._del)
+.filter((n) => n && !n._del && !n.unspoken)
 .slice()
 .sort((a, b) => {
 if (Boolean(a.starred) !== Boolean(b.starred)) return a.starred ? -1 : 1;
@@ -14517,7 +15155,7 @@ ensureNotesDeskLoaded().then((ok) => {
 if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
 });
 }
-}, createPixelIcon('popout', 13));
+}, createPixelIcon('popout', 10));
 listSlot.appendChild(el('div', {
 className: 'note-card',
 role: 'button',
@@ -14547,6 +15185,110 @@ placeholder: t('notes_search_ph'),
 'aria-label': t('notes_search_ph')
 });
 searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
+const subTabs = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'memories-mode-seg' },
+el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(notesSubTab === 'memories'),
+className: `seg__btn${notesSubTab === 'memories' ? ' is-active' : ''}`,
+text: t('nav_notes'),
+onClick: () => { notesSubTab = 'memories'; renderUnspokenOrMemories(); }
+}),
+el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(notesSubTab === 'unspoken'),
+className: `seg__btn${notesSubTab === 'unspoken' ? ' is-active' : ''}`,
+'data-testid': 'memories-unspoken-tab',
+text: isZh() ? '未言之页' : 'The Unspoken',
+onClick: () => { notesSubTab = 'unspoken'; renderUnspokenOrMemories(); }
+})
+);
+const bodyHost = el('div', 'stack');
+function renderUnspokenOrMemories() {
+clear(bodyHost);
+Array.from(subTabs.children).forEach((b, i) => {
+const act = (i === 0 && notesSubTab === 'memories') || (i === 1 && notesSubTab === 'unspoken');
+b.classList.toggle('is-active', act);
+b.setAttribute('aria-selected', String(act));
+});
+if (notesSubTab === 'unspoken') {
+const zh = isZh();
+const pages = getUnspokenPages(store);
+const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
+const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不入典册，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Opuses. Release to winter ash anytime.' });
+const ashCanvas = el('canvas', { width: 220, height: 72, className: 'unspoken-canvas', hidden: true });
+const notice = el('div', { className: 'chip', hidden: !lastForgottenNotice, text: lastForgottenNotice || '' });
+const burnEntry = (pageId) => {
+forgetUnspokenPage(pageId, store);
+lastForgottenNotice = zh ? '已归于遗忘。' : 'It has been forgotten.';
+ashCanvas.hidden = false;
+const ctx = ashCanvas.getContext?.('2d');
+if (ctx) {
+ctx.imageSmoothingEnabled = false;
+ctx.fillStyle = '#090d16';
+ctx.fillRect(0, 0, 220, 72);
+ctx.fillStyle = '#cbd5e1';
+for (let k = 0; k < 40; k++) ctx.fillRect((k * 17) % 218, (k * 23) % 68, 2, 2);
+}
+notice.hidden = false;
+notice.textContent = lastForgottenNotice;
+const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+if (reduced || typeof globalThis.setTimeout !== 'function') {
+renderUnspokenOrMemories();
+} else {
+setTimeout(() => renderUnspokenOrMemories(), 180);
+}
+};
+const compCard = el('div', { className: 'card card--pad stack unspoken-card', 'data-testid': 'unspoken-composer' },
+el('div', 'row row--between',
+el('strong', { text: zh ? '未言之页' : 'The Unspoken' }),
+el('span', { className: 'cmdk__meta', text: zh ? '不索引 · 不进检索 · 仅留于你或归于遗忘' : 'Unindexed · Private · Release to oblivion anytime' })
+),
+tInp,
+bInp,
+ashCanvas,
+notice,
+el('div', 'row row--between row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'unspoken-preserve-btn',
+text: t('save'),
+onClick: () => {
+const added = addUnspokenPage({ title: tInp.value, body: bInp.value }, store);
+if (added) { lastForgottenNotice = ''; renderUnspokenOrMemories(); }
+}
+}),
+pages[0]
+? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost',
+'data-testid': 'unspoken-forget-btn',
+text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+onClick: () => burnEntry(pages[0].id)
+})
+: null
+)
+);
+bodyHost.appendChild(compCard);
+for (const pg of pages) {
+bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack', 'data-unspoken-id': pg.id },
+el('div', 'row row--between',
+el('strong', { text: pg.title }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'unspoken-forget-btn',
+text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+onClick: () => burnEntry(pg.id)
+})
+),
+pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap' }, text: pg.body }) : null
+));
+}
+return;
+}
 const headerCard = el('div', 'card card--pad stack',
 el('div', 'row row--between row--wrap',
 el('div', null, el('strong', { text: t('notes_fast_list') }), subTitle),
@@ -14558,15 +15300,19 @@ el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('note
 searchInp,
 chipsSlot
 );
-if (store.all('folio_note').filter((n) => n && !n._del).length === 0) {
+if (store.all('folio_note').filter((n) => n && !n._del && !n.unspoken).length === 0) {
 mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
 } else {
 mountSeasonalTraceLazy(headerCard);
 }
-root.appendChild(headerCard);
-root.appendChild(listSlot);
+bodyHost.appendChild(headerCard);
+bodyHost.appendChild(listSlot);
 drawChips();
 drawCards();
+}
+root.appendChild(subTabs);
+root.appendChild(bodyHost);
+renderUnspokenOrMemories();
 return root;
 }
 async function activateGalaxyStage(folioStage) {
@@ -14586,6 +15332,9 @@ fh.syncRail?.();
 fh.resume?.();
 }
 Object.defineProperty(__exp, "activateGalaxyStage", { enumerable: true, get: () => activateGalaxyStage });
+Object.defineProperty(__exp, "getUnspokenPages", { enumerable: true, get: () => getUnspokenPages });
+Object.defineProperty(__exp, "addUnspokenPage", { enumerable: true, get: () => addUnspokenPage });
+Object.defineProperty(__exp, "forgetUnspokenPage", { enumerable: true, get: () => forgetUnspokenPage });
 Object.defineProperty(__exp, "resetNotesFilterState", { enumerable: true, get: () => resetNotesFilterState });
 Object.defineProperty(__exp, "openNoteModalById", { enumerable: true, get: () => openNoteModalById });
 Object.defineProperty(__exp, "renderFastNotesList", { enumerable: true, get: () => renderFastNotesList });
@@ -14617,7 +15366,7 @@ const shortcuts = [
 [t('studio_math'), t('nav_study'), () => navigate('study', 'math')],
 [t('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
 [t('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
-[t('studio_utils'), t('nav_study'), () => navigate('study', 'utilities')],
+[t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
 [t('alarm_title'), t('alarm_cmd_meta'), () => openAlarmPanelLazy()],
 [t('nav_settings'), t('set_sync'), () => navigate('settings')]
 ];
@@ -14645,7 +15394,7 @@ openTaskEditor({ id: td.id, kind: 'todo', raw: td }, () => globalThis.App?.refre
 });
 }
 for (const n of store.all('folio_note')) {
-if (!n || n._del) continue;
+if (!n || n._del || n.unspoken) continue;
 entries.push({
 label: n.title || 'Note',
 meta: t('nav_notes'),
@@ -15101,8 +15850,18 @@ el('span', { className: 'chip', text: `${t('forecast_busiest')}: ${u.formatDateS
 ? selDay.entries.map((e) => el('div', 'kv-row', el('span', { text: e.title }), el('span', { className: 'mono', text: `${e.slice}m` })))
 : [el('div', { className: 'cmdk__meta', text: t('task_empty') })])
 );
-out.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', icon('chart', 17), el('span', { text: t('task_tab_forecast') }))),
+const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
+const hEnd = u.addDays(today, horizonDays);
+const hBurdens = open.filter((tk) => tk.dueDate && tk.dueDate <= hEnd).length;
+const hStrip = el('div', {
+className: 'card card--quiet card--pad row row--between',
+'data-testid': 'long-horizon-foresight-strip'
+},
+el('strong', { text: isZh() ? `${horizonDays} 日远期视窗` : `${horizonDays}d Long-Horizon Window` }),
+el('span', { className: 'cmdk__meta', text: isZh() ? `视窗内负重：${hBurdens} 项` : `Projected burdens in horizon: ${hBurdens}` }));
+out.appendChild(hStrip);
+out.appendChild(el('div', 'card card--quiet',
+el('div', 'card__head', el('div', 'card__title', icon('chart', 16), el('span', { text: t('task_tab_forecast') }))),
 el('div', 'card__body', toolbar, bars, inspector)
 ));
 };
@@ -17456,7 +18215,7 @@ type: 'button',
 className: 'iconbtn',
 'aria-label': t('delete'),
 onClick: () => { rows.splice(idx, 1); renderEditor(); }
-}, icon('close', 14));
+}, icon('close', 16));
 tbody.appendChild(el('tr', r.subject && !r.confirmed ? 'needs-review' : '',
 el('td', null, daySel),
 el('td', null, pInp),
@@ -17753,6 +18512,7 @@ const { getComputeClient } = __req("core/compute-client.ts");
 const { computeValleyState } = __req("core/valley-state.js");
 const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
 const { renderStudyFeature } = __req("features/study/study-hub.js");
+const { compileSubjectBroadsheet, computeCourseOpuses } = __req("features/study/atelier-builder.js");
 const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
 const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
 const { renderValleyView } = __req("features/valley/valley-view.js");
@@ -17762,6 +18522,7 @@ const { destroyStudyValley } = __req("ui/study-valley.js");
 const { maybeLaunchOnboarding, startOnboarding } = __req("ui/onboarding.js");
 const { renderKairiosAboutCard } = __req("ui/kairios-egg.js");
 const { renderPrivacyCard } = __req("ui/privacy-charter.js");
+const { renderPhilosophyCard } = __req("ui/philosophy-charter.js");
 const { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } = __req("ui/npc-perch.js");
 const { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } = __req("ui/seasonal.js");
 const { initPixelSnow, syncPixelSnow } = __req("ui/pixel-snow.js");
@@ -17805,6 +18566,9 @@ maybeOnboard: maybeLaunchOnboarding,
 startOnboard: startOnboarding,
 renderKairiosAboutCard,
 renderPrivacyCard,
+renderPhilosophyCard,
+computeCourseOpuses,
+compileSubjectBroadsheet,
 mountNpcPerch,
 mountSeasonalTrace,
 destroyNpcPerches,

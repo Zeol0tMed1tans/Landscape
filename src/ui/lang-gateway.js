@@ -350,7 +350,7 @@ export function openLanguageGateway(opts = {}) {
     onMouseenter: startEnglishStage,
     onFocus: startEnglishStage,
     onClick: () => choose('en')
-  }, createPixelIcon('hourglass', 12), el('span', { text: 'English' }));
+  }, createPixelIcon('hourglass', 10), el('span', { text: 'English' }));
 
   const btnZh = el('button', {
     type: 'button',
@@ -359,7 +359,7 @@ export function openLanguageGateway(opts = {}) {
     onMouseenter: triggerDragonFlight,
     onFocus: triggerDragonFlight,
     onClick: () => choose('zh')
-  }, createPixelIcon('flame', 12), el('span', { text: '中文' }));
+  }, createPixelIcon('flame', 10), el('span', { text: '中文' }));
 
   const hintEl = el('div', {
     className: 'lang-gateway__hint',
@@ -374,7 +374,7 @@ export function openLanguageGateway(opts = {}) {
     'aria-label': 'Language Gateway'
   },
   el('div', 'onboarding-card__head',
-    el('div', 'row', createPixelIcon('sparkle', 13), el('strong', { text: 'Choose Language / 选择语言' })),
+    el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: 'Choose Language / 选择语言' })),
     el('button', {
       type: 'button',
       className: 'btn btn--xs btn--ghost',

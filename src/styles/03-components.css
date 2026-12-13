@@ -356,6 +356,16 @@
     pointer-events: none;
   }
 
+  @media (min-width: 900px) {
+    .toastroot {
+      left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2);
+    }
+  }
+
+  body[data-focus-open="1"] .toastroot {
+    bottom: 84px;
+  }
+
   @media (max-width: 899px) {
     .toastroot {
       bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom, 0px));
@@ -372,10 +382,6 @@
     font-weight: 600;
     max-width: min(92vw, 440px);
   }
-
-  .toast--ok { background: #14532d; color: #f0fdf4; }
-  .toast--warn { background: #78350f; color: #fef3c7; }
-  .toast--error { background: #7f1d1d; color: #fef2f2; }
 
   .toast__action {
     padding: 3px 9px;
@@ -401,7 +407,7 @@
   .focusdock__dot {
     width: 9px;
     height: 9px;
-    border-radius: 50%;
+    border-radius: 0;
     flex-shrink: 0;
   }
 

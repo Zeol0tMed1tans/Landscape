@@ -305,18 +305,18 @@ function redrawSvg(svg, rows, accentColor) {
 }
 
 function resolveWhisperText(character, slot, resting, vState, zh) {
-  if (resting) return zh ? '休息一下…' : 'Resting a moment...';
-  if (slot === 'focus') return zh ? '正安静地陪你自习。' : 'Studying right beside you.';
-  if (character === 'nori') return zh ? '安静的喘息角落。' : 'Quiet space to breathe.';
+  if (resting) return zh ? '暂歇片刻…' : 'Resting a moment...';
+  if (slot === 'focus') return zh ? '同守此夜。' : 'Keeping the vigil beside you.';
+  if (character === 'nori') return zh ? '无人追问之地。' : 'A corner where nothing presses.';
   if (character === 'milo') {
     const up = vState?.clocktower?.upcomingSubject;
     const m = vState?.clocktower?.minsUntil;
     if (up && m) {
-      return zh ? `${up.name} ${m}分钟后上课，围巾已备好。` : `${up.name} in ${m}m - scarf ready.`;
+      return zh ? `${up.name} 将在 ${m} 分钟后开始。` : `${up.name} opens in ${m}m.`;
     }
-    return zh ? '课程开始时我会帮你盯紧时钟。' : "Whenever classes start, I'll watch the clock.";
+    return zh ? '钟声未响，各自安静。' : 'Still hours before the bell.';
   }
-  return zh ? '记下一小行就够啦。' : 'One small line is enough.';
+  return zh ? '记下一痕，余下皆可忘却。' : 'One trace kept; the rest may be forgotten.';
 }
 
 export function destroyNpcPerches(preserveFocus = false) {

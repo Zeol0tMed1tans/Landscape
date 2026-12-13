@@ -135,7 +135,7 @@ export function renderQuickCapture(opts = {}) {
         inp.focus();
         updatePreview();
       }
-    }, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
+    }, createPixelIcon('bolt', 10), el('span', { text: t('qc_try_example') }))
   );
   formulaCard.hidden = !showFormula;
 
@@ -153,7 +153,7 @@ export function renderQuickCapture(opts = {}) {
       guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
       playUiTick();
     }
-  }, createPixelIcon('sparkle', 11), guideLabel);
+  }, createPixelIcon('sparkle', 10), guideLabel);
 
   const submit = (overrideRect) => {
     const raw = inp.value.trim();
@@ -196,7 +196,7 @@ export function renderQuickCapture(opts = {}) {
     type: 'button',
     className: 'btn btn--primary btn--sm',
     onClick: () => submit()
-  }, icon('plus', 15), el('span', { text: t('add') }));
+  }, icon('plus', 16), el('span', { text: t('add') }));
 
   const row = el('div', 'quickcap__row', inp, addBtn);
   const top = el('div', 'row row--between row--wrap',
@@ -249,7 +249,7 @@ export function renderTaskRow(task, opts = {}) {
         }
       });
     }
-  }, icon('check', 13));
+  }, icon('check', 16));
 
   const metaParts = [];
   if (task.subjectId) {
@@ -304,7 +304,7 @@ export function renderTaskRow(task, opts = {}) {
           withBreath: true
         });
       }
-    }, icon('play', 12), el('span', { text: t('focus_btn') })));
+    }, icon('play', 16), el('span', { text: t('focus_btn') })));
 
     if (opts.showDefer !== false && task.dueDate !== tomorrow) {
       actions.push(el('button', {

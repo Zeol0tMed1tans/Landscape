@@ -1,6 +1,6 @@
 /**
  * @fileoverview Unified task service bridging homework and todos,
- * Effort Budget computation, and 1-tap Forgiveness Overdue Triage.
+ * Weight of Tonight computation, and 1-tap Unresolved Burden Decision Triage.
  */
 import { getStore, getU } from './env.js';
 import { normalizePriority } from './parser.js';
@@ -164,7 +164,7 @@ export function formatCapLabel(mins) {
 }
 
 /**
- * Compute evening Effort Budget metrics for Today Command Center.
+ * Compute evening Weight metrics for Decisions Command Center.
  * @param {string} dayKey
  * @param {number} [capMins]
  * @param {{ store?: any, u?: any }} [deps]

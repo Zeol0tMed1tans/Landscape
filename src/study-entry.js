@@ -11,6 +11,7 @@ import { getComputeClient } from './core/compute-client.ts';
 import { computeValleyState } from './core/valley-state.js';
 import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { renderStudyFeature } from './features/study/study-hub.js';
+import { compileSubjectBroadsheet, computeCourseOpuses } from './features/study/atelier-builder.js';
 import { renderTodayView, resetTodayState } from './features/today/today-view.js';
 import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
 import { renderValleyView } from './features/valley/valley-view.js';
@@ -20,6 +21,7 @@ import { destroyStudyValley } from './ui/study-valley.js';
 import { maybeLaunchOnboarding, startOnboarding } from './ui/onboarding.js';
 import { renderKairiosAboutCard } from './ui/kairios-egg.js';
 import { renderPrivacyCard } from './ui/privacy-charter.js';
+import { renderPhilosophyCard } from './ui/philosophy-charter.js';
 import { destroyNpcPerches, mountNpcPerch, mountSeasonalTrace } from './ui/npc-perch.js';
 import { createPixelHolly, createPixelSantaHat, createPixelSantaWidget, destroySeasonalLoop } from './ui/seasonal.js';
 import { initPixelSnow, syncPixelSnow } from './ui/pixel-snow.js';
@@ -66,6 +68,9 @@ registerChunk('study', {
   startOnboard: startOnboarding,
   renderKairiosAboutCard,
   renderPrivacyCard,
+  renderPhilosophyCard,
+  computeCourseOpuses,
+  compileSubjectBroadsheet,
   mountNpcPerch,
   mountSeasonalTrace,
   destroyNpcPerches,
