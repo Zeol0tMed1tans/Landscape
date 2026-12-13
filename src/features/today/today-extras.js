@@ -65,7 +65,7 @@ export function openEventDialog(dayKey, onSaved, existingEv = null) {
   });
 
   openDialog({
-    title: isNew ? t('add_event') : st('event_edit'),
+    title: isNew ? st('add_event') : st('event_edit'),
     size: 'sm',
     body: el('div', 'formgrid',
       el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),

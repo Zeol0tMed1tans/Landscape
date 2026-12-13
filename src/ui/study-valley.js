@@ -6,6 +6,7 @@
  */
 import { clear, el } from './dom.js';
 import { isZh, t } from '../core/i18n.js';
+import { st } from '../features/study/study-i18n.js';
 import { getStore, getU } from '../core/env.js';
 import { createPixelIcon } from './pixel-icons.js';
 import { getFocusState } from './focus-dock.js';
@@ -925,8 +926,8 @@ function updateSeasonBadgeUI() {
   if (valleyState.seasonTagEl) {
     const statusLine = valleyState.world ? ` · ${formatValleyStatus(valleyState.world, isZh())}` : '';
     valleyState.seasonTagEl.textContent = (isZh()
-      ? (pref === 'auto' ? `每日轮换 · ${t(`valley_${active}`)}` : t(`valley_${active}`))
-      : (pref === 'auto' ? `Daily · ${t(`valley_${active}`)}` : t(`valley_${active}`))) + statusLine;
+      ? (pref === 'auto' ? `每日轮换 · ${st(`valley_${active}`)}` : st(`valley_${active}`))
+      : (pref === 'auto' ? `Daily · ${st(`valley_${active}`)}` : st(`valley_${active}`))) + statusLine;
   }
 }
 
@@ -1000,7 +1001,7 @@ export function renderStudyValleyStrip() {
       'data-testid': 'valley-season-btn',
       'data-season-mode': s,
       'data-season': s,
-      title: t(`valley_${s}`),
+      title: st(`valley_${s}`),
       onClick: () => setValleySeasonOverride(s)
     }, createPixelIcon(s, 12)))
   ];

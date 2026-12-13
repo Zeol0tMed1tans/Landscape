@@ -283,6 +283,51 @@ const SPRITES = {
       '......KKKK......'
     ]
   },
+  avatarMale: {
+    size: 10,
+    rows: [
+      '..KKKKKK..',
+      '.KBBBBBBK.',
+      '.KBBTTBBK.',
+      '.KTTTTTTK.',
+      '.KTKTTKTK.',
+      '..KTTTTK..',
+      '.KBBBBBBK.',
+      'KBBWYYWBBK',
+      'KBBWWWWBBK',
+      '.KKKKKKKK.'
+    ]
+  },
+  avatarFemale: {
+    size: 10,
+    rows: [
+      '..KKKKKK..',
+      '.KNRRRRNK.',
+      'KNNTTTTNNK',
+      'KNTTTTTTNK',
+      'KNTKTTKTNK',
+      'KNNTTTTNNK',
+      '.KRRRRRRK.',
+      'KRRWWWRRRK',
+      'KRRWWRRRRK',
+      '.KKKKKKKK.'
+    ]
+  },
+  avatarUser: {
+    size: 10,
+    rows: [
+      '..KKKKKK..',
+      '.KSSSSSSK.',
+      '.KSTTTTSK.',
+      '.KSTKKTSK.',
+      '.KTTTTTTK.',
+      '..KTTTTK..',
+      '.KCCCCCCK.',
+      'KCCCCCCCCK',
+      'KCCWWWWCCK',
+      '.KKKKKKKK.'
+    ]
+  },
   forgotten: {
     size: 10,
     rows: [

@@ -4,10 +4,17 @@
  */
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } from '../../core/parser.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
+import {
+  downloadAttachment,
+  formatFileSize,
+  readFileAsAttachment,
+  syncTaskAttachmentsMeta
+} from '../../core/attachments.js';
 
 function priLabel(p) {
   return t(`pri_${p}`) || p;
@@ -74,13 +81,85 @@ export function openTaskEditor(existingTask, onSaved) {
     value: raw.desc || ''
   });
 
+  const prevAttachments = Array.isArray(raw.attachments) ? raw.attachments.map((x) => ({ ...x })) : [];
+  let attachments = prevAttachments.map((x) => ({ ...x }));
+  const zh = isZh();
+
+  const attListEl = el('div', 'row row--wrap');
+  const drawAttachments = () => {
+    clear(attListEl);
+    for (const att of attachments) {
+      attListEl.appendChild(el('span', { className: 'chip', 'data-testid': 'task-editor-att-chip' },
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          style: { border: 0, padding: '0 4px', height: 'auto', minHeight: 0 },
+          text: `${att.name} (${formatFileSize(att.size)})`,
+          onClick: () => downloadAttachment(att)
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          'aria-label': t('delete'),
+          style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
+          text: '×',
+          onClick: () => {
+            attachments = attachments.filter((x) => x.id !== att.id);
+            drawAttachments();
+          }
+        })
+      ));
+    }
+  };
+  drawAttachments();
+
+  const attInp = el('input', {
+    type: 'file',
+    multiple: true,
+    hidden: true,
+    'data-testid': 'task-attach-input',
+    onChange: async () => {
+      for (const f of Array.from(attInp.files || [])) {
+        try {
+          const item = await readFileAsAttachment(f);
+          attachments.push(item);
+        } catch (err) {
+          showToast(
+            err?.message === 'file_too_large'
+              ? (zh ? '单个附件上限 2MB。' : 'Attachments must be <= 2 MB.')
+              : (zh ? '无法读取该文件。' : 'Could not read attachment.'),
+            'warn'
+          );
+        }
+      }
+      attInp.value = '';
+      drawAttachments();
+    }
+  });
+
+  const attBox = el('div', { className: 'field field--wide', 'data-testid': 'task-attachments-box' },
+    el('span', { className: 'field__label', text: zh ? '任务附件（同步至寂谷与笔记）' : 'Attachments (Synced to Valley & Notes)' }),
+    el('div', 'row row--wrap',
+      attInp,
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'task-attach-btn',
+        text: zh ? '+ 添加文件' : '+ Attach File',
+        onClick: () => attInp.click()
+      }),
+      attListEl
+    )
+  );
+
   const grid = el('div', 'formgrid',
     el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
     el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dueInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('est_label') }), estInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('pri_label') }), priSel),
-    el('label', 'field field--wide', el('span', { className: 'field__label', text: t('notes_body') }), descArea)
+    attBox,
+    el('label', 'field field--wide', el('span', { className: 'field__label', text: st('notes_body') }), descArea)
   );
 
   const catField = el('label', 'field field--wide', el('span', { className: 'field__label', text: t('cat_label') }), catSel);
@@ -130,11 +209,13 @@ export function openTaskEditor(existingTask, onSaved) {
         const col = kind === 'todo' ? 'todos' : 'homework';
         const copy = { ...raw };
         store.remove(col, existingTask.id);
+        syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: raw.title || '', subjectId: raw.subjectId || '' }, prevAttachments, [], store);
         onSaved?.();
         showToast(t('toast_deleted'), 'ok', {
           label: t('undo'),
           onClick: () => {
             store.add(col, copy);
+            syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: copy.title || '', subjectId: copy.subjectId || '' }, [], prevAttachments, store);
             onSaved?.();
           }
         });
@@ -177,13 +258,24 @@ export function openTaskEditor(existingTask, onSaved) {
         }
       }
       const col = kind === 'todo' ? 'todos' : 'homework';
+      patch.attachments = attachments;
+      let targetId = existingTask?.id || '';
       if (isNew) {
-        store.add(col, kind === 'todo'
+        const addedRec = store.add(col, kind === 'todo'
           ? { ...patch, done: false, createdAt: new Date().toISOString() }
           : { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], status: 'todo', createdAt: new Date().toISOString() }
         );
+        targetId = addedRec?.id || '';
       } else {
         store.patch(col, existingTask.id, patch);
+      }
+      if (targetId && (attachments.length || prevAttachments.length)) {
+        syncTaskAttachmentsMeta(
+          { id: targetId, kind, title: cleanTitle, subjectId: patch.subjectId || '' },
+          prevAttachments,
+          attachments,
+          store
+        );
       }
       showToast(t('toast_saved'), 'ok');
       onSaved?.();

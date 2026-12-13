@@ -7,11 +7,13 @@
 import { clear, el } from '../../ui/dom.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore } from '../../core/env.js';
 import { computeHollowMaterials, computeValleyState, formatValleyStatus, getValleyPref, setValleyPref } from '../../core/valley-state.js';
 import { getFocusState } from '../../ui/focus-dock.js';
 import { destroyStudyValley, renderStudyValleyStrip } from '../../ui/study-valley.js';
 import { showToast } from '../../ui/toast.js';
+import { downloadAttachment, formatFileSize, getAllBurdenAttachments } from '../../core/attachments.js';
 
 const HOLLOW_ARCHETYPES = [
   { id: 'observatory', en: 'Observatory', zh: '观星台' },
@@ -31,12 +33,12 @@ export function renderValleyView(ctx = {}) {
   if (!getValleyPref()) {
     root.appendChild(el('div', 'card card--pad stack',
       el('div', 'row', createPixelIcon('village', 20), el('strong', { text: t('valley_title') })),
-      el('p', { className: 'cmdk__meta', text: t('valley_disabled_msg') }),
+      el('p', { className: 'cmdk__meta', text: st('valley_disabled_msg') }),
       el('div', 'row',
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--primary',
-          text: t('valley_enable_btn'),
+          text: st('valley_enable_btn'),
           onClick: () => {
             setValleyPref(true);
             ctx.refresh?.();
@@ -117,7 +119,7 @@ export function renderValleyView(ctx = {}) {
       try { localStorage.setItem('sp_notes_mode', 'galaxy'); } catch (_) {}
       ctx.navigate?.('notes');
     }
-  }, createPixelIcon('village', 10), el('span', { text: t('valley_open_village') }));
+  }, createPixelIcon('village', 10), el('span', { text: st('valley_open_village') }));
 
   const shapeBtn = el('button', {
     type: 'button',
@@ -139,7 +141,7 @@ export function renderValleyView(ctx = {}) {
 
   root.appendChild(el('div', 'card card--pad stack',
     el('div', 'row row--between row--wrap',
-      el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: t('valley_almanac') })),
+      el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: st('valley_almanac') })),
       el('div', 'row row--wrap', folioBtn, shapeBtn, openVillageBtn)
     ),
     el('div', { className: 'cmdk__meta', text: statusLine }),
@@ -151,10 +153,10 @@ export function renderValleyView(ctx = {}) {
         : 'Unverified Hollow modification reset — stewardship reflects genuine preserved effort.'
     }) : null,
     el('div', 'row row--wrap',
-      el('span', { className: 'chip is-active', 'data-testid': 'valley-clock-chip', text: `${t('valley_clock')}: ${ctLabel}` }),
-      el('span', { className: 'chip', text: `${t('valley_hearth')}: ${vs.hearthStage}/3` }),
-      el('span', { className: 'chip', 'data-testid': 'valley-prosperity-chip', text: `${t('valley_prosperity')}: Tier ${vs.prosperityTier}` }),
-      vs.lushTrees ? el('span', { className: 'chip is-active', 'data-testid': 'valley-lush-chip', text: t('valley_lush') }) : null,
+      el('span', { className: 'chip is-active', 'data-testid': 'valley-clock-chip', text: `${st('valley_clock')}: ${ctLabel}` }),
+      el('span', { className: 'chip', text: `${st('valley_hearth')}: ${vs.hearthStage}/3` }),
+      el('span', { className: 'chip', 'data-testid': 'valley-prosperity-chip', text: `${st('valley_prosperity')}: Tier ${vs.prosperityTier}` }),
+      vs.lushTrees ? el('span', { className: 'chip is-active', 'data-testid': 'valley-lush-chip', text: st('valley_lush') }) : null,
       el('span', { className: 'chip', 'data-testid': 'hollow-mat-timber', text: isZh() ? `陈木 ${mats.timber}` : `Weathered Timber ${mats.timber}` }),
       el('span', { className: 'chip', 'data-testid': 'hollow-mat-stone', text: isZh() ? `苍石 ${mats.stone}` : `Pale Stone ${mats.stone}` }),
       el('span', { className: 'chip', 'data-testid': 'hollow-mat-glass', text: isZh() ? `冬琉璃 ${mats.winterglass}` : `Winterglass ${mats.winterglass}` }),
@@ -163,6 +165,63 @@ export function renderValleyView(ctx = {}) {
   ));
 
   root.appendChild(buildsSlot);
+
+  // Synced Burden Attachments grouped by Subject
+  const zh = isZh();
+  const allAtts = getAllBurdenAttachments(store);
+  const filesCard = el('div', { className: 'card card--pad stack', 'data-testid': 'valley-subject-files' },
+    el('div', 'row row--between',
+      el('strong', { text: zh ? '科目任务附件库（已同步）' : 'Subject Burden Files (Synced)' }),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--ghost',
+        text: zh ? '在笔记中查看 →' : 'Open Notes →',
+        onClick: () => ctx.navigate?.('notes')
+      })
+    )
+  );
+  if (!allAtts.length) {
+    filesCard.appendChild(el('span', {
+      className: 'cmdk__meta',
+      text: zh ? '在任意作业或待办中添加附件后，将按科目同步展示于此处与笔记中。' : 'Attach files to any burden to see them synced here and in Notes by subject.'
+    }));
+  } else {
+    const groups = new Map();
+    for (const item of allAtts) {
+      const k = item.subjectId || '__general__';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(item);
+    }
+    for (const [sid, list] of groups.entries()) {
+      const hasSub = sid !== '__general__';
+      const sName = hasSub ? (store.subjectName(sid) || sid) : t('unfiled');
+      const sCol = hasSub ? store.subjectColor(sid) : '#64748b';
+      const rows = list.map((item) => el('div', 'kv-row',
+        el('div', { className: 'stack', style: { gap: '2px', minWidth: 0 } },
+          el('strong', { className: 'truncate', text: item.att.name }),
+          el('span', { className: 'cmdk__meta mono', text: `${item.taskTitle || 'Burden'} · ${formatFileSize(item.att.size)}` })
+        ),
+        el('div', 'row',
+          el('button', {
+            type: 'button',
+            className: 'btn btn--xs btn--soft',
+            'data-testid': 'valley-file-download',
+            text: zh ? '下载' : 'Download',
+            onClick: () => downloadAttachment(item.att)
+          })
+        )
+      ));
+      filesCard.appendChild(el('div', 'card card--quiet card--pad stack',
+        el('div', 'row',
+          el('span', { className: 'taskrow__dot', style: { background: sCol } }),
+          el('strong', { text: sName }),
+          el('span', { className: 'chip mono', text: String(list.length) })
+        ),
+        ...rows
+      ));
+    }
+  }
+  root.appendChild(filesCard);
 
   return root;
 }

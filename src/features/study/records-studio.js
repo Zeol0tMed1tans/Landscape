@@ -124,6 +124,7 @@ function renderGpaPane() {
       )
     );
 
+    const badgeMap = new Map();
     const refreshLiveTotals = () => {
       const nextLive = G.computeState(state);
       const nextSem = nextLive.semesters[state.activeSemester];
@@ -131,15 +132,29 @@ function renderGpaPane() {
       unweightedValEl.textContent = nextLive.unweightedGPA === null ? '—' : nextLive.unweightedGPA.toFixed(3);
       semCredValEl.textContent = String(nextSem.credits || 0);
       maxValEl.textContent = nextLive.maxGPA?.gpa ? nextLive.maxGPA.gpa.toFixed(3) : '—';
+      for (const [sid, bNode] of badgeMap.entries()) {
+        const rr = nextSem.rows.find((row) => row.slot.id === sid);
+        bNode.textContent = rr?.selected ? `${rr.score.badge} · ${rr.value.toFixed(2)}${rr.isCustomGpa ? ' *' : ''}` : '';
+      }
     };
 
+    const gridCols = { gridTemplateColumns: 'minmax(115px, 1.3fr) minmax(70px, 0.7fr) minmax(78px, 0.8fr) minmax(66px, 0.6fr) minmax(82px, 0.75fr)' };
     const rowsEl = el('div', 'stack');
+    rowsEl.appendChild(el('div', { className: 'gpa-slot', style: gridCols },
+      el('span', { className: 'field__label', text: isZh() ? '课程' : 'Subject' }),
+      el('span', { className: 'field__label', text: isZh() ? '等级' : 'Level' }),
+      el('span', { className: 'field__label', text: isZh() ? '分数' : 'Score' }),
+      el('span', { className: 'field__label', text: isZh() ? '学分' : 'Credits' }),
+      el('span', { className: 'field__label', text: isZh() ? '自定义总评' : 'Overall GPA' })
+    ));
+
     for (const slotDef of schedule.slots) {
-      const inp = semInputs[slotDef.id] || { level: slotDef.levels[0].id, score: '', credit: '' };
+      const inp = semInputs[slotDef.id] || { level: slotDef.levels[0].id, score: '', credit: '', customGpa: '' };
       semInputs[slotDef.id] = inp;
       const lvlObj = G.levelOf(slotDef, inp.level);
       const r = semData.rows.find((row) => row.slot.id === slotDef.id);
-      const badgeEl = el('span', { className: 'cmdk__meta mono', style: { marginLeft: '6px' }, text: r?.selected ? `${r.score.badge} · ${r.value.toFixed(2)}` : '' });
+      const badgeEl = el('span', { className: 'cmdk__meta mono', style: { marginLeft: '6px' }, text: r?.selected ? `${r.score.badge} · ${r.value.toFixed(2)}${r.isCustomGpa ? ' *' : ''}` : '' });
+      badgeMap.set(slotDef.id, badgeEl);
 
       const slotTitle = locText(slotDef.label) || slotDef.id;
       const lvlSel = el('select', { className: 'select', 'aria-label': `${slotTitle} level` },
@@ -188,14 +203,39 @@ function renderGpaPane() {
         draw();
       });
 
-      rowsEl.appendChild(el('div', 'gpa-slot',
+      const autoVal = (!r?.isCustomGpa && r?.selected && r?.value !== null)
+        ? r.value.toFixed(2)
+        : (isZh() ? '自动' : 'Auto');
+      const customGpaInp = el('input', {
+        type: 'number',
+        className: 'input',
+        'data-testid': 'gpa-custom-overall-input',
+        'data-slot-id': slotDef.id,
+        min: 0,
+        max: 5,
+        step: 0.01,
+        value: inp.customGpa !== '' && inp.customGpa !== undefined ? String(inp.customGpa) : '',
+        placeholder: autoVal,
+        'aria-label': `${slotTitle} custom overall GPA`
+      });
+      const applyCustomGpa = () => {
+        const rawG = customGpaInp.value.trim();
+        const vG = Number(rawG);
+        inp.customGpa = (!rawG || !isFinite(vG) || vG < 0 || vG > 5) ? '' : Math.round(vG * 1000) / 1000;
+        saveGpaState(state);
+      };
+      customGpaInp.addEventListener('input', () => { applyCustomGpa(); refreshLiveTotals(); });
+      customGpaInp.addEventListener('change', () => { applyCustomGpa(); draw(); });
+
+      rowsEl.appendChild(el('div', { className: 'gpa-slot', style: gridCols },
         el('div', null,
           el('strong', { text: slotTitle }),
           badgeEl
         ),
         lvlSel,
         scoreInp,
-        credInp
+        credInp,
+        customGpaInp
       ));
     }
 
@@ -210,9 +250,29 @@ function renderGpaPane() {
   return root;
 }
 
-function renderGradesPane() {
-  const store = getStore();
-  const calc = getCalc();
+export function parseSubjectOverride(raw, calc) {
+  const str = String(raw ?? '').trim();
+  if (!str) return null;
+  const up = str.toUpperCase();
+  if (calc?.isLetter?.(up)) {
+    return { gpa: calc.POINTS[up], label: up };
+  }
+  const hasPct = str.endsWith('%');
+  const num = Number(hasPct ? str.slice(0, -1).trim() : str);
+  if (!isFinite(num) || num < 0) return null;
+  if (!hasPct && num <= 5 && (str.includes('.') || num <= 4.5)) {
+    return { gpa: Math.round(num * 1000) / 1000, label: num.toFixed(2) };
+  }
+  if (num <= 100) {
+    const letter = calc?.letterOf?.(num);
+    if (letter && calc.POINTS[letter] !== undefined) {
+      return { gpa: calc.POINTS[letter], label: `${num}% (${letter})` };
+    }
+  }
+  return null;
+}
+
+function computeGradesSummary(store, calc) {
   const s = store.settings();
   const done = store.all('homework').filter((h) => h && !h._del && h.status === 'done' && calc.isScored(h));
   const res = calc.compute(done, {
@@ -223,41 +283,105 @@ function renderGradesPane() {
     dailyScore: s.dailyScore,
     letterValue: s.letterValue
   });
+  const overrides = { ...(s.subjectScoreOverrides || {}) };
+  const rows = [];
+  const seen = new Set();
+  for (const sub of store.activeSubjects()) {
+    seen.add(sub.id);
+    const auto = res.bySubject?.[sub.id] || null;
+    const rawOvr = overrides[sub.id] ?? '';
+    const parsedOvr = parseSubjectOverride(rawOvr, calc);
+    const effGpa = parsedOvr ? parsedOvr.gpa : (auto?.gpa ?? null);
+    rows.push({ sid: sub.id, name: store.subjectName(sub.id), color: store.subjectColor(sub.id), auto, rawOvr, parsedOvr, effGpa });
+  }
+  for (const [sid, b] of Object.entries(res.bySubject || {})) {
+    if (seen.has(sid)) continue;
+    const rawOvr = overrides[sid] ?? '';
+    const parsedOvr = parseSubjectOverride(rawOvr, calc);
+    const effGpa = parsedOvr ? parsedOvr.gpa : (b?.gpa ?? null);
+    rows.push({ sid, name: store.subjectName(sid) || sid, color: store.subjectColor(sid), auto: b, rawOvr, parsedOvr, effGpa });
+  }
+  const scored = rows.filter((r) => r.effGpa !== null && isFinite(r.effGpa));
+  const overallGpa = scored.length ? scored.reduce((acc, r) => acc + r.effGpa, 0) / scored.length : res.total.gpa;
+  return { s, done, res, overrides, rows, overallGpa };
+}
 
-  const list = Object.entries(res.bySubject || {}).map(([sid, b]) => el('div', 'kv-row',
-    el('div', 'row',
-      el('span', { className: 'taskrow__dot', style: { background: store.subjectColor(sid) } }),
-      el('strong', { text: store.subjectName(sid) || sid })
-    ),
-    el('span', { className: 'mono chip', text: b.gpa !== null ? `${b.gpa.toFixed(2)} (${b.count})` : '—' })
-  ));
+function renderGradesPane() {
+  const store = getStore();
+  const calc = getCalc();
+  const root = el('div', 'card card--pad stack');
 
-  return el('div', 'card card--pad stack',
-    el('div', 'stat-row',
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(3) : '—' })),
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(res.counted ?? done.length) }))
-    ),
-    ...(list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])
-  );
+  const draw = () => {
+    clear(root);
+    const sum = computeGradesSummary(store, calc);
+    const saveOvr = (sid, val) => {
+      const next = { ...(store.settings().subjectScoreOverrides || {}) };
+      if (!val) delete next[sid];
+      else next[sid] = val;
+      store.setSettings({ subjectScoreOverrides: next });
+    };
+
+    const list = sum.rows.map((r) => {
+      const chipEl = el('span', {
+        className: 'mono chip',
+        text: r.effGpa !== null ? `${r.effGpa.toFixed(2)}${r.parsedOvr ? ' *' : (r.auto?.count ? ` (${r.auto.count})` : '')}` : '—'
+      });
+      const ovrIn = el('input', {
+        type: 'text',
+        className: 'input mono',
+        'data-testid': 'grades-subject-override-input',
+        'data-subject-id': r.sid,
+        value: r.rawOvr,
+        placeholder: r.auto?.gpa !== null && r.auto?.gpa !== undefined ? r.auto.gpa.toFixed(2) : (isZh() ? '分数 / A+ / 4.2' : '95 / A+ / 4.2'),
+        'aria-label': `${r.name} overall score override`,
+        style: { width: '112px', minHeight: '28px', padding: '2px 6px', fontSize: '12px' }
+      });
+      ovrIn.addEventListener('change', () => {
+        saveOvr(r.sid, ovrIn.value.trim());
+        draw();
+      });
+      return el('div', 'kv-row',
+        el('div', 'row',
+          el('span', { className: 'taskrow__dot', style: { background: r.color } }),
+          el('strong', { text: r.name })
+        ),
+        el('div', 'row',
+          ovrIn,
+          r.rawOvr ? el('button', {
+            type: 'button',
+            className: 'btn btn--xs btn--ghost',
+            'aria-label': t('undo'),
+            text: '×',
+            onClick: () => { saveOvr(r.sid, ''); draw(); }
+          }) : null,
+          chipEl
+        )
+      );
+    });
+
+    root.appendChild(el('div', 'stat-row',
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', 'data-testid': 'grades-overall-gpa', text: sum.overallGpa !== null ? sum.overallGpa.toFixed(3) : '—' })),
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(sum.res.counted ?? sum.done.length) }))
+    ));
+    root.appendChild(el('p', { className: 'cmdk__meta', text: isZh() ? '可输入各科自定义总评（百分制、等第或 0–5 绩点）覆盖自动计算；留空则自动计算。' : 'Enter a custom subject overall score (%, letter, or 0–5 GPA) to override, or leave blank for auto.' }));
+    for (const row of (list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])) {
+      root.appendChild(row);
+    }
+  };
+
+  draw();
+  return root;
 }
 
 function renderReportPane() {
   const store = getStore();
   const u = getU();
   const calc = getCalc();
-  const s = store.settings();
+  const sum = computeGradesSummary(store, calc);
+  const s = sum.s;
   const todayStr = u.formatDateLong(u.today(), isZh() ? 'zh' : 'en');
   const cutoffStr = s.cutoff ? u.formatDateLong(s.cutoff, isZh() ? 'zh' : 'en') : todayStr;
   const stats = store.stats();
-  const done = store.all('homework').filter((h) => h && !h._del && h.status === 'done' && calc.isScored(h));
-  const res = calc.compute(done, {
-    method: s.method || 'mean',
-    examMethod: s.examMethod || 'points',
-    cutoff: s.cutoff ?? '',
-    weights: s.weights,
-    dailyScore: s.dailyScore,
-    letterValue: s.letterValue
-  });
 
   return el('div', 'card card--pad stack',
     el('div', 'row row--between',
@@ -266,7 +390,7 @@ function renderReportPane() {
     ),
     el('p', { className: 'cmdk__meta', text: isZh() ? `自 ${cutoffStr} 起的已评分记录纳入统计。` : `Only scored work from ${cutoffStr} onwards counts.` }),
     el('div', 'stat-row',
-      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: res.total.gpa !== null ? res.total.gpa.toFixed(2) : '—' })),
+      el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_overall_gpa') }), el('div', { className: 'stat-tile__val', text: sum.overallGpa !== null ? sum.overallGpa.toFixed(2) : '—' })),
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '已完成任务' : 'Completed' }), el('div', { className: 'stat-tile__val', text: String(stats.done) })),
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '累计专注' : 'Total Focus' }), el('div', { className: 'stat-tile__val', text: u.fmtMinutes(stats.minutesTotal) }))
     )

@@ -4,11 +4,12 @@
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { catLabel, parseQuickLine } from '../../core/parser.js';
-import { createTaskFromParsed, deferTask, setTaskDone } from '../../core/tasks.js';
+import { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } from '../../core/tasks.js';
 import { showToast } from '../../ui/toast.js';
 import { startFocusTask } from '../../ui/focus-dock.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
@@ -135,11 +136,11 @@ export function renderQuickCapture(opts = {}) {
         inp.focus();
         updatePreview();
       }
-    }, createPixelIcon('bolt', 10), el('span', { text: t('qc_try_example') }))
+    }, createPixelIcon('bolt', 10), el('span', { text: st('qc_try_example') }))
   );
   formulaCard.hidden = !showFormula;
 
-  const guideLabel = el('span', { text: showFormula ? t('qc_hide_hint') : t('qc_show_hint') });
+  const guideLabel = el('span', { text: showFormula ? st('qc_hide_hint') : st('qc_show_hint') });
   const guideToggleBtn = el('button', {
     type: 'button',
     className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
@@ -150,7 +151,7 @@ export function renderQuickCapture(opts = {}) {
       formulaCard.hidden = !showFormula;
       guideToggleBtn.classList.toggle('is-active', showFormula);
       guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
-      guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
+      guideLabel.textContent = showFormula ? st('qc_hide_hint') : st('qc_show_hint');
       playUiTick();
     }
   }, createPixelIcon('sparkle', 10), guideLabel);
@@ -213,6 +214,104 @@ export function renderQuickCapture(opts = {}) {
   );
 
   return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
+}
+
+/**
+ * Reusable quick time-addition controls (+10m, +20m, custom +Xm) placed left of Focus
+ * and synced immediately to Today/Forecast workload via `adjustTaskEstimate`.
+ * @param {any} task
+ * @param {() => void} [onMutate]
+ */
+export function createTaskTimeAddControls(task, onMutate) {
+  const store = getStore();
+  const zh = isZh();
+
+  const applyDelta = (deltaMins) => {
+    const res = adjustTaskEstimate(task, deltaMins, { store });
+    if (!res) return;
+    playUiTick();
+    onMutate?.();
+    getChunk('core')?.refresh?.();
+    showToast(zh ? `+${deltaMins}分钟 · 已同步工作量 (${res.next}m)` : `+${deltaMins}m · Workload ${res.next}m`, 'ok', {
+      label: t('undo'),
+      onClick: () => {
+        res.undo();
+        onMutate?.();
+        getChunk('core')?.refresh?.();
+      }
+    });
+  };
+
+  const custInp = el('input', {
+    type: 'number',
+    className: 'input mono',
+    'data-testid': 'task-add-custom-input',
+    min: 1,
+    max: 360,
+    placeholder: zh ? '分钟' : 'min',
+    'aria-label': zh ? '自定义增加分钟数' : 'Custom minutes to add',
+    style: { width: '54px', minHeight: '24px', height: '24px', padding: '1px 4px', fontSize: '11px' }
+  });
+  const submitCustom = () => {
+    const mins = Math.round(Number(custInp.value));
+    if (!isFinite(mins) || mins < 1 || mins > 360) {
+      custInp.focus?.();
+      return;
+    }
+    custWrap.hidden = true;
+    custInp.value = '';
+    applyDelta(mins);
+  };
+  const custWrap = el('div', {
+    className: 'row',
+    'data-testid': 'task-add-custom-form',
+    style: { gap: '2px' }
+  },
+  custInp,
+  el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--primary',
+    'data-testid': 'task-add-custom-apply',
+    text: '✓',
+    style: { minHeight: '24px', height: '24px', padding: '0 6px' },
+    onClick: (e) => { e.stopPropagation(); submitCustom(); }
+  }));
+  custWrap.hidden = true;
+  custInp.addEventListener('click', (e) => e.stopPropagation());
+  custInp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+    else if (e.key === 'Escape') { custWrap.hidden = true; }
+  });
+
+  const mkAdd = (mins, tid) => el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost mono',
+    'data-testid': tid,
+    text: `+${mins}m`,
+    style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
+    onClick: (e) => { e.stopPropagation(); applyDelta(mins); }
+  });
+
+  const customToggle = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost mono',
+    'data-testid': 'task-add-custom-btn',
+    text: '+…',
+    title: zh ? '自定义增加时间' : 'Custom time add',
+    style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
+    onClick: (e) => {
+      e.stopPropagation();
+      custWrap.hidden = !custWrap.hidden;
+      if (!custWrap.hidden) custInp.focus?.();
+    }
+  });
+
+  return el('div', {
+    className: 'row',
+    'data-testid': 'task-time-add-group',
+    style: { gap: '2px', flexWrap: 'nowrap' }
+  }, mkAdd(10, 'task-add-10m'), mkAdd(20, 'task-add-20m'), customToggle, custWrap);
 }
 
 /**
@@ -283,15 +382,24 @@ export function renderTaskRow(task, opts = {}) {
   if (task.estMinutes) {
     metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
   }
+  if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
+    metaParts.push(el('span', {
+      className: 'chip',
+      'data-testid': 'task-att-chip',
+      text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`
+    }));
+  }
   if (task.hwPriority === 'ui' && !task.done) {
     metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
   }
 
   const actions = [];
   if (!task.done) {
+    actions.push(createTaskTimeAddControls(task, opts.onMutate));
     actions.push(el('button', {
       type: 'button',
       className: 'btn btn--xs btn--focus',
+      'data-testid': 'task-focus-btn',
       'aria-label': `${t('focus_btn')}: ${task.title}`,
       onClick: (e) => {
         e.stopPropagation();
@@ -345,7 +453,7 @@ export function renderTaskRow(task, opts = {}) {
     el('div', { className: 'taskrow__title', text: task.title }),
     el('div', 'taskrow__meta', metaParts)
   ),
-  el('div', 'taskrow__actions', actions));
+  el('div', { className: 'taskrow__actions', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } }, actions));
 }
 
 /**

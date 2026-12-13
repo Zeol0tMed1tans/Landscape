@@ -10,6 +10,12 @@ import { DICT, t } from '../src/core/i18n.js';
 import { st } from '../src/features/study/study-i18n.js';
 import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
+import { attachFileToTask, getAllBurdenAttachments, removeAttachmentFromTask } from '../src/core/attachments.js';
+import { drawGenderFigureCanvas, openUserProfileModal } from '../src/ui/user-profile.js';
+import { renderHomeDesk } from '../src/features/home/home-desk.js';
+import { renderTimetableView } from '../src/features/timetable/timetable-view.js';
+import { renderRecordsStudio } from '../src/features/study/records-studio.js';
+import { analyzeOmnibarInput } from '../src/nlp/omnibar-analyzer.js';
 import { parseHash, shouldRefreshView } from '../src/core/router.js';
 import { ICON_DEFS } from '../src/ui/icons.js';
 import { clear, el, patchKeyedList } from '../src/ui/dom.js';
@@ -46,7 +52,7 @@ import { destroyNpcPerches, getNpcPerchState, mountNpcPerch, mountSeasonalTrace 
 import { destroyLanguageGateway, getLanguageGatewayState, openLanguageGateway, triggerDragonFlight } from '../src/ui/lang-gateway.js';
 import { extractRoom, extractTeacher, parsePages, parseText } from '../src/features/timetable/layout-parser.js';
 import { commitTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
-import { openDialog } from '../src/ui/dialog.js';
+import { closeAllDialogs, openDialog } from '../src/ui/dialog.js';
 import { registerChunk, getChunk } from '../src/core/chunks.js';
 import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
 import { renderTodayView } from '../src/features/today/today-view.js';
@@ -3878,6 +3884,181 @@ test('Gate AK: 1-2d overdue reminders trigger, obey 2d cutoff, support Mark Done
   void td1; void hw2; void td3;
   resetAlarmRuntime();
   Store.wipe();
+});
+
+// Gate AL: Correction Parsing, Timetable Subject Colors, Custom GPA Overall, Profile/Gender Figures, Below-Omnibar Desk, Attachments & Workload +10m/+20m/Custom
+test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/gender figures, home desk, burden attachments & workload time-add', () => {
+  Store.wipe();
+  localStorage.removeItem('sp.v10.identity_done');
+  const today = U.today();
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const math = Store.addSubject({ name: 'Mathematics', code: 'Math', color: '#f59e0b' }).subject;
+
+  // 1. Parsing "correction" / "correcting works" / "订正"
+  const pCorrEn = parseQuickLine('Phy correcting works tmw 20m', { store: Store, u: U, zh: false });
+  assert.equal(pCorrEn.category, 'correction', 'parseQuickLine must classify "correcting works" as correction');
+  const aCorrEn = analyzeOmnibarInput('Phy correcting works for Quiz 2 tmw 25m', { store: Store, u: U, zh: false });
+  assert.equal(aCorrEn.target, 'homework');
+  assert.equal(aCorrEn.category, 'correction');
+  assert.ok(aCorrEn.tags.includes('correction'), 'analyzeOmnibarInput must tag correction work');
+  const aCorrZh = analyzeOmnibarInput('数学 订正练习卷 明天 15分钟', { store: Store, u: U, zh: true });
+  assert.equal(aCorrZh.category, 'correction');
+  assert.equal(aCorrZh.subjectId, math.id);
+
+  // 2. Customizable Subject Color for Timetable
+  const per = Store.all('periods')[0] || Store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
+  Store.add('timetable', { day: 0, periodId: per.id, subjectId: phy.id, week: 'all', room: 'Lab 2' });
+  const ttRoot = renderTimetableView();
+  const colBtn = ttRoot.querySelector('[data-testid="tt-colors-btn"]');
+  assert.ok(colBtn, 'Timetable must show Subject Colors customization button');
+  colBtn.click();
+  const colIn = mockDoc.querySelector('[data-testid="tt-subject-color-input"]');
+  assert.ok(colIn, 'Subject Colors dialog must expose color picker input');
+  colIn.value = '#ef4444';
+  colIn.dispatchEvent({ type: 'change', target: colIn });
+  assert.equal(Store.subjectColor(phy.id), '#ef4444', 'Timetable color change must update Store subject color');
+  const ttRefreshed = renderTimetableView();
+  assert.equal(ttRefreshed.querySelector('.tt-cell')?.style.borderLeftColor, '#ef4444');
+  closeAllDialogs();
+
+  // 3. Customizable GPA Subject Overall Score (SHSID GPA & Grades)
+  const gSem = GPA.computeSemester(GPA.scheduleById('g10-school'), {
+    eng: { level: 'H', score: '95', credit: 6, customGpa: 4.44 }
+  }, 'credit');
+  assert.equal(gSem.rows.find((r) => r.slot.id === 'eng')?.isCustomGpa, true);
+  assert.ok(Math.abs(gSem.gpa - 4.44) < 1e-9, 'customGpa must override auto slot GPA cleanly');
+  Store.setSettings({
+    gpaModel: {
+      grade: 10,
+      scheduleId: 'g10-school',
+      activeSemester: 's1',
+      semesters: { s1: { eng: { level: 'H', score: '95', customGpa: 4.35 } }, s2: {} }
+    },
+    subjectScoreOverrides: { [phy.id]: '4.15' }
+  });
+  const recTree = renderRecordsStudio();
+  const recTabBtns = recTree.querySelectorAll('button');
+  recTabBtns[0]?.click();
+  assert.ok(recTree.querySelector('[data-testid="gpa-custom-overall-input"]'), 'GPA table must expose custom Overall GPA input per subject');
+  assert.ok(recTree.textContent.includes('4.350'), 'Custom overall GPA score must reflect in Weighted GPA hero');
+  recTabBtns[1]?.click();
+  assert.ok(recTree.querySelector('[data-testid="grades-subject-override-input"]'), 'Grades view must expose custom subject score override input');
+  assert.equal(recTree.querySelector('[data-testid="grades-overall-gpa"]')?.textContent, '4.150');
+
+  // 4. Initial Guide Gender Figures (Male & Female) & User Profile Settings
+  const gw = openIdentityGateway({ instant: true });
+  const mBtn = mockDoc.querySelector('[data-testid="identity-gender-male"]');
+  const fBtn = mockDoc.querySelector('[data-testid="identity-gender-female"]');
+  const mCvs = mockDoc.querySelector('[data-testid="identity-figure-male"]');
+  const fCvs = mockDoc.querySelector('[data-testid="identity-figure-female"]');
+  assert.ok(mBtn && fBtn && mCvs && fCvs, 'Identity gateway must show Male & Female figures to select');
+  fBtn.click();
+  mockDoc.querySelector('[data-testid="identity-name-input"]').value = 'Lin';
+  mockDoc.querySelector('[data-testid="identity-submit-btn"]').click();
+  assert.equal(Store.settings().userGender, 'female');
+  assert.equal(Store.settings().displayName, 'Lin');
+  destroyIdentityGateway();
+  void gw;
+
+  // Profile modal updates displayName, userGender & custom avatar preset
+  openUserProfileModal(() => {});
+  mockDoc.querySelector('[data-testid="profile-gender-male"]')?.click();
+  mockDoc.querySelector('[data-testid="profile-preset-male_scholar"]')?.click();
+  mockDoc.querySelector('.dlg__foot')?.querySelector('.btn--primary')?.click();
+  assert.equal(Store.settings().userGender, 'male');
+  assert.ok(String(Store.settings().userAvatar || '').startsWith('data:image/'), 'Profile preset avatar must persist as data:image URL');
+  closeAllDialogs();
+  // Ensure drawGenderFigureCanvas renders cleanly without error for both genders
+  drawGenderFigureCanvas(mCvs, 'male', 1);
+  drawGenderFigureCanvas(fCvs, 'female', 2);
+
+  // 5 & 7. Burden Attachment (Synced to Notes & Valley by Subject) + Below-Omnibar Home Desk + Workload Time-Add Left of Focus
+  const hw = Store.add('homework', {
+    id: 'hw_al_1',
+    title: 'Electromagnetism Problems',
+    subjectId: phy.id,
+    dueDate: today,
+    estMinutes: 30,
+    priority: 'ui',
+    category: 'correction',
+    status: 'todo'
+  });
+  const att = attachFileToTask(
+    { id: hw.id, kind: 'homework', title: hw.title, subjectId: phy.id },
+    { id: 'att_al_1', name: 'em_notes.pdf', mime: 'application/pdf', size: 2048, dataUrl: 'data:application/pdf;base64,JVBERg==', addedAt: Date.now() },
+    Store
+  );
+  assert.ok(att && Store.get('folio_note', att.noteId)?.subjectId === `ps_${phy.id}`, 'Attachment must mirror into subject-scoped folio_note');
+  assert.equal(getAllBurdenAttachments(Store, phy.id).length, 1);
+
+  const vTree = renderValleyView({});
+  const vFiles = vTree.querySelector('[data-testid="valley-subject-files"]');
+  assert.ok(vFiles && vFiles.textContent.includes('em_notes.pdf') && vFiles.textContent.includes('Physics'), 'Valley must display synced burden files grouped by subject');
+
+  const deskHost = mockDoc.createElement('div');
+  renderHomeDesk(deskHost, {});
+  assert.ok(deskHost.querySelector('[data-testid="home-hw-dues"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must display HW dues below Omnibar');
+  assert.ok(deskHost.querySelector('[data-testid="home-start-focus-btn"]'), 'Home desk must allow starting Focus on homework');
+  assert.ok(deskHost.querySelector('[data-testid="home-important"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must highlight important/urgent items');
+
+  // Verify +10m / +20m / custom time-add sits strictly left of Focus and syncs workload
+  const beforeBudget = computeEffortBudget(today, undefined, { store: Store, u: U }).openMins;
+  const hwUnified = Store.unifiedTasks({ includeDone: false }).find((t0) => t0.id === hw.id);
+  const rowEl = renderTaskRow(hwUnified, { onMutate: () => {} });
+  const actionsWrap = rowEl.querySelector('.taskrow__actions');
+  const timeGrpIdx = actionsWrap.children.findIndex((c) => c.getAttribute?.('data-testid') === 'task-time-add-group');
+  const focusBtnIdx = actionsWrap.children.findIndex((c) => c.getAttribute?.('data-testid') === 'task-focus-btn');
+  assert.ok(timeGrpIdx >= 0 && focusBtnIdx > timeGrpIdx, 'Time-add buttons (+10m/+20m/custom) must be placed left of Focus button');
+  rowEl.querySelector('[data-testid="task-add-10m"]')?.click();
+  assert.equal(Store.get('homework', hw.id).estMinutes, 40, '+10m must increment estMinutes to 40');
+  assert.equal(computeEffortBudget(today, undefined, { store: Store, u: U }).openMins, beforeBudget + 10, 'Adding time on task bar must sync directly to Today workload budget');
+  rowEl.querySelector('[data-testid="task-add-20m"]')?.click();
+  assert.equal(Store.get('homework', hw.id).estMinutes, 60);
+  const custIn = rowEl.querySelector('[data-testid="task-add-custom-input"]');
+  custIn.value = '15';
+  rowEl.querySelector('[data-testid="task-add-custom-apply"]')?.click();
+  assert.equal(Store.get('homework', hw.id).estMinutes, 75, 'Custom time-add must add exact entered minutes');
+  assert.equal(computeEffortBudget(today, undefined, { store: Store, u: U }).openMins, beforeBudget + 45);
+
+  assert.equal(removeAttachmentFromTask({ id: hw.id, kind: 'homework' }, att.id, Store), true);
+  assert.equal(getAllBurdenAttachments(Store, phy.id).length, 0);
+
+  resetAlarmRuntime();
+  Store.wipe();
+});
+
+// Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI Contract
+test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI Contract', () => {
+  const tauriConf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/tauri.conf.json'), 'utf8');
+  assert.ok(tauriConf.includes('"icons/icon.ico"'), 'tauri.conf.json must include icons/icon.ico for Windows bundle');
+
+  const dtPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop-tauri/package.json'), 'utf8'));
+  assert.equal(dtPkg.scripts?.['build:win'], 'tauri build --bundles nsis --target x86_64-pc-windows-msvc');
+  assert.equal(dtPkg.scripts?.['build:win:dev'], undefined, 'Amended bill omits build:win:dev (Windows Release only)');
+
+  const mainRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  assert.ok(mainRs.includes('#[cfg(target_os = "windows")]'), 'main.rs must gate Windows default hotkey');
+  assert.ok(mainRs.includes('"CmdOrCtrl+Shift+Space"') && mainRs.includes('"Alt+Space"'), 'main.rs must declare Windows & macOS default hotkeys');
+  assert.ok(mainRs.includes('drop(c);'), 'main.rs must explicitly drop rusqlite::Connection before Windows quarantine fs::rename');
+
+  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  const omniJs = fs.readFileSync(path.join(ROOT, 'src/ui/omnibar-widget.js'), 'utf8');
+  const setJs = fs.readFileSync(path.join(ROOT, 'src/features/settings/settings-view.js'), 'utf8');
+  assert.ok(mainJs.includes("'Ctrl+K'") && mainJs.includes("'windows'") && mainJs.includes("'macos'"), 'src/main.js must support Windows data-platform and Ctrl+K hints');
+  assert.ok(omniJs.includes("'Ctrl+I'"), 'omnibar-widget.js must adapt instant-note hotkey hint on Windows');
+  assert.ok(setJs.includes('Ctrl+Shift+Space'), 'settings-view.js must adapt hotkey options for Windows');
+
+  const winWf = fs.readFileSync(path.join(ROOT, '.github/workflows/build-neo-windows.yml'), 'utf8');
+  const relWf = fs.readFileSync(path.join(ROOT, '.github/workflows/release-landscape.yml'), 'utf8');
+  for (const wf of [winWf, relWf]) {
+    assert.ok(wf.includes('windows-latest'), 'Workflow must run windows-latest job');
+    assert.ok(wf.includes('--config release-out/tauri-release.config.json'), 'Windows workflow must pass --config path directly');
+    assert.ok(wf.includes('Landscape-User-Release-Windows-x64'), 'Workflow must upload Landscape-User-Release-Windows-x64');
+    assert.ok(wf.includes('Windows_Portable_x64.exe'), 'Workflow must package Standalone Portable EXE');
+    assert.ok(wf.includes('SHA256SUMS_WIN.txt'), 'Workflow must generate SHA256SUMS_WIN.txt');
+    assert.ok(wf.includes('SmartScreen'), 'Workflow must include Windows SmartScreen guidance');
+    assert.equal(wf.includes('Landscape-Dev-Unrestricted-Windows-x64'), false, 'Amended bill omits Windows Dev artifact');
+  }
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

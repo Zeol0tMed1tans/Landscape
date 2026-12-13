@@ -209,6 +209,7 @@ export const EXTENDED_SUBJECT_ALIASES = {
 
 export const TAG_META = {
   exam: { en: 'Exam', zh: '大考', icon: 'flame', category: 'exam' },
+  correction: { en: 'Correcting Works', zh: '订正作业', icon: 'scroll', category: 'correction' },
   quiz: { en: 'Quiz / Test', zh: '测验', icon: 'bolt', category: 'test' },
   lab: { en: 'Lab Report', zh: '实验', icon: 'sparkle', category: 'homework' },
   essay: { en: 'Essay / Paper', zh: '论文', icon: 'scroll', category: 'project' },

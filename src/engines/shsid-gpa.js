@@ -386,7 +386,7 @@ const global = globalThis;
 
   function validInput(slotDef, raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
-    var input = { course: -1, level: slotDef.levels[0].id, score: '', credit: '' };
+    var input = { course: -1, level: slotDef.levels[0].id, score: '', credit: '', customGpa: '' };
     if (slotDef.choices) {
       var c = Number(raw.course);
       input.course = (!isNaN(c) && c >= 0 && c < slotDef.choices.length) ? c : -1;
@@ -401,6 +401,10 @@ const global = globalThis;
     if (raw.credit !== '' && raw.credit !== undefined && raw.credit !== null) {
       var cr = Number(raw.credit);
       if (isFinite(cr) && cr > 0 && cr <= 20) input.credit = Math.round(cr * 100) / 100;
+    }
+    if (raw.customGpa !== '' && raw.customGpa !== undefined && raw.customGpa !== null) {
+      var cg = Number(raw.customGpa);
+      if (isFinite(cg) && cg >= 0 && cg <= 5) input.customGpa = Math.round(cg * 1000) / 1000;
     }
     return input;
   }
@@ -445,27 +449,31 @@ const global = globalThis;
   }
 
   function evaluateSlot(slotDef, input) {
-    input = input || { level: slotDef.levels[0].id, score: '', credit: '' };
+    input = input || { level: slotDef.levels[0].id, score: '', credit: '', customGpa: '' };
     var level = levelOf(slotDef, input.level);
     var score = scoreInfo(slotDef, input.score);
     var credit = effectiveCredit(slotDef, level, input);
+    var cgRaw = input.customGpa;
+    var hasCustom = cgRaw !== '' && cgRaw !== undefined && cgRaw !== null && isFinite(Number(cgRaw)) && Number(cgRaw) >= 0 && Number(cgRaw) <= 5;
     if (slotDef.choices && Number(input.course) < 0) {
       return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
     }
-    if (!score) {
+    if (!score && !hasCustom) {
       return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
     }
-    var value = Math.max(0, score.base + (level.offset || 0));
+    var value = hasCustom ? Number(cgRaw) : Math.max(0, score.base + (level.offset || 0));
+    var effScore = score || { id: 'custom', badge: 'Custom', letter: 'Custom', base: value, unweighted: Math.min(4, value) };
     return {
       slot: slotDef,
       input: input,
       level: level,
-      score: score,
+      score: effScore,
       selected: true,
+      isCustomGpa: hasCustom,
       value: value,
       credit: credit,
       weightedValue: value * credit,
-      unweighted: score.unweighted
+      unweighted: effScore.unweighted
     };
   }
 
@@ -805,7 +813,7 @@ const global = globalThis;
           state.semesters[state.activeSemester] = {};
         }
         if (!state.semesters[state.activeSemester][slotDef.id]) {
-          state.semesters[state.activeSemester][slotDef.id] = { course: -1, level: slotDef.levels[0].id, score: '', credit: '' };
+          state.semesters[state.activeSemester][slotDef.id] = { course: -1, level: slotDef.levels[0].id, score: '', credit: '', customGpa: '' };
         }
         return state.semesters[state.activeSemester][slotDef.id];
       }

@@ -5,7 +5,7 @@
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
-import { getStore, getTimetableImport, getU } from '../../core/env.js';
+import { getStore, getSync, getTimetableImport, getU } from '../../core/env.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
@@ -15,6 +15,10 @@ import { st as stTr } from '../study/study-i18n.js';
 
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const SUBJECT_COLOR_PRESETS = [
+  '#ef4444', '#f97316', '#f59e0b', '#eab308', '#22c55e', '#14b8a6',
+  '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b'
+];
 
 function findLesson(day, periodId, weekView) {
   const store = getStore();
@@ -46,8 +50,37 @@ function openCellDialog(day, period, weekView, onSaved) {
   );
   weekSel.value = existing?.week || 'all';
 
+  let pendingColor = subjSel.value ? store.subjectColor(subjSel.value) : SUBJECT_COLOR_PRESETS[7];
+  const colorInp = el('input', {
+    type: 'color',
+    'data-testid': 'tt-cell-color-input',
+    value: /^#[0-9a-f]{6}$/i.test(pendingColor) ? pendingColor : '#3b82f6',
+    style: { width: '34px', height: '26px', padding: '1px', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
+  });
+  const colorHexLabel = el('span', { className: 'mono cmdk__meta', text: colorInp.value });
+  const applyPreviewColor = (hex) => {
+    pendingColor = hex;
+    if (/^#[0-9a-f]{6}$/i.test(hex)) colorInp.value = hex;
+    colorHexLabel.textContent = hex;
+  };
+  colorInp.addEventListener('input', () => applyPreviewColor(colorInp.value));
+  subjSel.addEventListener('change', () => {
+    if (subjSel.value) applyPreviewColor(store.subjectColor(subjSel.value));
+  });
+  const swatches = el('div', 'row row--wrap',
+    colorInp,
+    colorHexLabel,
+    ...SUBJECT_COLOR_PRESETS.slice(0, 8).map((hex) => el('button', {
+      type: 'button',
+      'aria-label': hex,
+      style: { width: '16px', height: '16px', padding: '0', border: '1px solid var(--px-drop,#000)', background: hex, cursor: 'pointer' },
+      onClick: () => applyPreviewColor(hex)
+    }))
+  );
+
   const body = el('div', 'formgrid',
     el('label', 'field field--wide', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
+    el('div', 'field field--wide', el('span', { className: 'field__label', text: isZh() ? '科目颜色' : 'Subject Color' }), swatches),
     el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_room') }), roomInp),
     el('label', 'field', el('span', { className: 'field__label', text: stTr('tt_teacher') }), teacherInp),
     el('label', 'field field--wide', el('span', { className: 'field__label', text: stTr('tt_week_scope') }), weekSel)
@@ -84,8 +117,12 @@ function openCellDialog(day, period, weekView, onSaved) {
         teacher: teacherInp.value.trim(),
         week: weekSel.value || 'all'
       };
+      if (subjSel.value && pendingColor) {
+        store.patch('subjects', subjSel.value, { color: pendingColor });
+      }
       if (existing) store.patch('timetable', existing.id, patch);
       else store.add('timetable', patch);
+      getSync()?.now?.();
       showToast(t('toast_saved'), 'ok');
       onSaved();
       return true;
@@ -97,6 +134,74 @@ function openCellDialog(day, period, weekView, onSaved) {
     body,
     size: 'sm',
     actions
+  });
+}
+
+function openSubjectColorsDialog(onSaved) {
+  const store = getStore();
+  const zh = isZh();
+  const listEl = el('div', 'stack');
+
+  const draw = () => {
+    clear(listEl);
+    const subjects = store.activeSubjects();
+    if (!subjects.length) {
+      listEl.appendChild(el('p', { className: 'cmdk__meta', text: zh ? '暂无科目，请先在设置中新增科目。' : 'No active subjects yet.' }));
+      return;
+    }
+    for (const s of subjects) {
+      const curCol = store.subjectColor(s.id) || '#3b82f6';
+      const setColor = (hex) => {
+        store.patch('subjects', s.id, { color: hex });
+        getSync()?.now?.();
+        draw();
+        onSaved?.();
+      };
+      const pick = el('input', {
+        type: 'color',
+        'data-testid': 'tt-subject-color-input',
+        'data-subject-id': s.id,
+        value: /^#[0-9a-f]{6}$/i.test(curCol) ? curCol : '#3b82f6',
+        'aria-label': `${store.subjectName(s.id)} color`,
+        style: { width: '30px', height: '24px', padding: '1px', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
+      });
+      pick.addEventListener('change', () => setColor(pick.value));
+
+      listEl.appendChild(el('div', 'kv-row',
+        el('div', 'row',
+          el('span', { className: 'taskrow__dot', style: { background: curCol } }),
+          el('strong', { text: store.subjectName(s.id) }),
+          el('span', { className: 'mono cmdk__meta', text: curCol })
+        ),
+        el('div', 'row row--wrap',
+          ...SUBJECT_COLOR_PRESETS.map((hex) => el('button', {
+            type: 'button',
+            'data-testid': 'tt-color-swatch',
+            'data-subject-id': s.id,
+            'data-color': hex,
+            'aria-label': `${store.subjectName(s.id)} ${hex}`,
+            style: {
+              width: '16px',
+              height: '16px',
+              padding: '0',
+              border: curCol.toLowerCase() === hex ? '2px solid var(--text)' : '1px solid var(--px-drop,#000)',
+              background: hex,
+              cursor: 'pointer'
+            },
+            onClick: () => setColor(hex)
+          })),
+          pick
+        )
+      ));
+    }
+  };
+  draw();
+
+  openDialog({
+    title: zh ? '自定义课程表科目颜色' : 'Customize Timetable Subject Colors',
+    body: listEl,
+    size: 'md',
+    actions: [{ label: t('done'), kind: 'primary', onClick: () => onSaved?.() }]
   });
 }
 
@@ -251,6 +356,13 @@ export function renderTimetableView() {
         }),
         el('button', {
           type: 'button',
+          className: 'btn btn--sm btn--soft',
+          'data-testid': 'tt-colors-btn',
+          text: isZh() ? '科目颜色' : 'Subject Colors',
+          onClick: () => openSubjectColorsDialog(rerender)
+        }),
+        el('button', {
+          type: 'button',
           className: 'btn btn--sm btn--ghost',
           text: stTr('tt_periods'),
           onClick: () => openPeriodEditor(rerender)
@@ -274,12 +386,19 @@ export function renderTimetableView() {
           el('button', {
             type: 'button',
             className: 'tt-cell',
-            style: sCol ? { borderLeftWidth: '3px', borderLeftColor: sCol } : undefined,
+            style: sCol ? {
+              borderLeftWidth: '4px',
+              borderLeftColor: sCol,
+              backgroundColor: `color-mix(in srgb, ${sCol} 16%, transparent)`
+            } : undefined,
             onClick: () => openCellDialog(d, p, weekView, rerender)
           },
           sName
             ? [
-                el('div', { style: { fontWeight: '650', fontSize: '12.5px' }, text: sName }),
+                el('div', 'row',
+                  sCol ? el('span', { className: 'taskrow__dot', style: { background: sCol } }) : null,
+                  el('span', { style: { fontWeight: '650', fontSize: '12.5px' }, text: sName })
+                ),
                 entry.room ? el('div', { className: 'cmdk__meta', text: entry.room }) : null,
                 entry.teacher ? el('div', { className: 'cmdk__meta', style: { fontSize: '10.5px' }, text: entry.teacher }) : null
               ]

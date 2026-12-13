@@ -6,6 +6,7 @@ import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getFolioHost, getStore, getSync } from '../../core/env.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureFolioLoaded, ensureNotesDeskLoaded } from '../../core/loader.js';
@@ -13,6 +14,7 @@ import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 import { getNotesModePref, setNotesModePref } from './notes-shell.js';
+import { downloadAttachment, formatFileSize } from '../../core/attachments.js';
 
 export { getNotesModePref, setNotesModePref };
 
@@ -73,9 +75,9 @@ export function resetNotesFilterState() {
 function openNoteFallback(store, existing, defaultSubjectId, onSaved) {
   const isNew = !existing;
   const titleInp = el('input', { type: 'text', className: 'input', autofocus: true, value: existing?.title || '', placeholder: t('title_label') });
-  const bodyArea = el('textarea', { className: 'textarea', value: existing?.body || '', placeholder: t('notes_body') });
+  const bodyArea = el('textarea', { className: 'textarea', value: existing?.body || '', placeholder: st('notes_body') });
   openDialog({
-    title: isNew ? t('notes_new') : (existing.title || t('nav_notes')),
+    title: isNew ? st('notes_new') : (existing.title || t('nav_notes')),
     body: el('div', 'formgrid', titleInp, bodyArea),
     size: 'md',
     actions: [
@@ -147,7 +149,7 @@ export function renderFastNotesList(onToggleGalaxy) {
     });
     chipsSlot.appendChild(mk('all', `${t('all')} (${notes.length})`));
     const starredCount = notes.filter((n) => n.starred).length;
-    if (starredCount) chipsSlot.appendChild(mk('starred', `★ ${t('notes_starred')} (${starredCount})`));
+    if (starredCount) chipsSlot.appendChild(mk('starred', `★ ${st('notes_starred')} (${starredCount})`));
 
     for (const s of store.activeSubjects()) {
       const sid = `ps_${s.id}`;
@@ -177,7 +179,7 @@ export function renderFastNotesList(onToggleGalaxy) {
       });
 
     if (!notes.length) {
-      listSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: t('notes_empty') })));
+      listSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') })));
       return;
     }
 
@@ -187,7 +189,7 @@ export function renderFastNotesList(onToggleGalaxy) {
       const starBtn = el('button', {
         type: 'button',
         className: 'iconbtn',
-        'aria-label': t('notes_starred'),
+        'aria-label': st('notes_starred'),
         onClick: (e) => {
           e.stopPropagation();
           store.put('folio_note', { ...n, starred: !n.starred, updated: Date.now() });
@@ -226,6 +228,19 @@ export function renderFastNotesList(onToggleGalaxy) {
         el('div', 'row', popBtn, starBtn)
       ),
       excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
+      n.attachment?.dataUrl ? el('div', 'row row--wrap',
+        el('span', { className: 'chip mono', text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--soft',
+          'data-testid': 'note-attachment-download',
+          text: isZh() ? '下载附件' : 'Download',
+          onClick: (e) => {
+            e.stopPropagation();
+            downloadAttachment(n.attachment);
+          }
+        })
+      ) : null,
       el('div', 'row row--between',
         sm ? el('span', { className: 'chip', text: sm.name }) : el('span'),
         n.updated ? el('span', { className: 'mono cmdk__meta', text: new Date(n.updated).toLocaleDateString() }) : null
@@ -237,8 +252,8 @@ export function renderFastNotesList(onToggleGalaxy) {
     type: 'search',
     className: 'input',
     value: filterQ,
-    placeholder: t('notes_search_ph'),
-    'aria-label': t('notes_search_ph')
+    placeholder: st('notes_search_ph'),
+    'aria-label': st('notes_search_ph')
   });
   searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
 
@@ -354,9 +369,9 @@ export function renderFastNotesList(onToggleGalaxy) {
 
     const headerCard = el('div', 'card card--pad stack',
       el('div', 'row row--between row--wrap',
-        el('div', null, el('strong', { text: t('notes_fast_list') }), subTitle),
+        el('div', null, el('strong', { text: st('notes_fast_list') }), subTitle),
         el('div', 'row',
-          el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('notes_new'), onClick: () => openNoteModal(null) }),
+          el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: st('notes_new'), onClick: () => openNoteModal(null) }),
           el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
         )
       ),

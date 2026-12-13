@@ -44,9 +44,21 @@ export function openSubjectsManager(onDone) {
 
     for (const s of store.all('subjects')) {
       if (s._del) continue;
+      const colIn = el('input', {
+        type: 'color',
+        'data-testid': 'subj-mgr-color-input',
+        value: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#2563eb',
+        'aria-label': `${store.subjectName(s.id)} color`,
+        style: { width: '24px', height: '20px', padding: '0', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
+      });
+      colIn.addEventListener('change', () => {
+        store.patch('subjects', s.id, { color: colIn.value });
+        getSync()?.now?.();
+        onDone?.();
+      });
       wrap.appendChild(el('div', 'kv-row',
         el('div', 'row',
-          el('span', { className: 'taskrow__dot', style: { background: s.color || '#2563eb' } }),
+          colIn,
           el('span', { text: store.subjectName(s.id) }),
           s.archived ? el('span', { className: 'chip', text: isZh() ? '已归档' : 'Archived' }) : null
         ),
@@ -225,14 +237,16 @@ export function renderSettingsView(onGlobalRefresh) {
       el('div', 'kv-row', el('span', { text: stTr('set_sfx') }), sfxSeg),
       el('div', 'kv-row', el('span', { text: stTr('set_valley') }), valleySeg),
       (() => {
+        const isMac = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
+        const defAcc = isMac ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space';
         const scSel = el('select', {
           className: 'select',
           'data-testid': 'quickcap-shortcut-select',
-          value: s.quickCaptureShortcut !== undefined ? s.quickCaptureShortcut : 'Alt+Space'
+          value: s.quickCaptureShortcut !== undefined ? s.quickCaptureShortcut : defAcc
         },
-          el('option', { value: 'Alt+Space', text: isZh() ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)' }),
-          el('option', { value: 'CmdOrCtrl+Shift+Space', text: '⌘⇧Space (Cmd+Shift+Space)' }),
-          el('option', { value: 'Ctrl+Space', text: '⌃Space (Ctrl+Space)' }),
+          el('option', { value: 'CmdOrCtrl+Shift+Space', text: isMac ? '⌘⇧Space (Cmd+Shift+Space)' : (isZh() ? 'Ctrl+Shift+Space (Windows 默认)' : 'Ctrl+Shift+Space (Default)') }),
+          el('option', { value: 'Alt+Space', text: isMac ? (isZh() ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)') : 'Alt+Space' }),
+          el('option', { value: 'Ctrl+Space', text: isMac ? '⌃Space (Ctrl+Space)' : 'Ctrl+Space' }),
           el('option', { value: '', text: isZh() ? '已禁用' : 'Disabled' })
         );
         const scMsg = el('span', { className: 'chip', text: isZh() ? '快捷键已被占用，请更换' : 'Shortcut conflict detected' });
@@ -267,7 +281,7 @@ export function renderSettingsView(onGlobalRefresh) {
           type: 'button',
           className: 'btn btn--sm btn--soft',
           'data-testid': 'replay-onboarding-btn',
-          text: t('replay_guide_btn'),
+          text: stTr('replay_guide_btn'),
           onClick: () => startOnboardingLazy({
             force: true,
             navigate: (v) => { globalThis.location.hash = `#${v}`; },

@@ -5,6 +5,7 @@
 import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
@@ -118,7 +119,7 @@ export function renderTasksView(ctx = {}) {
     }
 
     const filterBtns = el('div', 'chips chips--scroll',
-      ...[['open', t('task_open')], ['soon', t('task_soon')], ['exams', t('task_exams')], ['done', t('task_done')]].map(([id, label]) => el('button', {
+      ...[['open', st('task_open')], ['soon', st('task_soon')], ['exams', st('task_exams')], ['done', st('task_done')]].map(([id, label]) => el('button', {
         type: 'button',
         className: `chip${viewState.status === id ? ' is-active' : ''}`,
         text: label,
@@ -130,7 +131,7 @@ export function renderTasksView(ctx = {}) {
     );
 
     const subjSel = el('select', 'select',
-      el('option', { value: '', text: t('task_all_subj') }),
+      el('option', { value: '', text: st('task_all_subj') }),
       ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
     );
     subjSel.value = viewState.subject;
@@ -153,9 +154,9 @@ export function renderTasksView(ctx = {}) {
   };
 
   const tabBar = el('div', { className: 'seg', role: 'tablist' }, ...[
-    ['list', t('task_tab_list')],
-    ['forecast', t('task_tab_forecast')],
-    ['matrix', t('task_tab_matrix')]
+    ['list', st('task_tab_list')],
+    ['forecast', st('task_tab_forecast')],
+    ['matrix', st('task_tab_matrix')]
   ].map(([id, label]) => el('button', {
     type: 'button',
     role: 'tab',

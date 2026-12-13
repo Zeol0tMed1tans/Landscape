@@ -8,7 +8,7 @@ import { isZh } from './i18n.js';
 
 export const HW_PRIORITIES = ['ui', 'i', 'u', 'normal', 'low'];
 export const TODO_PRIORITIES = ['high', 'normal', 'low'];
-export const CATEGORIES = ['homework', 'test', 'project', 'exam'];
+export const CATEGORIES = ['homework', 'correction', 'test', 'project', 'exam'];
 
 /**
  * Normalize any priority representation across homework and to-do schemas.
@@ -28,8 +28,8 @@ export function normalizePriority(priority, targetKind) {
   return 'normal';
 }
 
-const CAT_LABELS_EN = { homework: 'Homework', test: 'Quiz / Test', project: 'Project', exam: 'Midterm / Final' };
-const CAT_LABELS_ZH = { homework: '作业', test: '测验', project: '项目', exam: '期中/期末' };
+const CAT_LABELS_EN = { homework: 'Homework', correction: 'Correction', test: 'Quiz / Test', project: 'Project', exam: 'Midterm / Final' };
+const CAT_LABELS_ZH = { homework: '作业', correction: '订正', test: '测验', project: '项目', exam: '期中/期末' };
 
 export function catLabel(cat, zh = isZh()) {
   const map = zh ? CAT_LABELS_ZH : CAT_LABELS_EN;
@@ -91,13 +91,20 @@ export function parseQuickLine(rawText, deps = {}) {
   // 1. Category tags
   const catMap = {
     exam: 'exam', test: 'test', quiz: 'test', project: 'project', proj: 'project', essay: 'project',
+    correction: 'correction', corrections: 'correction', correct: 'correction', corr: 'correction',
     hw: 'homework', homework: 'homework', reading: 'homework', read: 'homework', lab: 'homework', worksheet: 'homework',
-    '考试': 'exam', '大考': 'exam', '测验': 'test', '小测': 'test', '项目': 'project', '论文': 'project', '作业': 'homework', '实验': 'homework', '阅读': 'homework'
+    '考试': 'exam', '大考': 'exam', '测验': 'test', '小测': 'test', '项目': 'project', '论文': 'project',
+    '订正': 'correction', '改错': 'correction', '纠错': 'correction',
+    '作业': 'homework', '实验': 'homework', '阅读': 'homework'
   };
-  const catMatch = strip(/(?:^|\s)#(exam|test|quiz|project|proj|essay|hw|homework|reading|read|lab|worksheet|考试|大考|测验|小测|项目|论文|作业|实验|阅读)(?=\s|$)/i);
+  const catMatch = strip(/(?:^|\s)#(exam|test|quiz|project|proj|essay|corrections?|correct|corr|hw|homework|reading|read|lab|worksheet|考试|大考|测验|小测|项目|论文|订正|改错|纠错|作业|实验|阅读)(?=\s|$)/i);
   if (catMatch) {
     category = catMap[catMatch[1].toLowerCase()] || 'homework';
     badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
+  }
+  if (!category && /\b(?:corrections?|correcting\s+works?|correct\s+works?)\b|订正|改错|纠错/i.test(raw)) {
+    category = 'correction';
+    badges.push({ kind: 'category', value: 'correction', label: catLabel('correction', zh) });
   }
 
   const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;

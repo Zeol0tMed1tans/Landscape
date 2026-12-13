@@ -133,9 +133,12 @@ export function renderOmnibarWidget(opts = {}) {
   disambigBox.hidden = true;
   const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
   const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
+  const isMacPlat = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
   const statusEl = el('div', {
     className: 'cmdk__meta',
-    text: isCapture ? (zh ? 'Enter 保存 · Shift+Enter 详情 · ⌘I 便签 · Esc 隐藏' : 'Enter Save · Shift+Enter Details · ⌘I Instant Note · Esc Hide') : t('omni_step_hint')
+    text: isCapture
+      ? (zh ? `Enter 保存 · Shift+Enter 详情 · ${isMacPlat ? '⌘I' : 'Ctrl+I'} 便签 · Esc 隐藏` : `Enter Save · Shift+Enter Details · ${isMacPlat ? '⌘I' : 'Ctrl+I'} Instant Note · Esc Hide`)
+      : t('omni_step_hint')
   });
   const step2Panel = el('div', { className: 'stack omni-step2', 'data-testid': 'omni-step2-panel' });
   step2Panel.hidden = true;

@@ -23,18 +23,18 @@ export function openCommandPalette(navigate) {
   const shortcuts = [
     [t('nav_home'), t('home_sub'), () => navigate('home')],
     [t('nav_today'), t('app_tag'), () => navigate('today')],
-    [t('nav_tasks'), t('task_open'), () => navigate('tasks', 'list')],
-    [t('task_tab_forecast'), t('nav_tasks'), () => navigate('tasks', 'forecast')],
-    [t('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
+    [t('nav_tasks'), st('task_open'), () => navigate('tasks', 'list')],
+    [st('task_tab_forecast'), t('nav_tasks'), () => navigate('tasks', 'forecast')],
+    [st('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
     [t('nav_timetable'), st('tt_week_a') + ' / ' + st('tt_week_b'), () => navigate('timetable')],
-    [t('nav_notes'), t('notes_fast_list'), () => navigate('notes')],
+    [t('nav_notes'), st('notes_fast_list'), () => navigate('notes')],
     [t('nav_valley'), t('valley_title'), () => navigate('valley')],
     [st('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
     [st('studio_records'), t('nav_study'), () => navigate('study', 'records')],
     [st('studio_math'), t('nav_study'), () => navigate('study', 'math')],
     [st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
     [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
-    [t('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
+    [st('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
     [t('alarm_title'), st('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')]
   ];

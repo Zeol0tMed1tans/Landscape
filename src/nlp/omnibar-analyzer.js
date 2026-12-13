@@ -18,6 +18,10 @@ const CAT_TAG_MAP = {
   project: 'project',
   proj: 'project',
   essay: 'project',
+  correction: 'correction',
+  corrections: 'correction',
+  correct: 'correction',
+  corr: 'correction',
   hw: 'homework',
   homework: 'homework',
   reading: 'homework',
@@ -30,25 +34,30 @@ const CAT_TAG_MAP = {
   '小测': 'test',
   '项目': 'project',
   '论文': 'project',
+  '订正': 'correction',
+  '改错': 'correction',
+  '纠错': 'correction',
   '作业': 'homework',
   '实验': 'homework',
   '阅读': 'homework'
 };
 
-const KNOWN_STRIP_TAG_RE = /(?:^|\s)#(exam|test|quiz|icta|project|proj|essay|hw|homework|reading|read|lab|worksheet|review|考试|大考|测验|小测|项目|论文|作业|实验|阅读|复习)(?=\s|$|[.,;!?])/gi;
+const KNOWN_STRIP_TAG_RE = /(?:^|\s)#(exam|test|quiz|icta|project|proj|essay|corrections?|correct|corr|hw|homework|reading|read|lab|worksheet|review|考试|大考|测验|小测|项目|论文|订正|改错|纠错|作业|实验|阅读|复习)(?=\s|$|[.,;!?])/gi;
 
 const PREFIX_MAP = [
-  [/^(?:note|formula)\s*:\s*/i, 'note'],
-  [/^(?:笔记|公式)\s*[:：]\s*/, 'note'],
-  [/^#{1,3}\s+/, 'note'],
-  [/^(?:alarm|bell|remind)\s*[:：]?\s+/i, 'alarm'],
-  [/^(?:闹钟|提醒)\s*[:：]?\s*/, 'alarm'],
-  [/^(?:event)\s*[:：]\s*/i, 'event'],
-  [/^(?:日程)\s*[:：]\s*/, 'event'],
-  [/^(?:hw|homework)\s*[:：]\s*/i, 'homework'],
-  [/^(?:作业)\s*[:：]\s*/, 'homework'],
-  [/^(?:todo|task)\s*[:：]\s*/i, 'todo'],
-  [/^(?:待办)\s*[:：]\s*/, 'todo']
+  [/^(?:note|formula)\s*:\s*/i, 'note', ''],
+  [/^(?:笔记|公式)\s*[:：]\s*/, 'note', ''],
+  [/^#{1,3}\s+/, 'note', ''],
+  [/^(?:alarm|bell|remind)\s*[:：]?\s+/i, 'alarm', ''],
+  [/^(?:闹钟|提醒)\s*[:：]?\s*/, 'alarm', ''],
+  [/^(?:event)\s*[:：]\s*/i, 'event', ''],
+  [/^(?:日程)\s*[:：]\s*/, 'event', ''],
+  [/^(?:correction|corr)\s*[:：]\s*/i, 'homework', 'correction'],
+  [/^(?:订正|改错)\s*[:：]\s*/, 'homework', 'correction'],
+  [/^(?:hw|homework)\s*[:：]\s*/i, 'homework', ''],
+  [/^(?:作业)\s*[:：]\s*/, 'homework', ''],
+  [/^(?:todo|task)\s*[:：]\s*/i, 'todo', ''],
+  [/^(?:待办)\s*[:：]\s*/, 'todo', '']
 ];
 
 function escapeRx(s) {
@@ -152,13 +161,15 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
 
   let explicit = false;
   let target = '';
+  let explicitCategory = '';
   let work = text;
 
-  for (const [re, tgt] of PREFIX_MAP) {
+  for (const [re, tgt, cat] of PREFIX_MAP) {
     const m = work.match(re);
     if (m) {
       explicit = true;
       target = tgt;
+      if (cat) explicitCategory = cat;
       if (!/^#{1,3}\s+/.test(m[0])) work = work.slice(m[0].length).trim();
       break;
     }
@@ -170,9 +181,8 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
     const tg = m[1].toLowerCase();
     if (!explicitTags.includes(tg)) explicitTags.push(tg);
   }
-  let explicitCategory = '';
   for (const tg of explicitTags) {
-    if (CAT_TAG_MAP[tg]) {
+    if (!explicitCategory && CAT_TAG_MAP[tg]) {
       explicitCategory = CAT_TAG_MAP[tg];
       break;
     }
@@ -194,8 +204,10 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
 
   const hasExamCue = explicitCategory === 'exam' || explicitCategory === 'test'
     || /\b(icta|quiz|exam|test|midterm|final)\b|测验|考试|小测|大考|期中|期末/i.test(work);
+  const hasCorrectionCue = explicitCategory === 'correction'
+    || /\b(?:corrections?|correcting\s+works?|correct\s+works?|fix\s+mistakes?)\b|订正|改错|纠错/i.test(work);
   const hasStudyCues = Boolean(
-    hasExamCue || subjectId || explicitTags.some((tg) => Boolean(CAT_TAG_MAP[tg]))
+    hasExamCue || hasCorrectionCue || subjectId || explicitTags.some((tg) => Boolean(CAT_TAG_MAP[tg]))
     || /\b(ws\d*|worksheet|lab|essay|homework|problem\s+set|chapter|ch\d+)\b|作业|练习|实验|论文/i.test(work)
   );
   const hasEventCue = /\b(meeting|club|practice|rehearsal|seminar|lecture|appointment|interview|showcase|concert|dinner|party|match|game)\b|日程|会议|社团|排练|讲座|面谈|面试|比赛|聚餐|活动/i.test(work);
@@ -227,20 +239,24 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
     } else {
       target = ai.intent;
       // High-precision guard when explicit academic cues are present
-      if ((hasExamCue || (subjectId && /\b(ws\d*|hw|worksheet|lab|essay|problem)\b|作业|练习|实验/i.test(work))) && target === 'todo') {
+      if ((hasExamCue || hasCorrectionCue || (subjectId && /\b(ws\d*|hw|worksheet|lab|essay|problem)\b|作业|练习|实验/i.test(work))) && target === 'todo') {
         target = 'homework';
       }
     }
   }
 
-  // Merge tags: explicit #tags + AI predicted tags (filtering duplicate category meanings)
+  // Merge tags: explicit #tags + phrase-detected tags + AI predicted tags (filtering duplicates)
   const aiTags = ai.tags.map((obj) => obj.id).filter((id) => !explicitTags.includes(id));
+  if (hasCorrectionCue && !explicitTags.includes('correction') && !aiTags.includes('correction')) {
+    aiTags.unshift('correction');
+  }
   const mergedTags = [...explicitTags, ...aiTags];
 
   // Category deduction
   let category = explicitCategory || '';
   if (!category) {
-    if (aiTags.includes('exam')) category = 'exam';
+    if (hasCorrectionCue || aiTags.includes('correction')) category = 'correction';
+    else if (aiTags.includes('exam')) category = 'exam';
     else if (aiTags.includes('quiz')) category = 'test';
     else if (aiTags.includes('essay') || aiTags.includes('project')) category = 'project';
     else category = 'homework';
@@ -318,6 +334,20 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
     const tagStr = `#${tg}`;
     categorizedTags.push({ slot: 'tag', value: tg, label: tagStr, icon: TAG_META[tg]?.icon || 'tag', source: 'explicit', removable: false });
     if (!badges.includes(tagStr)) badges.push(tagStr);
+  }
+  if (hasCorrectionCue && !explicitTags.some((tg) => CAT_TAG_MAP[tg] === 'correction')) {
+    const corrMeta = TAG_META.correction;
+    const corrTagStr = zh ? '#订正' : '#correction';
+    categorizedTags.push({
+      slot: 'tag',
+      value: 'correction',
+      label: corrTagStr,
+      title: zh ? corrMeta.zh : corrMeta.en,
+      icon: corrMeta.icon,
+      source: 'lexicon',
+      removable: false
+    });
+    if (!badges.includes(corrTagStr)) badges.push(corrTagStr);
   }
   for (const aiTagObj of ai.tags) {
     if (explicitTags.includes(aiTagObj.id)) continue;

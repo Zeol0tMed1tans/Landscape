@@ -605,6 +605,11 @@ fn compute_kernel_exec(op: String, payload: serde_json::Value) -> Result<serde_j
     landscape_compute::execute_kernel(&op, &payload)
 }
 
+#[cfg(target_os = "windows")]
+const DEFAULT_SHORTCUT: &str = "CmdOrCtrl+Shift+Space";
+#[cfg(not(target_os = "windows"))]
+const DEFAULT_SHORTCUT: &str = "Alt+Space";
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -612,7 +617,7 @@ fn main() {
         .manage(ShortcutCfgState(Mutex::new(ShortcutStatus {
             active: false,
             conflict: false,
-            accelerator: Some("Alt+Space".to_string()),
+            accelerator: Some(DEFAULT_SHORTCUT.to_string()),
             error: None,
         })))
         .setup(|app| {
@@ -655,13 +660,21 @@ fn main() {
 
             let check_conn = |p: &std::path::Path| -> Result<Connection, String> {
                 let c = Connection::open(p).map_err(|e| e.to_string())?;
-                c.execute_batch(schema_sql).map_err(|e| e.to_string())?;
-                let qc: String = c
-                    .query_row("PRAGMA quick_check(1);", [], |r| r.get(0))
-                    .map_err(|e| e.to_string())?;
+                if let Err(e) = c.execute_batch(schema_sql) {
+                    drop(c);
+                    return Err(e.to_string());
+                }
+                let qc: String = match c.query_row("PRAGMA quick_check(1);", [], |r| r.get(0)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        drop(c);
+                        return Err(e.to_string());
+                    }
+                };
                 if qc.trim().eq_ignore_ascii_case("ok") {
                     Ok(c)
                 } else {
+                    drop(c);
                     Err(format!("PRAGMA quick_check failed: {}", qc))
                 }
             };
@@ -676,12 +689,18 @@ fn main() {
                     let q_name = format!("landscape.corrupt.{}.sqlite", ts);
                     let q_path = data_dir.join(&q_name);
                     if db_path.exists() {
-                        let _ = fs::rename(&db_path, &q_path);
+                        if let Err(e) = fs::rename(&db_path, &q_path) {
+                            eprintln!("[Landscape] sqlite quarantine rename failed: {}", e);
+                            let _ = fs::remove_file(&db_path);
+                        }
                     }
                     for suffix in ["-wal", "-shm"] {
                         let sib = data_dir.join(format!("landscape.sqlite{}", suffix));
                         if sib.exists() {
-                            let _ = fs::rename(&sib, data_dir.join(format!("{}{}", q_name, suffix)));
+                            if let Err(e) = fs::rename(&sib, data_dir.join(format!("{}{}", q_name, suffix))) {
+                                eprintln!("[Landscape] sqlite {} quarantine rename failed: {}", suffix, e);
+                                let _ = fs::remove_file(&sib);
+                            }
                         }
                     }
                     let clean_c = check_conn(&db_path).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
@@ -718,7 +737,7 @@ fn main() {
             let builder = builder.visible_on_all_workspaces(true);
             let _ = builder.build();
 
-            let initial_status = apply_quick_capture_shortcut(&app.handle(), Some("Alt+Space".to_string()));
+            let initial_status = apply_quick_capture_shortcut(&app.handle(), Some(DEFAULT_SHORTCUT.to_string()));
             let sc_state = app.state::<ShortcutCfgState>();
             if let Ok(mut guard) = sc_state.0.lock() {
                 *guard = initial_status;

@@ -8,6 +8,7 @@
 import { el } from './dom.js';
 import { isZh } from '../core/i18n.js';
 import { getStore } from '../core/env.js';
+import { drawGenderFigureCanvas } from './user-profile.js';
 
 const LS_ID_DONE = 'sp.v10.identity_done';
 const MORPH_MS = 450;
@@ -28,6 +29,8 @@ const idState = {
   open: false,
   cardEl: null,
   canvasEl: null,
+  maleFigureEl: null,
+  femaleFigureEl: null,
   inputEl: null,
   timerId: 0,
   elapsedMs: 0,
@@ -127,6 +130,8 @@ export function stepIdentityMorph(deltaMs = MORPH_MS) {
     idState.canvasEl.setAttribute('data-state', idState.mode);
     drawPerchCharacter(idState.canvasEl);
   }
+  if (idState.maleFigureEl) drawGenderFigureCanvas(idState.maleFigureEl, 'male', idState.tick);
+  if (idState.femaleFigureEl) drawGenderFigureCanvas(idState.femaleFigureEl, 'female', idState.tick);
   return getIdentityGatewayState();
 }
 
@@ -140,6 +145,8 @@ export function destroyIdentityGateway() {
     idState.cardEl = null;
   }
   idState.canvasEl = null;
+  idState.maleFigureEl = null;
+  idState.femaleFigureEl = null;
   idState.inputEl = null;
   idState.open = false;
 }
@@ -170,6 +177,10 @@ export function openIdentityGateway(opts = {}) {
   drawPerchCharacter(perchCanvas);
 
   const zh = isZh();
+  const curStore = getStore();
+  let selectedGender = curStore?.settings?.()?.userGender === 'female' || curStore?.settings?.()?.userGender === 'male'
+    ? curStore.settings().userGender
+    : '';
 
   const nameInp = el('input', {
     type: 'text',
@@ -181,16 +192,66 @@ export function openIdentityGateway(opts = {}) {
   });
   idState.inputEl = nameInp;
 
+  const maleCvs = el('canvas', { width: 48, height: 64, 'data-testid': 'identity-figure-male', style: { width: '48px', height: '64px', imageRendering: 'pixelated' } });
+  const femaleCvs = el('canvas', { width: 48, height: 64, 'data-testid': 'identity-figure-female', style: { width: '48px', height: '64px', imageRendering: 'pixelated' } });
+  idState.maleFigureEl = maleCvs;
+  idState.femaleFigureEl = femaleCvs;
+  drawGenderFigureCanvas(maleCvs, 'male', 0);
+  drawGenderFigureCanvas(femaleCvs, 'female', 0);
+
+  const maleBtn = el('button', {
+    type: 'button',
+    className: `btn btn--sm${selectedGender === 'male' ? ' btn--primary' : ' btn--soft'}`,
+    'data-testid': 'identity-gender-male',
+    'aria-pressed': String(selectedGender === 'male'),
+    style: { flex: '1', height: 'auto', padding: '8px', flexDirection: 'column', gap: '4px' }
+  }, maleCvs, el('span', { text: zh ? '男生' : 'Male' }));
+
+  const femaleBtn = el('button', {
+    type: 'button',
+    className: `btn btn--sm${selectedGender === 'female' ? ' btn--primary' : ' btn--soft'}`,
+    'data-testid': 'identity-gender-female',
+    'aria-pressed': String(selectedGender === 'female'),
+    style: { flex: '1', height: 'auto', padding: '8px', flexDirection: 'column', gap: '4px' }
+  }, femaleCvs, el('span', { text: zh ? '女生' : 'Female' }));
+
+  const syncGenderUi = () => {
+    maleBtn.className = `btn btn--sm${selectedGender === 'male' ? ' btn--primary' : ' btn--soft'}`;
+    femaleBtn.className = `btn btn--sm${selectedGender === 'female' ? ' btn--primary' : ' btn--soft'}`;
+    maleBtn.setAttribute('aria-pressed', String(selectedGender === 'male'));
+    femaleBtn.setAttribute('aria-pressed', String(selectedGender === 'female'));
+  };
+  maleBtn.addEventListener('click', () => {
+    selectedGender = selectedGender === 'male' ? '' : 'male';
+    syncGenderUi();
+  });
+  femaleBtn.addEventListener('click', () => {
+    selectedGender = selectedGender === 'female' ? '' : 'female';
+    syncGenderUi();
+  });
+
+  const genderPicker = el('div', { className: 'stack', 'data-testid': 'identity-gender-picker', style: { width: '100%' } },
+    el('span', { className: 'field__label', text: zh ? '选择性别形象（可选）' : 'Select Figure / Gender (optional)' }),
+    el('div', 'row', maleBtn, femaleBtn)
+  );
+
   const commit = () => {
     const clean = nameInp.value.trim().slice(0, 40);
     const store = getStore();
-    if (clean) store?.setSettings?.({ displayName: clean, anonymousAgency: false });
+    const patch = {};
+    if (clean) {
+      patch.displayName = clean;
+      patch.anonymousAgency = false;
+    }
+    if (selectedGender) patch.userGender = selectedGender;
+    if (Object.keys(patch).length) store?.setSettings?.(patch);
     try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
     destroyIdentityGateway();
     opts.onDone?.(clean);
   };
 
   const skip = () => {
+    if (selectedGender) getStore()?.setSettings?.({ userGender: selectedGender });
     try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
     destroyIdentityGateway();
     opts.onSkip?.();
@@ -201,7 +262,7 @@ export function openIdentityGateway(opts = {}) {
     idState.mode = 'mystery';
     perchCanvas.setAttribute('data-state', 'mystery');
     drawPerchCharacter(perchCanvas);
-    store?.setSettings?.({ displayName: '', anonymousAgency: true });
+    store?.setSettings?.({ displayName: '', anonymousAgency: true, ...(selectedGender ? { userGender: selectedGender } : {}) });
     try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
     destroyIdentityGateway();
     opts.onSkip?.();
@@ -224,6 +285,7 @@ export function openIdentityGateway(opts = {}) {
   el('div', { className: 'identity-gw__title', text: zh ? '账册将如何署名？' : 'What name shall the ledger keep?' }),
   el('div', { className: 'identity-gw__sub', text: zh ? '亦可随时于设置中更改或任吾名被遗忘。' : 'You can change or forget your name anytime in Settings.' }),
   nameInp,
+  genderPicker,
   el('div', 'row row--between',
     el('button', {
       type: 'button',

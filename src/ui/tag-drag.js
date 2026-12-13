@@ -39,7 +39,7 @@ export function buildModularTagSpecs(store, zh) {
     (token) => ({ token, group: 'est', icon: 'hourglass' })
   );
   const priTokens = ['!', '!!'].map((token) => ({ token, group: 'priority', icon: 'flame' }));
-  const kindTokens = (zh ? ['#考试', '#测验', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#lab', '#essay', '#reading']).map(
+  const kindTokens = (zh ? ['#考试', '#测验', '#订正', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#correction', '#lab', '#essay', '#reading']).map(
     (token) => ({ token, group: 'tag', icon: 'tag' })
   );
 

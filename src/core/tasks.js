@@ -2,7 +2,7 @@
  * @fileoverview Unified task service bridging homework and todos,
  * Weight of Tonight computation, and 1-tap Unresolved Burden Decision Triage.
  */
-import { getStore, getU } from './env.js';
+import { getStore, getSync, getU } from './env.js';
 import { normalizePriority } from './parser.js';
 
 /**
@@ -59,6 +59,35 @@ export function deferTask(task, targetDay, deps = {}) {
   const prevDue = task.raw?.dueDate || '';
   store.patch(col, task.id, { dueDate: targetDay });
   return () => store.patch(col, task.id, { dueDate: prevDue });
+}
+
+/**
+ * Add or subtract minutes on a task's workload estimate and sync immediately.
+ * @param {any} task
+ * @param {number} deltaMins
+ * @param {{ store?: any }} [deps]
+ */
+export function adjustTaskEstimate(task, deltaMins, deps = {}) {
+  const store = deps.store || getStore();
+  if (!store || !task) return null;
+  const col = task.kind === 'todo' ? 'todos' : 'homework';
+  const fallbackEst = Number(store.settings?.()?.defaultEstimate) || (task.kind === 'todo' ? 20 : 30);
+  const liveRec = store.get?.(col, task.id);
+  const rawPrev = liveRec?.estMinutes ?? task.raw?.estMinutes ?? task.estMinutes;
+  const baseEst = Number(rawPrev) > 0 ? Number(rawPrev) : fallbackEst;
+  const delta = Math.round(Number(deltaMins) || 0);
+  if (!delta) return null;
+  const next = Math.max(5, Math.min(720, baseEst + delta));
+  store.patch(col, task.id, { estMinutes: next });
+  getSync()?.now?.();
+  return {
+    prev: rawPrev ?? null,
+    next,
+    undo: () => {
+      store.patch(col, task.id, { estMinutes: rawPrev ?? baseEst });
+      getSync()?.now?.();
+    }
+  };
 }
 
 /**

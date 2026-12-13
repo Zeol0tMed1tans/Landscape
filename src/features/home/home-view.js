@@ -6,6 +6,8 @@ import { el } from '../../ui/dom.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getStore, getU } from '../../core/env.js';
+import { getChunk } from '../../core/chunks.js';
+import { withStudy } from '../../core/loader.js';
 import { openAlarmPanelLazy } from '../../ui/alarm-stub.js';
 import { getPoeticGreeting } from '../../core/omnibar.js';
 import { renderOmnibarWidget } from '../../ui/omnibar-widget.js';
@@ -27,12 +29,31 @@ export function renderHomeView(ctx = {}) {
     text: getPoeticGreeting(name)
   });
 
+  const belowSlot = el('div', {
+    className: 'stack',
+    'data-testid': 'home-desk-slot',
+    style: { width: '100%' }
+  });
+
+  const refreshDesk = () => {
+    const study = getChunk('study');
+    const deskCtx = { navigate: ctx.navigate, onMutate: refreshDesk };
+    if (study?.renderHomeDesk) {
+      study.renderHomeDesk(belowSlot, deskCtx);
+      return;
+    }
+    withStudy((s) => {
+      s.renderHomeDesk?.(belowSlot, deskCtx);
+    });
+  };
+
   const omniWidget = renderOmnibarWidget({
     mode: 'home',
     store,
     u,
     zh,
-    navigate: ctx.navigate
+    navigate: ctx.navigate,
+    onCommitted: () => refreshDesk()
   });
 
   const navBar = el('div', 'row row--center row--wrap',
@@ -44,7 +65,10 @@ export function renderHomeView(ctx = {}) {
 
   root.appendChild(greetingEl);
   root.appendChild(omniWidget.el);
+  root.appendChild(belowSlot);
   root.appendChild(navBar);
+
+  refreshDesk();
 
   return root;
 }

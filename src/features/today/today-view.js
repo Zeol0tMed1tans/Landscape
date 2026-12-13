@@ -54,26 +54,26 @@ function buildNowCard(today) {
     const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
     const endMin = parseHmMin(cur.end || cur.period?.end);
     const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
-    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('now_eyebrow') }));
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: st('now_eyebrow') }));
     card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
     card.appendChild(el('div', {
       className: 'hero-now__meta',
-      text: t('ends_in', { m: rem, room: cur.room || cur.entry.room || '—' })
+      text: st('ends_in', { m: rem, room: cur.room || cur.entry.room || '—' })
     }));
   } else if (nxt?.entry) {
     const subj = store.subjectName(nxt.subjectId || nxt.entry.subjectId) || nxt.entry.subjectName || '';
     const startMin = parseHmMin(nxt.start || nxt.period?.start);
     const wait = Number.isFinite(startMin) ? Math.max(1, startMin - nowM) : 1;
-    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('up_next_eyebrow') }));
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: st('up_next_eyebrow') }));
     card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
     card.appendChild(el('div', {
       className: 'hero-now__meta',
-      text: t('starts_in', { m: wait, room: nxt.room || nxt.entry.room || '—' })
+      text: st('starts_in', { m: wait, room: nxt.room || nxt.entry.room || '—' })
     }));
   } else {
-    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: lessons.length ? t('today') : t('no_classes_today') }));
-    card.appendChild(el('div', { className: 'hero-now__title', text: t('after_school_title') }));
-    card.appendChild(el('div', { className: 'hero-now__meta', text: t('after_school_sub') }));
+    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: lessons.length ? t('today') : st('no_classes_today') }));
+    card.appendChild(el('div', { className: 'hero-now__title', text: st('after_school_title') }));
+    card.appendChild(el('div', { className: 'hero-now__meta', text: st('after_school_sub') }));
   }
   const nextBell = getNextUpcomingAlarm();
   if (nextBell) {
@@ -111,13 +111,13 @@ function buildBudgetCard(budget, onRefresh, horizon = 'today') {
     className: 'input mono',
     'data-testid': 'budget-custom-input',
     value: isCustomActive ? formatCapLabel(budget.capMins) : '',
-    placeholder: t('budget_custom_ph'),
+    placeholder: st('budget_custom_ph'),
     style: { width: '88px', minHeight: '26px', padding: '2px 6px', fontSize: '12px' }
   });
   const submitCustom = () => {
     const mins = parseCustomCapDuration(customInp.value);
     if (mins === null) {
-      showToast(t('budget_custom_err'), 'warn');
+      showToast(st('budget_custom_err'), 'warn');
       customInp.focus?.();
       return;
     }
@@ -148,7 +148,7 @@ function buildBudgetCard(budget, onRefresh, horizon = 'today') {
     type: 'button',
     className: `chip${isCustomActive ? ' is-active' : ''}`,
     'data-testid': 'budget-custom-chip',
-    text: isCustomActive ? formatCapLabel(budget.capMins) : t('budget_custom'),
+    text: isCustomActive ? formatCapLabel(budget.capMins) : st('budget_custom'),
     onClick: () => {
       customForm.hidden = !customForm.hidden;
       if (!customForm.hidden) {
@@ -165,18 +165,18 @@ function buildBudgetCard(budget, onRefresh, horizon = 'today') {
 
   return el('div', 'card card--quiet card--pad budget-card',
     el('div', 'budget-card__row',
-      el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
+      el('strong', { 'data-testid': 'budget-title', text: st(titleKey) }),
       el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
     ),
     el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
     el('div', 'budget-card__row',
-      el('span', { className: 'cmdk__meta', text: t(statusKey) }),
+      el('span', { className: 'cmdk__meta', text: st(statusKey) }),
       el('div', { className: 'chips' }, ...caps, customBtn)
     ),
     customForm,
     el('div', 'row row--between',
-      el('span', { className: 'cmdk__meta', text: t('digest_title') }),
-      el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
+      el('span', { className: 'cmdk__meta', text: st('digest_title') }),
+      el('span', { className: 'chip chip--ok', text: st('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
     )
   );
 }
@@ -192,7 +192,7 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
     onRefresh();
     if (res.count > 0) {
       globalThis.__notifyStudyValley?.('forgiven');
-      showToast(t('forgive_moved', { n: res.count }), 'ok', {
+      showToast(st('forgive_moved', { n: res.count }), 'ok', {
         label: t('undo'),
         onClick: () => {
           res.undo();
@@ -215,17 +215,17 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
   };
 
   return el('div', 'card card--pad forgiveness-card stack',
-    el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
-    el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
+    el('div', { className: 'card__title', text: st('forgive_title', { n: overdueCount }) }),
+    el('p', { className: 'cmdk__meta', text: st(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
     el('div', 'row row--wrap',
       el('button', {
         type: 'button',
         className: 'btn btn--sm btn--primary',
         'data-testid': 'forgive-today-btn',
-        text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
+        text: st(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
         onClick: () => move(today)
       }),
-      el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) }),
+      el('button', { type: 'button', className: 'btn btn--sm', text: st('forgive_tomorrow'), onClick: () => move(tomorrow) }),
       el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'forgive-forget-btn', text: isZh() ? '任其皆归遗忘' : 'Let Them Be Forgotten', onClick: forgetAll })
     )
   );
@@ -368,7 +368,7 @@ export function renderTodayView(ctx) {
     className: 'btn btn--xs btn--soft',
     onClick: () => ctx.navigate('tasks', 'list')
   });
-  const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
+  const topTitleEl = el('span', { 'data-testid': 'top3-title', text: st('top3_title_today') });
   const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
     el('div', 'card__head',
       el('div', 'card__title', icon('today', 16), topTitleEl),
@@ -385,7 +385,7 @@ export function renderTodayView(ctx) {
 
   function buildContent() {
     const horizon = resolveEffortHorizon(new Date());
-    topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
+    topTitleEl.textContent = horizon === 'today' ? st('top3_title_today') : st('top3_title');
     const budget = computeEffortBudget(today, undefined, { store, u });
     const frag = document.createDocumentFragment();
     const silenceOn = getSilencePref();
@@ -470,7 +470,7 @@ export function renderTodayView(ctx) {
 
     // Tonight's Top 3 Queue (persistent container + keyed reconciliation keeps untouched task rows stable)
     const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
-    seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
+    seeAllBtn.textContent = st('see_all_tasks', { n: allOpenCount });
     if (!budget.topQueue.length) {
       patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
       topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
@@ -602,13 +602,13 @@ export function renderTodayView(ctx) {
           el('button', {
             type: 'button',
             className: 'btn btn--xs',
-            text: t('add_event'),
+            text: st('add_event'),
             onClick: () => openEventDialogLazy(selectedDay, rerender)
           }),
           el('button', {
             type: 'button',
             className: 'btn btn--xs btn--soft',
-            text: showMonth ? t('hide_month') : t('month_toggle'),
+            text: showMonth ? st('hide_month') : st('month_toggle'),
             onClick: () => { showMonth = !showMonth; rerender(); }
           })
         )

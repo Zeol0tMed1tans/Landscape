@@ -4,6 +4,7 @@
 import { clear, el } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
+import { st } from './study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { getUnifiedTasks } from '../../core/tasks.js';
 import { getChunk } from '../../core/chunks.js';
@@ -218,7 +219,7 @@ export function renderFocusStudio(ctx) {
             onClick: () => { presetMins = m; draw(); }
           }))),
           taskSel,
-          el('label', 'row', breathChk, el('span', { className: 'cmdk__meta', text: t('breath_title') })),
+          el('label', 'row', breathChk, el('span', { className: 'cmdk__meta', text: st('breath_title') })),
           el('button', {
             type: 'button',
             className: 'btn btn--primary',

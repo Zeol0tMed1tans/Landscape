@@ -2,12 +2,13 @@
   "name": "landscape-desktop",
   "private": true,
   "version": "10.1.10",
-  "description": "Tauri v2 macOS Apple Silicon (WKWebView) desktop shell for Landscape",
+  "description": "Tauri v2 macOS Apple Silicon & Windows x64 desktop shell for Landscape",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --bundles app --target aarch64-apple-darwin",
     "build:mac": "tauri build --bundles app --target aarch64-apple-darwin",
-    "build:mac:dev": "tauri build --features dev-unrestricted --bundles app --target aarch64-apple-darwin"
+    "build:mac:dev": "tauri build --features dev-unrestricted --bundles app --target aarch64-apple-darwin",
+    "build:win": "tauri build --bundles nsis --target x86_64-pc-windows-msvc"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0"

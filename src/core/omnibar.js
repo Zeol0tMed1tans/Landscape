@@ -145,7 +145,7 @@ export function classifyOmnibarInput(rawText, deps = {}) {
     [/^#{1,3}\s+/, 'note'],
     [/^(?:alarm|bell|remind|闹钟|提醒)\s*[:：]?\s+/i, 'alarm'],
     [/^(?:event|日程)\s*[:：]\s*/i, 'event'],
-    [/^(?:hw|homework|作业)\s*[:：]\s*/i, 'homework'],
+    [/^(?:correction|corr|hw|homework|订正|改错|作业)\s*[:：]\s*/i, 'homework'],
     [/^(?:todo|task|待办)\s*[:：]\s*/i, 'todo']
   ];
   for (const [re, tgt] of pfx) {
@@ -156,7 +156,7 @@ export function classifyOmnibarInput(rawText, deps = {}) {
   const parsed = parseQuickLine(work, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
   const parsedTags = Array.from(work.matchAll(/#([a-zA-Z0-9_\u4e00-\u9fff-]+)/g)).map((m) => m[1].toLowerCase());
   if (!target) {
-    const cues = Boolean(parsed.category === 'exam' || parsed.dueDate || parsed.estMinutes || parsed.subjectId || parsedTags.length || /\b(quiz|exam|ws\d*|lab)\b|测验|考试/i.test(work));
+    const cues = Boolean(parsed.category === 'exam' || parsed.category === 'correction' || parsed.dueDate || parsed.estMinutes || parsed.subjectId || parsedTags.length || /\b(quiz|exam|ws\d*|lab|corrections?|correcting\s+works?)\b|测验|考试|订正|改错/i.test(work));
     target = timeStr && !cues ? 'alarm' : ((work.includes('\n') || work.length > 48) && !cues ? 'note' : (cues ? 'homework' : 'todo'));
   }
   const cleanTitle = (target === 'alarm' ? (noTime.replace(/^[-—:\s]+/, '').trim() || (zh ? '学习提醒' : 'Study Bell')) : (parsed.title || work || text)).trim();

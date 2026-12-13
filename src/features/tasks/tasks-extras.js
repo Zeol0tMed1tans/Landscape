@@ -108,7 +108,7 @@ export function renderForecastPane(viewState) {
 
     out.appendChild(hStrip);
     out.appendChild(el('div', 'card card--quiet',
-      el('div', 'card__head', el('div', 'card__title', icon('chart', 16), el('span', { text: t('task_tab_forecast') }))),
+      el('div', 'card__head', el('div', 'card__title', icon('chart', 16), el('span', { text: st('task_tab_forecast') }))),
       el('div', 'card__body', toolbar, bars, inspector)
     ));
   };
@@ -122,10 +122,10 @@ export function renderMatrixPane() {
   const root = el('div', 'matrix-grid');
 
   const quads = [
-    { id: 'q1', tag: 'Q1', pri: 'ui', title: t('matrix_q1') },
-    { id: 'q2', tag: 'Q2', pri: 'i', title: t('matrix_q2') },
-    { id: 'q3', tag: 'Q3', pri: 'u', title: t('matrix_q3') },
-    { id: 'q4', tag: 'Q4', pri: 'normal', title: t('matrix_q4') }
+    { id: 'q1', tag: 'Q1', pri: 'ui', title: st('matrix_q1') },
+    { id: 'q2', tag: 'Q2', pri: 'i', title: st('matrix_q2') },
+    { id: 'q3', tag: 'Q3', pri: 'u', title: st('matrix_q3') },
+    { id: 'q4', tag: 'Q4', pri: 'normal', title: st('matrix_q4') }
   ];
 
   const draw = () => {

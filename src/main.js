@@ -36,6 +36,18 @@ const NAV_TABS = [
   ['study', 'study', 'nav_study']
 ];
 
+const platStr = () => String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+const isMacOs = () => /Mac/i.test(platStr());
+const isWinOs = () => /Win/i.test(platStr());
+const fmtShortcut = (acc) => {
+  const m = isMacOs();
+  const a = acc || (m ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space');
+  if (a === 'Alt+Space') return m ? '⌥Space' : 'Alt+Space';
+  if (a === 'CmdOrCtrl+Shift+Space') return m ? '⌘⇧Space' : 'Ctrl+Shift+Space';
+  if (a === 'Ctrl+Space') return m ? '⌃Space' : 'Ctrl+Space';
+  return a;
+};
+
 const route = { view: 'home', sub: '' };
 /** @type {ViewScope | null} */
 let activeScope = null;
@@ -169,6 +181,32 @@ function renderSidebar() {
     }, icon('close', 16))
   ));
 
+  const profSt = getStore()?.settings?.() || {};
+  const profAv = typeof profSt.userAvatar === 'string' && /^data:image\//i.test(profSt.userAvatar) ? profSt.userAvatar : '';
+  const profGender = profSt.userGender === 'female' ? 'female' : (profSt.userGender === 'male' ? 'male' : '');
+  const profName = String(profSt.displayName || '').trim() || (isZh() ? '个人档案' : 'Profile');
+  const profSub = profGender === 'female' ? (isZh() ? '女生形象 · 头像设置' : 'Female · Edit Profile')
+    : (profGender === 'male' ? (isZh() ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (isZh() ? '设置头像与性别' : 'Avatar & Gender'));
+  const profThumb = profAv
+    ? el('img', {
+        src: profAv,
+        alt: profName,
+        style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' }
+      })
+    : createPixelIcon(profGender === 'female' ? 'avatarFemale' : (profGender === 'male' ? 'avatarMale' : 'avatarUser'), 22);
+  sb.appendChild(el('button', {
+    type: 'button',
+    className: 'navitem',
+    'data-testid': 'sidebar-user-btn',
+    style: { padding: '6px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
+    onClick: () => withStudy((stMod) => stMod.openUserProfileModal?.(() => renderShell()))
+  },
+  profThumb,
+  el('div', { className: 'stack', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
+    el('span', { className: 'navitem__label truncate', text: profName }),
+    el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10px' }, text: profSub })
+  )));
+
   const list = el('div', 'navlist');
   for (const [id, ic, key] of NAV_TABS) {
     if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
@@ -275,7 +313,7 @@ function renderTopbar() {
     type: 'button',
     className: 'iconbtn',
     'aria-label': t('search'),
-    title: '⌘K',
+    title: isMacOs() ? '⌘K' : 'Ctrl+K',
     onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
   }, icon('search', 16));
 
@@ -489,10 +527,10 @@ async function boot() {
   } catch (_) {}
 
   installCompatibilityGlobals();
+  const docEl = document.documentElement;
+  docEl.setAttribute('data-platform', isMacOs() ? 'macos' : (isWinOs() ? 'windows' : 'linux'));
   if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-    const de = document.documentElement;
-    de.setAttribute('data-tauri', '1');
-    if (/Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''))) de.setAttribute('data-platform', 'macos');
+    docEl.setAttribute('data-tauri', '1');
     tauri('set_window_dirty', { dirty: false });
   }
   await store.hydrateAsync().catch(() => { store.init(); });
@@ -578,7 +616,7 @@ async function boot() {
             createPixelLandscapeMark(20),
             el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
           ),
-          el('span', { className: 'chip mono', text: store.settings().quickCaptureShortcut || '⌥Space' })
+          el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) })
         ),
         qcWidget.el
       );
@@ -642,6 +680,7 @@ async function boot() {
     pendCols = null; pendAll = false; pendView = false;
     setLang(store.settings().lang || 'en');
     applyThemeAttributes();
+    renderSidebar();
     renderTopbar();
     if (shouldRefreshView(route.view, cols)) renderCurrentView(true);
   };
@@ -736,7 +775,8 @@ async function boot() {
   } catch (_) {}
 
   const scPref = store.settings().quickCaptureShortcut;
-  if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== 'Alt+Space') {
+  const defSc = isMacOs() ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space';
+  if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== defSc) {
     tauri('configure_quick_capture_shortcut', { accelerator: scPref || null });
   }
 

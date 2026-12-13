@@ -1,4 +1,4 @@
-name: Build Landscape macOS DMG (User Release + Unrestricted Dev)
+name: Build Landscape Desktop (macOS + Windows x64 User Release)
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
     tags:
       - "v*-neo*"
       - "v*-mac*"
+      - "v*-win*"
 
 permissions:
   contents: read
@@ -114,3 +115,82 @@ jobs:
           name: Landscape-Dev-Unrestricted-AppleSilicon
           path: dev-assets/*
           retention-days: 30
+
+  build-windows-artifacts:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install build tooling (esbuild)
+        run: npm ci
+
+      - name: Run Noema preflight gates
+        run: |
+          node scripts/build-v10.mjs
+          node scripts/typecheck.mjs
+          node scripts/fuzz-noema.ts
+          node scripts/verify-v10.mjs
+
+      - name: Compile Hardened User Production Release
+        run: npm run build:release
+
+      - name: Install Rust stable (Windows x64 + wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, wasm32-unknown-unknown
+
+      - name: Test & check shared pure-Rust compute crate (native + wasm32)
+        run: |
+          cargo test --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml
+          cargo check --manifest-path desktop-tauri/crates/landscape-compute/Cargo.toml --target wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop-tauri/src-tauri -> target"
+
+      - name: Install Tauri CLI
+        run: npm --prefix desktop-tauri install
+
+      - name: Build Hardened User Windows x64 Release (NSIS Installer + Binary)
+        shell: pwsh
+        run: |
+          npx --prefix desktop-tauri tauri build --bundles nsis --target x86_64-pc-windows-msvc --config release-out/tauri-release.config.json
+
+      - name: Package Windows Installer, Portable EXE, SmartScreen Note & SHA256SUMS_WIN.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path win-release-assets | Out-Null
+          $ver = node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))"
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" "win-release-assets/" -Force
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/landscape.exe" "win-release-assets/Landscape_${ver}_Windows_Portable_x64.exe" -Force
+          Copy-Item "release-assets/*_Web_Release.zip" "win-release-assets/" -Force
+          @(
+            "Landscape Windows x64 Release ($ver)",
+            "",
+            "Includes both:",
+            "- NSIS Installer (*-setup.exe) for Start Menu installation + uninstall",
+            "- Standalone Portable Binary (Landscape_${ver}_Windows_Portable_x64.exe)",
+            "",
+            "SmartScreen Note:",
+            "Unsigned binaries trigger Windows SmartScreen on first launch.",
+            "Click 'More info' -> 'Run anyway' to proceed."
+          ) | Set-Content -Path "win-release-assets/README_WINDOWS_SMARTSCREEN.txt" -Encoding UTF8
+          Get-ChildItem "win-release-assets" -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -Path "win-release-assets/SHA256SUMS_WIN.txt" -Encoding UTF8
+          Get-ChildItem "win-release-assets"
+
+      - name: Upload Windows x64 User Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Landscape-User-Release-Windows-x64
+          path: win-release-assets/*
+          retention-days: 90

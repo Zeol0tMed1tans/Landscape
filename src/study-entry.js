@@ -15,10 +15,12 @@ import { compileSubjectBroadsheet, computeCourseOpuses } from './features/study/
 import { renderTodayView, resetTodayState } from './features/today/today-view.js';
 import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
 import { renderValleyView } from './features/valley/valley-view.js';
+import { renderHomeDesk } from './features/home/home-desk.js';
 import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
 import { renderTimetableView } from './features/timetable/timetable-view.js';
 import { destroyStudyValley } from './ui/study-valley.js';
 import { maybeLaunchOnboarding, startOnboarding } from './ui/onboarding.js';
+import { drawGenderFigureCanvas, openUserProfileModal } from './ui/user-profile.js';
 import { renderKairiosAboutCard } from './ui/kairios-egg.js';
 import { renderPrivacyCard } from './ui/privacy-charter.js';
 import { renderPhilosophyCard } from './ui/philosophy-charter.js';
@@ -61,6 +63,9 @@ registerChunk('study', {
   renderTasks: renderTasksView,
   resetTasksViewState,
   renderValley: renderValleyView,
+  renderHomeDesk,
+  openUserProfileModal,
+  drawGenderFigureCanvas,
   renderTimetable: renderTimetableView,
   renderSettings: renderSettingsView,
   openSubjectsManager,

@@ -518,12 +518,46 @@ try {
     assert.ok(m.sw <= m.iw, `${label}: horizontal overflow at ${vpWidth}`);
   };
 
+  // 3a-1b. Verify Sidebar User Profile Button below Landscape icon + Home Below-Omnibar Desk & Task Bar +10m/+20m left of Focus
+  const sidebarOrderOk = await cdp.evalJs(`(() => {
+    const sb = document.getElementById('sidebar');
+    const brand = sb?.querySelector('.brand');
+    const usr = sb?.querySelector('[data-testid="sidebar-user-btn"]');
+    if (!brand || !usr) return false;
+    const br = brand.getBoundingClientRect();
+    const ur = usr.getBoundingClientRect();
+    return ur.top >= br.bottom - 2 && ur.width > 40;
+  })()`);
+  assert.equal(sidebarOrderOk, true, 'Sidebar user profile button must appear directly below Landscape brand');
+
+  await cdp.evalJs('location.hash = "#home"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar]") && document.querySelector("[data-testid=home-hw-dues]") && document.querySelector("[data-testid=home-important]"))'), 8000);
+  await cdp.evalJs('location.hash = "#tasks"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".taskrow [data-testid=task-time-add-group]") && document.querySelector(".taskrow [data-testid=task-focus-btn]"))'));
+  const timeBeforeFocus = await cdp.evalJs(`(() => {
+    const row = document.querySelector('.taskrow');
+    const grp = row?.querySelector('[data-testid="task-time-add-group"]');
+    const foc = row?.querySelector('[data-testid="task-focus-btn"]');
+    if (!grp || !foc) return false;
+    return grp.getBoundingClientRect().right <= foc.getBoundingClientRect().left + 2;
+  })()`);
+  assert.equal(timeBeforeFocus, true, 'Task bar +10m/+20m/custom buttons must appear strictly left of Focus button');
+
+  await cdp.evalJs('location.hash = "#today"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-top-card]"))'));
   await checkMacLayout('Desktop 1280x800', 1280);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 960, height: 680, deviceScaleFactor: 2, mobile: false
   });
   await new Promise((r) => setTimeout(r, 80));
   await checkMacLayout('MacBook Unmaximized 960x680', 960);
+  for (const scale of [1.25, 1.5]) {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280, height: 800, deviceScaleFactor: scale, mobile: false
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    await checkMacLayout(`Windows Fractional DPI ${Math.round(scale * 100)}% (1280x800)`, 1280);
+  }
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 1280, height: 800, deviceScaleFactor: 1, mobile: false
   });
@@ -549,9 +583,9 @@ try {
   await cdp.evalJs('document.querySelector("[data-testid=notif-center-btn]")?.click()');
   await cdp.evalJs('document.querySelector("[data-testid=alarm-ignore-btn]")?.click(); document.querySelector("[data-testid=alarm-stop-btn]")?.click();');
 
-  // 3b. Timetable view
+  // 3b. Timetable view + Customizable Subject Colors button
   await cdp.evalJs('location.hash = "#timetable"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table") && document.querySelector("[data-testid=tt-colors-btn]"))'));
   assert.equal(await cdp.evalJs('document.body.textContent.includes("tt_err_rolled_back")'), false);
 
   // 3c. Notes defaults to Fast List -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font

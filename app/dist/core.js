@@ -4555,53 +4555,9 @@ overdue: 'Overdue',
 cmd_placeholder: 'Jump to tasks, notes, subjects, or studios…',
 cmd_empty: 'No matching results.',
 cmd_hint: 'Type to search or press Esc to close',
-now_eyebrow: 'Right now',
-up_next_eyebrow: 'Up next',
-after_school_title: 'Classes done for today',
-after_school_sub: 'Pick a manageable evening block and take breaks cleanly.',
-no_classes_today: 'No classes scheduled today',
-ends_in: 'Ends in {m}m · {room}',
-starts_in: 'Starts in {m}m · {room}',
-budget_title: 'Weight of Tonight',
-budget_title_today: 'Weight of Today',
-budget_calm: 'Light weight. Keep your stillness.',
-budget_steady: 'Measured weight. Hold to three decisions.',
-budget_steady_today: 'Measured weight. Hold to three decisions.',
-budget_heavy: 'Heavy weight. Defer or let one burden be forgotten.',
-budget_clear: 'Nothing weighs on tonight.',
-budget_clear_today: 'Nothing weighs on today.',
-budget_custom: 'Custom',
-budget_custom_ph: 'e.g. 6h',
-budget_custom_err: 'Enter 15m–12h (e.g. 6h, 1.5h, 45m).',
-forgive_title: '{n} Unresolved Burdens Remain',
-forgive_sub: 'Make a decision: carry into tonight, defer to tomorrow, or let them be forgotten.',
-forgive_sub_today: 'Make a decision: carry into today, defer to tomorrow, or let them be forgotten.',
-forgive_tonight: 'Carry Into Tonight',
-forgive_today: 'Carry Into Today',
-forgive_tomorrow: 'Defer to Tomorrow',
-forgive_moved: 'Redecided {n} item(s).',
-top3_title: 'Three Decisions',
-top3_title_today: 'Three Decisions',
-see_all_tasks: 'See all ({n})',
-month_toggle: 'Month view',
-hide_month: 'Hide month',
-add_event: '+ Event',
-digest_title: 'Preserved Hours',
-digest_val: '{mins}m preserved · {done} resolved',
 quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
-qc_show_hint: 'Show Hint',
-qc_hide_hint: 'Hide Hint',
-qc_try_example: 'Try Example',
 quick_todo: 'To-Do',
 quick_hw: 'Homework',
-task_open: 'Open',
-task_soon: 'Due Soon',
-task_exams: 'Exams & Tests',
-task_done: 'Completed',
-task_all_subj: 'All subjects',
-task_tab_list: 'List',
-task_tab_forecast: 'Forecast',
-task_tab_matrix: 'Matrix',
 task_empty: 'Nothing remains here. Silence holds.',
 task_defer: 'Tomorrow',
 task_new: 'New task',
@@ -4623,33 +4579,18 @@ pri_u: 'Urgent',
 pri_high: 'High priority',
 pri_normal: 'Normal',
 pri_low: 'Low priority',
-forecast_due: 'Due date',
-forecast_spread: 'Spread pacing',
-forecast_busiest: 'Busiest day',
-matrix_q1: 'Q1 · Do First',
-matrix_q2: 'Q2 · Schedule',
-matrix_q3: 'Q3 · Quick / Delegate',
-matrix_q4: 'Q4 · Later / Light',
 focus_btn: 'Focus',
 focus_pause: 'Pause',
 focus_resume: 'Resume',
 focus_done: '✓ Done',
 focus_logged: 'Logged {m}m & completed: {title}',
-breath_title: 'Take one calm breath before starting',
 breath_inhale: 'Inhale slowly…',
 breath_hold: 'Hold gently…',
 breath_exhale: 'Exhale & begin',
 breath_skip: 'Skip → Start now',
-notes_fast_list: 'Memories · Fast List',
 notes_to_galaxy: 'The Hollow',
 notes_to_list: 'Fast List',
-notes_new: '+ New memory',
-notes_search_ph: 'Search preserved titles, text or tags…',
-notes_starred: 'Starred',
-notes_empty: 'Nothing preserved here yet. Tap "+ New memory" to keep a trace.',
-notes_body: 'Memories',
 study_hub_sub: 'Quiet instruments arranged into six chambers — Trace to Opus.',
-studio_utils: 'Remnants & Constants',
 set_theme: 'Theme',
 theme_auto: 'Auto',
 theme_light: 'Light',
@@ -4663,12 +4604,6 @@ snow_hide: 'Hide snow',
 snow_show: 'Show snow',
 santa_hint: 'Winter Vigil',
 valley_title: 'The Hollow',
-valley_lush: 'Lush Pines',
-valley_spring: 'Spring Thaw',
-valley_summer: 'Summer Solstice',
-valley_autumn: 'Autumn Ash',
-valley_winter: 'Winter Stillness',
-replay_guide_btn: 'Begin Anew (Forget the Past)',
 set_sync: 'Sync & Backup',
 set_pair_confirm_title: 'Connect Sync Room?',
 set_pair_confirm_msg: 'Pair this device with room "{code}" on {host}? Local data will merge with this room.',
@@ -4708,13 +4643,6 @@ omni_disambig_dur: '{mins}m duration',
 omni_disambig_later: 'Later ({time})',
 note_popout: 'Pop Out',
 instant_btn_tip: 'Instant Note (Auto-saved)',
-valley_almanac: 'Hollow Chronicle',
-valley_enable_btn: 'Unveil The Hollow',
-valley_disabled_msg: 'The Hollow rests unseen. Unveil it anytime to keep the winter quiet and structures you preserved.',
-valley_clock: 'Clocktower',
-valley_hearth: 'Hearth',
-valley_prosperity: 'Stewardship',
-valley_open_village: 'Enter The Hollow →',
 sw_update_ready: 'A new Landscape update is ready.',
 sw_reload_now: 'Reload Now'
 },
@@ -4744,53 +4672,9 @@ overdue: '已逾期',
 cmd_placeholder: '快速跳转任务、笔记、科目或研习工具…',
 cmd_empty: '没有匹配结果。',
 cmd_hint: '输入关键词搜索，按 Esc 关闭',
-now_eyebrow: '正在进行',
-up_next_eyebrow: '下一节',
-after_school_title: '今日课程已结束',
-after_school_sub: '安排可控的晚间专注时段，保持节奏与休息。',
-no_classes_today: '今日暂无排课',
-ends_in: '距下课 {m} 分钟 · {room}',
-starts_in: '{m} 分钟后上课 · {room}',
-budget_title: '今夜之重',
-budget_title_today: '今日之重',
-budget_calm: '负重尚轻，守住静默。',
-budget_steady: '负重可控，守此三项抉择。',
-budget_steady_today: '负重可控，守此三项抉择。',
-budget_heavy: '负重过沉，延后或遗忘一事。',
-budget_clear: '今夜无事相迫。',
-budget_clear_today: '今日无事相迫。',
-budget_custom: '自定义',
-budget_custom_ph: '如 6h',
-budget_custom_err: '请输入 15m–12h（如 6h、1.5h、45m）。',
-forgive_title: '{n} 项旧日未决之重',
-forgive_sub: '作出抉择：纳入今夜、延至明日，或任其遗忘。',
-forgive_sub_today: '作出抉择：纳入今日、延至明日，或任其遗忘。',
-forgive_tonight: '纳入今夜',
-forgive_today: '纳入今日',
-forgive_tomorrow: '延至明日',
-forgive_moved: '已重决 {n} 项。',
-top3_title: '三项抉择',
-top3_title_today: '三项抉择',
-see_all_tasks: '查看全部 ({n})',
-month_toggle: '月视图',
-hide_month: '收起月视图',
-add_event: '+ 日程',
-digest_title: '已留存时辰',
-digest_val: '已留存 {mins} 分钟 · 了结 {done} 项',
 quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
-qc_show_hint: '显示提示',
-qc_hide_hint: '隐藏提示',
-qc_try_example: '填入示例',
 quick_todo: '待办',
 quick_hw: '作业',
-task_open: '待完成',
-task_soon: '近期截止',
-task_exams: '测验/大考',
-task_done: '已完成',
-task_all_subj: '全部科目',
-task_tab_list: '列表',
-task_tab_forecast: '工作量预测',
-task_tab_matrix: '四象限',
 task_empty: '此处已空，唯有静默。',
 task_defer: '明天再做',
 task_new: '新建任务',
@@ -4812,33 +4696,18 @@ pri_u: '紧急',
 pri_high: '高优先级',
 pri_normal: '普通',
 pri_low: '低优先级',
-forecast_due: '按截止日',
-forecast_spread: '均匀分摊',
-forecast_busiest: '最忙一天',
-matrix_q1: 'Q1 · 立即完成',
-matrix_q2: 'Q2 · 计划安排',
-matrix_q3: 'Q3 · 快速处理',
-matrix_q4: 'Q4 · 稍后轻任务',
 focus_btn: '专注',
 focus_pause: '暂停',
 focus_resume: '继续',
 focus_done: '✓ 完成',
 focus_logged: '已记录 {m} 分钟并完成：{title}',
-breath_title: '开始前先做一次深呼吸',
 breath_inhale: '缓缓吸气…',
 breath_hold: '轻停片刻…',
 breath_exhale: '慢慢呼气，开始专注',
 breath_skip: '跳过 → 立即开始',
-notes_fast_list: '记忆 · 静录列表',
 notes_to_galaxy: '寂谷',
 notes_to_list: '静录列表',
-notes_new: '+ 新建记忆',
-notes_search_ph: '搜索已留存的标题、正文或标签…',
-notes_starred: '星标',
-notes_empty: '此处尚无留存之物。点击“+ 新建记忆”记下一痕。',
-notes_body: '记忆',
 study_hub_sub: '静默器物陈列于六室之间 —— 由微痕而成典册。',
-studio_utils: '常数与遗物',
 set_theme: '主题模式',
 theme_auto: '跟随系统',
 theme_light: '浅色纸感',
@@ -4852,12 +4721,6 @@ snow_hide: '关闭飘雪',
 snow_show: '开启飘雪',
 santa_hint: '冬夜守灯',
 valley_title: '寂谷',
-valley_lush: '常青深松',
-valley_spring: '初融春雪',
-valley_summer: '夏至夜灯',
-valley_autumn: '秋尽灰烬',
-valley_winter: '冬至寂雪',
-replay_guide_btn: '重启此门（遗忘旧日）',
 set_sync: '同步与备份',
 set_pair_confirm_title: '加入同步房间？',
 set_pair_confirm_msg: '确定将本机与 {host} 上的房间“{code}”配对吗？本机数据将与该房间合并同步。',
@@ -4897,13 +4760,6 @@ omni_disambig_dur: '预计耗时 {mins}m',
 omni_disambig_later: '{mins} 分钟后 ({time})',
 note_popout: '独立窗口',
 instant_btn_tip: '随手悬浮记（自动保存）',
-valley_almanac: '寂谷纪略',
-valley_enable_btn: '开启寂谷',
-valley_disabled_msg: '寂谷现已隐去。随时可重开此境，守住冬夜与所留存之筑。',
-valley_clock: '钟楼',
-valley_hearth: '壁炉',
-valley_prosperity: '营建',
-valley_open_village: '步入寂谷 →',
 sw_update_ready: 'Landscape 有新版本可用。',
 sw_reload_now: '立即更新'
 }
@@ -5745,6 +5601,51 @@ rows: [
 '.KKKKKKKKKKKKKK.',
 '.....KKYYKK.....',
 '......KKKK......'
+]
+},
+avatarMale: {
+size: 10,
+rows: [
+'..KKKKKK..',
+'.KBBBBBBK.',
+'.KBBTTBBK.',
+'.KTTTTTTK.',
+'.KTKTTKTK.',
+'..KTTTTK..',
+'.KBBBBBBK.',
+'KBBWYYWBBK',
+'KBBWWWWBBK',
+'.KKKKKKKK.'
+]
+},
+avatarFemale: {
+size: 10,
+rows: [
+'..KKKKKK..',
+'.KNRRRRNK.',
+'KNNTTTTNNK',
+'KNTTTTTTNK',
+'KNTKTTKTNK',
+'KNNTTTTNNK',
+'.KRRRRRRK.',
+'KRRWWWRRRK',
+'KRRWWRRRRK',
+'.KKKKKKKK.'
+]
+},
+avatarUser: {
+size: 10,
+rows: [
+'..KKKKKK..',
+'.KSSSSSSK.',
+'.KSTTTTSK.',
+'.KSTKKTSK.',
+'.KTTTTTTK.',
+'..KTTTTK..',
+'.KCCCCCCK.',
+'KCCCCCCCCK',
+'KCCWWWWCCK',
+'.KKKKKKKK.'
 ]
 },
 forgotten: {
@@ -6725,7 +6626,7 @@ const { getChunk } = __req("core/chunks.js");
 const { isZh } = __req("core/i18n.js");
 const HW_PRIORITIES = ['ui', 'i', 'u', 'normal', 'low'];
 const TODO_PRIORITIES = ['high', 'normal', 'low'];
-const CATEGORIES = ['homework', 'test', 'project', 'exam'];
+const CATEGORIES = ['homework', 'correction', 'test', 'project', 'exam'];
 function normalizePriority(priority, targetKind) {
 const key = String(priority || '').toLowerCase();
 if (targetKind === 'homework') {
@@ -6737,8 +6638,8 @@ if (key === 'ui' || key === 'i' || key === 'u' || key === 'high' || key === 'urg
 if (key === 'low') return 'low';
 return 'normal';
 }
-const CAT_LABELS_EN = { homework: 'Homework', test: 'Quiz / Test', project: 'Project', exam: 'Midterm / Final' };
-const CAT_LABELS_ZH = { homework: '作业', test: '测验', project: '项目', exam: '期中/期末' };
+const CAT_LABELS_EN = { homework: 'Homework', correction: 'Correction', test: 'Quiz / Test', project: 'Project', exam: 'Midterm / Final' };
+const CAT_LABELS_ZH = { homework: '作业', correction: '订正', test: '测验', project: '项目', exam: '期中/期末' };
 function catLabel(cat, zh = isZh()) {
 const map = zh ? CAT_LABELS_ZH : CAT_LABELS_EN;
 return map[cat] || map.homework;
@@ -6783,13 +6684,20 @@ return matched;
 };
 const catMap = {
 exam: 'exam', test: 'test', quiz: 'test', project: 'project', proj: 'project', essay: 'project',
+correction: 'correction', corrections: 'correction', correct: 'correction', corr: 'correction',
 hw: 'homework', homework: 'homework', reading: 'homework', read: 'homework', lab: 'homework', worksheet: 'homework',
-'考试': 'exam', '大考': 'exam', '测验': 'test', '小测': 'test', '项目': 'project', '论文': 'project', '作业': 'homework', '实验': 'homework', '阅读': 'homework'
+'考试': 'exam', '大考': 'exam', '测验': 'test', '小测': 'test', '项目': 'project', '论文': 'project',
+'订正': 'correction', '改错': 'correction', '纠错': 'correction',
+'作业': 'homework', '实验': 'homework', '阅读': 'homework'
 };
-const catMatch = strip(/(?:^|\s)#(exam|test|quiz|project|proj|essay|hw|homework|reading|read|lab|worksheet|考试|大考|测验|小测|项目|论文|作业|实验|阅读)(?=\s|$)/i);
+const catMatch = strip(/(?:^|\s)#(exam|test|quiz|project|proj|essay|corrections?|correct|corr|hw|homework|reading|read|lab|worksheet|考试|大考|测验|小测|项目|论文|订正|改错|纠错|作业|实验|阅读)(?=\s|$)/i);
 if (catMatch) {
 category = catMap[catMatch[1].toLowerCase()] || 'homework';
 badges.push({ kind: 'category', value: category, label: catLabel(category, zh) });
+}
+if (!category && /\b(?:corrections?|correcting\s+works?|correct\s+works?)\b|订正|改错|纠错/i.test(raw)) {
+category = 'correction';
+badges.push({ kind: 'category', value: 'correction', label: catLabel('correction', zh) });
 }
 const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
 if (nlp?.parseTemporal) {
@@ -6889,7 +6797,7 @@ Object.defineProperty(__exp, "TODO_PRIORITIES", { enumerable: true, get: () => T
 Object.defineProperty(__exp, "CATEGORIES", { enumerable: true, get: () => CATEGORIES });
 });
 __def("core/tasks.js", function(__req, __exp) {
-const { getStore, getU } = __req("core/env.js");
+const { getStore, getSync, getU } = __req("core/env.js");
 const { normalizePriority } = __req("core/parser.js");
 function getUnifiedTasks(filter = {}, deps = {}) {
 const store = deps.store || getStore();
@@ -6925,6 +6833,28 @@ const col = task.kind === 'todo' ? 'todos' : 'homework';
 const prevDue = task.raw?.dueDate || '';
 store.patch(col, task.id, { dueDate: targetDay });
 return () => store.patch(col, task.id, { dueDate: prevDue });
+}
+function adjustTaskEstimate(task, deltaMins, deps = {}) {
+const store = deps.store || getStore();
+if (!store || !task) return null;
+const col = task.kind === 'todo' ? 'todos' : 'homework';
+const fallbackEst = Number(store.settings?.()?.defaultEstimate) || (task.kind === 'todo' ? 20 : 30);
+const liveRec = store.get?.(col, task.id);
+const rawPrev = liveRec?.estMinutes ?? task.raw?.estMinutes ?? task.estMinutes;
+const baseEst = Number(rawPrev) > 0 ? Number(rawPrev) : fallbackEst;
+const delta = Math.round(Number(deltaMins) || 0);
+if (!delta) return null;
+const next = Math.max(5, Math.min(720, baseEst + delta));
+store.patch(col, task.id, { estMinutes: next });
+getSync()?.now?.();
+return {
+prev: rawPrev ?? null,
+next,
+undo: () => {
+store.patch(col, task.id, { estMinutes: rawPrev ?? baseEst });
+getSync()?.now?.();
+}
+};
 }
 function rescheduleOverdue(targetDay, deps = {}) {
 const store = deps.store || getStore();
@@ -7046,6 +6976,7 @@ topQueue: orderedQueue.slice(0, 3)
 Object.defineProperty(__exp, "getUnifiedTasks", { enumerable: true, get: () => getUnifiedTasks });
 Object.defineProperty(__exp, "setTaskDone", { enumerable: true, get: () => setTaskDone });
 Object.defineProperty(__exp, "deferTask", { enumerable: true, get: () => deferTask });
+Object.defineProperty(__exp, "adjustTaskEstimate", { enumerable: true, get: () => adjustTaskEstimate });
 Object.defineProperty(__exp, "rescheduleOverdue", { enumerable: true, get: () => rescheduleOverdue });
 Object.defineProperty(__exp, "createTaskFromParsed", { enumerable: true, get: () => createTaskFromParsed });
 Object.defineProperty(__exp, "parseCustomCapDuration", { enumerable: true, get: () => parseCustomCapDuration });
@@ -8357,7 +8288,7 @@ const estTokens = (zh ? ['15分钟', '30分钟', '45分钟', '1小时', '2小时
 (token) => ({ token, group: 'est', icon: 'hourglass' })
 );
 const priTokens = ['!', '!!'].map((token) => ({ token, group: 'priority', icon: 'flame' }));
-const kindTokens = (zh ? ['#考试', '#测验', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#lab', '#essay', '#reading']).map(
+const kindTokens = (zh ? ['#考试', '#测验', '#订正', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#correction', '#lab', '#essay', '#reading']).map(
 (token) => ({ token, group: 'tag', icon: 'tag' })
 );
 return [...subjTokens, ...dueTokens, ...estTokens, ...priTokens, ...kindTokens];
@@ -8798,7 +8729,7 @@ const pfx = [
 [/^#{1,3}\s+/, 'note'],
 [/^(?:alarm|bell|remind|闹钟|提醒)\s*[:：]?\s+/i, 'alarm'],
 [/^(?:event|日程)\s*[:：]\s*/i, 'event'],
-[/^(?:hw|homework|作业)\s*[:：]\s*/i, 'homework'],
+[/^(?:correction|corr|hw|homework|订正|改错|作业)\s*[:：]\s*/i, 'homework'],
 [/^(?:todo|task|待办)\s*[:：]\s*/i, 'todo']
 ];
 for (const [re, tgt] of pfx) {
@@ -8809,7 +8740,7 @@ const { timeStr, rest: noTime } = extractTimeToken(work);
 const parsed = parseQuickLine(work, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
 const parsedTags = Array.from(work.matchAll(/#([a-zA-Z0-9_\u4e00-\u9fff-]+)/g)).map((m) => m[1].toLowerCase());
 if (!target) {
-const cues = Boolean(parsed.category === 'exam' || parsed.dueDate || parsed.estMinutes || parsed.subjectId || parsedTags.length || /\b(quiz|exam|ws\d*|lab)\b|测验|考试/i.test(work));
+const cues = Boolean(parsed.category === 'exam' || parsed.category === 'correction' || parsed.dueDate || parsed.estMinutes || parsed.subjectId || parsedTags.length || /\b(quiz|exam|ws\d*|lab|corrections?|correcting\s+works?)\b|测验|考试|订正|改错/i.test(work));
 target = timeStr && !cues ? 'alarm' : ((work.includes('\n') || work.length > 48) && !cues ? 'note' : (cues ? 'homework' : 'todo'));
 }
 const cleanTitle = (target === 'alarm' ? (noTime.replace(/^[-—:\s]+/, '').trim() || (zh ? '学习提醒' : 'Study Bell')) : (parsed.title || work || text)).trim();
@@ -9048,9 +8979,12 @@ const disambigBox = el('div', { className: 'row row--between row--wrap omni-step
 disambigBox.hidden = true;
 const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
 const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
+const isMacPlat = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
 const statusEl = el('div', {
 className: 'cmdk__meta',
-text: isCapture ? (zh ? 'Enter 保存 · Shift+Enter 详情 · ⌘I 便签 · Esc 隐藏' : 'Enter Save · Shift+Enter Details · ⌘I Instant Note · Esc Hide') : t('omni_step_hint')
+text: isCapture
+? (zh ? `Enter 保存 · Shift+Enter 详情 · ${isMacPlat ? '⌘I' : 'Ctrl+I'} 便签 · Esc 隐藏` : `Enter Save · Shift+Enter Details · ${isMacPlat ? '⌘I' : 'Ctrl+I'} Instant Note · Esc Hide`)
+: t('omni_step_hint')
 });
 const step2Panel = el('div', { className: 'stack omni-step2', 'data-testid': 'omni-step2-panel' });
 step2Panel.hidden = true;
@@ -9285,6 +9219,8 @@ const { el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { withStudy } = __req("core/loader.js");
 const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { getPoeticGreeting } = __req("core/omnibar.js");
 const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
@@ -9299,12 +9235,29 @@ className: 'home-greeting',
 'data-testid': 'home-greeting',
 text: getPoeticGreeting(name)
 });
+const belowSlot = el('div', {
+className: 'stack',
+'data-testid': 'home-desk-slot',
+style: { width: '100%' }
+});
+const refreshDesk = () => {
+const study = getChunk('study');
+const deskCtx = { navigate: ctx.navigate, onMutate: refreshDesk };
+if (study?.renderHomeDesk) {
+study.renderHomeDesk(belowSlot, deskCtx);
+return;
+}
+withStudy((s) => {
+s.renderHomeDesk?.(belowSlot, deskCtx);
+});
+};
 const omniWidget = renderOmnibarWidget({
 mode: 'home',
 store,
 u,
 zh,
-navigate: ctx.navigate
+navigate: ctx.navigate,
+onCommitted: () => refreshDesk()
 });
 const navBar = el('div', 'row row--center row--wrap',
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
@@ -9314,7 +9267,9 @@ el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () =
 );
 root.appendChild(greetingEl);
 root.appendChild(omniWidget.el);
+root.appendChild(belowSlot);
 root.appendChild(navBar);
+refreshDesk();
 return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
@@ -9390,6 +9345,17 @@ const NAV_TABS = [
 ['valley', 'valley', 'nav_valley'],
 ['study', 'study', 'nav_study']
 ];
+const platStr = () => String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+const isMacOs = () => /Mac/i.test(platStr());
+const isWinOs = () => /Win/i.test(platStr());
+const fmtShortcut = (acc) => {
+const m = isMacOs();
+const a = acc || (m ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space');
+if (a === 'Alt+Space') return m ? '⌥Space' : 'Alt+Space';
+if (a === 'CmdOrCtrl+Shift+Space') return m ? '⌘⇧Space' : 'Ctrl+Shift+Space';
+if (a === 'Ctrl+Space') return m ? '⌃Space' : 'Ctrl+Space';
+return a;
+};
 const route = { view: 'home', sub: '' };
 let activeScope = null;
 let drawerOpen = false;
@@ -9506,6 +9472,31 @@ className: 'iconbtn sidebar__close',
 onClick: () => setDrawer(false)
 }, icon('close', 16))
 ));
+const profSt = getStore()?.settings?.() || {};
+const profAv = typeof profSt.userAvatar === 'string' && /^data:image\//i.test(profSt.userAvatar) ? profSt.userAvatar : '';
+const profGender = profSt.userGender === 'female' ? 'female' : (profSt.userGender === 'male' ? 'male' : '');
+const profName = String(profSt.displayName || '').trim() || (isZh() ? '个人档案' : 'Profile');
+const profSub = profGender === 'female' ? (isZh() ? '女生形象 · 头像设置' : 'Female · Edit Profile')
+: (profGender === 'male' ? (isZh() ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (isZh() ? '设置头像与性别' : 'Avatar & Gender'));
+const profThumb = profAv
+? el('img', {
+src: profAv,
+alt: profName,
+style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' }
+})
+: createPixelIcon(profGender === 'female' ? 'avatarFemale' : (profGender === 'male' ? 'avatarMale' : 'avatarUser'), 22);
+sb.appendChild(el('button', {
+type: 'button',
+className: 'navitem',
+'data-testid': 'sidebar-user-btn',
+style: { padding: '6px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
+onClick: () => withStudy((stMod) => stMod.openUserProfileModal?.(() => renderShell()))
+},
+profThumb,
+el('div', { className: 'stack', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
+el('span', { className: 'navitem__label truncate', text: profName }),
+el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10px' }, text: profSub })
+)));
 const list = el('div', 'navlist');
 for (const [id, ic, key] of NAV_TABS) {
 if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
@@ -9602,7 +9593,7 @@ const cmdBtn = el('button', {
 type: 'button',
 className: 'iconbtn',
 'aria-label': t('search'),
-title: '⌘K',
+title: isMacOs() ? '⌘K' : 'Ctrl+K',
 onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
 }, icon('search', 16));
 const snowOn = getSnowPref();
@@ -9794,10 +9785,10 @@ winParams = new URLSearchParams(globalThis.location?.search || '');
 winMode = winParams.get('window') || '';
 } catch (_) {}
 installCompatibilityGlobals();
+const docEl = document.documentElement;
+docEl.setAttribute('data-platform', isMacOs() ? 'macos' : (isWinOs() ? 'windows' : 'linux'));
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-const de = document.documentElement;
-de.setAttribute('data-tauri', '1');
-if (/Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''))) de.setAttribute('data-platform', 'macos');
+docEl.setAttribute('data-tauri', '1');
 tauri('set_window_dirty', { dirty: false });
 }
 await store.hydrateAsync().catch(() => { store.init(); });
@@ -9879,7 +9870,7 @@ el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
 createPixelLandscapeMark(20),
 el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
 ),
-el('span', { className: 'chip mono', text: store.settings().quickCaptureShortcut || '⌥Space' })
+el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) })
 ),
 qcWidget.el
 );
@@ -9933,6 +9924,7 @@ const cols = pendAll ? null : pendCols;
 pendCols = null; pendAll = false; pendView = false;
 setLang(store.settings().lang || 'en');
 applyThemeAttributes();
+renderSidebar();
 renderTopbar();
 if (shouldRefreshView(route.view, cols)) renderCurrentView(true);
 };
@@ -10016,7 +10008,8 @@ try {
 if (globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1')?.includes('"open":true')) ensureNotesDeskLoaded();
 } catch (_) {}
 const scPref = store.settings().quickCaptureShortcut;
-if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== 'Alt+Space') {
+const defSc = isMacOs() ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space';
+if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== defSc) {
 tauri('configure_quick_capture_shortcut', { accelerator: scPref || null });
 }
 registerServiceWorker();
