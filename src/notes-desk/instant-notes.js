@@ -80,6 +80,7 @@ export function createInstantNotesManager(runtime = {}) {
     const payload = JSON.stringify(records);
     try {
       globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, payload);
+      try { (storeRef || globalThis.Store)?.flushDriverNow?.(); } catch (_) {}
       needsFlush = false;
       dirtyIds.clear();
       deletedIds.clear();

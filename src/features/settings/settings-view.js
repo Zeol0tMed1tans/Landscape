@@ -205,6 +205,43 @@ export function renderSettingsView(onGlobalRefresh) {
       el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
       el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
       el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
+      (() => {
+        const scSel = el('select', {
+          className: 'select',
+          'data-testid': 'quickcap-shortcut-select',
+          value: s.quickCaptureShortcut !== undefined ? s.quickCaptureShortcut : 'Alt+Space'
+        },
+          el('option', { value: 'Alt+Space', text: isZh() ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)' }),
+          el('option', { value: 'CmdOrCtrl+Shift+Space', text: '⌘⇧Space (Cmd+Shift+Space)' }),
+          el('option', { value: 'Ctrl+Space', text: '⌃Space (Ctrl+Space)' }),
+          el('option', { value: '', text: isZh() ? '已禁用' : 'Disabled' })
+        );
+        const scMsg = el('span', { className: 'chip', text: isZh() ? '快捷键已被占用，请更换' : 'Shortcut conflict detected' });
+        scMsg.hidden = true;
+        if (globalThis.__TAURI_INTERNALS__?.invoke) {
+          globalThis.__TAURI_INTERNALS__.invoke('get_quick_capture_shortcut_status', {}).then((stSc) => {
+            if (stSc?.conflict) scMsg.hidden = false;
+          }).catch(() => {});
+        }
+        scSel.addEventListener('change', async () => {
+          const acc = scSel.value;
+          store.setSettings({ quickCaptureShortcut: acc });
+          if (globalThis.__TAURI_INTERNALS__?.invoke) {
+            try {
+              const stSc = await globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
+                accelerator: acc || null
+              });
+              scMsg.hidden = !stSc?.conflict;
+              if (stSc?.conflict) showToast(scMsg.textContent, 'warn');
+              else showToast(t('toast_saved'), 'ok');
+            } catch (_) {}
+          }
+        });
+        return el('div', 'kv-row',
+          el('span', { text: isZh() ? '全局速记快捷键' : 'Global Quick-Capture Hotkey' }),
+          el('div', 'row row--wrap', scSel, scMsg)
+        );
+      })(),
       el('div', 'kv-row',
         el('span', { text: t('set_replay_guide') }),
         el('button', {
@@ -262,8 +299,9 @@ export function renderSettingsView(onGlobalRefresh) {
   // 3. Sync & Backup
   const sync = getSync();
   const st = sync?.state?.() || {};
-  const codeInp = el('input', { type: 'text', className: 'input', value: st.code || '', placeholder: t('set_pair_ph') });
-  codeInp.style.maxWidth = '180px';
+  const health = store.dataHealth?.() || {};
+  const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: t('set_pair_ph') });
+  codeInp.style.maxWidth = '235px';
 
   const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
   fileInp.addEventListener('change', async () => {
@@ -296,20 +334,93 @@ export function renderSettingsView(onGlobalRefresh) {
 
   const syncStatusChip = st.code
     ? el('span', {
-      className: `chip${st.status === 'error' ? ' chip--danger' : st.status === 'online' ? ' chip--ok' : ''}`,
-      text: `${st.status || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
+      className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`,
+      text: `${st.phase || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
     })
+    : null;
+  const e2eeChip = st.code
+    ? el('span', {
+      className: `chip${st.e2ee ? ' is-active' : ''}`,
+      'data-testid': 'sync-e2ee-badge',
+      text: st.e2ee ? (isZh() ? '零知识 E2EE' : 'Zero-Knowledge E2EE') : (isZh() ? '旧版未加密房间' : 'Legacy Unencrypted Room')
+    })
+    : null;
+
+  const qState = sync?.quarantineState?.() || st.quarantine || {};
+  const isQuarantined = st.phase === 'quarantined' || Boolean(qState.active) || Boolean(health.syncBlocked);
+  const qReason = health.syncBlocked ? 'sqlite_corrupt' : (qState.reason || 'sync_quarantined');
+  const qBanner = isQuarantined
+    ? el('div', { className: 'card card--pad stack', 'data-testid': 'sync-quarantine-banner', style: { borderColor: 'var(--accent)', marginBottom: '8px' } },
+      el('div', 'row row--between',
+        el('strong', { text: isZh() ? '同步保护已暂停（Safe Desync）' : 'Sync Protection Paused (Safe Desync)' }),
+        el('span', { className: 'chip mono', text: qReason })
+      ),
+      el('p', {
+        className: 'cmdk__meta',
+        text: qReason === 'sqlite_corrupt'
+          ? (isZh() ? '检测到本地数据库异常，已从安全备份恢复并暂停上传以防覆盖其他设备。可先导出 JSON 备份，再确认恢复或断开连接。' : 'Local storage integrity check tripped. Records were rescued locally and outgoing sync is paused to protect paired devices.')
+          : qReason === 'e2ee_downgrade'
+            ? (isZh() ? '中继服务器返回了未经端到端加密的异常明文行，应用已拒绝应用并冻结同步游标，你的本地数据完整无损。' : 'Relay returned an unencrypted or mismatched row in a pinned E2EE room. Sync halted cleanly before modifying local records.')
+            : (isZh() ? '部分远端记录校验失败或密钥不匹配，已冻结游标以防损坏本地数据。请重试校验、断开房间或确认跳过该坏记录。' : 'Remote ciphertext verification failed (AES-256-GCM/AAD mismatch). Cursor frozen cleanly to protect local data.')
+      }),
+      el('div', 'row row--wrap',
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--primary',
+          'data-testid': 'quarantine-retry-btn',
+          text: health.syncBlocked ? (isZh() ? '确认已核查并恢复同步' : 'Confirm Recovery & Retry') : (isZh() ? '重新校验同步' : 'Retry Verify'),
+          onClick: async () => {
+            if (health.syncBlocked) store.acknowledgeRecovery?.();
+            await sync?.resumeFromQuarantine?.('retry');
+            onGlobalRefresh?.();
+          }
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          'data-testid': 'quarantine-disconnect-btn',
+          text: isZh() ? '断开并保留本地数据' : 'Disconnect & Keep Local Data',
+          onClick: () => {
+            if (health.syncBlocked) store.acknowledgeRecovery?.();
+            sync?.disable?.();
+            showToast(t('toast_saved'), 'ok');
+            onGlobalRefresh?.();
+          }
+        }),
+        qReason === 'e2ee_tamper_or_wrong_key'
+          ? el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--danger',
+            'data-testid': 'quarantine-skip-btn',
+            text: isZh() ? '跳过此损坏记录' : 'Skip Unreadable Row',
+            onClick: async () => {
+              const ok = await confirmDialog({
+                title: isZh() ? '跳过损坏记录' : 'Skip Unreadable Row',
+                message: isZh() ? `将永久跳过序号 #${qState.seq || 0} 的无法解密记录，确定继续吗？` : `Skip unreadable remote row #${qState.seq || 0} permanently and resume?`,
+                confirmLabel: isZh() ? '确认跳过' : 'Skip Row',
+                kind: 'danger'
+              });
+              if (!ok) return;
+              await sync?.resumeFromQuarantine?.('skip_one');
+              onGlobalRefresh?.();
+            }
+          })
+          : null
+      )
+    )
     : null;
 
   root.appendChild(el('div', 'card',
     el('div', 'card__head',
       el('div', 'card__title', el('span', { text: t('set_sync') })),
-      el('div', 'row',
+      el('div', 'row row--wrap',
         syncStatusChip,
+        e2eeChip,
         el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.0'} · ${globalThis.APP_BUILD || ''}` })
       )
     ),
     el('div', 'card__body',
+      qBanner,
       el('div', 'kv-row',
         el('span', { text: t('set_pair_code') }),
         el('div', 'row row--wrap',
@@ -361,6 +472,21 @@ export function renderSettingsView(onGlobalRefresh) {
                 codeInp.value = link;
                 codeInp.select();
                 showToast(t('set_link_copied'), 'ok');
+              }
+            }
+          }) : null,
+          st.code && !st.e2ee ? el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--primary',
+            'data-testid': 'upgrade-e2ee-btn',
+            text: isZh() ? '升级为零知识 E2EE' : 'Upgrade to Zero-Knowledge E2EE',
+            onClick: async () => {
+              try {
+                await sync?.upgradeToE2ee?.();
+                showToast(t('toast_saved'), 'ok');
+                onGlobalRefresh?.();
+              } catch (err) {
+                showToast(err?.message || t('toast_error'), 'error');
               }
             }
           }) : null,

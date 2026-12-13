@@ -29,9 +29,11 @@ const BASE54_ALPHA = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$';
 const RESERVED_KEYS = new Set(['do', 'if', 'in', 'of', 'as', 'is', 'to']);
 
 const CHUNK_SLOTS = [
-  'renderStudy', 'renderValley', 'renderTimetable', 'renderSettings', 'openSubjectsManager',
+  'renderStudy', 'renderToday', 'resetTodayState', 'renderTasks', 'resetTasksViewState',
+  'renderValley', 'renderTimetable', 'renderSettings', 'openSubjectsManager',
   'destroyValley', 'maybeOnboard', 'startOnboard', 'renderKairiosAboutCard', 'renderPrivacyCard',
   'mountNpcPerch', 'mountSeasonalTrace', 'destroyNpcPerches', 'computeValleyState',
+  'recordUsageHeartbeat', 'startUsageTracker',
   'createPixelSantaHat', 'createPixelHolly', 'createPixelSantaWidget', 'destroySeasonalLoop',
   'initPixelSnow', 'syncPixelSnow', 'openAlarmPanel', 'showRingingAlarm', 'closeRingingAlarm',
   'startPixelChime', 'stopPixelChime'

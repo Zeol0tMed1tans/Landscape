@@ -175,13 +175,16 @@ export function renderUtilitiesStudio(initialSub = '') {
         box.appendChild(el('div', { className: 'cmdk__meta', text: isZh() ? '请先在“设置 → 同步与备份”生成或连接同步房间码，即可与同房间设备互传文件。' : 'Connect or generate a sync room code in Settings → Sync & Backup to transfer files across paired devices.' }));
         return;
       }
+      const e2ee = Boolean(sync?.isE2ee?.());
+      const wireCode = () => (e2ee ? (sync?.relayAuthCode?.() || code) : code);
 
       const fileInp = el('input', { type: 'file', className: 'sr-only' });
       const listSlot = el('div', 'stack');
       const loadFiles = async () => {
         clear(listSlot);
         try {
-          const res = await fetch(`/api/files/list?code=${encodeURIComponent(code)}`);
+          const wCode = wireCode();
+          const res = await fetch(`/api/files/list?code=${encodeURIComponent(wCode)}`);
           const j = await res.json();
           if (!j?.ok || !Array.isArray(j.files)) throw new Error('load failed');
           if (!j.files.length) {
@@ -189,10 +192,33 @@ export function renderUtilitiesStudio(initialSub = '') {
             return;
           }
           for (const f of j.files) {
+            const dlEl = e2ee
+              ? el('button', {
+                type: 'button',
+                className: 'btn btn--xs btn--soft',
+                text: isZh() ? '解密下载' : 'Decrypt & Save',
+                onClick: async () => {
+                  try {
+                    const r = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`);
+                    const dec = await sync.decryptFile(new Uint8Array(await r.arrayBuffer()));
+                    if (!dec) throw new Error('decrypt failed');
+                    const blob = new Blob([dec.bytes], { type: dec.meta?.type || 'application/octet-stream' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = dec.meta?.name || f.name || 'file';
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  } catch (_) {
+                    showToast(t('toast_error'), 'error');
+                  }
+                }
+              })
+              : el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' });
             listSlot.appendChild(el('div', 'kv-row',
               el('span', { className: 'truncate', text: `${f.name} (${Math.max(1, Math.round((f.size || 0) / 1024))} KB)` }),
               el('div', 'row',
-                el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(code)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' }),
+                dlEl,
                 el('button', {
                   type: 'button',
                   className: 'btn btn--xs btn--ghost',
@@ -201,7 +227,7 @@ export function renderUtilitiesStudio(initialSub = '') {
                     await fetch('/api/files/delete', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ code, id: f.id })
+                      body: JSON.stringify({ code: wCode, id: f.id })
                     });
                     loadFiles();
                   }
@@ -218,9 +244,21 @@ export function renderUtilitiesStudio(initialSub = '') {
         const f = fileInp.files?.[0];
         if (!f) return;
         try {
-          const res = await fetch(`/api/files/upload?code=${encodeURIComponent(code)}&name=${encodeURIComponent(f.name)}&type=${encodeURIComponent(f.type || 'application/octet-stream')}`, {
+          const wCode = wireCode();
+          let upName = f.name;
+          let upType = f.type || 'application/octet-stream';
+          let upBody = f;
+          if (e2ee) {
+            const packed = await sync.encryptFile(await f.arrayBuffer(), { name: f.name, type: upType });
+            if (packed) {
+              upName = `enc-${Date.now().toString(36)}.lzk`;
+              upType = 'application/octet-stream';
+              upBody = packed;
+            }
+          }
+          const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
             method: 'POST',
-            body: f
+            body: upBody
           });
           const j = await res.json();
           if (!j?.ok) throw new Error(j?.error || 'upload failed');
@@ -232,7 +270,7 @@ export function renderUtilitiesStudio(initialSub = '') {
       });
 
       box.appendChild(el('div', 'row row--between',
-        el('span', { className: 'chip mono', text: code }),
+        el('span', { className: 'chip mono', text: e2ee ? `${code.slice(0, 9)}… (E2EE)` : code }),
         fileInp,
         el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '上传文件' : 'Upload file', onClick: () => fileInp.click() })
       ));

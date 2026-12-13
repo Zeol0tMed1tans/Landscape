@@ -447,8 +447,9 @@ try {
   // Wait past Store's 220ms scheduleSave debounce before full reload
   await new Promise((r) => setTimeout(r, 350));
   // Verify persistence across full page reload
+  await cdp.evalJs('window.__spPreReload = true');
   await cdp.send('Page.reload', { ignoreCache: true });
-  await waitFor(() => cdp.evalJs('Boolean(window.__spBooted && document.body.textContent.includes("Calc review"))'));
+  await waitFor(() => cdp.evalJs('Boolean(!window.__spPreReload && window.__spBooted && document.body.textContent.includes("Calc review") && document.querySelector(".taskrow button"))'));
 
   // Launch Focus Dock on task & verify fixed centered positioning across 1280x800 + unmaximized 960x680
   await cdp.evalJs(`(() => {
@@ -636,12 +637,48 @@ try {
   await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="snow-toggle"] .seg__btn')).find((b) => b.textContent.trim() === 'On')?.click()`);
   await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-snow") === "1" && getComputedStyle(document.getElementById("pixel-snow-canvas")).display !== "none"'));
 
+  // 3f. Standalone Quick-Capture Window (?window=capture) + Cross-Window BroadcastChannel Propagation + IndexedDB Migration Check
+  await cdp.evalJs('location.hash = "#tasks"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
+  const capTarget = await (await fetch(`${devOrigin}/json/new?${encodeURIComponent(`${baseUrl}/?window=capture`)}`, { method: 'PUT' })).json();
+  assert.ok(capTarget?.webSocketDebuggerUrl, 'Failed to open ?window=capture CDP target');
+  const capCdp = new CdpClient(capTarget.webSocketDebuggerUrl);
+  await capCdp.connect();
+  await capCdp.send('Runtime.enable');
+  capCdp.on('Runtime.exceptionThrown', (p) => {
+    pageErrors.push(`capture: ${p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'exception'}`);
+  });
+  await waitFor(() => capCdp.evalJs('Boolean(window.__spBooted && document.querySelector("[data-testid=quick-capture-window]"))'));
+  const capIsolation = await capCdp.evalJs(`({
+    noSidebar: !document.getElementById('sidebar'),
+    noTopbar: !document.getElementById('topbar'),
+    noTabbar: !document.getElementById('tabbar'),
+    noSnow: !document.getElementById('pixel-snow-canvas'),
+    driver: window.Store?.storageDriverName?.() || ''
+  })`);
+  assert.equal(capIsolation.noSidebar && capIsolation.noTopbar && capIsolation.noTabbar && capIsolation.noSnow, true, `Capture window leaked shell elements: ${JSON.stringify(capIsolation)}`);
+  assert.equal(capIsolation.driver, 'indexeddb', 'Web browser mode must run IndexedDB driver');
+
+  const tCastStart = Date.now();
+  await capCdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="quickcap-win-input"]');
+    inp.value = 'Phy lab report two days later 45m !!';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('document.body.textContent.includes("lab report")'), 3000, 30);
+  const castMs = Date.now() - tCastStart;
+  assert.ok(castMs < 2000, `Cross-window BroadcastChannel sync too slow (${castMs}ms)`);
+  capCdp.close();
+  await fetch(`${devOrigin}/json/close/${capTarget.id}`, { method: 'PUT' }).catch(() => {});
+
   // 4. Mobile 390x844 Check
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 390, height: 844, deviceScaleFactor: 2, mobile: true
   });
+  await cdp.evalJs('window.__spPreReload = true');
   await cdp.send('Page.reload', { ignoreCache: true });
-  await waitFor(() => cdp.evalJs('Boolean(window.__spBooted)'));
+  await waitFor(() => cdp.evalJs('Boolean(!window.__spPreReload && window.__spBooted)'));
   for (const h of ['#home', '#today', '#tasks', '#timetable', '#notes', '#valley', '#settings']) {
     await cdp.evalJs(`location.hash = ${JSON.stringify(h)}`);
     await new Promise((r) => setTimeout(r, 120));

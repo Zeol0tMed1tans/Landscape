@@ -11,26 +11,37 @@
  */
 import { Store } from './store.js';
 import { U } from './util.js';
+import {
+  isE2eeSecret,
+  generateE2eeSecret,
+  deriveRoomKeys,
+  encryptRow,
+  decryptRow,
+  encryptFileBuffer,
+  decryptFileBuffer
+} from '../core/e2ee-crypto.js';
+import { recordCrashSeal } from '../core/crash-seal.js';
 const global = globalThis;
   var LS_CFG = 'landscape.cloudcfg.v1';
 
   var POLL_ACTIVE = 500;
   var POLL_IDLE = 5000;
   var BATCH = 200;
-  /* The current pairing-code shape: three groups of four lower-case letters.
-     Kept here as well as on the relay so the client can recognise a code that
-     still needs migrating without a round trip. */
   var CODE_RE = /^[a-z]{4}-[a-z]{4}-[a-z]{4}$/;
 
   var state = {
     transport: 'off',
-    phase: 'off',          // off | idle | syncing | error
+    phase: 'off',          // off | idle | syncing | error | quarantined
     online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
     pending: 0,
     lastSync: 0,
     lastError: '',
     email: '',
     code: '',
+    authCode: '',
+    e2ee: false,
+    tamperRejected: 0,
+    quarantine: { active: false, reason: '', seq: 0, recordId: '', at: '' },
     devices: [],
     deviceCount: 0,
     deviceLimit: 20,
@@ -38,6 +49,9 @@ const global = globalThis;
     roomCreated: '',
     started: false
   };
+
+  var keysCache = null;
+  var passphraseMem = '';
 
   var cfg = null;
   var cloud = null;
@@ -77,162 +91,129 @@ const global = globalThis;
     } catch (e) {}
   }
 
-  /* ------------------------------------------------------------------ */
-  /* SDK loading (cloud transport)                                       */
-  /* ------------------------------------------------------------------ */
-  /* The cloud transport is retired. Its SDK was fetched at runtime from a CDN
-     under a floating `@dev` tag with no integrity check, so any bad or hostile
-     publish would have run inside the app's origin. Nothing in the app uses
-     cloud mode: a legacy cloud config is cleared in SYNC.init and no script is
-     ever injected. A page that already provides the SDK itself still works. */
-  function loadSdk() {
-    if (sdkPromise) return sdkPromise;
-    sdkPromise = (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud)
-      ? Promise.resolve(global.WorkBuddyCloud)
-      : Promise.reject(new Error('cloud sync is no longer available'));
-    sdkPromise.catch(function () {});
-    return sdkPromise;
-  }
-
+  /* Legacy cloud SDK transport is retired (offline-only / self-hosted relay). */
   function cloudClient() {
-    if (cloud) return Promise.resolve(cloud);
-    return loadSdk().then(function (WB) {
-      cloud = WB.createWorkBuddyCloud({
-        endpoint: cfg.endpoint,
-        publishableKey: cfg.publishableKey
-      });
-      return cloud;
-    });
+    return (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud && cfg)
+      ? Promise.resolve(cloud || (cloud = global.WorkBuddyCloud.createWorkBuddyCloud({ endpoint: cfg.endpoint, publishableKey: cfg.publishableKey })))
+      : Promise.reject(new Error('cloud sync is no longer available'));
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Transports                                                          */
-  /* ------------------------------------------------------------------ */
-  var cloudTransport = {
-    name: 'cloud',
-    signInPassword: function (email, password) {
-      return cloudClient().then(function (c) {
-        return c.auth.signInWithPassword({ email: email, password: password });
-      }).then(function (r) {
-        if (r.error) throw r.error;
-        state.email = email;
-        return r.data;
-      });
-    },
-    sendOtp: function (email) {
-      return cloudClient().then(function (c) { return c.auth.sendOtp({ email: email }); })
-        .then(function (r) { if (r.error) throw r.error; return r.data; });
-    },
-    verifyOtp: function (email, verificationId, isExistingUser, token, password) {
-      return cloudClient().then(function (c) {
-        return c.auth.verifyOtp({
-          email: email, verificationId: verificationId, isExistingUser: isExistingUser,
-          token: token, password: isExistingUser ? undefined : password
-        });
-      }).then(function (r) { if (r.error) throw r.error; state.email = email; return r.data; });
-    },
-    resetPassword: function (email) {
-      return cloudClient().then(function (c) { return c.auth.resetPasswordForEmail(email); })
-        .then(function (r) { if (r.error) throw r.error; return r.data; });
-    },
-    updatePassword: function (nonce, password) {
-      return cloudClient().then(function (c) { return c.auth.getSession(); }).then(function () {
-        return null;
-      });
-    },
-    changePassword: function (oldPassword, newPassword) {
-      return cloudClient().then(function (c) {
-        return c.auth.resetPasswordForOld({ oldPassword: oldPassword, newPassword: newPassword });
-      }).then(function (r) { if (r.error) throw r.error; return r.data; });
-    },
-    session: function () {
-      return cloudClient().then(function (c) { return c.auth.getSession(); })
-        .then(function (r) { if (r.error) throw r.error; return r.data; });
-    },
-    signOut: function () {
-      return cloudClient().then(function (c) { return c.auth.signOut(); })
-        .then(function () { state.email = ''; });
-    },
-    push: function (rows) {
-      return cloudClient().then(function (c) {
-        return c.database.from('sp_records').upsert(rows, { onConflict: 'owner_id,collection,record_id' });
-      }).then(function (r) {
-        if (r.error) throw r.error;
-        return true;
-      });
-    },
-    pull: function (since) {
-      return cloudClient().then(function (c) {
-        return c.database.from('sp_records')
-          .select('seq,collection,record_id,rev,deleted,payload,updated_at')
-          .gt('seq', since)
-          .order('seq', { ascending: true })
-          .limit(BATCH);
-      }).then(function (r) {
-        if (r.error) throw r.error;
-        var rows = r.data || [];
-        var cursor = rows.length ? rows[rows.length - 1].seq : since;
-        return { rows: rows, cursor: cursor };
-      });
-    },
-    subscribe: function () { return null; }   // polling only
-  };
+  function isE2eeActive() {
+    var code = activeCode();
+    return Boolean(isE2eeSecret(code) || (cfg && cfg.e2eePinned) || (Store.meta && Store.meta().e2eePinned));
+  }
+
+  function clearQ() { return { active: false, reason: '', seq: 0, recordId: '', at: '' }; }
+  function isSyncBlocked() { return !!(Store.dataHealth && Store.dataHealth().syncBlocked); }
+  function isQuarantined() { return !!(state.quarantine && state.quarantine.active); }
+  function ensureKeys() {
+    var code = activeCode();
+    if (!isE2eeSecret(code)) {
+      keysCache = null;
+      state.e2ee = Boolean((cfg && cfg.e2eePinned) || (Store.meta && Store.meta().e2eePinned));
+      state.authCode = '';
+      return Promise.resolve(null);
+    }
+    var devId = Store.deviceId ? Store.deviceId() : '';
+    if (keysCache && keysCache.secret === code && keysCache.passphrase === passphraseMem && keysCache.deviceId === devId) {
+      return keysCache.promise;
+    }
+    var p = deriveRoomKeys(code, passphraseMem, devId).then(function (k) {
+      state.e2ee = true;
+      state.authCode = k.roomAuthCode;
+      if (cfg && !cfg.e2eePinned) { cfg.e2eePinned = true; saveCfg(cfg); }
+      try { if (!Store.meta().e2eePinned) Store.setMeta({ e2eePinned: true }); } catch (_) {}
+      return k;
+    });
+    keysCache = { secret: code, passphrase: passphraseMem, deviceId: devId, promise: p };
+    return p;
+  }
+
+  function tripQuarantine(reason, seq, recordId) {
+    state.phase = 'quarantined';
+    state.lastError = reason;
+    state.quarantine = {
+      active: true,
+      reason: String(reason || 'sync_quarantined'),
+      seq: Number(seq) || 0,
+      recordId: String(recordId || '').slice(0, 64),
+      at: new Date().toISOString()
+    };
+    stopStream();
+    clearTimeout(pollTimer);
+    clearTimeout(flushTimer);
+    try { recordCrashSeal(new Error('sync_quarantine:' + state.quarantine.reason), { type: 'sync_quarantine', reason: state.quarantine.reason, seq: state.quarantine.seq }); } catch (_) {}
+    emit();
+  }
 
   var relayTransport = {
     name: 'relay',
     base: function () { return String(cfg.relayUrl || '').replace(/\/+$/, ''); },
-    token: function () { return activeCode(); },
+    token: function () { return isE2eeSecret(activeCode()) ? (state.authCode || '') : activeCode(); },
     signIn: function (code) {
-      return timedFetch(relayTransport.base() + '/api/sync/handshake', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: code,
-          device: Store.meta().deviceName,
-          deviceId: Store.deviceId()
-        })
-      }).then(function (r) {
-        if (!r.ok) {
-          /* Carry the server's reason through: "code too short" is actionable
-             in a way that "code rejected" is not, and "device limit" has its
-             own explanation in the UI. */
-          return r.json().then(function (j) {
-            var e = new Error((j && j.error) || 'code rejected');
-            e.code = (j && j.error) || 'code rejected';
-            e.minLength = j && j.minLength;
-            e.limit = j && j.limit;
-            e.deviceCount = j && j.deviceCount;
-            throw e;
-          }, function () { throw new Error('code rejected'); });
+      return ensureKeys().then(function (keys) {
+        if (isE2eeActive() && !keys) {
+          tripQuarantine('e2ee_downgrade', Store.cursor(), '');
+          throw new Error('e2ee_downgrade');
         }
-        return r.json();
-      }).then(function (j) {
-        /* The relay answers with the canonical code. If it differs, this
-           device was holding an older code that has since been rekeyed —
-           adopt the new one and keep the same room. */
-        var canonical = (j && j.code) || code;
-        state.code = canonical;
-        state.devices = (j && j.devices) || [];
-        state.deviceCount = (j && j.deviceCount) || state.devices.length;
-        state.deviceLimit = (j && j.deviceLimit) || 20;
-        state.deviceId = (j && j.deviceId) || Store.deviceId();
-        state.roomCreated = (j && j.created) || '';
-        if (canonical !== code) {
-          savePair(canonical, relayTransport.base());
-          saveCfg({ mode: 'relay', relayUrl: relayTransport.base(), code: canonical });
-          try { Store.setMeta({ syncCode: canonical }); } catch (e) {}
-        }
-        emit();
-        return j;
+        var sendCode = keys ? keys.roomAuthCode : code;
+        var sendDev = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
+        return timedFetch(relayTransport.base() + '/api/sync/handshake', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: sendCode, device: sendDev, deviceId: Store.deviceId() })
+        }).then(function (r) {
+          if (!r.ok) {
+            return r.json().then(function (j) {
+              var e = new Error((j && j.error) || 'code rejected');
+              e.code = (j && j.error) || 'code rejected';
+              e.minLength = j && j.minLength;
+              e.limit = j && j.limit;
+              e.deviceCount = j && j.deviceCount;
+              throw e;
+            }, function () { throw new Error('code rejected'); });
+          }
+          return r.json();
+        }).then(function (j) {
+          var canonical = (j && j.code) || sendCode;
+          if (keys && canonical !== keys.roomAuthCode) {
+            tripQuarantine('e2ee_room_mismatch', Store.cursor(), canonical);
+            throw new Error('e2ee_room_mismatch');
+          }
+          state.code = code;
+          state.authCode = keys ? keys.roomAuthCode : '';
+          state.e2ee = !!keys;
+          state.devices = (j && j.devices) || [];
+          state.deviceCount = (j && j.deviceCount) || state.devices.length;
+          state.deviceLimit = (j && j.deviceLimit) || 20;
+          state.deviceId = (j && j.deviceId) || Store.deviceId();
+          state.roomCreated = (j && j.created) || '';
+          if (!keys && canonical !== code) {
+            savePair(canonical, relayTransport.base());
+            saveCfg({ mode: 'relay', relayUrl: relayTransport.base(), code: canonical });
+            try { Store.setMeta({ syncCode: canonical }); } catch (e) {}
+            state.code = canonical;
+          }
+          emit();
+          return j;
+        });
       });
     },
-    signOut: function () { state.code = ''; return Promise.resolve(); },
+    signOut: function () { state.code = ''; state.authCode = ''; keysCache = null; return Promise.resolve(); },
     session: function () { return Promise.resolve(state.code ? { code: state.code } : null); },
     push: function (rows) {
-      return timedFetch(relayTransport.base() + '/api/sync/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: relayTransport.token(), device: Store.meta().deviceName, rows: rows })
+      return ensureKeys().then(function (keys) {
+        if (isE2eeActive() && !keys) throw new Error('e2ee_key_missing');
+        var tok = keys ? keys.roomAuthCode : relayTransport.token();
+        var devLabel = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
+        var outRowsPromise = keys ? Promise.all(rows.map(function (rw) { return encryptRow(keys, rw); })) : Promise.resolve(rows);
+        return outRowsPromise.then(function (wireRows) {
+          return timedFetch(relayTransport.base() + '/api/sync/push', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: tok, device: devLabel, rows: wireRows })
+          });
+        });
       }).then(function (r) {
         if (!r.ok) {
           var e = new Error('push failed ' + r.status);
@@ -240,7 +221,6 @@ const global = globalThis;
           throw e;
         }
         return r.json().then(function (j) {
-          /* An error reported in the body must not mark the rows as uploaded. */
           if (j && j.ok === false) {
             var bodyErr = new Error((j && j.error) || 'push rejected');
             bodyErr.status = r.status;
@@ -251,25 +231,26 @@ const global = globalThis;
       });
     },
     pull: function (since) {
-      var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(relayTransport.token()) + '&since=' + since + '&limit=500';
-      return timedFetch(url).then(function (r) {
-        if (!r.ok) throw new Error('pull failed ' + r.status);
-        return r.json();
+      return ensureKeys().then(function (keys) {
+        var tok = keys ? keys.roomAuthCode : relayTransport.token();
+        if (!tok) throw new Error('missing room token');
+        var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(tok) + '&since=' + since + '&limit=500';
+        return timedFetch(url).then(function (r) {
+          if (!r.ok) throw new Error('pull failed ' + r.status);
+          return r.json();
+        });
       });
     },
     subscribe: function (onChange) {
       if (!global.EventSource) return null;
-      /* Emergency tunnels and the native legacy-origin proxy can hold an SSE
-         request open while starving a second device's ordinary requests. */
       if (/^https?:\/\/(?:[^/@]+\.)?(?:loca\.lt|lhr\.life|agentos-app\.run)(?::\d+)?\/?$/i.test(relayTransport.base())) return null;
+      var tok = relayTransport.token();
+      if (!tok) return null;
       try {
-        var url = relayTransport.base() + '/api/sync/stream?code=' + encodeURIComponent(relayTransport.token());
-        /* Keep the EventSource local and hand back only a closer. Storing both
-           in one variable lost the EventSource, so it was never closed and
-           every re-subscribe leaked another open connection. */
+        var url = relayTransport.base() + '/api/sync/stream?code=' + encodeURIComponent(tok);
         var source = new EventSource(withRelayQuery(url));
         source.addEventListener('changed', function () { onChange(); });
-        source.onerror = function () { /* polling keeps working */ };
+        source.onerror = function () {};
         return function () { try { source.close(); } catch (e) {} };
       } catch (e) { return null; }
     }
@@ -336,27 +317,60 @@ const global = globalThis;
     };
   }
 
-  function mergeRows(rows) {
+  async function mergeRowsSequential(rows, lastCursor) {
     var changedCols = {};
-    rows.forEach(function (r) {
-      if (!r || !r.collection || !r.record_id) return;
-      /* V7: Folio records are first-class Store collections. Notes, reviews,
-         timetable and homework therefore travel in the same sync transaction. */
-      var rec = Object.assign({}, r.payload || {});
-      rec.id = r.collection === 'settings' ? 'global' : r.record_id;
-      rec._rev = Number(r.rev) || 0;
-      rec._del = !!r.deleted;
+    var e2eeOn = isE2eeActive();
+    var keys = e2eeOn ? await ensureKeys() : null;
+    if (e2eeOn && !keys) {
+      return { changed: false, collections: [], quarantine: { reason: 'e2ee_downgrade', seq: rows[0]?.seq || lastCursor, recordId: '' }, lastVerifiedSeq: lastCursor };
+    }
+    var lastVerifiedSeq = lastCursor;
+    for (var i = 0; i < (rows ? rows.length : 0); i++) {
+      var r = rows[i];
+      if (!r || !r.collection || !r.record_id) continue;
+      var plain = r;
+      if (e2eeOn) {
+        if (r.collection !== 'e2ee_v1' || !r.payload || r.payload._zk !== 1 || typeof r.payload.iv !== 'string' || typeof r.payload.ct !== 'string') {
+          return {
+            changed: Object.keys(changedCols).length > 0,
+            collections: Object.keys(changedCols),
+            quarantine: { reason: 'e2ee_downgrade', seq: Number(r.seq) || 0, recordId: String(r.record_id || '') },
+            lastVerifiedSeq: lastVerifiedSeq
+          };
+        }
+        try {
+          plain = await decryptRow(keys, r);
+          if (!plain || typeof plain.collection !== 'string' || typeof plain.record_id !== 'string' || !plain.payload || typeof plain.payload !== 'object') {
+            throw new Error('e2ee_malformed_inner');
+          }
+        } catch (err) {
+          state.tamperRejected = (state.tamperRejected || 0) + 1;
+          return {
+            changed: Object.keys(changedCols).length > 0,
+            collections: Object.keys(changedCols),
+            quarantine: { reason: 'e2ee_tamper_or_wrong_key', seq: Number(r.seq) || 0, recordId: String(r.record_id || '') },
+            lastVerifiedSeq: lastVerifiedSeq
+          };
+        }
+      }
+      var rec = Object.assign({}, plain.payload || {});
+      rec.id = plain.collection === 'settings' ? 'global' : plain.record_id;
+      rec._rev = Number(plain.rev !== undefined ? plain.rev : r.rev) || 0;
+      rec._del = !!(plain.deleted !== undefined ? plain.deleted : r.deleted);
       rec._dirty = false;
-      if (Store.applyRemote(r.collection, r.record_id, rec)) changedCols[r.collection] = 1;
-    });
+      if (Store.applyRemote(plain.collection, plain.record_id, rec)) changedCols[plain.collection] = 1;
+      if (Number(r.seq) > lastVerifiedSeq) lastVerifiedSeq = Number(r.seq);
+    }
     var cols = Object.keys(changedCols);
-    /* No automatic subject merge after a pull: same-named subjects can be
-       separate sections, and only Store.mergeSubjects (user-confirmed) moves
-       references with a tombstone the other devices can follow. */
-    return { changed: cols.length > 0, collections: cols };
+    return { changed: cols.length > 0, collections: cols, quarantine: null, lastVerifiedSeq: lastVerifiedSeq };
   }
 
   function flush() {
+    if (isSyncBlocked()) {
+      tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+      return Promise.reject(new Error('sqlite_corrupt'));
+    }
+    if (isQuarantined()) return Promise.resolve();
     var t = transport();
     if (!t || !cfg) return Promise.resolve();
     if (!state.online) { refreshPending(); return Promise.resolve(); }
@@ -378,8 +392,6 @@ const global = globalThis;
         if (src && (src.record._rev || 0) === r.rev) Store.markClean(r.collection, r.record_id, r.rev);
       });
     }
-    /* A batch the relay refuses as too large is split until it fits; a row
-       that is still refused on its own stays dirty and is retried later. */
     function pushChunk(chunk) {
       return t.push(chunk).then(function () { markSent(chunk); }, function (err) {
         if (err && err.status === 413 && chunk.length > 1) {
@@ -392,8 +404,6 @@ const global = globalThis;
         throw err;
       });
     }
-    /* One failing batch no longer stops the batches after it. The first error
-       is still reported once every batch has had its turn. */
     function sendChunks() {
       var chain = Promise.resolve();
       var firstErr = null;
@@ -404,10 +414,6 @@ const global = globalThis;
       });
       return chain.then(function () { if (firstErr) throw firstErr; });
     }
-    /* A slow create may still be in flight when the user deletes the record.
-       Serialize uploads (but not pulls) so the delete can never overtake it.
-       Failures back off exponentially (1 s doubling to 60 s, with jitter) so
-       background rounds stop resending the whole outbox twice a second. */
     var queued = uploadChain.then(sendChunks, sendChunks).then(function () {
       pushFails = 0;
       pushRetryAt = 0;
@@ -417,13 +423,10 @@ const global = globalThis;
       pushRetryAt = Date.now() + Math.round(wait * (0.75 + Math.random() * 0.5));
       throw err;
     });
-    uploadChain = queued.catch(function () { /* the next edit may still retry */ });
+    uploadChain = queued.catch(function () {});
     return queued;
   }
 
-  /* Queue the complete dataset without claiming that old content was just
-     edited. Revisions belong to real user changes; pairing and recovery only
-     fill gaps on the relay. */
   function markAllDirty() {
     Store.records().forEach(function (e) {
       Store.markDirty(e.collection, e.id, { preserveRevision: true });
@@ -434,36 +437,47 @@ const global = globalThis;
   }
 
   function pullOnce() {
+    if (isQuarantined()) {
+      return Promise.resolve({ changed: false, truncated: false, hasMore: false, quarantined: true });
+    }
     var t = transport();
     if (!t || !cfg) return Promise.resolve({ changed: false, truncated: false, hasMore: false });
-    return t.pull(Store.cursor()).then(function (res) {
+    var startCursor = Store.cursor();
+    return t.pull(startCursor).then(function (res) {
       if (!res) return { changed: false, truncated: false, hasMore: false };
       if (res.reset === true) return { changed: false, truncated: true, hasMore: false };
       var logLen = Number(res.logLength);
-      if (res.reset === undefined && !isNaN(logLen) && Store.cursor() > logLen) {
+      if (res.reset === undefined && !isNaN(logLen) && startCursor > logLen) {
         return { changed: false, truncated: true, hasMore: false };
       }
       var rows = res.rows || [];
-      var merged = mergeRows(rows);
-      var changed = merged.changed;
-      var lastSeq = rows.length ? Number(rows[rows.length - 1].seq) || 0 : 0;
-      var reported = Number(res.cursor);
-      var next = isNaN(reported) ? Store.cursor() : reported;
-      var batchSize = cfg.mode === 'relay' ? 500 : BATCH;
-      var hasMore = res.hasMore === true;
-      /* Older relays returned the room's final cursor with a partial page.
-         Advance only past rows actually merged, otherwise large note libraries
-         silently skip every record after the first 500. */
-      if (rows.length && lastSeq && next > lastSeq && (hasMore || rows.length >= batchSize)) {
-        next = lastSeq;
-        hasMore = true;
-      }
-      if (next > Store.cursor()) Store.setCursor(next);
-      if (changed) {
-        Store.flush();
-        Store.emit({ type: 'remote', collections: merged.collections });
-      }
-      return { changed: changed, truncated: false, hasMore: hasMore };
+      return mergeRowsSequential(rows, startCursor).then(function (merged) {
+        if (merged.quarantine) {
+          if (merged.lastVerifiedSeq > Store.cursor()) Store.setCursor(merged.lastVerifiedSeq);
+          if (merged.changed) {
+            Store.flush();
+            Store.emit({ type: 'remote', collections: merged.collections });
+          }
+          tripQuarantine(merged.quarantine.reason, merged.quarantine.seq, merged.quarantine.recordId);
+          return { changed: merged.changed, truncated: false, hasMore: false, quarantined: true };
+        }
+        var changed = merged.changed;
+        var lastSeq = rows.length ? Number(rows[rows.length - 1].seq) || 0 : 0;
+        var reported = Number(res.cursor);
+        var next = isNaN(reported) ? Store.cursor() : reported;
+        var batchSize = cfg.mode === 'relay' ? 500 : BATCH;
+        var hasMore = res.hasMore === true;
+        if (rows.length && lastSeq && next > lastSeq && (hasMore || rows.length >= batchSize)) {
+          next = lastSeq;
+          hasMore = true;
+        }
+        if (next > Store.cursor()) Store.setCursor(next);
+        if (changed) {
+          Store.flush();
+          Store.emit({ type: 'remote', collections: merged.collections });
+        }
+        return { changed: changed, truncated: false, hasMore: hasMore };
+      });
     });
   }
 
@@ -473,6 +487,7 @@ const global = globalThis;
     function nextPage() {
       if (++rounds > 10000) return Promise.reject(new Error('sync pagination did not converge'));
       return pullOnce().then(function (r) {
+        if (r && r.quarantined) return { changed: anyChanged || !!r.changed, truncated: false, hasMore: false, quarantined: true };
         if (r && r.truncated) { Store.setCursor(0); return nextPage(); }
         anyChanged = anyChanged || !!(r && r.changed);
         return r && r.hasMore ? nextPage() : { changed: anyChanged, truncated: false, hasMore: false };
@@ -481,19 +496,24 @@ const global = globalThis;
     return nextPage();
   }
 
-  /* First learn what the room already holds, then offer our missing rows with
-     their original revisions. This preserves offline edits and prevents a
-     freshly opened device from overwriting newer settings or records. */
   function reconcileRoom(info) {
     if (info && Number(info.cursor) < Store.cursor()) Store.setCursor(0);
-    return pullAll().then(function () {
+    return pullAll().then(function (r) {
+      if (r && r.quarantined) return r;
       markAllDirty();
-      return flush();
-    }).then(function () { return pullAll(); });
+      return flush().then(function () { return pullAll(); });
+    });
   }
 
   var activeCycle = null;
   function cycle(reason) {
+    if (isSyncBlocked()) {
+      tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+      return Promise.resolve({ ok: false, reason: reason, error: 'sqlite_corrupt', quarantined: true, pending: state.pending });
+    }
+    if (isQuarantined()) {
+      return Promise.resolve({ ok: false, reason: reason, error: state.quarantine.reason, quarantined: true, pending: state.pending });
+    }
     if (busy || !cfg) {
       if (busy && (reason === 'stream' || reason === 'stream-queued')) streamQueued = true;
       if (busy && (reason === 'change' || reason === 'sweep' || reason === 'change-queued')) flushQueued = true;
@@ -542,6 +562,11 @@ const global = globalThis;
       });
     }
     activeCycle = work.then(function () {
+        if (isQuarantined()) {
+          refreshPending();
+          emit();
+          return { ok: false, reason: reason, error: state.quarantine.reason, quarantined: true, pending: state.pending };
+        }
         state.phase = 'idle';
         state.lastError = '';
         state.lastSync = Date.now();
@@ -552,13 +577,15 @@ const global = globalThis;
         return { ok: true, reason: reason, pending: state.pending, lastSync: state.lastSync };
       })
       .catch(function (err) {
-        state.phase = 'error';
-        state.lastError = friendlyError(err);
+        if (!isQuarantined()) {
+          state.phase = 'error';
+          state.lastError = friendlyError(err);
+        }
         backoff = Math.min(backoff + 1, 3);
         refreshPending();
         emit();
-        if (cfg && cfg.mode === 'relay') recoverRelay();
-        return { ok: false, reason: reason, error: state.lastError, pending: state.pending };
+        if (cfg && cfg.mode === 'relay' && !isQuarantined()) recoverRelay();
+        return { ok: false, reason: reason, error: state.lastError, pending: state.pending, quarantined: isQuarantined() };
       })
       .then(function (result) {
         busy = false;
@@ -589,7 +616,7 @@ const global = globalThis;
 
   function schedulePoll() {
     clearTimeout(pollTimer);
-    if (!cfg) return;
+    if (!cfg || isQuarantined() || isSyncBlocked()) return;
     var activeDelay = POLL_ACTIVE;
     if (cfg && cfg.mode === 'relay' && /(?:loca\.lt|lhr\.life|agentos-app\.run)/i.test(relayTransport.base())) activeDelay = 200;
     var delay = (document.hidden ? POLL_IDLE : activeDelay) * Math.pow(1.6, backoff);
@@ -622,7 +649,7 @@ const global = globalThis;
      while an earlier pull is still in flight. This is what keeps a rapid
      create/delete sequence below one second on a high-latency network. */
   function urgentFlush() {
-    if (urgentBusy || !cfg || cfg.mode !== 'relay' || !state.online) return;
+    if (urgentBusy || !cfg || cfg.mode !== 'relay' || !state.online || isQuarantined() || isSyncBlocked()) return;
     urgentBusy = true;
     flush().catch(function (err) {
       state.lastError = friendlyError(err); emit();
@@ -635,6 +662,7 @@ const global = globalThis;
 
   function scheduleFlush() {
     clearTimeout(flushTimer);
+    if (isQuarantined() || isSyncBlocked()) return;
     flushTimer = setTimeout(function () {
       refreshPending();
       emit();
@@ -725,10 +753,10 @@ const global = globalThis;
     var sweepTimer = null;
     function startSweeper() {
       if (sweepTimer) return;
-      sweepTimer = setInterval(function () {
-        if (!cfg || busy || (pushRetryAt && Date.now() < pushRetryAt)) return;
-        try { if (Store.dirty().length) cycle('sweep'); } catch (e) { /* ignore */ }
-      }, 500);
+    sweepTimer = setInterval(function () {
+      if (!cfg || busy || (pushRetryAt && Date.now() < pushRetryAt) || isQuarantined() || isSyncBlocked()) return;
+      try { if (Store.dirty().length) cycle('sweep'); } catch (e) {}
+    }, 500);
     }
     startSweeperGlobal = startSweeper;
 
@@ -754,26 +782,25 @@ const global = globalThis;
       if (evt && (evt.type === 'change' || evt.type === 'settings' || (evt.type === 'reload' && evt.reason !== 'wipe'))) scheduleFlush();
     });
 
-    window.addEventListener('online', function () {
-      state.online = true; emit(); cycle('online');
-    });
-    window.addEventListener('offline', function () {
-      state.online = false; emit();
-    });
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) cycle('visible');
-      schedulePoll();
-    });
-    window.addEventListener('focus', function () { cycle('focus'); });
+    if (global.addEventListener && !state.started) {
+      global.addEventListener('online', function () { state.online = true; emit(); cycle('online'); });
+      global.addEventListener('offline', function () { state.online = false; emit(); });
+      global.addEventListener('focus', function () { cycle('focus'); });
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) cycle('visible');
+          schedulePoll();
+        });
+      }
+    }
 
     state.started = true;
     emit();
     if (cfg) {
-      /* A pairing made before V4 holds a legacy code. Rekey it first — the
-         relay keeps the old code as an alias, so nothing is disconnected —
-         then start syncing on the new one. */
-      SYNC.migrateCode().then(function () {
-        setTimeout(function () { cycle('boot'); }, 600);
+      ensureKeys().then(function () {
+        SYNC.migrateCode().then(function () {
+          setTimeout(function () { cycle('boot'); }, 600);
+        });
       });
       schedulePoll();
     }
@@ -785,14 +812,14 @@ const global = globalThis;
 
   var startSweeperGlobal = null;
   SYNC.configureRelay = function (relayUrl, code) {
-    saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '' });
-    /* A code typed in Settings is a pairing too. Without saving it here,
-       pairCode() returned '' and everything that reads it — the device list,
-       the transfer station — silently did nothing. */
+    var pinned = isE2eeSecret(code || '');
+    saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '', e2eePinned: pinned });
     if (code) savePair(code, relayUrl);
     state.transport = 'relay';
     state.phase = 'idle';
     state.code = code || '';
+    state.e2ee = pinned;
+    state.quarantine = clearQ();
     if (startSweeperGlobal) startSweeperGlobal();
     emit();
     return true;
@@ -800,15 +827,51 @@ const global = globalThis;
 
   SYNC.disable = function () {
     saveCfg(null);
+    keysCache = null;
     state.transport = 'off';
     state.phase = 'off';
     state.email = '';
     state.code = '';
+    state.authCode = '';
+    state.e2ee = false;
+    state.quarantine = clearQ();
     state.devices = [];
     state.deviceCount = 0;
+    try { Store.setMeta({ e2eePinned: false, syncEnabled: false }); } catch (_) {}
     stopStream();
     clearTimeout(pollTimer);
     emit();
+  };
+
+  SYNC.isE2ee = isE2eeActive;
+  SYNC.relayAuthCode = function () { return state.authCode || ''; };
+  SYNC.quarantineState = function () { return Object.assign({}, state.quarantine || clearQ()); };
+  SYNC.setPassphrase = function (p) { passphraseMem = String(p || ''); keysCache = null; };
+  SYNC.resumeFromQuarantine = function (action) {
+    if (isSyncBlocked()) {
+      tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+      return Promise.resolve({ ok: false, error: 'sqlite_corrupt' });
+    }
+    var curQ = state.quarantine || {};
+    if (action === 'skip_one' && curQ.reason === 'e2ee_tamper_or_wrong_key' && curQ.seq > Store.cursor()) {
+      Store.setCursor(Number(curQ.seq));
+    }
+    state.quarantine = clearQ();
+    state.phase = cfg ? 'idle' : 'off';
+    state.lastError = '';
+    emit();
+    if (cfg && cfg.mode === 'relay') {
+      subscribeRelay();
+      schedulePoll();
+      return cycle('manual');
+    }
+    return Promise.resolve({ ok: true });
+  };
+  SYNC.encryptFile = function (buf, meta) {
+    return ensureKeys().then(function (k) { return k ? encryptFileBuffer(k, buf, meta) : null; });
+  };
+  SYNC.decryptFile = function (buf) {
+    return ensureKeys().then(function (k) { return k ? decryptFileBuffer(k, buf) : null; });
   };
 
   SYNC.pending = function () { refreshPending(); return state.pending; };
@@ -897,24 +960,13 @@ const global = globalThis;
      Format: xxxx-xxxx-xxxx, every x a random lower-case letter. No product
      name, no digits that can be confused with letters. 26^12 combinations. */
   SYNC.newPairCode = function () {
-    var alphabet = 'abcdefghijklmnopqrstuvwxyz';
-    var out = '';
-    var bytes;
-    try {
-      bytes = new Uint8Array(12);
-      (global.crypto || global.msCrypto).getRandomValues(bytes);
-    } catch (e) {
-      bytes = new Uint8Array(12);
-      for (var i = 0; i < 12; i++) bytes[i] = Math.floor(Math.random() * 256);
-    }
-    for (var j = 0; j < 12; j++) {
-      if (j === 4 || j === 8) out += '-';
-      out += alphabet[bytes[j] % alphabet.length];
-    }
-    return out;
+    return generateE2eeSecret();
   };
 
-  SYNC.isCurrentCode = function (code) { return CODE_RE.test(String(code || '')); };
+  SYNC.isCurrentCode = function (code) {
+    var c = String(code || '').trim().toLowerCase();
+    return isE2eeSecret(c) || CODE_RE.test(c);
+  };
 
   function loadPair() {
     try {
@@ -951,7 +1003,7 @@ const global = globalThis;
      the old code as an alias forever, so a device that has not been updated
      still reaches the same room. Returns the code to use from now on. */
   function rekeyAt(base, code) {
-    if (!base || !code || CODE_RE.test(code)) return Promise.resolve(code);
+    if (!base || !code || isE2eeSecret(code) || CODE_RE.test(code)) return Promise.resolve(code);
     return fetch(base + '/api/sync/rekey', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -964,18 +1016,15 @@ const global = globalThis;
   }
   SYNC.rekeyAt = rekeyAt;
 
-  /* Called on boot. A pairing created before V4 still holds a legacy code;
-     this turns it into the current format without touching the room, so the
-     laptop and phone stay linked to the same data. */
   SYNC.migrateCode = function () {
     if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.resolve('');
-    if (CODE_RE.test(activeCode())) return Promise.resolve(activeCode());
+    if (isE2eeSecret(activeCode()) || CODE_RE.test(activeCode())) return Promise.resolve(activeCode());
     var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
     var old = activeCode();
     return rekeyAt(base, old).then(function (next) {
       if (!next || next === old) return old;
       savePair(next, base);
-      saveCfg({ mode: 'relay', relayUrl: base, code: next });
+      saveCfg({ mode: 'relay', relayUrl: base, code: next, e2eePinned: isE2eeSecret(next) });
       state.code = next;
       try { Store.setMeta({ syncCode: next }); } catch (e) {}
       emit();
@@ -983,57 +1032,45 @@ const global = globalThis;
     });
   };
 
-  /* Fresh information about the room: devices, record count, creation date. */
   SYNC.roomInfo = function () {
     if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.resolve(null);
     var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
-    return fetch(base + '/api/sync/room?code=' + encodeURIComponent(activeCode()))
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        if (!j || !j.ok) return null;
+    return ensureKeys().then(function (keys) {
+      var tok = keys ? keys.roomAuthCode : activeCode();
+      return fetch(base + '/api/sync/room?code=' + encodeURIComponent(tok))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (!j || !j.ok) return null;
+          state.devices = j.devices || [];
+          state.deviceCount = j.deviceCount || 0;
+          state.deviceLimit = j.deviceLimit || 20;
+          state.roomCreated = j.created || state.roomCreated;
+          emit();
+          return j;
+        }).catch(function () { return null; });
+    });
+  };
+
+  function relayDeviceOp(op, deviceId, name) {
+    if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.reject(new Error('not paired'));
+    var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
+    return ensureKeys().then(function (keys) {
+      var tok = keys ? keys.roomAuthCode : activeCode();
+      return fetch(base + '/api/sync/device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: tok, op: op, deviceId: deviceId, name: name })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'failed');
         state.devices = j.devices || [];
-        state.deviceCount = j.deviceCount || 0;
-        state.deviceLimit = j.deviceLimit || 20;
-        state.roomCreated = j.created || state.roomCreated;
+        if (op === 'remove') state.deviceCount = j.deviceCount || 0;
         emit();
         return j;
-      }).catch(function () { return null; });
-  };
-
-  /* Remove another device from the pairing. The data stays; only the
-     registration goes. */
-  SYNC.removeDevice = function (deviceId) {
-    if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.reject(new Error('not paired'));
-    var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
-    return fetch(base + '/api/sync/device', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: activeCode(), op: 'remove', deviceId: deviceId })
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.ok) throw new Error((j && j.error) || 'failed');
-      state.devices = j.devices || [];
-      state.deviceCount = j.deviceCount || 0;
-      emit();
-      return j;
+      });
     });
-  };
-
-  /* Rename this device (or another one). The name is what the other device
-     sees in the list, so it is worth being able to correct. */
-  SYNC.renameDevice = function (deviceId, name) {
-    if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.reject(new Error('not paired'));
-    var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
-    return fetch(base + '/api/sync/device', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: activeCode(), op: 'rename', deviceId: deviceId, name: name })
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.ok) throw new Error((j && j.error) || 'failed');
-      state.devices = j.devices || [];
-      emit();
-      return j;
-    });
-  };
+  }
+  SYNC.removeDevice = function (deviceId) { return relayDeviceOp('remove', deviceId); };
+  SYNC.renameDevice = function (deviceId, name) { return relayDeviceOp('rename', deviceId, name); };
 
   /* Canonical relay addresses, tried in order when this page's own origin does
      not answer.
@@ -1132,7 +1169,7 @@ const global = globalThis;
     relayRecovery = finder.then(function (found) {
       if (!found || !found.base || found.base === previous || !cfg || cfg.mode !== 'relay') return null;
       var code = activeCode();
-      saveCfg({ mode: 'relay', relayUrl: found.base, code: code });
+      saveCfg({ mode: 'relay', relayUrl: found.base, code: code, e2eePinned: isE2eeSecret(code) });
       savePair(code, found.base);
       state.transport = 'relay';
       state.code = code;
@@ -1198,24 +1235,19 @@ const global = globalThis;
         code = canonical || code;
         savePair(code, base);
         SYNC.configureRelay(base, code);
-        /* Subscribe BEFORE the initial full upload. Otherwise every edit made
-           while a new device is reconciling is invisible until that upload and
-           the next poll finish — the measured 2–3 second pairing blind spot. */
-        subscribeRelay();
-        return relayTransport.signIn(code).then(function (info) {
-          var live = (info && info.code) || code;
-          Store.setMeta({ syncEnabled: true, syncCode: live });
-          state.code = live;
-          emit();
-          /* Always pull the room before offering local rows. Both populated and
-             empty rooms use the same path; original revisions are preserved. */
-          Store.setCursor(0);
-          return cycle('stream-recovery');
-        }).then(function () {
-          /* The subscription established above remains open; do not tear it
-             down and recreate it after the upload, which would add another gap. */
-          schedulePoll();
-          return { ok: true, code: liveCode(), url: base };
+        return ensureKeys().then(function () {
+          subscribeRelay();
+          return relayTransport.signIn(code).then(function (info) {
+            var live = isE2eeSecret(code) ? code : ((info && info.code) || code);
+            Store.setMeta({ syncEnabled: true, syncCode: live, e2eePinned: isE2eeSecret(live) });
+            state.code = live;
+            emit();
+            Store.setCursor(0);
+            return cycle('stream-recovery');
+          }).then(function () {
+            schedulePoll();
+            return { ok: true, code: liveCode(), url: base, e2ee: isE2eeSecret(liveCode()) };
+          });
         });
       });
     });
@@ -1234,10 +1266,18 @@ const global = globalThis;
     return SYNC.disable();
   };
 
-  /** Mark every local record dirty and upload it (used to seed a room). */
   SYNC.pushAll = function () {
     markAllDirty();
     return cycle('push-all');
+  };
+
+  SYNC.upgradeToE2ee = function (passphrase) {
+    if (passphrase !== undefined) SYNC.setPassphrase(passphrase);
+    var base = SYNC.relayBase();
+    var fresh = generateE2eeSecret();
+    return SYNC.pair(fresh, base || undefined).then(function (r) {
+      return SYNC.pushAll().then(function () { return r; });
+    });
   };
 
   /* Notifications join the same read queue as polling and full recovery.

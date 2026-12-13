@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.266-landscape';
+const APP_BUILD = '2026-12-12.267-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -563,12 +563,184 @@ return String(n) + ' ' + U.plural(n, one, other);
 global.U = U;
 Object.defineProperty(__exp, "U", { enumerable: true, get: () => U });
 });
+__def("engines/storage-driver.js", function(__req, __exp) {
+const g = globalThis;
+const IDB_NAME = 'landscape_idb_v1';
+function buildFtsQueryTokens(query) {
+return String(query || '').toLowerCase().trim().split(/\s+/)
+.map((w) => w.replace(/[^a-z0-9_\u4e00-\u9fff-]/gi, '')).filter(Boolean).slice(0, 8);
+}
+function searchNotesMemory(notes, query, limit = 30) {
+const toks = buildFtsQueryTokens(query);
+if (!toks.length || !Array.isArray(notes)) return [];
+const hits = [];
+for (const n of notes) {
+if (!n || n._del) continue;
+const title = String(n.title || n.name || '');
+const body = String(n.body || n.content || n.text || '');
+const tags = Array.isArray(n.tags) ? n.tags.join(' ') : String(n.tags || '');
+const tLow = title.toLowerCase();
+const hay = `${tLow}\n${body.toLowerCase()}\n${tags.toLowerCase()}`;
+let score = 0;
+for (const tok of toks) {
+if (!hay.includes(tok)) { score = -1; break; }
+score += tLow.includes(tok) ? 10 : 3;
+}
+if (score < 0) continue;
+hits.push({ note_id: String(n.id || ''), collection: String(n._collection || 'notes'), title, snippet: body.slice(0, 120), rank: -score });
+}
+return hits.sort((a, b) => a.rank - b.rank).slice(0, limit);
+}
+const winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+function reqP(req) {
+return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+}
+function txDone(tx) {
+return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
+}
+function createTauriDriver(tauri) {
+const listeners = new Set();
+let wired = false;
+const emit = (p) => { if (p && typeof p === 'object') listeners.forEach((fn) => { try { fn(p); } catch (_) {} }); };
+const hook = () => {
+if (wired) return;
+wired = true;
+g.__onTauriStoreCommitted = emit;
+try { (tauri.event || g.__TAURI__?.event)?.listen?.('store-rows-committed', (e) => emit(e?.payload)); } catch (_) {}
+};
+return {
+name: 'tauri-sqlite',
+bootstrap: () => tauri.invoke('storage_bootstrap', {}),
+upsertBatch: (rows = [], kv = [], metaRev = null) => tauri.invoke('storage_upsert_batch', { rows, kv, meta_rev: metaRev }),
+searchNotes: (query, limit = 30, fb = []) => tauri.invoke('storage_search_notes', { query: String(query || ''), limit }).catch(() => searchNotesMemory(fb, query, limit)),
+saveSnapshot: (snap) => tauri.invoke('storage_save_snapshot', snap),
+wipe: () => tauri.invoke('storage_wipe', {}),
+onCommitted: (fn) => { hook(); listeners.add(fn); return () => listeners.delete(fn); }
+};
+}
+function createIndexedDbDriver() {
+const id = winId();
+const listeners = new Set();
+let dbP = null;
+let bc = null;
+const getDb = () => (dbP || (dbP = new Promise((res, rej) => {
+try {
+const req = g.indexedDB.open(IDB_NAME, 1);
+req.onupgradeneeded = () => {
+const db = req.result;
+if (!db.objectStoreNames.contains('records')) db.createObjectStore('records', { keyPath: ['collection', 'id'] });
+if (!db.objectStoreNames.contains('kv_meta')) db.createObjectStore('kv_meta', { keyPath: 'key' });
+if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'id' });
+};
+req.onsuccess = () => res(req.result);
+req.onerror = () => rej(req.error || new Error('idb_open_failed'));
+} catch (e) { rej(e); }
+})));
+const hookBc = () => {
+if (bc || typeof g.BroadcastChannel !== 'function') return;
+try {
+bc = new g.BroadcastChannel('landscape.store.v1');
+bc.onmessage = (e) => {
+if (e?.data && e.data.source_window !== id) listeners.forEach((fn) => { try { fn(e.data); } catch (_) {} });
+};
+} catch (_) { bc = null; }
+};
+return {
+name: 'indexeddb',
+async bootstrap() {
+try {
+const db = await getDb();
+const tx = db.transaction(['records', 'kv_meta', 'snapshots'], 'readonly');
+const [records, kv, snapshots] = await Promise.all(['records', 'kv_meta', 'snapshots'].map((s) => reqP(tx.objectStore(s).getAll())));
+return { records: records || [], kv: kv || [], snapshots: snapshots || [], integrity_ok: true, integrity_error: null, quarantined_path: null };
+} catch (e) {
+return { records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: e?.message || 'indexeddb_corrupt', quarantined_path: 'indexeddb://landscape_idb_v1' };
+}
+},
+async upsertBatch(rows = [], kv = [], metaRev = null) {
+const db = await getDb();
+const tx = db.transaction(['records', 'kv_meta'], 'readwrite');
+const rs = tx.objectStore('records');
+const ks = tx.objectStore('kv_meta');
+for (const row of rows) {
+if (!row?.collection || !row?.id) continue;
+const cur = await reqP(rs.get([row.collection, row.id]));
+if (!cur || Number(cur.rev || 0) <= Number(row.rev || 0)) rs.put(row);
+}
+for (const e of kv) if (e?.key) ks.put(e);
+await txDone(tx);
+hookBc();
+try { bc?.postMessage({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false }); } catch (_) {}
+return { ok: true, upserted: rows.length, kv_written: kv.length };
+},
+searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
+async saveSnapshot(snap) {
+const tx = (await getDb()).transaction(['snapshots'], 'readwrite');
+tx.objectStore('snapshots').put(snap);
+return txDone(tx);
+},
+async wipe() {
+const tx = (await getDb()).transaction(['records', 'kv_meta', 'snapshots'], 'readwrite');
+['records', 'kv_meta', 'snapshots'].forEach((s) => tx.objectStore(s).clear());
+await txDone(tx);
+hookBc();
+try { bc?.postMessage({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true }); } catch (_) {}
+},
+onCommitted(fn) { hookBc(); listeners.add(fn); return () => listeners.delete(fn); }
+};
+}
+function createMemoryDriver() {
+const recMap = new Map();
+const kvMap = new Map();
+const snapMap = new Map();
+const listeners = new Set();
+const id = winId();
+const bcast = (evt) => listeners.forEach((fn) => { try { fn(evt); } catch (_) {} });
+return {
+name: 'memory',
+bootstrap: async () => ({ records: [...recMap.values()], kv: [...kvMap.values()], snapshots: [...snapMap.values()], integrity_ok: true, integrity_error: null, quarantined_path: null }),
+async upsertBatch(rows = [], kv = [], metaRev = null) {
+for (const r of rows) {
+if (!r?.collection || !r?.id) continue;
+const k = `${r.collection}\0${r.id}`;
+const prev = recMap.get(k);
+if (!prev || Number(prev.rev || 0) <= Number(r.rev || 0)) recMap.set(k, r);
+}
+for (const e of kv) if (e?.key) kvMap.set(e.key, e);
+bcast({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false });
+return { ok: true, upserted: rows.length, kv_written: kv.length };
+},
+searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
+saveSnapshot: async (snap) => { if (snap?.id) snapMap.set(snap.id, snap); },
+async wipe() {
+recMap.clear(); kvMap.clear(); snapMap.clear();
+bcast({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true });
+},
+onCommitted: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }
+};
+}
+let activeDriver = null;
+function createStorageDriver() {
+if (g.__TAURI_INTERNALS__?.invoke) return createTauriDriver(g.__TAURI_INTERNALS__);
+if (typeof g.indexedDB !== 'undefined') return createIndexedDbDriver();
+return createMemoryDriver();
+}
+function getStorageDriver() { return activeDriver || (activeDriver = createStorageDriver()); }
+function setStorageDriver(drv) { return (activeDriver = drv || createStorageDriver()); }
+Object.defineProperty(__exp, "buildFtsQueryTokens", { enumerable: true, get: () => buildFtsQueryTokens });
+Object.defineProperty(__exp, "createMemoryDriver", { enumerable: true, get: () => createMemoryDriver });
+Object.defineProperty(__exp, "createStorageDriver", { enumerable: true, get: () => createStorageDriver });
+Object.defineProperty(__exp, "getStorageDriver", { enumerable: true, get: () => getStorageDriver });
+Object.defineProperty(__exp, "setStorageDriver", { enumerable: true, get: () => setStorageDriver });
+});
 __def("engines/store.js", function(__req, __exp) {
 const { U } = __req("engines/util.js");
+const { getStorageDriver, setStorageDriver } = __req("engines/storage-driver.js");
 const global = globalThis;
 var LS_KEY = 'landscape.data.v1';
 var LS_META = 'landscape.meta.v1';
 var LS_SNAP = 'landscape.snapshots.v1';
+var LS_PRE_SQLITE_RESCUE = 'landscape.pre_sqlite_rescue.v1';
 var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
 var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
@@ -591,7 +763,7 @@ var revCounter = 0;
 var saveTimer = null;
 var meta = { deviceId: '', deviceName: '', rev: 0, cursor: 0, lastBackup: '', lastSync: 0, email: '', syncEnabled: false, syncCode: '', rotationRecoveryV1: false };
 var data = null;
-var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '' };
+var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '', syncBlocked: false, integrityError: '', quarantinedPath: '' };
 function schoolYearFallback() {
 var k = global.U && global.U.today ? String(global.U.today()) : '';
 var d = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) : new Date();
@@ -635,6 +807,7 @@ global.localStorage.removeItem(LS_INSTANT_NOTES);
 var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
 var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
 if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+if (!suppressDriverWrite) scheduleDriverFlush();
 } catch (_) {}
 }
 function readUsageLog() {
@@ -655,6 +828,7 @@ global.localStorage.setItem(LS_USAGE_LOG, JSON.stringify({ v: 1, days: logObj.da
 } else {
 global.localStorage.removeItem(LS_USAGE_LOG);
 }
+if (!suppressDriverWrite) scheduleDriverFlush();
 } catch (_) {}
 }
 function defaultSettings() {
@@ -1199,6 +1373,68 @@ return true;
 } catch (e) { return false; }
 }
 var lastFullToast = 0;
+var suppressDriverWrite = false;
+var driverUnsub = null;
+var driverFlushQueued = false;
+var driverFlushGen = 0;
+function toDbRow(collection, rec, isTombstone) {
+var rid = collection === 'settings' ? 'global' : String((rec && rec.id) || '');
+return {
+collection: String(collection),
+id: rid,
+rev: Number((rec && rec._rev) || 0),
+upd: String((rec && rec._upd) || ''),
+dev: String((rec && rec._dev) || meta.deviceId || ''),
+del: isTombstone || (rec && rec._del) ? 1 : 0,
+dirty: (rec && rec._dirty) ? 1 : 0,
+payload_json: JSON.stringify(rec || {})
+};
+}
+function buildFullDriverBatch() {
+var rows = [];
+if (data) {
+COLLECTIONS.forEach(function (c) {
+(Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+if (r && r.id !== undefined && r.id !== null && r.id !== '') rows.push(toDbRow(c, r, false));
+});
+});
+if (data.settings) rows.push(toDbRow('settings', data.settings, false));
+(Array.isArray(data._tombstones) ? data._tombstones : []).forEach(function (t) {
+if (t && t.collection && t.id) rows.push(toDbRow(t.collection, t, true));
+});
+}
+var kv = [
+{ key: LS_META, value_json: JSON.stringify(meta) },
+{ key: LS_INSTANT_NOTES, value_json: JSON.stringify(readInstantNotes()) },
+{ key: LS_USAGE_LOG, value_json: JSON.stringify(readUsageLog() || { v: 1, days: {} }) }
+];
+if (data && data._replaced) kv.push({ key: '_replaced', value_json: String(data._replaced) });
+return { rows: rows, kv: kv };
+}
+function flushDriverNow() {
+if (suppressDriverWrite || !data) return Promise.resolve(null);
+var drv = getStorageDriver();
+var batch = buildFullDriverBatch();
+return Promise.resolve(drv.upsertBatch(batch.rows, batch.kv, revCounter)).catch(function (err) {
+var msg = String((err && err.message) || err || '');
+if (/SQLITE_CORRUPT|malformed|not a database/i.test(msg)) {
+loadState.status = 'sqlite_corrupt';
+loadState.syncBlocked = true;
+loadState.integrityError = msg;
+}
+return null;
+});
+}
+function scheduleDriverFlush() {
+if (suppressDriverWrite || driverFlushQueued || !data) return;
+driverFlushQueued = true;
+var gen = driverFlushGen;
+Promise.resolve().then(function () {
+driverFlushQueued = false;
+if (gen !== driverFlushGen) return;
+flushDriverNow();
+});
+}
 function saveNow() {
 if (loadState.rescueRaw) {
 try { localStorage.setItem(LS_RESCUE, loadState.rescueRaw); loadState.rescueRaw = null; } catch (e) {}
@@ -1214,6 +1450,7 @@ for (var attempt = 0; attempt < 16; attempt++) {
 try {
 localStorage.setItem(LS_KEY, json);
 persistMeta();
+if (!suppressDriverWrite) scheduleDriverFlush();
 return true;
 } catch (e) {
 if (loadState.status === 'rescued' || !trimSnapshotsOnce()) {
@@ -1360,7 +1597,194 @@ if (m && Number(m.rev) > revCounter) revCounter = Number(m.rev);
 Store.init = function () {
 load();
 listenToOtherTabs();
+ensureDriverSubscription();
 return Store;
+};
+function ensureDriverSubscription() {
+if (driverUnsub) return;
+try {
+driverUnsub = getStorageDriver().onCommitted(function (evt) {
+try { Store.applyCommittedRows(evt); } catch (_) {}
+});
+} catch (_) {}
+}
+Store.setStorageDriver = function (drv) {
+driverFlushGen++;
+driverFlushQueued = false;
+if (driverUnsub) { try { driverUnsub(); } catch (_) {} driverUnsub = null; }
+return setStorageDriver(drv);
+};
+Store.storageDriverName = function () {
+return getStorageDriver().name || 'memory';
+};
+function quietSave() {
+suppressDriverWrite = true;
+try { saveNow(); } finally { suppressDriverWrite = false; }
+}
+function adoptMaxRev() {
+eachRecord(function (r) { if (r._rev && r._rev > revCounter) revCounter = r._rev; });
+}
+function applyKvEntries(list, targetData) {
+var touched = false;
+(Array.isArray(list) ? list : []).forEach(function (entry) {
+if (!entry || !entry.key) return;
+try {
+var v = JSON.parse(entry.value_json);
+if (entry.key === LS_INSTANT_NOTES && Array.isArray(v)) {
+if (targetData) {
+var curInst = readInstantNotes();
+var curMaxU = curInst.reduce(function (m, x) { return Math.max(m, Number(x && x.updated || 0)); }, 0);
+var dbMaxU = v.reduce(function (m, x) { return Math.max(m, Number(x && x.updated || 0)); }, 0);
+if (!v.length && curInst.length) return;
+if (curMaxU > dbMaxU) return;
+}
+suppressDriverWrite = true;
+try { writeInstantNotes(v); } finally { suppressDriverWrite = false; }
+touched = true;
+} else if (entry.key === LS_USAGE_LOG && v && v.days) {
+suppressDriverWrite = true;
+try { writeUsageLog(v); } finally { suppressDriverWrite = false; }
+if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+} else if (entry.key === LS_META && v && typeof v === 'object') {
+if (targetData) Object.keys(meta).forEach(function (k) { if (v[k] !== undefined) meta[k] = v[k]; });
+else if (Number(v.rev || 0) > revCounter) revCounter = Number(v.rev);
+} else if (targetData && entry.key === '_replaced') {
+targetData._replaced = Number(v) || 0;
+}
+} catch (_) {}
+});
+return touched;
+}
+Store.applyCommittedRows = function (evt) {
+if (!evt || typeof evt !== 'object') return false;
+if (!data) Store.init();
+if (evt.wiped) {
+suppressDriverWrite = true;
+try { Store.wipe(); } finally { suppressDriverWrite = false; }
+return true;
+}
+var changedCols = {};
+(Array.isArray(evt.rows) ? evt.rows : []).forEach(function (row) {
+if (!row || !row.collection || !row.id) return;
+var rec = null;
+try { rec = row.payload && typeof row.payload === 'object' ? Object.assign({}, row.payload) : JSON.parse(row.payload_json || '{}'); } catch (_) { return; }
+if (!rec || typeof rec !== 'object') return;
+rec.id = row.collection === 'settings' ? 'global' : row.id;
+rec._rev = Number(row.rev !== undefined ? row.rev : (rec._rev || 0));
+rec._upd = row.upd || rec._upd || '';
+rec._dev = row.dev || rec._dev || '';
+rec._del = !!(row.del || rec._del);
+rec._dirty = !!row.dirty;
+if (Store.applyRemote(row.collection, row.id, rec)) changedCols[row.collection] = 1;
+});
+if (applyKvEntries(evt.kv, null)) changedCols.notes = 1;
+if (Number(evt.meta_rev) > revCounter) revCounter = Number(evt.meta_rev);
+var cols = Object.keys(changedCols);
+if (!cols.length) return false;
+quietSave();
+emit({ type: 'remote', reason: 'cross-window', collections: cols });
+return true;
+};
+function recoverFromRescueOrSnapshots(lsRaw, lsParsed) {
+var picked = null;
+try {
+var rParsed = JSON.parse((global.localStorage && global.localStorage.getItem(LS_PRE_SQLITE_RESCUE)) || 'null');
+if (rParsed && typeof rParsed === 'object' && !Array.isArray(rParsed) && dataHasUserRecords(rParsed)) picked = rParsed;
+} catch (_) {}
+if (!picked && lsParsed && dataHasUserRecords(lsParsed)) picked = lsParsed;
+if (!picked) {
+try {
+var snaps = Store.snapshots().concat(Store.safetyBackups()).sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+for (var i = 0; i < snaps.length; i++) {
+if (snaps[i] && dataHasUserRecords(snaps[i].data)) { picked = snaps[i].data; break; }
+}
+} catch (_) {}
+}
+data = picked || emptyData();
+normalize();
+adoptMaxRev();
+if (lsRaw === null || picked) quietSave();
+}
+Store.hydrateAsync = async function () {
+driverFlushGen++;
+driverFlushQueued = false;
+var drv = getStorageDriver();
+listenToOtherTabs();
+ensureDriverSubscription();
+loadMeta();
+var boot = null;
+var bootFailed = false;
+try { boot = await drv.bootstrap(); } catch (_) { bootFailed = true; }
+var dbRows = Array.isArray(boot && boot.records) ? boot.records : [];
+var dbKv = Array.isArray(boot && boot.kv) ? boot.kv : [];
+var lsRaw = null;
+var lsParsed = null;
+try {
+lsRaw = global.localStorage ? global.localStorage.getItem(LS_KEY) : null;
+var p = lsRaw ? JSON.parse(lsRaw) : null;
+if (p && typeof p === 'object' && !Array.isArray(p)) lsParsed = p;
+} catch (_) {}
+if (bootFailed || (boot && boot.integrity_ok === false)) {
+loadState.status = 'sqlite_corrupt';
+loadState.syncBlocked = true;
+loadState.integrityError = String((boot && boot.integrity_error) || 'SQLite integrity check failed');
+loadState.quarantinedPath = String((boot && boot.quarantined_path) || '');
+recoverFromRescueOrSnapshots(lsRaw, lsParsed);
+return Store;
+}
+if (dbRows.length === 0 && lsParsed && dataHasUserRecords(lsParsed)) {
+try { if (global.localStorage && !global.localStorage.getItem(LS_PRE_SQLITE_RESCUE)) global.localStorage.setItem(LS_PRE_SQLITE_RESCUE, lsRaw); } catch (_) {}
+data = lsParsed;
+normalize();
+adoptMaxRev();
+var migBatch = buildFullDriverBatch();
+var ack = await drv.upsertBatch(migBatch.rows, migBatch.kv, revCounter);
+if (ack && Number(ack.upserted || 0) >= migBatch.rows.length) {
+await drv.upsertBatch([], [{ key: 'migration_v1_done', value_json: 'true' }], revCounter);
+}
+quietSave();
+return Store;
+}
+if (dbRows.length > 0 || dbKv.length > 0) {
+var reconstructed = emptyData();
+dbRows.forEach(function (row) {
+if (!row || !row.collection || !row.id) return;
+var obj = null;
+try { obj = JSON.parse(row.payload_json || '{}'); } catch (_) { return; }
+if (!obj || typeof obj !== 'object') return;
+obj.id = row.collection === 'settings' ? 'global' : row.id;
+obj._rev = Number(row.rev || obj._rev || 0);
+obj._upd = row.upd || obj._upd || '';
+obj._dev = row.dev || obj._dev || '';
+obj._dirty = !!row.dirty;
+if (row.del) reconstructed._tombstones.push({ collection: row.collection, id: row.id, _rev: obj._rev, _upd: obj._upd, _dev: obj._dev, _dirty: obj._dirty, _del: true });
+else if (row.collection === 'settings') reconstructed.settings = obj;
+else if (Array.isArray(reconstructed[row.collection])) reconstructed[row.collection].push(obj);
+});
+applyKvEntries(dbKv, reconstructed);
+data = reconstructed;
+normalize();
+if (lsRaw) { suppressDriverWrite = true; try { mergeOtherTab(lsRaw); } finally { suppressDriverWrite = false; } }
+adoptMaxRev();
+quietSave();
+return Store;
+}
+Store.init();
+return Store;
+};
+Store.flushDriverNow = flushDriverNow;
+Store.acknowledgeRecovery = function () {
+loadState.syncBlocked = false;
+if (loadState.status === 'sqlite_corrupt') loadState.status = '';
+loadState.integrityError = '';
+loadState.quarantinedPath = '';
+return Store.dataHealth();
+};
+Store.searchNotesAsync = function (query, limit) {
+var fallback = []
+.concat(Store.all('notes').map(function (n) { return Object.assign({ _collection: 'notes' }, n); }))
+.concat(Store.all('folio_note').map(function (n) { return Object.assign({ _collection: 'folio_note' }, n); }));
+return Promise.resolve(getStorageDriver().searchNotes(query, limit || 30, fallback));
 };
 Store.dataHealth = function () {
 var counts = {};
@@ -1386,6 +1810,10 @@ toBuild: loadState.toBuild,
 upgraded: !!loadState.fromBuild && loadState.fromBuild !== loadState.toBuild,
 records: total,
 counts: counts,
+driver: Store.storageDriverName(),
+syncBlocked: !!loadState.syncBlocked,
+integrityError: loadState.integrityError || '',
+quarantinedPath: loadState.quarantinedPath || '',
 bytes: bytes,
 snapshots: Store.snapshots().length,
 safetyCopies: Store.safetyBackups().length,
@@ -2119,6 +2547,7 @@ global.localStorage.removeItem(LS_INSTANT_NOTES);
 global.localStorage.removeItem(LS_USAGE_LOG);
 global.localStorage.removeItem(LS_USAGE_OUTBOX);
 global.localStorage.removeItem(LS_CRASH_SEAL);
+global.localStorage.removeItem(LS_PRE_SQLITE_RESCUE);
 global.localStorage.removeItem('sp.v10.quest_bonus');
 global.localStorage.removeItem('sp.v10.valley_salt');
 global.localStorage.removeItem('sp.v10.quickcap_learned');
@@ -2130,7 +2559,12 @@ if (typeof global.__LANDSCAPE_CLEAR_SEALS__ === 'function') global.__LANDSCAPE_C
 if (typeof global.__LANDSCAPE_RESET_VALLEY__ === 'function') global.__LANDSCAPE_RESET_VALLEY__();
 var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
 if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
-saveNow();
+driverFlushGen++;
+driverFlushQueued = false;
+quietSave();
+if (!suppressDriverWrite) {
+Promise.resolve(getStorageDriver().wipe()).catch(function () {});
+}
 emit({ type: 'reload', reason: 'wipe' });
 };
 Store.subjectById = function (id) {
@@ -2564,9 +2998,324 @@ return out;
 global.Store = Store;
 Object.defineProperty(__exp, "Store", { enumerable: true, get: () => Store });
 });
+__def("core/e2ee-crypto.js", function(__req, __exp) {
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+const TE = new TextEncoder();
+const TD = new TextDecoder();
+const E2EE_SECRET_RE = /^[a-z2-7]{4}(?:-[a-z2-7]{4}){4}$/;
+function isE2eeSecret(code) {
+return E2EE_SECRET_RE.test(String(code || '').trim().toLowerCase());
+}
+function generateE2eeSecret() {
+const bytes = new Uint8Array(20);
+globalThis.crypto.getRandomValues(bytes);
+let out = '';
+for (let i = 0; i < 20; i++) {
+if (i && i % 4 === 0) out += '-';
+out += B32[bytes[i] & 31];
+}
+return out;
+}
+function toB32(u8) {
+let bits = 0;
+let val = 0;
+let out = '';
+for (let i = 0; i < u8.length; i++) {
+val = (val << 8) | u8[i];
+bits += 8;
+while (bits >= 5) {
+bits -= 5;
+out += B32[(val >>> bits) & 31];
+}
+}
+if (bits > 0) out += B32[(val << (5 - bits)) & 31];
+return out;
+}
+function toHex(buf) {
+const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+let s = '';
+for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, '0');
+return s;
+}
+function b64uEncode(u8) {
+const arr = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+let bin = '';
+for (let i = 0; i < arr.length; i += 0x8000) {
+bin += String.fromCharCode(...arr.subarray(i, i + 0x8000));
+}
+return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64uDecode(str) {
+let b64 = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+while (b64.length % 4) b64 += '=';
+const bin = atob(b64);
+const out = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+return out;
+}
+function getSubtle() {
+const sub = globalThis.crypto?.subtle;
+if (!sub) throw new Error('WebCrypto subtle API unavailable');
+return sub;
+}
+async function hmacHex(key, msg) {
+const sig = await getSubtle().sign('HMAC', key, TE.encode(msg));
+return toHex(sig);
+}
+async function blindRecordId(metaHmacKey, collection, id) {
+const hex = await hmacHex(metaHmacKey, `${String(collection)}\0${String(id)}`);
+return hex.slice(0, 40);
+}
+async function deriveRoomKeys(secret, passphrase = '', deviceId = '') {
+const subtle = getSubtle();
+const cleanSecret = String(secret || '').trim().toLowerCase();
+const cleanPass = String(passphrase || '');
+let ikmBytes = TE.encode(cleanSecret);
+if (cleanPass) {
+const pbkKey = await subtle.importKey('raw', TE.encode(cleanPass), 'PBKDF2', false, ['deriveBits']);
+const bits = await subtle.deriveBits(
+{
+name: 'PBKDF2',
+hash: 'SHA-256',
+salt: TE.encode(`landscape-e2ee-v1-pbkdf2:${cleanSecret}`),
+iterations: 210000
+},
+pbkKey,
+256
+);
+ikmBytes = new Uint8Array(bits);
+}
+const baseKey = await subtle.importKey('raw', ikmBytes, 'HKDF', false, ['deriveBits', 'deriveKey']);
+const salt = TE.encode('landscape-e2ee-v1');
+const [authBits, masterEncKey, metaHmacKey] = await Promise.all([
+subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: TE.encode('relay-room-auth') }, baseKey, 128),
+subtle.deriveKey(
+{ name: 'HKDF', hash: 'SHA-256', salt, info: TE.encode('aes-256-gcm-record') },
+baseKey,
+{ name: 'AES-GCM', length: 256 },
+false,
+['encrypt', 'decrypt']
+),
+subtle.deriveKey(
+{ name: 'HKDF', hash: 'SHA-256', salt, info: TE.encode('hmac-sha256-record-id') },
+baseKey,
+{ name: 'HMAC', hash: 'SHA-256', length: 256 },
+false,
+['sign', 'verify']
+)
+]);
+const roomAuthCode = `zk1-${toB32(new Uint8Array(authBits)).slice(0, 20)}`;
+const blindedDeviceTag = `dev-${(await hmacHex(metaHmacKey, `dev\0${String(deviceId || '')}`)).slice(0, 12)}`;
+return {
+secret: cleanSecret,
+hasPassphrase: Boolean(cleanPass),
+roomAuthCode,
+masterEncKey,
+metaHmacKey,
+blindedDeviceTag
+};
+}
+async function encryptRow(keys, row) {
+const rev = Number(row.rev || 0);
+const deleted = Boolean(row.deleted);
+const blindedId = await blindRecordId(keys.metaHmacKey, row.collection, row.record_id);
+const aad = TE.encode(`e2ee_v1|${blindedId}|${rev}|${deleted ? 1 : 0}`);
+const iv = new Uint8Array(12);
+globalThis.crypto.getRandomValues(iv);
+const pt = TE.encode(JSON.stringify({ c: row.collection, id: row.record_id, payload: row.payload || {} }));
+const ctBuf = await getSubtle().encrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, keys.masterEncKey, pt);
+return {
+collection: 'e2ee_v1',
+record_id: blindedId,
+rev,
+device: keys.blindedDeviceTag,
+deleted,
+payload: {
+_zk: 1,
+iv: b64uEncode(iv),
+ct: b64uEncode(new Uint8Array(ctBuf))
+}
+};
+}
+async function decryptRow(keys, wireRow) {
+if (!wireRow || wireRow.collection !== 'e2ee_v1' || !wireRow.payload || wireRow.payload._zk !== 1) {
+throw new Error('e2ee_invalid_envelope');
+}
+const rev = Number(wireRow.rev || 0);
+const deleted = Boolean(wireRow.deleted);
+const aad = TE.encode(`e2ee_v1|${String(wireRow.record_id)}|${rev}|${deleted ? 1 : 0}`);
+const iv = b64uDecode(wireRow.payload.iv);
+const ct = b64uDecode(wireRow.payload.ct);
+const ptBuf = await getSubtle().decrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, keys.masterEncKey, ct);
+const inner = JSON.parse(TD.decode(ptBuf));
+if (!inner || typeof inner.c !== 'string' || typeof inner.id !== 'string') {
+throw new Error('e2ee_malformed_inner');
+}
+const expectedId = await blindRecordId(keys.metaHmacKey, inner.c, inner.id);
+if (expectedId !== wireRow.record_id) {
+throw new Error('e2ee_record_id_mismatch');
+}
+return {
+collection: inner.c,
+record_id: inner.id,
+rev,
+deleted,
+device: wireRow.device || '',
+payload: inner.payload && typeof inner.payload === 'object' ? inner.payload : {}
+};
+}
+async function encryptFileBuffer(keys, arrayBuf, meta = {}) {
+const bytes = arrayBuf instanceof Uint8Array ? arrayBuf : new Uint8Array(arrayBuf);
+const metaJson = TE.encode(JSON.stringify({ name: String(meta.name || 'file'), type: String(meta.type || 'application/octet-stream') }));
+const plain = new Uint8Array(4 + metaJson.length + bytes.length);
+new DataView(plain.buffer).setUint32(0, metaJson.length, false);
+plain.set(metaJson, 4);
+plain.set(bytes, 4 + metaJson.length);
+const iv = new Uint8Array(12);
+globalThis.crypto.getRandomValues(iv);
+const ct = new Uint8Array(await getSubtle().encrypt(
+{ name: 'AES-GCM', iv, additionalData: TE.encode('e2ee_file_v1'), tagLength: 128 },
+keys.masterEncKey,
+plain
+));
+const out = new Uint8Array(16 + ct.length);
+out.set([0x4c, 0x5a, 0x4b, 0x31], 0);
+out.set(iv, 4);
+out.set(ct, 16);
+return out;
+}
+async function decryptFileBuffer(keys, packedBuf) {
+const u8 = packedBuf instanceof Uint8Array ? packedBuf : new Uint8Array(packedBuf);
+if (u8.length < 24 || u8[0] !== 0x4c || u8[1] !== 0x5a || u8[2] !== 0x4b || u8[3] !== 0x31) {
+throw new Error('e2ee_invalid_file_header');
+}
+const iv = u8.subarray(4, 16);
+const ct = u8.subarray(16);
+const plain = new Uint8Array(await getSubtle().decrypt(
+{ name: 'AES-GCM', iv, additionalData: TE.encode('e2ee_file_v1'), tagLength: 128 },
+keys.masterEncKey,
+ct
+));
+const metaLen = new DataView(plain.buffer, plain.byteOffset, 4).getUint32(0, false);
+if (4 + metaLen > plain.length) throw new Error('e2ee_corrupt_file_meta');
+const meta = JSON.parse(TD.decode(plain.subarray(4, 4 + metaLen)));
+return { meta, bytes: plain.slice(4 + metaLen) };
+}
+Object.defineProperty(__exp, "blindRecordId", { enumerable: true, get: () => blindRecordId });
+Object.defineProperty(__exp, "deriveRoomKeys", { enumerable: true, get: () => deriveRoomKeys });
+Object.defineProperty(__exp, "encryptRow", { enumerable: true, get: () => encryptRow });
+Object.defineProperty(__exp, "decryptRow", { enumerable: true, get: () => decryptRow });
+Object.defineProperty(__exp, "encryptFileBuffer", { enumerable: true, get: () => encryptFileBuffer });
+Object.defineProperty(__exp, "decryptFileBuffer", { enumerable: true, get: () => decryptFileBuffer });
+Object.defineProperty(__exp, "isE2eeSecret", { enumerable: true, get: () => isE2eeSecret });
+Object.defineProperty(__exp, "generateE2eeSecret", { enumerable: true, get: () => generateE2eeSecret });
+Object.defineProperty(__exp, "b64uEncode", { enumerable: true, get: () => b64uEncode });
+Object.defineProperty(__exp, "b64uDecode", { enumerable: true, get: () => b64uDecode });
+Object.defineProperty(__exp, "E2EE_SECRET_RE", { enumerable: true, get: () => E2EE_SECRET_RE });
+});
+__def("core/crash-seal.js", function(__req, __exp) {
+const { APP_BUILD } = __req("engines/build.js");
+const LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
+const MAX_SEALS = 15;
+let installed = false;
+function scrubMsg(raw) {
+return String(raw || 'Error')
+.replace(/https?:\/\/[^\s?)]+\?[^\s)]+/g, (urlStr) => `${urlStr.split('?')[0]}?...`)
+.replace(/\/(?:Users|home)\/[^/\s:)?]+/g, '/~')
+.replace(/(\.[a-z0-9]{1,6})\?[^\s)]+/gi, '$1?...')
+.slice(0, 160);
+}
+function parseErrLoc(err, evt) {
+let file = '';
+let line = 0;
+let col = 0;
+if (evt && evt.filename) {
+file = String(evt.filename).split(/[/?#]/).filter(Boolean).pop() || '';
+line = Number(evt.lineno) || 0;
+col = Number(evt.colno) || 0;
+}
+if ((!file || !line) && err && err.stack) {
+const m = String(err.stack).match(/([A-Za-z0-9_.-]+\.(?:js|mjs|html)):(\d+):(\d+)/);
+if (m) {
+file = m[1];
+line = Number(m[2]) || 0;
+col = Number(m[3]) || 0;
+}
+}
+return { file, line, col };
+}
+function loadSealsSafe() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_CRASH_SEAL);
+const parsed = raw ? JSON.parse(raw) : [];
+return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x === 'object') : [];
+} catch (_) {
+return [];
+}
+}
+function saveSealsSafe(list) {
+try {
+const trimmed = list.slice(-MAX_SEALS);
+if (!trimmed.length) globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL);
+else globalThis.localStorage?.setItem?.(LS_CRASH_SEAL, JSON.stringify(trimmed));
+} catch (_) {}
+}
+function recordCrashSeal(err, extra = {}) {
+const loc = parseErrLoc(err, extra.evt);
+const rawHash = String(globalThis.location?.hash || '#home').split('?')[0];
+const entry = {
+build: APP_BUILD,
+ts: new Date().toISOString(),
+route: String(extra.route || rawHash || '#home'),
+file: loc.file,
+line: loc.line,
+col: loc.col,
+type: String(extra.type || (err && err.name) || 'error'),
+msg: scrubMsg(err?.message || extra.message || String(err || 'Unknown error'))
+};
+const next = loadSealsSafe();
+next.push(entry);
+saveSealsSafe(next);
+return entry;
+}
+function getCrashSeals() {
+return loadSealsSafe();
+}
+function formatDiagnosticSeal() {
+return JSON.stringify({
+app: 'Landscape',
+build: APP_BUILD,
+entries: loadSealsSafe().slice(-5)
+}, null, 2);
+}
+function clearCrashSeals() {
+try { globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL); } catch (_) {}
+}
+function initCrashSeal() {
+if (installed || typeof globalThis.addEventListener !== 'function') return;
+installed = true;
+globalThis.addEventListener('error', (evt) => {
+recordCrashSeal(evt?.error || null, { evt, type: 'error', message: evt?.message });
+});
+globalThis.addEventListener('unhandledrejection', (evt) => {
+recordCrashSeal(evt?.reason || null, { type: 'rejection', message: evt?.reason?.message || evt?.reason });
+});
+}
+globalThis.__LANDSCAPE_CLEAR_SEALS__ = clearCrashSeals;
+Object.defineProperty(__exp, "scrubMsg", { enumerable: true, get: () => scrubMsg });
+Object.defineProperty(__exp, "parseErrLoc", { enumerable: true, get: () => parseErrLoc });
+Object.defineProperty(__exp, "recordCrashSeal", { enumerable: true, get: () => recordCrashSeal });
+Object.defineProperty(__exp, "getCrashSeals", { enumerable: true, get: () => getCrashSeals });
+Object.defineProperty(__exp, "formatDiagnosticSeal", { enumerable: true, get: () => formatDiagnosticSeal });
+Object.defineProperty(__exp, "clearCrashSeals", { enumerable: true, get: () => clearCrashSeals });
+Object.defineProperty(__exp, "initCrashSeal", { enumerable: true, get: () => initCrashSeal });
+Object.defineProperty(__exp, "LS_CRASH_SEAL", { enumerable: true, get: () => LS_CRASH_SEAL });
+});
 __def("engines/sync.js", function(__req, __exp) {
 const { Store } = __req("engines/store.js");
 const { U } = __req("engines/util.js");
+const { isE2eeSecret, generateE2eeSecret, deriveRoomKeys, encryptRow, decryptRow, encryptFileBuffer, decryptFileBuffer } = __req("core/e2ee-crypto.js");
+const { recordCrashSeal } = __req("core/crash-seal.js");
 const global = globalThis;
 var LS_CFG = 'landscape.cloudcfg.v1';
 var POLL_ACTIVE = 500;
@@ -2582,6 +3331,10 @@ lastSync: 0,
 lastError: '',
 email: '',
 code: '',
+authCode: '',
+e2ee: false,
+tamperRejected: 0,
+quarantine: { active: false, reason: '', seq: 0, recordId: '', at: '' },
 devices: [],
 deviceCount: 0,
 deviceLimit: 20,
@@ -2589,6 +3342,8 @@ deviceId: '',
 roomCreated: '',
 started: false
 };
+var keysCache = null;
+var passphraseMem = '';
 var cfg = null;
 var cloud = null;
 var sdkPromise = null;
@@ -2623,106 +3378,72 @@ if (c) localStorage.setItem(LS_CFG, JSON.stringify(c));
 else localStorage.removeItem(LS_CFG);
 } catch (e) {}
 }
-function loadSdk() {
-if (sdkPromise) return sdkPromise;
-sdkPromise = (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud)
-? Promise.resolve(global.WorkBuddyCloud)
-: Promise.reject(new Error('cloud sync is no longer available'));
-sdkPromise.catch(function () {});
-return sdkPromise;
-}
 function cloudClient() {
-if (cloud) return Promise.resolve(cloud);
-return loadSdk().then(function (WB) {
-cloud = WB.createWorkBuddyCloud({
-endpoint: cfg.endpoint,
-publishableKey: cfg.publishableKey
-});
-return cloud;
-});
+return (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud && cfg)
+? Promise.resolve(cloud || (cloud = global.WorkBuddyCloud.createWorkBuddyCloud({ endpoint: cfg.endpoint, publishableKey: cfg.publishableKey })))
+: Promise.reject(new Error('cloud sync is no longer available'));
 }
-var cloudTransport = {
-name: 'cloud',
-signInPassword: function (email, password) {
-return cloudClient().then(function (c) {
-return c.auth.signInWithPassword({ email: email, password: password });
-}).then(function (r) {
-if (r.error) throw r.error;
-state.email = email;
-return r.data;
+function isE2eeActive() {
+var code = activeCode();
+return Boolean(isE2eeSecret(code) || (cfg && cfg.e2eePinned) || (Store.meta && Store.meta().e2eePinned));
+}
+function clearQ() { return { active: false, reason: '', seq: 0, recordId: '', at: '' }; }
+function isSyncBlocked() { return !!(Store.dataHealth && Store.dataHealth().syncBlocked); }
+function isQuarantined() { return !!(state.quarantine && state.quarantine.active); }
+function ensureKeys() {
+var code = activeCode();
+if (!isE2eeSecret(code)) {
+keysCache = null;
+state.e2ee = Boolean((cfg && cfg.e2eePinned) || (Store.meta && Store.meta().e2eePinned));
+state.authCode = '';
+return Promise.resolve(null);
+}
+var devId = Store.deviceId ? Store.deviceId() : '';
+if (keysCache && keysCache.secret === code && keysCache.passphrase === passphraseMem && keysCache.deviceId === devId) {
+return keysCache.promise;
+}
+var p = deriveRoomKeys(code, passphraseMem, devId).then(function (k) {
+state.e2ee = true;
+state.authCode = k.roomAuthCode;
+if (cfg && !cfg.e2eePinned) { cfg.e2eePinned = true; saveCfg(cfg); }
+try { if (!Store.meta().e2eePinned) Store.setMeta({ e2eePinned: true }); } catch (_) {}
+return k;
 });
-},
-sendOtp: function (email) {
-return cloudClient().then(function (c) { return c.auth.sendOtp({ email: email }); })
-.then(function (r) { if (r.error) throw r.error; return r.data; });
-},
-verifyOtp: function (email, verificationId, isExistingUser, token, password) {
-return cloudClient().then(function (c) {
-return c.auth.verifyOtp({
-email: email, verificationId: verificationId, isExistingUser: isExistingUser,
-token: token, password: isExistingUser ? undefined : password
-});
-}).then(function (r) { if (r.error) throw r.error; state.email = email; return r.data; });
-},
-resetPassword: function (email) {
-return cloudClient().then(function (c) { return c.auth.resetPasswordForEmail(email); })
-.then(function (r) { if (r.error) throw r.error; return r.data; });
-},
-updatePassword: function (nonce, password) {
-return cloudClient().then(function (c) { return c.auth.getSession(); }).then(function () {
-return null;
-});
-},
-changePassword: function (oldPassword, newPassword) {
-return cloudClient().then(function (c) {
-return c.auth.resetPasswordForOld({ oldPassword: oldPassword, newPassword: newPassword });
-}).then(function (r) { if (r.error) throw r.error; return r.data; });
-},
-session: function () {
-return cloudClient().then(function (c) { return c.auth.getSession(); })
-.then(function (r) { if (r.error) throw r.error; return r.data; });
-},
-signOut: function () {
-return cloudClient().then(function (c) { return c.auth.signOut(); })
-.then(function () { state.email = ''; });
-},
-push: function (rows) {
-return cloudClient().then(function (c) {
-return c.database.from('sp_records').upsert(rows, { onConflict: 'owner_id,collection,record_id' });
-}).then(function (r) {
-if (r.error) throw r.error;
-return true;
-});
-},
-pull: function (since) {
-return cloudClient().then(function (c) {
-return c.database.from('sp_records')
-.select('seq,collection,record_id,rev,deleted,payload,updated_at')
-.gt('seq', since)
-.order('seq', { ascending: true })
-.limit(BATCH);
-}).then(function (r) {
-if (r.error) throw r.error;
-var rows = r.data || [];
-var cursor = rows.length ? rows[rows.length - 1].seq : since;
-return { rows: rows, cursor: cursor };
-});
-},
-subscribe: function () { return null; }
+keysCache = { secret: code, passphrase: passphraseMem, deviceId: devId, promise: p };
+return p;
+}
+function tripQuarantine(reason, seq, recordId) {
+state.phase = 'quarantined';
+state.lastError = reason;
+state.quarantine = {
+active: true,
+reason: String(reason || 'sync_quarantined'),
+seq: Number(seq) || 0,
+recordId: String(recordId || '').slice(0, 64),
+at: new Date().toISOString()
 };
+stopStream();
+clearTimeout(pollTimer);
+clearTimeout(flushTimer);
+try { recordCrashSeal(new Error('sync_quarantine:' + state.quarantine.reason), { type: 'sync_quarantine', reason: state.quarantine.reason, seq: state.quarantine.seq }); } catch (_) {}
+emit();
+}
 var relayTransport = {
 name: 'relay',
 base: function () { return String(cfg.relayUrl || '').replace(/\/+$/, ''); },
-token: function () { return activeCode(); },
+token: function () { return isE2eeSecret(activeCode()) ? (state.authCode || '') : activeCode(); },
 signIn: function (code) {
+return ensureKeys().then(function (keys) {
+if (isE2eeActive() && !keys) {
+tripQuarantine('e2ee_downgrade', Store.cursor(), '');
+throw new Error('e2ee_downgrade');
+}
+var sendCode = keys ? keys.roomAuthCode : code;
+var sendDev = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
 return timedFetch(relayTransport.base() + '/api/sync/handshake', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({
-code: code,
-device: Store.meta().deviceName,
-deviceId: Store.deviceId()
-})
+body: JSON.stringify({ code: sendCode, device: sendDev, deviceId: Store.deviceId() })
 }).then(function (r) {
 if (!r.ok) {
 return r.json().then(function (j) {
@@ -2736,29 +3457,45 @@ throw e;
 }
 return r.json();
 }).then(function (j) {
-var canonical = (j && j.code) || code;
-state.code = canonical;
+var canonical = (j && j.code) || sendCode;
+if (keys && canonical !== keys.roomAuthCode) {
+tripQuarantine('e2ee_room_mismatch', Store.cursor(), canonical);
+throw new Error('e2ee_room_mismatch');
+}
+state.code = code;
+state.authCode = keys ? keys.roomAuthCode : '';
+state.e2ee = !!keys;
 state.devices = (j && j.devices) || [];
 state.deviceCount = (j && j.deviceCount) || state.devices.length;
 state.deviceLimit = (j && j.deviceLimit) || 20;
 state.deviceId = (j && j.deviceId) || Store.deviceId();
 state.roomCreated = (j && j.created) || '';
-if (canonical !== code) {
+if (!keys && canonical !== code) {
 savePair(canonical, relayTransport.base());
 saveCfg({ mode: 'relay', relayUrl: relayTransport.base(), code: canonical });
 try { Store.setMeta({ syncCode: canonical }); } catch (e) {}
+state.code = canonical;
 }
 emit();
 return j;
 });
+});
 },
-signOut: function () { state.code = ''; return Promise.resolve(); },
+signOut: function () { state.code = ''; state.authCode = ''; keysCache = null; return Promise.resolve(); },
 session: function () { return Promise.resolve(state.code ? { code: state.code } : null); },
 push: function (rows) {
+return ensureKeys().then(function (keys) {
+if (isE2eeActive() && !keys) throw new Error('e2ee_key_missing');
+var tok = keys ? keys.roomAuthCode : relayTransport.token();
+var devLabel = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
+var outRowsPromise = keys ? Promise.all(rows.map(function (rw) { return encryptRow(keys, rw); })) : Promise.resolve(rows);
+return outRowsPromise.then(function (wireRows) {
 return timedFetch(relayTransport.base() + '/api/sync/push', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: relayTransport.token(), device: Store.meta().deviceName, rows: rows })
+body: JSON.stringify({ code: tok, device: devLabel, rows: wireRows })
+});
+});
 }).then(function (r) {
 if (!r.ok) {
 var e = new Error('push failed ' + r.status);
@@ -2776,20 +3513,26 @@ return j;
 });
 },
 pull: function (since) {
-var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(relayTransport.token()) + '&since=' + since + '&limit=500';
+return ensureKeys().then(function (keys) {
+var tok = keys ? keys.roomAuthCode : relayTransport.token();
+if (!tok) throw new Error('missing room token');
+var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(tok) + '&since=' + since + '&limit=500';
 return timedFetch(url).then(function (r) {
 if (!r.ok) throw new Error('pull failed ' + r.status);
 return r.json();
+});
 });
 },
 subscribe: function (onChange) {
 if (!global.EventSource) return null;
 if (/^https?:\/\/(?:[^/@]+\.)?(?:loca\.lt|lhr\.life|agentos-app\.run)(?::\d+)?\/?$/i.test(relayTransport.base())) return null;
+var tok = relayTransport.token();
+if (!tok) return null;
 try {
-var url = relayTransport.base() + '/api/sync/stream?code=' + encodeURIComponent(relayTransport.token());
+var url = relayTransport.base() + '/api/sync/stream?code=' + encodeURIComponent(tok);
 var source = new EventSource(withRelayQuery(url));
 source.addEventListener('changed', function () { onChange(); });
-source.onerror = function () {  };
+source.onerror = function () {};
 return function () { try { source.close(); } catch (e) {} };
 } catch (e) { return null; }
 }
@@ -2837,21 +3580,59 @@ deleted: !!rec._del,
 payload: payload
 };
 }
-function mergeRows(rows) {
+async function mergeRowsSequential(rows, lastCursor) {
 var changedCols = {};
-rows.forEach(function (r) {
-if (!r || !r.collection || !r.record_id) return;
-var rec = Object.assign({}, r.payload || {});
-rec.id = r.collection === 'settings' ? 'global' : r.record_id;
-rec._rev = Number(r.rev) || 0;
-rec._del = !!r.deleted;
+var e2eeOn = isE2eeActive();
+var keys = e2eeOn ? await ensureKeys() : null;
+if (e2eeOn && !keys) {
+return { changed: false, collections: [], quarantine: { reason: 'e2ee_downgrade', seq: rows[0]?.seq || lastCursor, recordId: '' }, lastVerifiedSeq: lastCursor };
+}
+var lastVerifiedSeq = lastCursor;
+for (var i = 0; i < (rows ? rows.length : 0); i++) {
+var r = rows[i];
+if (!r || !r.collection || !r.record_id) continue;
+var plain = r;
+if (e2eeOn) {
+if (r.collection !== 'e2ee_v1' || !r.payload || r.payload._zk !== 1 || typeof r.payload.iv !== 'string' || typeof r.payload.ct !== 'string') {
+return {
+changed: Object.keys(changedCols).length > 0,
+collections: Object.keys(changedCols),
+quarantine: { reason: 'e2ee_downgrade', seq: Number(r.seq) || 0, recordId: String(r.record_id || '') },
+lastVerifiedSeq: lastVerifiedSeq
+};
+}
+try {
+plain = await decryptRow(keys, r);
+if (!plain || typeof plain.collection !== 'string' || typeof plain.record_id !== 'string' || !plain.payload || typeof plain.payload !== 'object') {
+throw new Error('e2ee_malformed_inner');
+}
+} catch (err) {
+state.tamperRejected = (state.tamperRejected || 0) + 1;
+return {
+changed: Object.keys(changedCols).length > 0,
+collections: Object.keys(changedCols),
+quarantine: { reason: 'e2ee_tamper_or_wrong_key', seq: Number(r.seq) || 0, recordId: String(r.record_id || '') },
+lastVerifiedSeq: lastVerifiedSeq
+};
+}
+}
+var rec = Object.assign({}, plain.payload || {});
+rec.id = plain.collection === 'settings' ? 'global' : plain.record_id;
+rec._rev = Number(plain.rev !== undefined ? plain.rev : r.rev) || 0;
+rec._del = !!(plain.deleted !== undefined ? plain.deleted : r.deleted);
 rec._dirty = false;
-if (Store.applyRemote(r.collection, r.record_id, rec)) changedCols[r.collection] = 1;
-});
+if (Store.applyRemote(plain.collection, plain.record_id, rec)) changedCols[plain.collection] = 1;
+if (Number(r.seq) > lastVerifiedSeq) lastVerifiedSeq = Number(r.seq);
+}
 var cols = Object.keys(changedCols);
-return { changed: cols.length > 0, collections: cols };
+return { changed: cols.length > 0, collections: cols, quarantine: null, lastVerifiedSeq: lastVerifiedSeq };
 }
 function flush() {
+if (isSyncBlocked()) {
+tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+return Promise.reject(new Error('sqlite_corrupt'));
+}
+if (isQuarantined()) return Promise.resolve();
 var t = transport();
 if (!t || !cfg) return Promise.resolve();
 if (!state.online) { refreshPending(); return Promise.resolve(); }
@@ -2902,7 +3683,7 @@ var wait = Math.min(60000, 1000 * Math.pow(2, pushFails - 1));
 pushRetryAt = Date.now() + Math.round(wait * (0.75 + Math.random() * 0.5));
 throw err;
 });
-uploadChain = queued.catch(function () {  });
+uploadChain = queued.catch(function () {});
 return queued;
 }
 function markAllDirty() {
@@ -2914,17 +3695,30 @@ refreshPending();
 emit();
 }
 function pullOnce() {
+if (isQuarantined()) {
+return Promise.resolve({ changed: false, truncated: false, hasMore: false, quarantined: true });
+}
 var t = transport();
 if (!t || !cfg) return Promise.resolve({ changed: false, truncated: false, hasMore: false });
-return t.pull(Store.cursor()).then(function (res) {
+var startCursor = Store.cursor();
+return t.pull(startCursor).then(function (res) {
 if (!res) return { changed: false, truncated: false, hasMore: false };
 if (res.reset === true) return { changed: false, truncated: true, hasMore: false };
 var logLen = Number(res.logLength);
-if (res.reset === undefined && !isNaN(logLen) && Store.cursor() > logLen) {
+if (res.reset === undefined && !isNaN(logLen) && startCursor > logLen) {
 return { changed: false, truncated: true, hasMore: false };
 }
 var rows = res.rows || [];
-var merged = mergeRows(rows);
+return mergeRowsSequential(rows, startCursor).then(function (merged) {
+if (merged.quarantine) {
+if (merged.lastVerifiedSeq > Store.cursor()) Store.setCursor(merged.lastVerifiedSeq);
+if (merged.changed) {
+Store.flush();
+Store.emit({ type: 'remote', collections: merged.collections });
+}
+tripQuarantine(merged.quarantine.reason, merged.quarantine.seq, merged.quarantine.recordId);
+return { changed: merged.changed, truncated: false, hasMore: false, quarantined: true };
+}
 var changed = merged.changed;
 var lastSeq = rows.length ? Number(rows[rows.length - 1].seq) || 0 : 0;
 var reported = Number(res.cursor);
@@ -2942,6 +3736,7 @@ Store.emit({ type: 'remote', collections: merged.collections });
 }
 return { changed: changed, truncated: false, hasMore: hasMore };
 });
+});
 }
 function pullAll() {
 var rounds = 0;
@@ -2949,6 +3744,7 @@ var anyChanged = false;
 function nextPage() {
 if (++rounds > 10000) return Promise.reject(new Error('sync pagination did not converge'));
 return pullOnce().then(function (r) {
+if (r && r.quarantined) return { changed: anyChanged || !!r.changed, truncated: false, hasMore: false, quarantined: true };
 if (r && r.truncated) { Store.setCursor(0); return nextPage(); }
 anyChanged = anyChanged || !!(r && r.changed);
 return r && r.hasMore ? nextPage() : { changed: anyChanged, truncated: false, hasMore: false };
@@ -2958,13 +3754,21 @@ return nextPage();
 }
 function reconcileRoom(info) {
 if (info && Number(info.cursor) < Store.cursor()) Store.setCursor(0);
-return pullAll().then(function () {
+return pullAll().then(function (r) {
+if (r && r.quarantined) return r;
 markAllDirty();
-return flush();
-}).then(function () { return pullAll(); });
+return flush().then(function () { return pullAll(); });
+});
 }
 var activeCycle = null;
 function cycle(reason) {
+if (isSyncBlocked()) {
+tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+return Promise.resolve({ ok: false, reason: reason, error: 'sqlite_corrupt', quarantined: true, pending: state.pending });
+}
+if (isQuarantined()) {
+return Promise.resolve({ ok: false, reason: reason, error: state.quarantine.reason, quarantined: true, pending: state.pending });
+}
 if (busy || !cfg) {
 if (busy && (reason === 'stream' || reason === 'stream-queued')) streamQueued = true;
 if (busy && (reason === 'change' || reason === 'sweep' || reason === 'change-queued')) flushQueued = true;
@@ -3002,6 +3806,11 @@ return r;
 });
 }
 activeCycle = work.then(function () {
+if (isQuarantined()) {
+refreshPending();
+emit();
+return { ok: false, reason: reason, error: state.quarantine.reason, quarantined: true, pending: state.pending };
+}
 state.phase = 'idle';
 state.lastError = '';
 state.lastSync = Date.now();
@@ -3012,13 +3821,15 @@ emit();
 return { ok: true, reason: reason, pending: state.pending, lastSync: state.lastSync };
 })
 .catch(function (err) {
+if (!isQuarantined()) {
 state.phase = 'error';
 state.lastError = friendlyError(err);
+}
 backoff = Math.min(backoff + 1, 3);
 refreshPending();
 emit();
-if (cfg && cfg.mode === 'relay') recoverRelay();
-return { ok: false, reason: reason, error: state.lastError, pending: state.pending };
+if (cfg && cfg.mode === 'relay' && !isQuarantined()) recoverRelay();
+return { ok: false, reason: reason, error: state.lastError, pending: state.pending, quarantined: isQuarantined() };
 })
 .then(function (result) {
 busy = false;
@@ -3046,7 +3857,7 @@ return m;
 }
 function schedulePoll() {
 clearTimeout(pollTimer);
-if (!cfg) return;
+if (!cfg || isQuarantined() || isSyncBlocked()) return;
 var activeDelay = POLL_ACTIVE;
 if (cfg && cfg.mode === 'relay' && /(?:loca\.lt|lhr\.life|agentos-app\.run)/i.test(relayTransport.base())) activeDelay = 200;
 var delay = (document.hidden ? POLL_IDLE : activeDelay) * Math.pow(1.6, backoff);
@@ -3066,7 +3877,7 @@ cycle('poll');
 }, delay);
 }
 function urgentFlush() {
-if (urgentBusy || !cfg || cfg.mode !== 'relay' || !state.online) return;
+if (urgentBusy || !cfg || cfg.mode !== 'relay' || !state.online || isQuarantined() || isSyncBlocked()) return;
 urgentBusy = true;
 flush().catch(function (err) {
 state.lastError = friendlyError(err); emit();
@@ -3078,6 +3889,7 @@ if (Store.dirty().length) scheduleFlush();
 }
 function scheduleFlush() {
 clearTimeout(flushTimer);
+if (isQuarantined() || isSyncBlocked()) return;
 flushTimer = setTimeout(function () {
 refreshPending();
 emit();
@@ -3141,8 +3953,8 @@ var sweepTimer = null;
 function startSweeper() {
 if (sweepTimer) return;
 sweepTimer = setInterval(function () {
-if (!cfg || busy || (pushRetryAt && Date.now() < pushRetryAt)) return;
-try { if (Store.dirty().length) cycle('sweep'); } catch (e) {  }
+if (!cfg || busy || (pushRetryAt && Date.now() < pushRetryAt) || isQuarantined() || isSyncBlocked()) return;
+try { if (Store.dirty().length) cycle('sweep'); } catch (e) {}
 }, 500);
 }
 startSweeperGlobal = startSweeper;
@@ -3161,22 +3973,24 @@ if (r && r.ok) try { localStorage.setItem(reconcileKey, '1'); } catch (e) {}
 Store.on(function (evt) {
 if (evt && (evt.type === 'change' || evt.type === 'settings' || (evt.type === 'reload' && evt.reason !== 'wipe'))) scheduleFlush();
 });
-window.addEventListener('online', function () {
-state.online = true; emit(); cycle('online');
-});
-window.addEventListener('offline', function () {
-state.online = false; emit();
-});
+if (global.addEventListener && !state.started) {
+global.addEventListener('online', function () { state.online = true; emit(); cycle('online'); });
+global.addEventListener('offline', function () { state.online = false; emit(); });
+global.addEventListener('focus', function () { cycle('focus'); });
+if (typeof document !== 'undefined' && document.addEventListener) {
 document.addEventListener('visibilitychange', function () {
 if (!document.hidden) cycle('visible');
 schedulePoll();
 });
-window.addEventListener('focus', function () { cycle('focus'); });
+}
+}
 state.started = true;
 emit();
 if (cfg) {
+ensureKeys().then(function () {
 SYNC.migrateCode().then(function () {
 setTimeout(function () { cycle('boot'); }, 600);
+});
 });
 schedulePoll();
 }
@@ -3185,26 +3999,64 @@ return SYNC;
 SYNC.configureCloud = function () { return false; };
 var startSweeperGlobal = null;
 SYNC.configureRelay = function (relayUrl, code) {
-saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '' });
+var pinned = isE2eeSecret(code || '');
+saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '', e2eePinned: pinned });
 if (code) savePair(code, relayUrl);
 state.transport = 'relay';
 state.phase = 'idle';
 state.code = code || '';
+state.e2ee = pinned;
+state.quarantine = clearQ();
 if (startSweeperGlobal) startSweeperGlobal();
 emit();
 return true;
 };
 SYNC.disable = function () {
 saveCfg(null);
+keysCache = null;
 state.transport = 'off';
 state.phase = 'off';
 state.email = '';
 state.code = '';
+state.authCode = '';
+state.e2ee = false;
+state.quarantine = clearQ();
 state.devices = [];
 state.deviceCount = 0;
+try { Store.setMeta({ e2eePinned: false, syncEnabled: false }); } catch (_) {}
 stopStream();
 clearTimeout(pollTimer);
 emit();
+};
+SYNC.isE2ee = isE2eeActive;
+SYNC.relayAuthCode = function () { return state.authCode || ''; };
+SYNC.quarantineState = function () { return Object.assign({}, state.quarantine || clearQ()); };
+SYNC.setPassphrase = function (p) { passphraseMem = String(p || ''); keysCache = null; };
+SYNC.resumeFromQuarantine = function (action) {
+if (isSyncBlocked()) {
+tripQuarantine('sqlite_corrupt', Store.cursor(), '');
+return Promise.resolve({ ok: false, error: 'sqlite_corrupt' });
+}
+var curQ = state.quarantine || {};
+if (action === 'skip_one' && curQ.reason === 'e2ee_tamper_or_wrong_key' && curQ.seq > Store.cursor()) {
+Store.setCursor(Number(curQ.seq));
+}
+state.quarantine = clearQ();
+state.phase = cfg ? 'idle' : 'off';
+state.lastError = '';
+emit();
+if (cfg && cfg.mode === 'relay') {
+subscribeRelay();
+schedulePoll();
+return cycle('manual');
+}
+return Promise.resolve({ ok: true });
+};
+SYNC.encryptFile = function (buf, meta) {
+return ensureKeys().then(function (k) { return k ? encryptFileBuffer(k, buf, meta) : null; });
+};
+SYNC.decryptFile = function (buf) {
+return ensureKeys().then(function (k) { return k ? decryptFileBuffer(k, buf) : null; });
 };
 SYNC.pending = function () { refreshPending(); return state.pending; };
 SYNC.signInWithPassword = function (email, password) {
@@ -3270,23 +4122,12 @@ return cycle('recover');
 };
 var LS_PAIR = 'sp.pair.v1';
 SYNC.newPairCode = function () {
-var alphabet = 'abcdefghijklmnopqrstuvwxyz';
-var out = '';
-var bytes;
-try {
-bytes = new Uint8Array(12);
-(global.crypto || global.msCrypto).getRandomValues(bytes);
-} catch (e) {
-bytes = new Uint8Array(12);
-for (var i = 0; i < 12; i++) bytes[i] = Math.floor(Math.random() * 256);
-}
-for (var j = 0; j < 12; j++) {
-if (j === 4 || j === 8) out += '-';
-out += alphabet[bytes[j] % alphabet.length];
-}
-return out;
+return generateE2eeSecret();
 };
-SYNC.isCurrentCode = function (code) { return CODE_RE.test(String(code || '')); };
+SYNC.isCurrentCode = function (code) {
+var c = String(code || '').trim().toLowerCase();
+return isE2eeSecret(c) || CODE_RE.test(c);
+};
 function loadPair() {
 try {
 var raw = localStorage.getItem(LS_PAIR);
@@ -3311,7 +4152,7 @@ var p = loadPair();
 return p ? p.code : '';
 };
 function rekeyAt(base, code) {
-if (!base || !code || CODE_RE.test(code)) return Promise.resolve(code);
+if (!base || !code || isE2eeSecret(code) || CODE_RE.test(code)) return Promise.resolve(code);
 return fetch(base + '/api/sync/rekey', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
@@ -3325,13 +4166,13 @@ return (j && j.ok && j.code) ? j.code : code;
 SYNC.rekeyAt = rekeyAt;
 SYNC.migrateCode = function () {
 if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.resolve('');
-if (CODE_RE.test(activeCode())) return Promise.resolve(activeCode());
+if (isE2eeSecret(activeCode()) || CODE_RE.test(activeCode())) return Promise.resolve(activeCode());
 var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
 var old = activeCode();
 return rekeyAt(base, old).then(function (next) {
 if (!next || next === old) return old;
 savePair(next, base);
-saveCfg({ mode: 'relay', relayUrl: base, code: next });
+saveCfg({ mode: 'relay', relayUrl: base, code: next, e2eePinned: isE2eeSecret(next) });
 state.code = next;
 try { Store.setMeta({ syncCode: next }); } catch (e) {}
 emit();
@@ -3341,7 +4182,9 @@ return next;
 SYNC.roomInfo = function () {
 if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.resolve(null);
 var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
-return fetch(base + '/api/sync/room?code=' + encodeURIComponent(activeCode()))
+return ensureKeys().then(function (keys) {
+var tok = keys ? keys.roomAuthCode : activeCode();
+return fetch(base + '/api/sync/room?code=' + encodeURIComponent(tok))
 .then(function (r) { return r.ok ? r.json() : null; })
 .then(function (j) {
 if (!j || !j.ok) return null;
@@ -3352,36 +4195,28 @@ state.roomCreated = j.created || state.roomCreated;
 emit();
 return j;
 }).catch(function () { return null; });
+});
 };
-SYNC.removeDevice = function (deviceId) {
+function relayDeviceOp(op, deviceId, name) {
 if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.reject(new Error('not paired'));
 var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
+return ensureKeys().then(function (keys) {
+var tok = keys ? keys.roomAuthCode : activeCode();
 return fetch(base + '/api/sync/device', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: activeCode(), op: 'remove', deviceId: deviceId })
+body: JSON.stringify({ code: tok, op: op, deviceId: deviceId, name: name })
 }).then(function (r) { return r.json(); }).then(function (j) {
 if (!j || !j.ok) throw new Error((j && j.error) || 'failed');
 state.devices = j.devices || [];
-state.deviceCount = j.deviceCount || 0;
+if (op === 'remove') state.deviceCount = j.deviceCount || 0;
 emit();
 return j;
 });
-};
-SYNC.renameDevice = function (deviceId, name) {
-if (!cfg || cfg.mode !== 'relay' || !activeCode()) return Promise.reject(new Error('not paired'));
-var base = String(cfg.relayUrl || '').replace(/\/+$/, '');
-return fetch(base + '/api/sync/device', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: activeCode(), op: 'rename', deviceId: deviceId, name: name })
-}).then(function (r) { return r.json(); }).then(function (j) {
-if (!j || !j.ok) throw new Error((j && j.error) || 'failed');
-state.devices = j.devices || [];
-emit();
-return j;
 });
-};
+}
+SYNC.removeDevice = function (deviceId) { return relayDeviceOp('remove', deviceId); };
+SYNC.renameDevice = function (deviceId, name) { return relayDeviceOp('rename', deviceId, name); };
 SYNC.KNOWN_RELAYS = [];
 function probeRelay(base) {
 if (!base) return Promise.resolve({ base: null, reason: 'unreachable' });
@@ -3448,7 +4283,7 @@ var finder = preferredBase ? probeRelay(preferredBase) : SYNC.findRelay();
 relayRecovery = finder.then(function (found) {
 if (!found || !found.base || found.base === previous || !cfg || cfg.mode !== 'relay') return null;
 var code = activeCode();
-saveCfg({ mode: 'relay', relayUrl: found.base, code: code });
+saveCfg({ mode: 'relay', relayUrl: found.base, code: code, e2eePinned: isE2eeSecret(code) });
 savePair(code, found.base);
 state.transport = 'relay';
 state.code = code;
@@ -3500,17 +4335,19 @@ return rekeyAt(base, code).then(function (canonical) {
 code = canonical || code;
 savePair(code, base);
 SYNC.configureRelay(base, code);
+return ensureKeys().then(function () {
 subscribeRelay();
 return relayTransport.signIn(code).then(function (info) {
-var live = (info && info.code) || code;
-Store.setMeta({ syncEnabled: true, syncCode: live });
+var live = isE2eeSecret(code) ? code : ((info && info.code) || code);
+Store.setMeta({ syncEnabled: true, syncCode: live, e2eePinned: isE2eeSecret(live) });
 state.code = live;
 emit();
 Store.setCursor(0);
 return cycle('stream-recovery');
 }).then(function () {
 schedulePoll();
-return { ok: true, code: liveCode(), url: base };
+return { ok: true, code: liveCode(), url: base, e2ee: isE2eeSecret(liveCode()) };
+});
 });
 });
 });
@@ -3529,6 +4366,14 @@ return SYNC.disable();
 SYNC.pushAll = function () {
 markAllDirty();
 return cycle('push-all');
+};
+SYNC.upgradeToE2ee = function (passphrase) {
+if (passphrase !== undefined) SYNC.setPassphrase(passphrase);
+var base = SYNC.relayBase();
+var fresh = generateE2eeSecret();
+return SYNC.pair(fresh, base || undefined).then(function (r) {
+return SYNC.pushAll().then(function () { return r; });
+});
 };
 function streamNow() {
 if (!cfg) return Promise.resolve({ ok: false, error: 'not configured' });
@@ -5634,346 +6479,6 @@ Object.defineProperty(__exp, "shouldRefreshView", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "ViewScope", { enumerable: true, get: () => ViewScope });
 Object.defineProperty(__exp, "VALID_VIEWS", { enumerable: true, get: () => VALID_VIEWS });
 });
-__def("core/usage-log.js", function(__req, __exp) {
-const LS_USAGE_LOG = 'sp.v10.usage_log.v1';
-const LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
-const RETENTION_DAYS = 90;
-const COALESCE_SEC = 900;
-const ACTIVITY_THROTTLE_MS = 300000;
-let memState = null;
-let lastActivityMs = 0;
-function pad2(n) {
-return n < 10 ? `0${n}` : String(n);
-}
-function formatLocalDayKey(date = new Date()) {
-const d = date instanceof Date ? date : new Date(date);
-return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-function isWeekendDate(date = new Date()) {
-const d = date instanceof Date ? date : new Date(date);
-const dow = d.getDay();
-return dow === 0 || dow === 6;
-}
-function isDaytimeHour(hour) {
-return hour >= 5 && hour < 18;
-}
-function emptyUsageState() {
-return { v: 1, days: {} };
-}
-function normalizeUsageState(rawObj) {
-const out = emptyUsageState();
-const srcDays = rawObj && typeof rawObj === 'object' && rawObj.days && typeof rawObj.days === 'object'
-? rawObj.days
-: {};
-for (const k of Object.keys(srcDays).sort().slice(-RETENTION_DAYS)) {
-const rec = srcDays[k];
-if (!rec || typeof rec !== 'object') continue;
-out.days[k] = {
-firstSeenAt: String(rec.firstSeenAt || ''),
-lastSeenAt: String(rec.lastSeenAt || ''),
-daytimeSeen: Boolean(rec.daytimeSeen),
-nightSeen: Boolean(rec.nightSeen),
-isWeekend: Boolean(rec.isWeekend),
-sessions: Array.isArray(rec.sessions)
-? rec.sessions.filter((p) => Array.isArray(p) && p.length === 2).slice(-32)
-: []
-};
-}
-return out;
-}
-function readOutboxSafe() {
-try {
-const raw = globalThis.localStorage?.getItem?.(LS_USAGE_OUTBOX);
-const parsed = raw ? JSON.parse(raw) : [];
-return Array.isArray(parsed) ? parsed : [];
-} catch (_) {
-return [];
-}
-}
-function writeOutboxSafe(queue) {
-try {
-if (!queue.length) globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
-else globalThis.localStorage?.setItem?.(LS_USAGE_OUTBOX, JSON.stringify(queue.slice(-200)));
-} catch (_) {}
-}
-function createLocalUsageAdapter() {
-return {
-mode: 'local',
-load() {
-try {
-const raw = globalThis.localStorage?.getItem?.(LS_USAGE_LOG);
-return raw ? normalizeUsageState(JSON.parse(raw)) : emptyUsageState();
-} catch (_) {
-return emptyUsageState();
-}
-},
-save(state) {
-try {
-globalThis.localStorage?.setItem?.(LS_USAGE_LOG, JSON.stringify(normalizeUsageState(state)));
-} catch (_) {}
-},
-enqueue() {},
-async flush() {
-return { ok: true, sent: 0, mode: 'local' };
-},
-clear() {
-try {
-globalThis.localStorage?.removeItem?.(LS_USAGE_LOG);
-globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
-} catch (_) {}
-}
-};
-}
-function createServerUsageAdapter(opts = {}) {
-const local = createLocalUsageAdapter();
-const endpoint = String(opts.endpoint || '');
-const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
-const fetchFn = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
-return {
-mode: 'server',
-load: () => local.load(),
-save: (state) => local.save(state),
-enqueue(evt) {
-const q = readOutboxSafe();
-q.push(evt);
-writeOutboxSafe(q);
-},
-async flush() {
-const q = readOutboxSafe();
-if (!q.length) return { ok: true, sent: 0, mode: 'server' };
-if (!endpoint || typeof fetchFn !== 'function') {
-return { ok: false, sent: 0, pending: q.length, mode: 'server' };
-}
-try {
-const res = await fetchFn(endpoint, {
-method: 'POST',
-headers,
-body: JSON.stringify({ events: q })
-});
-if (!res || !res.ok) {
-return { ok: false, sent: 0, pending: q.length, mode: 'server' };
-}
-writeOutboxSafe([]);
-return { ok: true, sent: q.length, mode: 'server' };
-} catch (_) {
-return { ok: false, sent: 0, pending: q.length, mode: 'server' };
-}
-},
-clear: () => local.clear()
-};
-}
-let activeAdapter = createLocalUsageAdapter();
-function ensureState() {
-if (!memState) memState = activeAdapter.load();
-return memState;
-}
-function getUsageTransportMode() {
-return activeAdapter.mode;
-}
-function configureUsageTransport(opts = {}) {
-memState = null;
-if (opts?.mode === 'server') {
-activeAdapter = createServerUsageAdapter(opts);
-} else {
-activeAdapter = createLocalUsageAdapter();
-}
-return activeAdapter.mode;
-}
-async function flushUsageOutbox() {
-return activeAdapter.flush();
-}
-function getUsageLogState() {
-return normalizeUsageState(ensureState());
-}
-function getUsageDayRecord(dayKey = formatLocalDayKey()) {
-const st = ensureState();
-return st.days[dayKey] ? { ...st.days[dayKey] } : null;
-}
-function resolveEffortHorizon(now = new Date()) {
-const d = now instanceof Date ? now : new Date(now);
-if (isWeekendDate(d)) return 'today';
-if (isDaytimeHour(d.getHours())) return 'today';
-const dayKey = formatLocalDayKey(d);
-const rec = ensureState().days[dayKey];
-return rec && rec.daytimeSeen ? 'today' : 'tonight';
-}
-function recordUsageHeartbeat(now = new Date()) {
-const d = now instanceof Date ? now : new Date(now);
-const dayKey = formatLocalDayKey(d);
-const iso = d.toISOString();
-const epochSec = Math.floor(d.getTime() / 1000);
-const st = ensureState();
-const rec = st.days[dayKey] || {
-firstSeenAt: iso,
-lastSeenAt: iso,
-daytimeSeen: false,
-nightSeen: false,
-isWeekend: isWeekendDate(d),
-sessions: []
-};
-if (!rec.firstSeenAt) rec.firstSeenAt = iso;
-rec.lastSeenAt = iso;
-rec.isWeekend = isWeekendDate(d);
-if (isDaytimeHour(d.getHours())) rec.daytimeSeen = true;
-else rec.nightSeen = true;
-if (!Array.isArray(rec.sessions)) rec.sessions = [];
-const lastPair = rec.sessions[rec.sessions.length - 1];
-if (lastPair && Math.abs(epochSec - lastPair[1]) <= COALESCE_SEC) {
-lastPair[1] = Math.max(lastPair[1], epochSec);
-} else {
-rec.sessions.push([epochSec, epochSec]);
-}
-if (rec.sessions.length > 32) rec.sessions = rec.sessions.slice(-32);
-st.days[dayKey] = rec;
-const pruned = normalizeUsageState(st);
-memState = pruned;
-activeAdapter.save(pruned);
-activeAdapter.enqueue({ dayKey, at: iso, daytime: isDaytimeHour(d.getHours()), weekend: rec.isWeekend });
-return { dayKey, horizon: resolveEffortHorizon(d), record: { ...rec } };
-}
-function resetUsageLog() {
-memState = null;
-activeAdapter.clear();
-}
-function reloadUsageLogCache() {
-memState = null;
-}
-function startUsageTracker() {
-if (typeof globalThis.document === 'undefined') return () => {};
-const ac = new AbortController();
-lastActivityMs = Date.now();
-const ping = () => {
-const nowMs = Date.now();
-if (nowMs - lastActivityMs < ACTIVITY_THROTTLE_MS) return;
-lastActivityMs = nowMs;
-recordUsageHeartbeat(new Date(nowMs));
-};
-globalThis.document.addEventListener?.('visibilitychange', () => {
-if (globalThis.document?.visibilityState === 'visible') {
-lastActivityMs = Date.now();
-recordUsageHeartbeat(new Date());
-}
-}, { signal: ac.signal });
-globalThis.document.addEventListener?.('pointerdown', ping, { passive: true, signal: ac.signal });
-globalThis.document.addEventListener?.('keydown', ping, { passive: true, signal: ac.signal });
-return () => ac.abort();
-}
-globalThis.__LANDSCAPE_RESET_USAGE__ = resetUsageLog;
-globalThis.__LANDSCAPE_RELOAD_USAGE__ = reloadUsageLogCache;
-Object.defineProperty(__exp, "flushUsageOutbox", { enumerable: true, get: () => flushUsageOutbox });
-Object.defineProperty(__exp, "formatLocalDayKey", { enumerable: true, get: () => formatLocalDayKey });
-Object.defineProperty(__exp, "isWeekendDate", { enumerable: true, get: () => isWeekendDate });
-Object.defineProperty(__exp, "isDaytimeHour", { enumerable: true, get: () => isDaytimeHour });
-Object.defineProperty(__exp, "getUsageTransportMode", { enumerable: true, get: () => getUsageTransportMode });
-Object.defineProperty(__exp, "configureUsageTransport", { enumerable: true, get: () => configureUsageTransport });
-Object.defineProperty(__exp, "getUsageLogState", { enumerable: true, get: () => getUsageLogState });
-Object.defineProperty(__exp, "getUsageDayRecord", { enumerable: true, get: () => getUsageDayRecord });
-Object.defineProperty(__exp, "resolveEffortHorizon", { enumerable: true, get: () => resolveEffortHorizon });
-Object.defineProperty(__exp, "recordUsageHeartbeat", { enumerable: true, get: () => recordUsageHeartbeat });
-Object.defineProperty(__exp, "resetUsageLog", { enumerable: true, get: () => resetUsageLog });
-Object.defineProperty(__exp, "reloadUsageLogCache", { enumerable: true, get: () => reloadUsageLogCache });
-Object.defineProperty(__exp, "startUsageTracker", { enumerable: true, get: () => startUsageTracker });
-Object.defineProperty(__exp, "LS_USAGE_LOG", { enumerable: true, get: () => LS_USAGE_LOG });
-Object.defineProperty(__exp, "LS_USAGE_OUTBOX", { enumerable: true, get: () => LS_USAGE_OUTBOX });
-});
-__def("core/crash-seal.js", function(__req, __exp) {
-const { APP_BUILD } = __req("engines/build.js");
-const LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
-const MAX_SEALS = 15;
-let installed = false;
-function scrubMsg(raw) {
-return String(raw || 'Error')
-.replace(/https?:\/\/[^\s?)]+\?[^\s)]+/g, (urlStr) => `${urlStr.split('?')[0]}?...`)
-.replace(/\/(?:Users|home)\/[^/\s:)?]+/g, '/~')
-.replace(/(\.[a-z0-9]{1,6})\?[^\s)]+/gi, '$1?...')
-.slice(0, 160);
-}
-function parseErrLoc(err, evt) {
-let file = '';
-let line = 0;
-let col = 0;
-if (evt && evt.filename) {
-file = String(evt.filename).split(/[/?#]/).filter(Boolean).pop() || '';
-line = Number(evt.lineno) || 0;
-col = Number(evt.colno) || 0;
-}
-if ((!file || !line) && err && err.stack) {
-const m = String(err.stack).match(/([A-Za-z0-9_.-]+\.(?:js|mjs|html)):(\d+):(\d+)/);
-if (m) {
-file = m[1];
-line = Number(m[2]) || 0;
-col = Number(m[3]) || 0;
-}
-}
-return { file, line, col };
-}
-function loadSealsSafe() {
-try {
-const raw = globalThis.localStorage?.getItem?.(LS_CRASH_SEAL);
-const parsed = raw ? JSON.parse(raw) : [];
-return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x === 'object') : [];
-} catch (_) {
-return [];
-}
-}
-function saveSealsSafe(list) {
-try {
-const trimmed = list.slice(-MAX_SEALS);
-if (!trimmed.length) globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL);
-else globalThis.localStorage?.setItem?.(LS_CRASH_SEAL, JSON.stringify(trimmed));
-} catch (_) {}
-}
-function recordCrashSeal(err, extra = {}) {
-const loc = parseErrLoc(err, extra.evt);
-const rawHash = String(globalThis.location?.hash || '#home').split('?')[0];
-const entry = {
-build: APP_BUILD,
-ts: new Date().toISOString(),
-route: String(extra.route || rawHash || '#home'),
-file: loc.file,
-line: loc.line,
-col: loc.col,
-type: String(extra.type || (err && err.name) || 'error'),
-msg: scrubMsg(err?.message || extra.message || String(err || 'Unknown error'))
-};
-const next = loadSealsSafe();
-next.push(entry);
-saveSealsSafe(next);
-return entry;
-}
-function getCrashSeals() {
-return loadSealsSafe();
-}
-function formatDiagnosticSeal() {
-return JSON.stringify({
-app: 'Landscape',
-build: APP_BUILD,
-entries: loadSealsSafe().slice(-5)
-}, null, 2);
-}
-function clearCrashSeals() {
-try { globalThis.localStorage?.removeItem?.(LS_CRASH_SEAL); } catch (_) {}
-}
-function initCrashSeal() {
-if (installed || typeof globalThis.addEventListener !== 'function') return;
-installed = true;
-globalThis.addEventListener('error', (evt) => {
-recordCrashSeal(evt?.error || null, { evt, type: 'error', message: evt?.message });
-});
-globalThis.addEventListener('unhandledrejection', (evt) => {
-recordCrashSeal(evt?.reason || null, { type: 'rejection', message: evt?.reason?.message || evt?.reason });
-});
-}
-globalThis.__LANDSCAPE_CLEAR_SEALS__ = clearCrashSeals;
-Object.defineProperty(__exp, "scrubMsg", { enumerable: true, get: () => scrubMsg });
-Object.defineProperty(__exp, "parseErrLoc", { enumerable: true, get: () => parseErrLoc });
-Object.defineProperty(__exp, "recordCrashSeal", { enumerable: true, get: () => recordCrashSeal });
-Object.defineProperty(__exp, "getCrashSeals", { enumerable: true, get: () => getCrashSeals });
-Object.defineProperty(__exp, "formatDiagnosticSeal", { enumerable: true, get: () => formatDiagnosticSeal });
-Object.defineProperty(__exp, "clearCrashSeals", { enumerable: true, get: () => clearCrashSeals });
-Object.defineProperty(__exp, "initCrashSeal", { enumerable: true, get: () => initCrashSeal });
-Object.defineProperty(__exp, "LS_CRASH_SEAL", { enumerable: true, get: () => LS_CRASH_SEAL });
-});
 __def("ui/toast.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
 function showToast(msg, kind = '', opts = {}) {
@@ -6800,463 +7305,6 @@ Object.defineProperty(__exp, "parseCustomCapDuration", { enumerable: true, get: 
 Object.defineProperty(__exp, "formatCapLabel", { enumerable: true, get: () => formatCapLabel });
 Object.defineProperty(__exp, "computeEffortBudget", { enumerable: true, get: () => computeEffortBudget });
 });
-__def("core/valley-pref.js", function(__req, __exp) {
-const { getStore } = __req("core/env.js");
-const LS_VALLEY_ON = 'sp.v10.valley';
-function getValleyPref() {
-try {
-const ls = localStorage.getItem(LS_VALLEY_ON);
-if (ls === '0') return false;
-if (ls === '1') return true;
-} catch (_) {}
-const st = getStore()?.settings?.()?.v10Valley;
-return st !== false;
-}
-function setValleyPref(enabled) {
-const on = Boolean(enabled);
-try { localStorage.setItem(LS_VALLEY_ON, on ? '1' : '0'); } catch (_) {}
-try { getStore()?.setSettings?.({ v10Valley: on }); } catch (_) {}
-return on;
-}
-Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
-Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
-});
-__def("ui/ambient-bridge.js", function(__req, __exp) {
-const { getStore } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { getSeasonalPref, getSnowPref } = __req("core/theme.js");
-const { getValleyPref } = __req("core/valley-pref.js");
-function applyPerchMount(study, hostEl, opts) {
-if (!study?.mountNpcPerch || !hostEl || !getValleyPref()) return null;
-const merged = { ...opts };
-if (opts.withValleyState && study.computeValleyState) {
-const vState = study.computeValleyState(getStore());
-merged.state = vState;
-if (opts.withMiloScarf && vState?.companions?.milo?.scarfColor) {
-merged.accentColor = vState.companions.milo.scarfColor;
-}
-}
-return study.mountNpcPerch(hostEl, merged);
-}
-function mountNpcPerchLazy(hostEl, opts = {}) {
-if (!hostEl || !getValleyPref()) return null;
-const study = getChunk('study');
-if (study?.mountNpcPerch) {
-return applyPerchMount(study, hostEl, opts);
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false) {
-applyPerchMount(getChunk('study'), hostEl, opts);
-}
-});
-return null;
-}
-function mountSeasonalTraceLazy(hostEl, season) {
-if (!hostEl || !getValleyPref()) return null;
-const study = getChunk('study');
-if (study?.mountSeasonalTrace) {
-return study.mountSeasonalTrace(hostEl, season);
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false) {
-getChunk('study')?.mountSeasonalTrace?.(hostEl, season);
-}
-});
-return null;
-}
-function destroyNpcPerchesLazy(preserveFocus = false) {
-getChunk('study')?.destroyNpcPerches?.(preserveFocus);
-}
-function appendSeasonalKind(study, hostEl, kind) {
-if (!study || !hostEl) return;
-if (hostEl.querySelector?.(`[data-seasonal-mounted="${kind}"]`)) return;
-let node = null;
-if (kind === 'hat') node = study.createPixelSantaHat?.();
-else if (kind === 'holly') node = study.createPixelHolly?.();
-else if (kind === 'santa') node = study.createPixelSantaWidget?.();
-if (!node) return;
-node.setAttribute?.('data-seasonal-mounted', kind);
-if (kind === 'holly') {
-const sub = hostEl.querySelector?.('#topbar-sub');
-if (sub) {
-hostEl.insertBefore(node, sub);
-return;
-}
-}
-hostEl.appendChild(node);
-}
-function mountSeasonalSlot(hostEl, kind) {
-if (!hostEl || !getSeasonalPref()) return;
-const study = getChunk('study');
-if (study?.createPixelSantaWidget) {
-appendSeasonalKind(study, hostEl, kind);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false && getSeasonalPref()) {
-appendSeasonalKind(getChunk('study'), hostEl, kind);
-}
-});
-}
-function destroySeasonalLoopLazy() {
-getChunk('study')?.destroySeasonalLoop?.();
-}
-function syncSnowLazy() {
-const study = getChunk('study');
-if (study?.syncPixelSnow) {
-const cv = globalThis.document?.getElementById?.('pixel-snow-canvas');
-if (!cv && study.initPixelSnow) study.initPixelSnow();
-else study.syncPixelSnow();
-return;
-}
-if (!getSnowPref()) return;
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.initPixelSnow?.();
-});
-}
-function hydrateAmbientStudy() {
-if (!getSeasonalPref() && !getSnowPref()) return;
-setTimeout(() => {
-ensureStudyLoaded().then((ok) => {
-if (!ok) return;
-const study = getChunk('study');
-if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) {
-study?.initPixelSnow?.();
-}
-if (getSeasonalPref()) {
-const markWrap = globalThis.document?.querySelector?.('#sidebar .brand__mark');
-if (markWrap) appendSeasonalKind(study, markWrap, 'hat');
-const sb = globalThis.document?.getElementById?.('sidebar');
-if (sb) appendSeasonalKind(study, sb, 'santa');
-const titles = globalThis.document?.querySelector?.('#topbar .topbar__titles');
-if (titles) {
-const sub = titles.querySelector?.('#topbar-sub');
-if (!titles.querySelector?.('[data-seasonal-mounted="holly"]')) {
-const h = study?.createPixelHolly?.();
-if (h) {
-h.setAttribute?.('data-seasonal-mounted', 'holly');
-if (sub) titles.insertBefore(h, sub);
-else titles.appendChild(h);
-}
-}
-}
-}
-});
-}, 0);
-}
-Object.defineProperty(__exp, "mountNpcPerchLazy", { enumerable: true, get: () => mountNpcPerchLazy });
-Object.defineProperty(__exp, "mountSeasonalTraceLazy", { enumerable: true, get: () => mountSeasonalTraceLazy });
-Object.defineProperty(__exp, "destroyNpcPerchesLazy", { enumerable: true, get: () => destroyNpcPerchesLazy });
-Object.defineProperty(__exp, "mountSeasonalSlot", { enumerable: true, get: () => mountSeasonalSlot });
-Object.defineProperty(__exp, "destroySeasonalLoopLazy", { enumerable: true, get: () => destroySeasonalLoopLazy });
-Object.defineProperty(__exp, "syncSnowLazy", { enumerable: true, get: () => syncSnowLazy });
-Object.defineProperty(__exp, "hydrateAmbientStudy", { enumerable: true, get: () => hydrateAmbientStudy });
-});
-__def("ui/focus-dock.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { showToast } = __req("ui/toast.js");
-const { setTaskDone } = __req("core/tasks.js");
-const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
-const { playSuccessChime } = __req("core/audio.js");
-const SS_KEY = 'sp.v10.focus';
-const state = {
-task: null,
-totalSec: 1500,
-remainSec: 1500,
-running: false,
-breathingSec: 0,
-endAt: 0,
-breathEndAt: 0,
-timerId: null,
-dockEl: null,
-timeEl: null,
-toggleBtn: null,
-titleEl: null,
-dotEl: null
-};
-let onChangeCb = null;
-let visBound = false;
-function persistSession() {
-try {
-if (!state.task) {
-globalThis.sessionStorage?.removeItem(SS_KEY);
-return;
-}
-globalThis.sessionStorage?.setItem(SS_KEY, JSON.stringify({
-task: state.task,
-totalSec: state.totalSec,
-remainSec: state.remainSec,
-running: state.running,
-breathingSec: state.breathingSec,
-endAt: state.endAt,
-breathEndAt: state.breathEndAt
-}));
-} catch (_) {}
-}
-function syncFromClock() {
-if (!state.running || !state.task) return;
-const now = Date.now();
-if (state.breathingSec > 0 && state.breathEndAt > 0) {
-const remBreath = Math.ceil((state.breathEndAt - now) / 1000);
-if (remBreath > 0) {
-state.breathingSec = remBreath;
-} else {
-const spillover = Math.max(0, Math.floor((now - state.breathEndAt) / 1000));
-state.breathingSec = 0;
-state.breathEndAt = 0;
-state.endAt = now + Math.max(0, state.remainSec - spillover) * 1000;
-state.remainSec = Math.max(0, Math.ceil((state.endAt - now) / 1000));
-}
-} else if (state.endAt > 0) {
-state.remainSec = Math.max(0, Math.ceil((state.endAt - now) / 1000));
-}
-if (state.breathingSec === 0 && state.remainSec === 0) {
-state.running = false;
-state.endAt = 0;
-stopInterval();
-persistSession();
-playSuccessChime();
-showToast(t('focus_finished', { title: state.task.title || t('focus_btn') }), 'ok');
-}
-}
-function bindVisibilitySync() {
-if (visBound) return;
-visBound = true;
-globalThis.document?.addEventListener?.('visibilitychange', () => {
-if (globalThis.document?.visibilityState === 'visible' && state.running && state.task) {
-syncFromClock();
-if (state.dockEl) updateDockDom();
-onChangeCb?.();
-}
-});
-}
-function restoreFocusSession() {
-bindVisibilitySync();
-if (state.task) return false;
-try {
-const raw = globalThis.sessionStorage?.getItem(SS_KEY);
-if (!raw) return false;
-const saved = JSON.parse(raw);
-if (!saved || !saved.task) return false;
-state.task = saved.task;
-state.totalSec = Math.max(60, Number(saved.totalSec) || 1500);
-state.remainSec = Math.max(0, Number(saved.remainSec) ?? state.totalSec);
-state.breathingSec = Math.max(0, Number(saved.breathingSec) || 0);
-state.endAt = Number(saved.endAt) || 0;
-state.breathEndAt = Number(saved.breathEndAt) || 0;
-state.running = Boolean(saved.running);
-if (state.running) {
-syncFromClock();
-renderDock();
-if (state.running) ensureTicking();
-} else {
-renderDock();
-}
-return true;
-} catch (_) {
-return false;
-}
-}
-function setFocusChangeHandler(cb) {
-onChangeCb = typeof cb === 'function' ? cb : null;
-}
-function getFocusSnapshot() {
-return {
-task: state.task,
-totalSec: state.totalSec,
-remainSec: state.remainSec,
-running: state.running,
-breathingSec: state.breathingSec
-};
-}
-function fmtTimer(sec) {
-const s = Math.max(0, Math.floor(sec || 0));
-const m = Math.floor(s / 60);
-const r = s % 60;
-return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-}
-function stopInterval() {
-if (state.timerId) {
-clearInterval(state.timerId);
-state.timerId = null;
-}
-}
-function stopFocusSession() {
-stopInterval();
-state.task = null;
-state.running = false;
-state.breathingSec = 0;
-state.endAt = 0;
-state.breathEndAt = 0;
-persistSession();
-if (state.dockEl?.parentNode) state.dockEl.parentNode.removeChild(state.dockEl);
-state.dockEl = null;
-document.body?.removeAttribute('data-focus-open');
-onChangeCb?.();
-}
-function toggleFocusRunning() {
-if (!state.task) return;
-const now = Date.now();
-if (state.running) syncFromClock();
-if (state.breathingSec > 0) {
-state.breathingSec = 0;
-state.breathEndAt = 0;
-state.running = true;
-state.endAt = now + state.remainSec * 1000;
-} else {
-if (!state.running && state.remainSec <= 0) state.remainSec = state.totalSec;
-state.running = !state.running;
-state.endAt = state.running ? now + state.remainSec * 1000 : 0;
-}
-persistSession();
-if (state.running) ensureTicking();
-else stopInterval();
-renderDock();
-onChangeCb?.();
-}
-function completeFocusSession() {
-const task = state.task;
-if (!task) return;
-syncFromClock();
-const store = getStore();
-const u = getU();
-const elapsedSec = Math.max(0, state.totalSec - state.remainSec);
-const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
-store.add('studySessions', {
-subjectId: task.subjectId || '',
-minutes: elapsedMin,
-date: u.today(),
-note: task.title || '',
-createdAt: new Date().toISOString()
-});
-if (task.id && task.kind !== 'free') {
-const col = task.kind === 'todo' ? 'todos' : 'homework';
-const raw = store.get(col, task.id);
-if (raw) {
-setTaskDone({ id: task.id, kind: task.kind, raw }, true, { store });
-}
-}
-const label = task.title || t('focus_btn');
-stopFocusSession();
-globalThis.__notifyStudyValley?.('milestone');
-showToast(t('focus_logged', { m: elapsedMin, title: label }), 'ok');
-}
-function ensureTicking() {
-stopInterval();
-bindVisibilitySync();
-state.timerId = setInterval(() => {
-if (!state.running || !state.task) return;
-syncFromClock();
-if (state.dockEl) updateDockDom();
-onChangeCb?.();
-}, 1000);
-}
-function breathLabel(sec) {
-if (sec >= 7) return t('breath_inhale');
-if (sec >= 5) return t('breath_hold');
-return t('breath_exhale');
-}
-function updateDockDom() {
-if (!state.dockEl || !state.task) return;
-const store = getStore();
-state.dockEl.setAttribute('data-breathing', state.breathingSec > 0 ? '1' : '0');
-state.dotEl.style.background = state.task.subjectId && store?.subjectColor
-? store.subjectColor(state.task.subjectId)
-: 'var(--accent)';
-if (state.breathingSec > 0) {
-state.titleEl.textContent = breathLabel(state.breathingSec);
-state.timeEl.textContent = `${state.breathingSec}s`;
-state.toggleBtn.textContent = t('breath_skip');
-} else {
-state.titleEl.textContent = state.task.title || t('focus_btn');
-state.timeEl.textContent = fmtTimer(state.remainSec);
-state.toggleBtn.textContent = state.running ? t('focus_pause') : t('focus_resume');
-}
-}
-function renderDock() {
-if (!state.task) return;
-if (!state.dockEl) {
-state.dotEl = el('span', 'focusdock__dot');
-state.titleEl = el('span', 'focusdock__title');
-state.timeEl = el('span', 'focusdock__time');
-state.toggleBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs',
-onClick: () => toggleFocusRunning()
-});
-const doneBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-text: t('focus_done'),
-onClick: () => completeFocusSession()
-});
-const closeBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'aria-label': t('close'),
-text: '✕',
-onClick: () => stopFocusSession()
-});
-state.dockEl = el('div', {
-id: 'focus-dock',
-className: 'focusdock',
-role: 'region',
-'aria-label': t('focus_btn')
-},
-el('div', 'focusdock__info', state.dotEl, state.titleEl, state.timeEl),
-el('div', 'focusdock__actions', state.toggleBtn, doneBtn, closeBtn));
-mountNpcPerchLazy(state.dockEl, { character: 'milo', slot: 'focus' });
-document.body.appendChild(state.dockEl);
-}
-document.body?.setAttribute('data-focus-open', '1');
-updateDockDom();
-}
-function startFocusTask(task) {
-if (!task) return;
-const mins = Math.max(5, Math.min(90, Math.round(Number(task.estMinutes) || 25)));
-const now = Date.now();
-state.task = {
-id: task.id || 'free',
-kind: task.kind || 'homework',
-title: String(task.title || t('focus_btn')),
-subjectId: task.subjectId || '',
-estMinutes: mins
-};
-state.totalSec = mins * 60;
-state.remainSec = state.totalSec;
-state.breathingSec = task.withBreath ? 10 : 0;
-state.breathEndAt = state.breathingSec ? now + state.breathingSec * 1000 : 0;
-state.endAt = state.breathingSec ? 0 : now + state.remainSec * 1000;
-state.running = true;
-persistSession();
-renderDock();
-ensureTicking();
-onChangeCb?.();
-}
-function getFocusState() {
-return {
-active: Boolean(state.task),
-running: Boolean(state.running),
-title: state.task?.title || '',
-totalSec: state.totalSec,
-remainSec: state.remainSec,
-elapsedMin: Math.max(0, Math.floor((state.totalSec - state.remainSec) / 60))
-};
-}
-Object.defineProperty(__exp, "syncFromClock", { enumerable: true, get: () => syncFromClock });
-Object.defineProperty(__exp, "restoreFocusSession", { enumerable: true, get: () => restoreFocusSession });
-Object.defineProperty(__exp, "setFocusChangeHandler", { enumerable: true, get: () => setFocusChangeHandler });
-Object.defineProperty(__exp, "getFocusSnapshot", { enumerable: true, get: () => getFocusSnapshot });
-Object.defineProperty(__exp, "fmtTimer", { enumerable: true, get: () => fmtTimer });
-Object.defineProperty(__exp, "stopFocusSession", { enumerable: true, get: () => stopFocusSession });
-Object.defineProperty(__exp, "toggleFocusRunning", { enumerable: true, get: () => toggleFocusRunning });
-Object.defineProperty(__exp, "completeFocusSession", { enumerable: true, get: () => completeFocusSession });
-Object.defineProperty(__exp, "startFocusTask", { enumerable: true, get: () => startFocusTask });
-Object.defineProperty(__exp, "getFocusState", { enumerable: true, get: () => getFocusState });
-});
 __def("core/alarms.js", function(__req, __exp) {
 const { getStore, getU } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
@@ -7859,6 +7907,463 @@ Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
 Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
 Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
+});
+__def("core/valley-pref.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const LS_VALLEY_ON = 'sp.v10.valley';
+function getValleyPref() {
+try {
+const ls = localStorage.getItem(LS_VALLEY_ON);
+if (ls === '0') return false;
+if (ls === '1') return true;
+} catch (_) {}
+const st = getStore()?.settings?.()?.v10Valley;
+return st !== false;
+}
+function setValleyPref(enabled) {
+const on = Boolean(enabled);
+try { localStorage.setItem(LS_VALLEY_ON, on ? '1' : '0'); } catch (_) {}
+try { getStore()?.setSettings?.({ v10Valley: on }); } catch (_) {}
+return on;
+}
+Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
+Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
+});
+__def("ui/ambient-bridge.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { getSeasonalPref, getSnowPref } = __req("core/theme.js");
+const { getValleyPref } = __req("core/valley-pref.js");
+function applyPerchMount(study, hostEl, opts) {
+if (!study?.mountNpcPerch || !hostEl || !getValleyPref()) return null;
+const merged = { ...opts };
+if (opts.withValleyState && study.computeValleyState) {
+const vState = study.computeValleyState(getStore());
+merged.state = vState;
+if (opts.withMiloScarf && vState?.companions?.milo?.scarfColor) {
+merged.accentColor = vState.companions.milo.scarfColor;
+}
+}
+return study.mountNpcPerch(hostEl, merged);
+}
+function mountNpcPerchLazy(hostEl, opts = {}) {
+if (!hostEl || !getValleyPref()) return null;
+const study = getChunk('study');
+if (study?.mountNpcPerch) {
+return applyPerchMount(study, hostEl, opts);
+}
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false) {
+applyPerchMount(getChunk('study'), hostEl, opts);
+}
+});
+return null;
+}
+function mountSeasonalTraceLazy(hostEl, season) {
+if (!hostEl || !getValleyPref()) return null;
+const study = getChunk('study');
+if (study?.mountSeasonalTrace) {
+return study.mountSeasonalTrace(hostEl, season);
+}
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false) {
+getChunk('study')?.mountSeasonalTrace?.(hostEl, season);
+}
+});
+return null;
+}
+function destroyNpcPerchesLazy(preserveFocus = false) {
+getChunk('study')?.destroyNpcPerches?.(preserveFocus);
+}
+function appendSeasonalKind(study, hostEl, kind) {
+if (!study || !hostEl) return;
+if (hostEl.querySelector?.(`[data-seasonal-mounted="${kind}"]`)) return;
+let node = null;
+if (kind === 'hat') node = study.createPixelSantaHat?.();
+else if (kind === 'holly') node = study.createPixelHolly?.();
+else if (kind === 'santa') node = study.createPixelSantaWidget?.();
+if (!node) return;
+node.setAttribute?.('data-seasonal-mounted', kind);
+if (kind === 'holly') {
+const sub = hostEl.querySelector?.('#topbar-sub');
+if (sub) {
+hostEl.insertBefore(node, sub);
+return;
+}
+}
+hostEl.appendChild(node);
+}
+function mountSeasonalSlot(hostEl, kind) {
+if (!hostEl || !getSeasonalPref()) return;
+const study = getChunk('study');
+if (study?.createPixelSantaWidget) {
+appendSeasonalKind(study, hostEl, kind);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok && hostEl.isConnected !== false && getSeasonalPref()) {
+appendSeasonalKind(getChunk('study'), hostEl, kind);
+}
+});
+}
+function destroySeasonalLoopLazy() {
+getChunk('study')?.destroySeasonalLoop?.();
+}
+function syncSnowLazy() {
+const study = getChunk('study');
+if (study?.syncPixelSnow) {
+const cv = globalThis.document?.getElementById?.('pixel-snow-canvas');
+if (!cv && study.initPixelSnow) study.initPixelSnow();
+else study.syncPixelSnow();
+return;
+}
+if (!getSnowPref()) return;
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.initPixelSnow?.();
+});
+}
+function hydrateAmbientStudy() {
+if (!getSeasonalPref() && !getSnowPref()) return;
+setTimeout(() => {
+ensureStudyLoaded().then((ok) => {
+if (!ok) return;
+const study = getChunk('study');
+if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) {
+study?.initPixelSnow?.();
+}
+if (getSeasonalPref()) {
+const markWrap = globalThis.document?.querySelector?.('#sidebar .brand__mark');
+if (markWrap) appendSeasonalKind(study, markWrap, 'hat');
+const sb = globalThis.document?.getElementById?.('sidebar');
+if (sb) appendSeasonalKind(study, sb, 'santa');
+const titles = globalThis.document?.querySelector?.('#topbar .topbar__titles');
+if (titles) {
+const sub = titles.querySelector?.('#topbar-sub');
+if (!titles.querySelector?.('[data-seasonal-mounted="holly"]')) {
+const h = study?.createPixelHolly?.();
+if (h) {
+h.setAttribute?.('data-seasonal-mounted', 'holly');
+if (sub) titles.insertBefore(h, sub);
+else titles.appendChild(h);
+}
+}
+}
+}
+});
+}, 0);
+}
+Object.defineProperty(__exp, "mountNpcPerchLazy", { enumerable: true, get: () => mountNpcPerchLazy });
+Object.defineProperty(__exp, "mountSeasonalTraceLazy", { enumerable: true, get: () => mountSeasonalTraceLazy });
+Object.defineProperty(__exp, "destroyNpcPerchesLazy", { enumerable: true, get: () => destroyNpcPerchesLazy });
+Object.defineProperty(__exp, "mountSeasonalSlot", { enumerable: true, get: () => mountSeasonalSlot });
+Object.defineProperty(__exp, "destroySeasonalLoopLazy", { enumerable: true, get: () => destroySeasonalLoopLazy });
+Object.defineProperty(__exp, "syncSnowLazy", { enumerable: true, get: () => syncSnowLazy });
+Object.defineProperty(__exp, "hydrateAmbientStudy", { enumerable: true, get: () => hydrateAmbientStudy });
+});
+__def("ui/focus-dock.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { showToast } = __req("ui/toast.js");
+const { setTaskDone } = __req("core/tasks.js");
+const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
+const { playSuccessChime } = __req("core/audio.js");
+const SS_KEY = 'sp.v10.focus';
+const state = {
+task: null,
+totalSec: 1500,
+remainSec: 1500,
+running: false,
+breathingSec: 0,
+endAt: 0,
+breathEndAt: 0,
+timerId: null,
+dockEl: null,
+timeEl: null,
+toggleBtn: null,
+titleEl: null,
+dotEl: null
+};
+let onChangeCb = null;
+let visBound = false;
+function persistSession() {
+try {
+if (!state.task) {
+globalThis.sessionStorage?.removeItem(SS_KEY);
+return;
+}
+globalThis.sessionStorage?.setItem(SS_KEY, JSON.stringify({
+task: state.task,
+totalSec: state.totalSec,
+remainSec: state.remainSec,
+running: state.running,
+breathingSec: state.breathingSec,
+endAt: state.endAt,
+breathEndAt: state.breathEndAt
+}));
+} catch (_) {}
+}
+function syncFromClock() {
+if (!state.running || !state.task) return;
+const now = Date.now();
+if (state.breathingSec > 0 && state.breathEndAt > 0) {
+const remBreath = Math.ceil((state.breathEndAt - now) / 1000);
+if (remBreath > 0) {
+state.breathingSec = remBreath;
+} else {
+const spillover = Math.max(0, Math.floor((now - state.breathEndAt) / 1000));
+state.breathingSec = 0;
+state.breathEndAt = 0;
+state.endAt = now + Math.max(0, state.remainSec - spillover) * 1000;
+state.remainSec = Math.max(0, Math.ceil((state.endAt - now) / 1000));
+}
+} else if (state.endAt > 0) {
+state.remainSec = Math.max(0, Math.ceil((state.endAt - now) / 1000));
+}
+if (state.breathingSec === 0 && state.remainSec === 0) {
+state.running = false;
+state.endAt = 0;
+stopInterval();
+persistSession();
+playSuccessChime();
+showToast(t('focus_finished', { title: state.task.title || t('focus_btn') }), 'ok');
+}
+}
+function bindVisibilitySync() {
+if (visBound) return;
+visBound = true;
+globalThis.document?.addEventListener?.('visibilitychange', () => {
+if (globalThis.document?.visibilityState === 'visible' && state.running && state.task) {
+syncFromClock();
+if (state.dockEl) updateDockDom();
+onChangeCb?.();
+}
+});
+}
+function restoreFocusSession() {
+bindVisibilitySync();
+if (state.task) return false;
+try {
+const raw = globalThis.sessionStorage?.getItem(SS_KEY);
+if (!raw) return false;
+const saved = JSON.parse(raw);
+if (!saved || !saved.task) return false;
+state.task = saved.task;
+state.totalSec = Math.max(60, Number(saved.totalSec) || 1500);
+state.remainSec = Math.max(0, Number(saved.remainSec) ?? state.totalSec);
+state.breathingSec = Math.max(0, Number(saved.breathingSec) || 0);
+state.endAt = Number(saved.endAt) || 0;
+state.breathEndAt = Number(saved.breathEndAt) || 0;
+state.running = Boolean(saved.running);
+if (state.running) {
+syncFromClock();
+renderDock();
+if (state.running) ensureTicking();
+} else {
+renderDock();
+}
+return true;
+} catch (_) {
+return false;
+}
+}
+function setFocusChangeHandler(cb) {
+onChangeCb = typeof cb === 'function' ? cb : null;
+}
+function getFocusSnapshot() {
+return {
+task: state.task,
+totalSec: state.totalSec,
+remainSec: state.remainSec,
+running: state.running,
+breathingSec: state.breathingSec
+};
+}
+function fmtTimer(sec) {
+const s = Math.max(0, Math.floor(sec || 0));
+const m = Math.floor(s / 60);
+const r = s % 60;
+return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+function stopInterval() {
+if (state.timerId) {
+clearInterval(state.timerId);
+state.timerId = null;
+}
+}
+function stopFocusSession() {
+stopInterval();
+state.task = null;
+state.running = false;
+state.breathingSec = 0;
+state.endAt = 0;
+state.breathEndAt = 0;
+persistSession();
+if (state.dockEl?.parentNode) state.dockEl.parentNode.removeChild(state.dockEl);
+state.dockEl = null;
+document.body?.removeAttribute('data-focus-open');
+onChangeCb?.();
+}
+function toggleFocusRunning() {
+if (!state.task) return;
+const now = Date.now();
+if (state.running) syncFromClock();
+if (state.breathingSec > 0) {
+state.breathingSec = 0;
+state.breathEndAt = 0;
+state.running = true;
+state.endAt = now + state.remainSec * 1000;
+} else {
+if (!state.running && state.remainSec <= 0) state.remainSec = state.totalSec;
+state.running = !state.running;
+state.endAt = state.running ? now + state.remainSec * 1000 : 0;
+}
+persistSession();
+if (state.running) ensureTicking();
+else stopInterval();
+renderDock();
+onChangeCb?.();
+}
+function completeFocusSession() {
+const task = state.task;
+if (!task) return;
+syncFromClock();
+const store = getStore();
+const u = getU();
+const elapsedSec = Math.max(0, state.totalSec - state.remainSec);
+const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
+store.add('studySessions', {
+subjectId: task.subjectId || '',
+minutes: elapsedMin,
+date: u.today(),
+note: task.title || '',
+createdAt: new Date().toISOString()
+});
+if (task.id && task.kind !== 'free') {
+const col = task.kind === 'todo' ? 'todos' : 'homework';
+const raw = store.get(col, task.id);
+if (raw) {
+setTaskDone({ id: task.id, kind: task.kind, raw }, true, { store });
+}
+}
+const label = task.title || t('focus_btn');
+stopFocusSession();
+globalThis.__notifyStudyValley?.('milestone');
+showToast(t('focus_logged', { m: elapsedMin, title: label }), 'ok');
+}
+function ensureTicking() {
+stopInterval();
+bindVisibilitySync();
+state.timerId = setInterval(() => {
+if (!state.running || !state.task) return;
+syncFromClock();
+if (state.dockEl) updateDockDom();
+onChangeCb?.();
+}, 1000);
+}
+function breathLabel(sec) {
+if (sec >= 7) return t('breath_inhale');
+if (sec >= 5) return t('breath_hold');
+return t('breath_exhale');
+}
+function updateDockDom() {
+if (!state.dockEl || !state.task) return;
+const store = getStore();
+state.dockEl.setAttribute('data-breathing', state.breathingSec > 0 ? '1' : '0');
+state.dotEl.style.background = state.task.subjectId && store?.subjectColor
+? store.subjectColor(state.task.subjectId)
+: 'var(--accent)';
+if (state.breathingSec > 0) {
+state.titleEl.textContent = breathLabel(state.breathingSec);
+state.timeEl.textContent = `${state.breathingSec}s`;
+state.toggleBtn.textContent = t('breath_skip');
+} else {
+state.titleEl.textContent = state.task.title || t('focus_btn');
+state.timeEl.textContent = fmtTimer(state.remainSec);
+state.toggleBtn.textContent = state.running ? t('focus_pause') : t('focus_resume');
+}
+}
+function renderDock() {
+if (!state.task) return;
+if (!state.dockEl) {
+state.dotEl = el('span', 'focusdock__dot');
+state.titleEl = el('span', 'focusdock__title');
+state.timeEl = el('span', 'focusdock__time');
+state.toggleBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs',
+onClick: () => toggleFocusRunning()
+});
+const doneBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+text: t('focus_done'),
+onClick: () => completeFocusSession()
+});
+const closeBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': t('close'),
+text: '✕',
+onClick: () => stopFocusSession()
+});
+state.dockEl = el('div', {
+id: 'focus-dock',
+className: 'focusdock',
+role: 'region',
+'aria-label': t('focus_btn')
+},
+el('div', 'focusdock__info', state.dotEl, state.titleEl, state.timeEl),
+el('div', 'focusdock__actions', state.toggleBtn, doneBtn, closeBtn));
+mountNpcPerchLazy(state.dockEl, { character: 'milo', slot: 'focus' });
+document.body.appendChild(state.dockEl);
+}
+document.body?.setAttribute('data-focus-open', '1');
+updateDockDom();
+}
+function startFocusTask(task) {
+if (!task) return;
+const mins = Math.max(5, Math.min(90, Math.round(Number(task.estMinutes) || 25)));
+const now = Date.now();
+state.task = {
+id: task.id || 'free',
+kind: task.kind || 'homework',
+title: String(task.title || t('focus_btn')),
+subjectId: task.subjectId || '',
+estMinutes: mins
+};
+state.totalSec = mins * 60;
+state.remainSec = state.totalSec;
+state.breathingSec = task.withBreath ? 10 : 0;
+state.breathEndAt = state.breathingSec ? now + state.breathingSec * 1000 : 0;
+state.endAt = state.breathingSec ? 0 : now + state.remainSec * 1000;
+state.running = true;
+persistSession();
+renderDock();
+ensureTicking();
+onChangeCb?.();
+}
+function getFocusState() {
+return {
+active: Boolean(state.task),
+running: Boolean(state.running),
+title: state.task?.title || '',
+totalSec: state.totalSec,
+remainSec: state.remainSec,
+elapsedMin: Math.max(0, Math.floor((state.totalSec - state.remainSec) / 60))
+};
+}
+Object.defineProperty(__exp, "syncFromClock", { enumerable: true, get: () => syncFromClock });
+Object.defineProperty(__exp, "restoreFocusSession", { enumerable: true, get: () => restoreFocusSession });
+Object.defineProperty(__exp, "setFocusChangeHandler", { enumerable: true, get: () => setFocusChangeHandler });
+Object.defineProperty(__exp, "getFocusSnapshot", { enumerable: true, get: () => getFocusSnapshot });
+Object.defineProperty(__exp, "fmtTimer", { enumerable: true, get: () => fmtTimer });
+Object.defineProperty(__exp, "stopFocusSession", { enumerable: true, get: () => stopFocusSession });
+Object.defineProperty(__exp, "toggleFocusRunning", { enumerable: true, get: () => toggleFocusRunning });
+Object.defineProperty(__exp, "completeFocusSession", { enumerable: true, get: () => completeFocusSession });
+Object.defineProperty(__exp, "startFocusTask", { enumerable: true, get: () => startFocusTask });
+Object.defineProperty(__exp, "getFocusState", { enumerable: true, get: () => getFocusState });
 });
 __def("ui/tag-drag.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
@@ -8530,11 +9035,12 @@ Object.defineProperty(__exp, "OMNIBAR_TARGETS", { enumerable: true, get: () => O
 Object.defineProperty(__exp, "WILDCARD_GREETINGS", { enumerable: true, get: () => WILDCARD_GREETINGS });
 Object.defineProperty(__exp, "CHRISTMAS_GREETINGS", { enumerable: true, get: () => CHRISTMAS_GREETINGS });
 });
-__def("features/home/home-view.js", function(__req, __exp) {
+__def("ui/omnibar-widget.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
+const { getStorageDriver } = __req("engines/storage-driver.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureNlpLoaded, ensureNotesDeskLoaded } = __req("core/loader.js");
 const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
@@ -8543,31 +9049,26 @@ const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { flyCapsuleToTarget, mountModularTagShelf } = __req("ui/tag-drag.js");
 const { playSuccessChime, playUiTick } = __req("core/audio.js");
-const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } = __req("core/omnibar.js");
-function renderHomeView(ctx = {}) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-const name = store?.settings?.()?.displayName || '';
+const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost } = __req("core/omnibar.js");
+function renderOmnibarWidget(opts = {}) {
+const mode = opts.mode || 'home';
+const isCapture = mode === 'capture';
+const store = opts.store || getStore();
+const u = opts.u || getU();
+const zh = opts.zh !== undefined ? opts.zh : isZh();
 let overrideTarget = '';
 let disambigChoice = '';
 let lastAmbigPhrase = '';
 const dismissedAiTags = new Set();
 let step2Open = false;
 let lastCommit = null;
-const root = el('div', { className: 'home-launchpad', 'data-testid': 'home-launchpad' });
-const greetingEl = el('h2', {
-className: 'home-greeting',
-'data-testid': 'home-greeting',
-text: getPoeticGreeting(name)
-});
 const ghostTyped = el('span', { className: 'omni-ghost__typed' });
 const ghostSuffix = el('span', { className: 'omni-ghost__suffix' });
 const ghostEl = el('div', { className: 'omni-ghost', 'data-testid': 'omnibar-ghost', 'aria-hidden': 'true' }, ghostTyped, ghostSuffix);
 const inp = el('input', {
 type: 'text',
 className: 'input omni-input',
-'data-testid': 'omnibar-input',
+'data-testid': isCapture ? 'quickcap-win-input' : 'omnibar-input',
 placeholder: '',
 'aria-label': t('home_ph'),
 autocomplete: 'off'
@@ -8585,23 +9086,44 @@ className: 'btn btn--sm btn--primary',
 'data-testid': 'omnibar-submit',
 text: t('add')
 });
+const captureInstantNote = () => {
+const body = inp.value.trim();
+if (isCapture && body) {
+const id = u.uid('inst');
+const now = Date.now();
+let list = [];
+try {
+const raw = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
+list = raw ? JSON.parse(raw) : [];
+if (!Array.isArray(list)) list = [];
+} catch (_) { list = []; }
+const item = { id, title: body.slice(0, 48), body, x: 48, y: 84, open: true, updated: now };
+list.push(item);
+try {
+globalThis.localStorage?.setItem?.('sp.v10.instant_notes.v1', JSON.stringify(list));
+} catch (_) {}
+Promise.resolve(getStorageDriver().upsertBatch([], [{ key: 'sp.v10.instant_notes.v1', value_json: JSON.stringify(list) }], store?.meta?.()?.rev || 0)).catch(() => {});
+playSuccessChime();
+inp.value = '';
+opts.onCommitted?.({ ok: true, target: 'instant_note', title: item.title });
+return;
+}
+const loaded = getChunk('notes');
+if (loaded?.openInstantNote) { loaded.openInstantNote(); return; }
+ensureNotesDeskLoaded().then((ok) => {
+if (ok) getChunk('notes')?.openInstantNote?.();
+});
+};
 const instantBtn = el('button', {
 type: 'button',
 className: 'btn btn--soft omni-instant-btn',
 'data-testid': 'omni-instant-note-btn',
 'aria-label': t('instant_btn_tip'),
-title: t('instant_btn_tip'),
+'data-tip': t('instant_btn_tip'),
 style: { minWidth: '38px', minHeight: '38px', padding: '5px 8px', borderColor: 'var(--accent)', flex: '0 0 auto' },
 onClick: () => {
 playUiTick();
-const loaded = getChunk('notes');
-if (loaded?.openInstantNote) {
-loaded.openInstantNote();
-return;
-}
-ensureNotesDeskLoaded().then((ok) => {
-if (ok) getChunk('notes')?.openInstantNote?.();
-});
+captureInstantNote();
 }
 }, createPixelIcon('instantNote', 22));
 const sideSelect = el('select', {
@@ -8616,7 +9138,10 @@ const disambigBox = el('div', { className: 'row row--between row--wrap omni-step
 disambigBox.hidden = true;
 const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector' });
 const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
-const statusEl = el('div', { className: 'cmdk__meta', text: t('omni_step_hint') });
+const statusEl = el('div', {
+className: 'cmdk__meta',
+text: isCapture ? (zh ? 'Enter 保存 · Shift+Enter 详情 · ⌘I 便签 · Esc 隐藏' : 'Enter Save · Shift+Enter Details · ⌘I Instant Note · Esc Hide') : t('omni_step_hint')
+});
 const step2Panel = el('div', { className: 'stack omni-step2', 'data-testid': 'omni-step2-panel' });
 step2Panel.hidden = true;
 const afterCommitEl = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-after-commit' });
@@ -8628,7 +9153,7 @@ store,
 zh,
 input: inp,
 onChange: () => syncBar(),
-testId: 'home-omni-tokens'
+testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
 });
 const finishCommitEffects = (res, srcRect) => {
 getSync()?.now?.();
@@ -8641,18 +9166,30 @@ dismissedAiTags.clear();
 step2Open = false;
 step2Panel.hidden = true;
 syncBar();
+playSuccessChime();
+if (isCapture) {
+Promise.resolve(store?.flushDriverNow?.()).then(() => {
+opts.onCommitted?.(res);
+});
+return;
+}
 const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
 const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') : null;
 const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
 .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
 const destEl = alarmBtn || navMatch || null;
 if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
-playSuccessChime();
-showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && ctx.navigate ? {
+showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && opts.navigate ? {
 label: zh ? '查看' : 'Open',
-onClick: () => ctx.navigate(res.navigateTo)
+onClick: () => opts.navigate(res.navigateTo)
 } : undefined);
 statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+opts.onCommitted?.(res);
+};
+const notifyHeight = () => {
+if (!isCapture || !opts.onHeightChange) return;
+const expanded = step2Open || (!disambigBox.hidden);
+opts.onHeightChange(expanded ? 430 : 250);
 };
 syncBar = () => {
 const val = inp.value;
@@ -8718,31 +9255,32 @@ categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITI
 catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget,
 rawInput: val, dismissedAiTags,
 onOverrideTarget: (tgt) => { overrideTarget = tgt; sideSelect.value = tgt; },
-onBack: () => { step2Open = false; step2Panel.hidden = true; inp.focus(); },
+onBack: () => { step2Open = false; step2Panel.hidden = true; notifyHeight(); inp.focus(); },
 onCommit: (draft, andGo) => {
 const srcRect = inp.getBoundingClientRect?.() || null;
 const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
 if (!res?.ok) return;
 finishCommitEffects(res, srcRect);
-if (!andGo) return;
+if (!andGo || isCapture) return;
 if (res.target === 'homework' || res.target === 'todo') {
 startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
 } else if (res.target === 'alarm') openAlarmPanelLazy();
-else if (res.navigateTo) ctx.navigate?.(res.navigateTo);
+else if (res.navigateTo) opts.navigate?.(res.navigateTo);
 }
 });
 } else {
 clear(step2Panel);
 step2Panel.hidden = true;
 }
-if (nlp?.renderAfterCommit) {
+if (!isCapture && nlp?.renderAfterCommit) {
 nlp.renderAfterCommit(afterCommitEl, {
 el, clear, t, zh, createPixelIcon, lastCommit,
 onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
 onOpenAlarm: () => openAlarmPanelLazy(),
-onNavigate: (v) => ctx.navigate?.(v)
+onNavigate: (v) => opts.navigate?.(v)
 });
 }
+notifyHeight();
 };
 const kickNlp = () => {
 if (getChunk('nlp') || globalThis.__LANDSCAPE_NLP__) return Promise.resolve(true);
@@ -8760,10 +9298,7 @@ nextStepBtn.addEventListener('click', () => {
 if (!inp.value.trim()) return;
 step2Open = true;
 playUiTick();
-if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) {
-kickNlp();
-return;
-}
+if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) { kickNlp(); return; }
 syncBar();
 });
 const handleSubmit = () => {
@@ -8789,6 +9324,14 @@ syncBar();
 e.preventDefault();
 inp.value = lastGhost.full;
 syncBar();
+} else if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'i') {
+e.preventDefault();
+captureInstantNote();
+} else if (e.key === 'Escape') {
+e.preventDefault();
+if (step2Open) { step2Open = false; syncBar(); return; }
+if (inp.value) { inp.value = ''; syncBar(); return; }
+opts.onEscape?.();
 } else if (e.key === 'Enter' && e.shiftKey) {
 e.preventDefault();
 if (inp.value.trim()) {
@@ -8802,15 +9345,57 @@ handleSubmit();
 }
 });
 submitBtn.addEventListener('click', handleSubmit);
-const omniCard = el('div', 'card card--pad stack home-omni',
+const card = el('div', 'card card--pad stack home-omni',
 el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '160px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
 disambigBox,
-tagShelf.el,
+isCapture ? null : tagShelf.el,
 previewRow,
 step2Panel,
 el('div', 'row row--between row--wrap', targetRow, statusEl),
-afterCommitEl
+isCapture ? null : afterCommitEl
 );
+syncBar();
+setTimeout(() => kickNlp(), 0);
+return {
+el: card,
+input: inp,
+focusAndReset() {
+step2Open = false;
+overrideTarget = '';
+disambigChoice = '';
+syncBar();
+setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
+}
+};
+}
+Object.defineProperty(__exp, "renderOmnibarWidget", { enumerable: true, get: () => renderOmnibarWidget });
+});
+__def("features/home/home-view.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
+const { getPoeticGreeting } = __req("core/omnibar.js");
+const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
+function renderHomeView(ctx = {}) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+const name = store?.settings?.()?.displayName || '';
+const root = el('div', { className: 'home-launchpad', 'data-testid': 'home-launchpad' });
+const greetingEl = el('h2', {
+className: 'home-greeting',
+'data-testid': 'home-greeting',
+text: getPoeticGreeting(name)
+});
+const omniWidget = renderOmnibarWidget({
+mode: 'home',
+store,
+u,
+zh,
+navigate: ctx.navigate
+});
 const navBar = el('div', 'row row--center row--wrap',
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 12), el('span', { text: t('nav_valley') })),
@@ -8818,914 +9403,69 @@ el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => openAlarmPanelLazy() }, createPixelIcon('alarm', 12), el('span', { text: t('alarm_title') }))
 );
 root.appendChild(greetingEl);
-root.appendChild(omniCard);
+root.appendChild(omniWidget.el);
 root.appendChild(navBar);
-syncBar();
-setTimeout(() => kickNlp(), 0);
 return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
 });
-__def("features/tasks/task-ui.js", function(__req, __exp) {
+__def("features/today/today-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { catLabel, parseQuickLine } = __req("core/parser.js");
-const { createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
-const { showToast } = __req("ui/toast.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
-const { playSuccessChime, playUiTick } = __req("core/audio.js");
-const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
-function priLabel(p) {
-return t(`pri_${p}`) || p;
-}
-function renderQuickCapture(opts = {}) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
-const inp = el('input', {
-type: 'text',
-className: 'input',
-placeholder: t('quick_ph'),
-'aria-label': t('quick_ph'),
-enterkeyhint: 'done'
-});
-const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
-badgesEl.style.display = 'none';
-const hwBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'homework'),
-className: 'seg__btn is-active',
-text: t('quick_hw'),
-onClick: () => {
-kind = 'homework';
-hwBtn.classList.add('is-active');
-tdBtn.classList.remove('is-active');
-hwBtn.setAttribute('aria-selected', 'true');
-tdBtn.setAttribute('aria-selected', 'false');
-}
-});
-const tdBtn = el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(kind === 'todo'),
-className: 'seg__btn',
-text: t('quick_todo'),
-onClick: () => {
-kind = 'todo';
-tdBtn.classList.add('is-active');
-hwBtn.classList.remove('is-active');
-tdBtn.setAttribute('aria-selected', 'true');
-hwBtn.setAttribute('aria-selected', 'false');
-}
-});
-if (kind === 'todo') {
-hwBtn.classList.remove('is-active');
-tdBtn.classList.add('is-active');
-}
-let tagShelf = null;
-const updatePreview = () => {
-clear(badgesEl);
-const val = inp.value;
-tagShelf?.syncActive(val);
-if (!val.trim()) {
-badgesEl.style.display = 'none';
-return;
-}
-const parsed = parseQuickLine(val, { store, u, zh });
-badgesEl.style.display = 'flex';
-badgesEl.appendChild(el('span', {
-className: 'quickcap__saving',
-text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
-}));
-for (const b of parsed.badges) {
-const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
-badgesEl.appendChild(el('span', { className: cls, text: b.label }));
-}
-};
-tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
-const tokensEl = tagShelf.el;
-let loginCount = 0;
-let learned = false;
-try {
-loginCount = Number(localStorage.getItem('landscape.login_count.v1') || '0') || 0;
-learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1';
-} catch (_) {}
-let showFormula = loginCount <= 1 && !learned;
-const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
-const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
-el('div', 'quickcap__eq',
-el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
-el('span', { className: 'quickcap__plus', text: '+' }),
-el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
-),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft quickcap__try',
-'data-testid': 'quickcap-try-example',
-onClick: () => {
-inp.value = sampleText;
-inp.focus();
-updatePreview();
-}
-}, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
-);
-formulaCard.hidden = !showFormula;
-const guideLabel = el('span', { text: showFormula ? t('qc_hide_hint') : t('qc_show_hint') });
-const guideToggleBtn = el('button', {
-type: 'button',
-className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
-'data-testid': 'quickcap-guide-toggle',
-'aria-expanded': String(showFormula),
-onClick: () => {
-showFormula = !showFormula;
-formulaCard.hidden = !showFormula;
-guideToggleBtn.classList.toggle('is-active', showFormula);
-guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
-guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
-playUiTick();
-}
-}, createPixelIcon('sparkle', 11), guideLabel);
-const submit = (overrideRect) => {
-const raw = inp.value.trim();
-if (!raw) {
-showToast(t('task_title_req'), 'warn');
-inp.focus();
-return;
-}
-const parsed = parseQuickLine(raw, { store, u, zh });
-const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
-const summary = parsed.badges.length
-? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
-: parsed.title;
-const added = createTaskFromParsed(parsed, kind, {}, { store, u });
-if (added) {
-try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
-inp.value = '';
-updatePreview();
-playUiTick();
-showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
-opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
-}
-};
-bindPreviewDragToList(badgesEl, {
-getSummary: () => inp.value.trim(),
-getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
-onCommit: (meta) => submit(meta?.srcRect)
-});
-inp.addEventListener('input', updatePreview);
-inp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' && !e.isComposing) {
-e.preventDefault();
-submit();
-}
-});
-const addBtn = el('button', {
-type: 'button',
-className: 'btn btn--primary btn--sm',
-onClick: () => submit()
-}, icon('plus', 15), el('span', { text: t('add') }));
-const row = el('div', 'quickcap__row', inp, addBtn);
-const top = el('div', 'row row--between row--wrap',
-el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
-el('div', 'row',
-guideToggleBtn,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `+ ${t('task_new')}`,
-onClick: () => openTaskEditor(null, opts.onCreated)
-})
-)
-);
-return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
-}
-function renderTaskRow(task, opts = {}) {
-const store = getStore();
-const u = getU();
-const today = u.today();
-const tomorrow = u.addDays(today, 1);
-const checkBtn = el('button', {
-type: 'button',
-role: 'checkbox',
-'aria-checked': String(Boolean(task.done)),
-className: `taskrow__check${task.done ? ' is-done' : ''}`,
-'aria-label': task.done ? t('undo') : t('done'),
-onClick: (e) => {
-e.stopPropagation();
-const nextDone = !task.done;
-const undo = setTaskDone(task, nextDone, { store });
-if (nextDone) {
-globalThis.__notifyStudyValley?.('task_done');
-playSuccessChime();
-}
-opts.onMutate?.();
-showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}, icon('check', 13));
-const metaParts = [];
-if (task.subjectId) {
-const sName = store.subjectName(task.subjectId);
-const sCol = store.subjectColor(task.subjectId);
-if (sName) {
-metaParts.push(el('span', 'taskrow__subj',
-el('span', { className: 'taskrow__dot', style: { background: sCol } }),
-el('span', { text: sName })
-));
-}
-}
-if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
-metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
-}
-if (task.dueDate) {
-const diff = u.diffDays(today, task.dueDate);
-let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
-let cls = '';
-if (diff < 0 && !task.done) {
-label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
-cls = 'chip chip--danger';
-} else if (diff === 0) {
-label = t('today');
-cls = 'chip';
-} else if (diff === 1) {
-label = t('tomorrow');
-}
-metaParts.push(el('span', { className: cls || undefined, text: label }));
-}
-if (task.estMinutes) {
-metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
-}
-if (task.hwPriority === 'ui' && !task.done) {
-metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
-}
-const actions = [];
-if (!task.done) {
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--focus',
-'aria-label': `${t('focus_btn')}: ${task.title}`,
-onClick: (e) => {
-e.stopPropagation();
-startFocusTask({
-id: task.id,
-kind: task.kind,
-title: task.title,
-subjectId: task.subjectId,
-estMinutes: task.estMinutes,
-withBreath: true
-});
-}
-}, icon('play', 12), el('span', { text: t('focus_btn') })));
-if (opts.showDefer !== false && task.dueDate !== tomorrow) {
-actions.push(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('task_defer'),
-onClick: (e) => {
-e.stopPropagation();
-const undo = deferTask(task, tomorrow, { store });
-opts.onMutate?.();
-showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
-label: t('undo'),
-onClick: () => {
-undo();
-opts.onMutate?.();
-}
-});
-}
-}));
-}
-}
-return el('div', {
-className: `taskrow${task.done ? ' is-done' : ''}`,
-'data-task-key': `${task.kind}:${task.id}`,
-role: 'button',
-tabIndex: 0,
-onKeydown: (e) => {
-if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-e.preventDefault();
-openTaskEditor(task, opts.onMutate);
-}
-},
-onClick: () => openTaskEditor(task, opts.onMutate)
-},
-checkBtn,
-el('div', 'taskrow__body',
-el('div', { className: 'taskrow__title', text: task.title }),
-el('div', 'taskrow__meta', metaParts)
-),
-el('div', 'taskrow__actions', actions));
-}
-function openTaskEditor(existingTask, onSaved) {
-const study = getChunk('study');
-if (study?.openTaskEditor) {
-study.openTaskEditor(existingTask, onSaved);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openTaskEditor?.(existingTask, onSaved);
-});
-}
-Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
-Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
-Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
-});
-__def("features/today/today-view.js", function(__req, __exp) {
-const { clear, el, patchKeyedList } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } = __req("core/tasks.js");
-const { resolveEffortHorizon } = __req("core/usage-log.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
-const { showToast } = __req("ui/toast.js");
-const { getNextUpcomingAlarm } = __req("core/alarms.js");
-const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
-let selectedDay = '';
-let showMonth = false;
-let monthCursor = '';
-let lastTodayKey = '';
-function resetTodayState() {
-selectedDay = '';
-showMonth = false;
-monthCursor = '';
-lastTodayKey = '';
-}
-function parseHmMin(hhmm) {
-const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
-if (!m) return NaN;
-return Number(m[1]) * 60 + Number(m[2]);
-}
-function buildNowCard(today) {
-const store = getStore();
-const cur = store.currentPeriod?.();
-const nxt = store.nextPeriod?.();
-const lessons = store.lessonsFor?.(today) || [];
-const nowM = Math.floor(new Date().getHours() * 60 + new Date().getMinutes());
-const card = el('div', 'hero-now');
-if (cur?.entry) {
-const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
-const endMin = parseHmMin(cur.end || cur.period?.end);
-const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
-card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('now_eyebrow') }));
-card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
-card.appendChild(el('div', {
-className: 'hero-now__meta',
-text: t('ends_in', { m: rem, room: cur.room || cur.entry.room || '—' })
-}));
-} else if (nxt?.entry) {
-const subj = store.subjectName(nxt.subjectId || nxt.entry.subjectId) || nxt.entry.subjectName || '';
-const startMin = parseHmMin(nxt.start || nxt.period?.start);
-const wait = Number.isFinite(startMin) ? Math.max(1, startMin - nowM) : 1;
-card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('up_next_eyebrow') }));
-card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
-card.appendChild(el('div', {
-className: 'hero-now__meta',
-text: t('starts_in', { m: wait, room: nxt.room || nxt.entry.room || '—' })
-}));
-} else {
-card.appendChild(el('span', { className: 'hero-now__eyebrow', text: lessons.length ? t('today') : t('no_classes_today') }));
-card.appendChild(el('div', { className: 'hero-now__title', text: t('after_school_title') }));
-card.appendChild(el('div', { className: 'hero-now__meta', text: t('after_school_sub') }));
-}
-const nextBell = getNextUpcomingAlarm();
-if (nextBell) {
-card.appendChild(el('button', {
-type: 'button',
-className: 'chip alarm-today-pill',
-'data-testid': 'today-next-bell',
-onClick: () => openAlarmPanelLazy()
-}, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
-}
-return card;
-}
-function buildBudgetCard(budget, onRefresh, horizon = 'today') {
-const store = getStore();
-const u = getU();
-const pct = Math.min(100, Math.round(budget.ratio * 100));
-const fillCls = budget.status === 'heavy' ? 'progress__fill is-over'
-: budget.status === 'steady' ? 'progress__fill is-warn' : 'progress__fill';
-const PRESETS = [60, 90, 120, 180];
-const isCustomActive = !PRESETS.includes(budget.capMins);
-const caps = PRESETS.map((m) => el('button', {
-type: 'button',
-className: `chip${budget.capMins === m ? ' is-active' : ''}`,
-text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
-onClick: () => {
-store.setSettings({ dailyCapMins: m });
-onRefresh();
-}
-}));
-const customInp = el('input', {
-type: 'text',
-className: 'input mono',
-'data-testid': 'budget-custom-input',
-value: isCustomActive ? formatCapLabel(budget.capMins) : '',
-placeholder: t('budget_custom_ph'),
-style: { width: '88px', minHeight: '26px', padding: '2px 6px', fontSize: '12px' }
-});
-const submitCustom = () => {
-const mins = parseCustomCapDuration(customInp.value);
-if (mins === null) {
-showToast(t('budget_custom_err'), 'warn');
-customInp.focus?.();
-return;
-}
-store.setSettings({ dailyCapMins: mins });
-onRefresh();
-};
-const customForm = el('div', {
-className: 'row',
-'data-testid': 'budget-custom-form',
-style: { gap: '4px', marginTop: '4px' }
-},
-customInp,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'budget-custom-apply',
-text: t('done'),
-onClick: submitCustom
-})
-);
-customForm.hidden = true;
-customInp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
-else if (e.key === 'Escape') { customForm.hidden = true; }
-});
-const customBtn = el('button', {
-type: 'button',
-className: `chip${isCustomActive ? ' is-active' : ''}`,
-'data-testid': 'budget-custom-chip',
-text: isCustomActive ? formatCapLabel(budget.capMins) : t('budget_custom'),
-onClick: () => {
-customForm.hidden = !customForm.hidden;
-if (!customForm.hidden) {
-customInp.focus?.();
-customInp.select?.();
-}
-}
-});
-const titleKey = horizon === 'today' ? 'budget_title_today' : 'budget_title';
-const statusKey = horizon === 'today' && (budget.status === 'clear' || budget.status === 'steady')
-? `budget_${budget.status}_today`
-: `budget_${budget.status}`;
-return el('div', 'card card--pad budget-card',
-el('div', 'budget-card__row',
-el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
-el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
-),
-el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
-el('div', 'budget-card__row',
-el('span', { className: 'cmdk__meta', text: t(statusKey) }),
-el('div', { className: 'chips' }, ...caps, customBtn)
-),
-customForm,
-el('div', 'row row--between',
-el('span', { className: 'cmdk__meta', text: t('digest_title') }),
-el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
-)
-);
-}
-function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
-const store = getStore();
-const u = getU();
-const today = u.today();
-const tomorrow = u.addDays(today, 1);
-const move = (targetDay) => {
-const res = rescheduleOverdue(targetDay, { store, u });
-onRefresh();
-if (res.count > 0) {
-globalThis.__notifyStudyValley?.('forgiven');
-showToast(t('forgive_moved', { n: res.count }), 'ok', {
-label: t('undo'),
-onClick: () => {
-res.undo();
-onRefresh();
-}
-});
-}
-};
-return el('div', 'card card--pad forgiveness-card stack',
-el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
-el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
-el('div', 'row row--wrap',
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'forgive-today-btn',
-text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
-onClick: () => move(today)
-}),
-el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
-)
-);
-}
-function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
-const study = getChunk('study');
-if (study?.openEventDialog) {
-study.openEventDialog(dayKey, onSaved, existingEv);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openEventDialog?.(dayKey, onSaved, existingEv);
-});
-}
-function renderTodayView(ctx) {
-const store = getStore();
-const u = getU();
-const today = u.today();
-if (lastTodayKey && lastTodayKey !== today) {
-selectedDay = today;
-monthCursor = today;
-}
-lastTodayKey = today;
-if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
-if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
-const root = el('div', 'stack');
-const topBody = el('div', 'tasklist');
-const seeAllBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-onClick: () => ctx.navigate('tasks', 'list')
-});
-const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
-const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
-el('div', 'card__head',
-el('div', 'card__title', icon('today', 17), topTitleEl),
-seeAllBtn
-),
-topBody
-);
-const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
-const rerender = () => {
-clear(root);
-root.appendChild(buildContent());
-};
-function buildContent() {
-const horizon = resolveEffortHorizon(new Date());
-topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
-const budget = computeEffortBudget(today, undefined, { store, u });
-const frag = document.createDocumentFragment();
-frag.appendChild(el('div', 'today-grid',
-buildNowCard(today),
-buildBudgetCard(budget, rerender, horizon)
-));
-frag.appendChild(renderQuickCapture({
-onCreated: (added, flyMeta) => {
-rerender();
-if (flyMeta?.taskKey && flyMeta?.srcRect) {
-const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
-if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
-}
-}
-}));
-if (budget.overdueCount > 0) {
-frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
-}
-const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
-seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
-if (!budget.topQueue.length) {
-patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
-topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
-} else {
-patchKeyedList(
-topBody,
-budget.topQueue,
-(tk) => `${tk.kind}:${tk.id}`,
-(tk) => {
-const r = renderTaskRow(tk, { onMutate: rerender });
-r.setAttribute('data-sig', topSig(tk));
-return r;
-},
-(existingRow, tk) => {
-const ns = topSig(tk);
-if (existingRow.getAttribute?.('data-sig') === ns) return existingRow;
-const r = renderTaskRow(tk, { onMutate: rerender });
-r.setAttribute('data-sig', ns);
-return r;
-}
-);
-}
-frag.appendChild(topCard);
-const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
-const weekDays = [];
-const todosForDay = (dk) => (typeof store.todosFor === 'function'
-? store.todosFor(dk)
-: store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
-for (let i = 0; i < 7; i++) {
-const k = u.addDays(weekStart, i);
-const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
-const hasEv = store.eventsFor(k).length > 0;
-const dt = u.fromKey(k);
-weekDays.push(el('button', {
-type: 'button',
-className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
-onClick: () => {
-selectedDay = k;
-monthCursor = k;
-rerender();
-}
-},
-el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
-el('span', { className: 'weekstrip__num', text: String(dt.getDate()) }),
-el('span', 'weekstrip__dots',
-hasTask ? el('span', 'weekstrip__dot') : null,
-hasEv ? el('span', 'weekstrip__dot') : null
-)));
-}
-const dayDetail = el('div', 'stack');
-const dayLessons = store.lessonsFor(selectedDay);
-const dayHw = store.homeworkFor(selectedDay);
-const dayTodos = todosForDay(selectedDay);
-const dayEvents = store.eventsFor(selectedDay);
-if (dayLessons.length) {
-dayDetail.appendChild(el('div', 'chips chips--scroll',
-...dayLessons.map((l) => {
-const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
-return el('span', {
-className: 'chip',
-text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim()
-});
-})
-));
-}
-for (const ev of dayEvents) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
-onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('delete'),
-onClick: () => {
-store.remove('events', ev.id);
-rerender();
-}
-})
-));
-}
-for (const h of dayHw) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }),
-el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })
-));
-}
-for (const td of dayTodos) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }),
-el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })
-));
-}
-if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
-dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
-}
-const calBody = el('div', 'card__body',
-el('div', 'weekstrip', ...weekDays),
-dayDetail
-);
-if (showMonth) {
-const renderDrawer = getChunk('study')?.renderMonthDrawer;
-if (renderDrawer) {
-calBody.appendChild(renderDrawer({
-monthCursor,
-selectedDay,
-onCursor: (next) => { monthCursor = next; rerender(); },
-onSelectDay: (k) => { selectedDay = k; rerender(); }
-}));
-} else {
-ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
-}
-}
-frag.appendChild(el('div', 'card',
-el('div', 'card__head',
-el('div', 'card__title', icon('calendar', 17), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
-el('div', 'row',
-el('button', {
-type: 'button',
-className: 'btn btn--xs',
-text: t('add_event'),
-onClick: () => openEventDialogLazy(selectedDay, rerender)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: showMonth ? t('hide_month') : t('month_toggle'),
-onClick: () => { showMonth = !showMonth; rerender(); }
-})
-)
-),
-calBody
-));
-return frag;
-}
-rerender();
-return root;
-}
-Object.defineProperty(__exp, "resetTodayState", { enumerable: true, get: () => resetTodayState });
-Object.defineProperty(__exp, "renderTodayView", { enumerable: true, get: () => renderTodayView });
-});
-__def("features/tasks/tasks-view.js", function(__req, __exp) {
-const { clear, el, patchKeyedList } = __req("ui/dom.js");
-const { icon } = __req("ui/icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { getUnifiedTasks } = __req("core/tasks.js");
-const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
-const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
-const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
-const viewState = {
-tab: 'list',
-status: 'open',
-subject: '',
-search: '',
-wfCap: 90,
-wfMode: 'due',
-selectedDay: ''
-};
-function resetTasksViewState() {
-viewState.tab = 'list';
-viewState.status = 'open';
-viewState.subject = '';
-viewState.search = '';
-viewState.wfCap = 90;
-viewState.wfMode = 'due';
-viewState.selectedDay = '';
-}
-function renderTasksView(ctx = {}) {
-if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'list') {
-viewState.tab = ctx.sub;
-} else if (ctx.sub === 'done') {
-viewState.tab = 'list';
-viewState.status = 'done';
-}
-const store = getStore();
-const u = getU();
-const root = el('div', 'stack');
-const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
-const modeSlot = el('div', 'stack');
-const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
-const listWrap = el('div', 'tasklist');
-const drawList = () => {
-const today = u.today();
-const soonMax = u.addDays(today, 3);
-const includeDone = viewState.status === 'done';
-const all = getUnifiedTasks({ includeDone }, { store }).filter((task) => {
-if (viewState.status === 'done') return task.done;
-if (task.done) return false;
-if (viewState.status === 'soon' && (!task.dueDate || task.dueDate > soonMax)) return false;
-if (viewState.status === 'exams' && task.raw?.category !== 'exam' && task.raw?.category !== 'test') return false;
-if (viewState.subject && task.subjectId !== viewState.subject) return false;
-if (viewState.search.trim()) {
-const hay = `${task.title} ${store.subjectName(task.subjectId)}`.toLowerCase();
-if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
-}
+const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+function resetTodayStateLazy() {
+getChunk('study')?.resetTodayState?.();
+}
+function renderTodayShellView(ctx) {
+const wrap = el('div', 'stack');
+const mount = () => {
+clear(wrap);
+const fn = getChunk('study')?.renderToday;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(ctx));
 return true;
-});
-if (!all.length) {
-patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
-clear(listSlot);
-const emp = el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') }));
-mountSeasonalTraceLazy(emp);
-listSlot.appendChild(emp);
-return;
 }
-if (listWrap.parentNode !== listSlot) {
-clear(listSlot);
-listSlot.appendChild(listWrap);
-}
-patchKeyedList(
-listWrap,
-all,
-(tk) => `${tk.kind}:${tk.id}`,
-(tk) => {
-const row = renderTaskRow(tk, { onMutate: drawList });
-row.setAttribute('data-sig', taskSig(tk));
-return row;
-},
-(existingRow, tk) => {
-const nextSig = taskSig(tk);
-if (existingRow.getAttribute?.('data-sig') === nextSig) return existingRow;
-const fresh = renderTaskRow(tk, { onMutate: drawList });
-fresh.setAttribute('data-sig', nextSig);
-return fresh;
-}
-);
+return false;
 };
-const drawMode = () => {
-clear(modeSlot);
-if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
-const study = getChunk('study');
-const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
-if (fn) {
-modeSlot.appendChild(fn(viewState));
-} else {
-modeSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: isZh() ? '正在加载…' : 'Loading…' })));
-ensureStudyLoaded().then((ok) => { if (ok) drawMode(); });
-}
-return;
-}
-const filterBtns = el('div', 'chips chips--scroll',
-...[['open', t('task_open')], ['soon', t('task_soon')], ['exams', t('task_exams')], ['done', t('task_done')]].map(([id, label]) => el('button', {
-type: 'button',
-className: `chip${viewState.status === id ? ' is-active' : ''}`,
-text: label,
-onClick: () => {
-viewState.status = id;
-drawMode();
-}
-}))
-);
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('task_all_subj') }),
-...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
-subjSel.value = viewState.subject;
-subjSel.style.maxWidth = '180px';
-subjSel.addEventListener('change', () => { viewState.subject = subjSel.value; drawList(); });
-const searchInp = el('input', {
-type: 'search',
-className: 'input',
-value: viewState.search,
-placeholder: t('search'),
-'aria-label': t('search')
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Today…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx.scope?.signal?.aborted) mount();
 });
-searchInp.style.maxWidth = '200px';
-searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawList(); });
-modeSlot.appendChild(el('div', 'row row--between row--wrap', filterBtns, el('div', 'row', subjSel, searchInp)));
-modeSlot.appendChild(listSlot);
-drawList();
+}
+return wrap;
+}
+Object.defineProperty(__exp, "resetTodayStateLazy", { enumerable: true, get: () => resetTodayStateLazy });
+Object.defineProperty(__exp, "renderTodayShellView", { enumerable: true, get: () => renderTodayShellView });
+});
+__def("features/tasks/tasks-shell.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+function resetTasksViewStateLazy() {
+getChunk('study')?.resetTasksViewState?.();
+}
+function renderTasksShellView(ctx) {
+const wrap = el('div', 'stack');
+const mount = () => {
+clear(wrap);
+const fn = getChunk('study')?.renderTasks;
+if (typeof fn === 'function') {
+wrap.appendChild(fn(ctx));
+return true;
+}
+return false;
 };
-const tabBar = el('div', { className: 'seg', role: 'tablist' }, ...[
-['list', t('task_tab_list')],
-['forecast', t('task_tab_forecast')],
-['matrix', t('task_tab_matrix')]
-].map(([id, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(viewState.tab === id),
-className: `seg__btn${viewState.tab === id ? ' is-active' : ''}`,
-text: label,
-onClick: () => {
-viewState.tab = id;
-Array.from(tabBar.children).forEach((b, idx) => {
-const active = ['list', 'forecast', 'matrix'][idx] === id;
-b.classList.toggle('is-active', active);
-b.setAttribute('aria-selected', String(active));
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Tasks…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx.scope?.signal?.aborted) mount();
 });
-drawMode();
 }
-})));
-const qcCard = renderQuickCapture({
-onCreated: (added, flyMeta) => {
-if (viewState.tab === 'list') drawList();
-else drawMode();
-if (flyMeta?.taskKey && flyMeta?.srcRect) {
-const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
-if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
+return wrap;
 }
-}
-});
-mountNpcPerchLazy(qcCard, { character: 'pip', slot: 'tasks', withValleyState: true });
-root.appendChild(qcCard);
-root.appendChild(el('div', 'row row--between', tabBar));
-root.appendChild(modeSlot);
-drawMode();
-return root;
-}
-Object.defineProperty(__exp, "resetTasksViewState", { enumerable: true, get: () => resetTasksViewState });
-Object.defineProperty(__exp, "renderTasksView", { enumerable: true, get: () => renderTasksView });
+Object.defineProperty(__exp, "resetTasksViewStateLazy", { enumerable: true, get: () => resetTasksViewStateLazy });
+Object.defineProperty(__exp, "renderTasksShellView", { enumerable: true, get: () => renderTasksShellView });
 });
 __def("features/timetable/timetable-shell.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -9906,18 +9646,18 @@ const { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initTh
 const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js");
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
-const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
 const { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } = __req("core/crash-seal.js");
-const { ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } = __req("core/loader.js");
+const { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
 const { closePixelPopovers, initPixelControls } = __req("ui/pixel-controls.js");
+const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
 const { restoreFocusSession, getFocusState, startFocusTask } = __req("ui/focus-dock.js");
 const { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } = __req("ui/alarm-stub.js");
 const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
 const { renderHomeView } = __req("features/home/home-view.js");
-const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
-const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
+const { renderTodayShellView, resetTodayStateLazy } = __req("features/today/today-shell.js");
+const { renderTasksShellView, resetTasksViewStateLazy } = __req("features/tasks/tasks-shell.js");
 const { renderTimetableShellView } = __req("features/timetable/timetable-shell.js");
 const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } = __req("features/notes/notes-shell.js");
 const { renderValleyShellView } = __req("features/valley/valley-shell.js");
@@ -10139,12 +9879,14 @@ renderShell();
 text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
 }))
 : null;
+const qWarn = syncSt.phase === 'quarantined' || Boolean(getStore()?.dataHealth?.()?.syncBlocked);
 const syncBtn = el('button', {
 type: 'button',
 id: 'sync-btn',
-className: 'iconbtn',
+className: `iconbtn${qWarn ? ' iconbtn--bordered' : ''}`,
 'aria-label': t('set_sync'),
-title: syncSt.code ? `Synced (${syncSt.code})` : t('set_sync'),
+title: qWarn ? 'Sync Paused (Safe Desync)' : (syncSt.code ? (syncSt.e2ee ? 'Synced (E2EE)' : 'Synced') : t('set_sync')),
+style: qWarn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined,
 onClick: () => navigate('settings')
 }, icon('cloud', 17));
 const themeBtn = el('button', {
@@ -10244,9 +9986,9 @@ try {
 if (route.view === 'home') {
 viewEl = renderHomeView(ctx);
 } else if (route.view === 'today') {
-viewEl = renderTodayView(ctx);
+viewEl = renderTodayShellView(ctx);
 } else if (route.view === 'tasks') {
-viewEl = renderTasksView(ctx);
+viewEl = renderTasksShellView(ctx);
 } else if (route.view === 'timetable') {
 viewEl = renderTimetableShellView(ctx);
 } else if (route.view === 'notes') {
@@ -10315,9 +10057,15 @@ if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
 }).catch(() => {});
 } catch (_) {}
 }
-function boot() {
+async function boot() {
 const store = getStore();
 const sync = getSync();
+let winMode = '';
+let winParams = null;
+try {
+winParams = new URLSearchParams(globalThis.location?.search || '');
+winMode = winParams.get('window') || '';
+} catch (_) {}
 installCompatibilityGlobals();
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
 document.documentElement.setAttribute('data-tauri', '1');
@@ -10325,15 +10073,15 @@ const plat = String(globalThis.navigator?.platform || globalThis.navigator?.user
 if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
 try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
 }
-store.init();
+await store.hydrateAsync().catch(() => { store.init(); });
+if (winMode !== 'capture') {
 try {
 const prevLogins = Number(globalThis.localStorage?.getItem?.('landscape.login_count.v1') || '0') || 0;
 globalThis.localStorage?.setItem?.('landscape.login_count.v1', String(prevLogins + 1));
 } catch (_) {}
+}
 initPixelControls();
 initCrashSeal();
-recordUsageHeartbeat();
-startUsageTracker();
 initLang();
 initThemeWatcher();
 registerChunk('core', {
@@ -10384,9 +10132,52 @@ guardDirtyNote(() => {
 try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
 });
 };
-try {
-const winParams = new URLSearchParams(globalThis.location?.search || '');
-if (winParams.get('window') === 'note' && winParams.get('noteId')) {
+if (winMode === 'capture') {
+document.documentElement.setAttribute('data-window-mode', 'capture');
+document.documentElement.setAttribute('data-snow', '0');
+document.documentElement.setAttribute('data-seasonal', '0');
+document.getElementById('sidebar')?.remove();
+document.getElementById('topbar')?.remove();
+document.getElementById('tabbar')?.remove();
+document.getElementById('pixel-snow-canvas')?.remove();
+const viewRoot = document.getElementById('view-root');
+if (viewRoot) {
+clear(viewRoot);
+const qcWidget = renderOmnibarWidget({
+mode: 'capture',
+store,
+u: getU(),
+zh: isZh(),
+onCommitted: () => {
+try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
+},
+onHeightChange: (h) => {
+try { globalThis.__TAURI_INTERNALS__?.invoke?.('resize_quick_capture', { height: h }); } catch (_) {}
+},
+onEscape: () => {
+try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
+}
+});
+const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
+el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
+el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
+createPixelLandscapeMark(20),
+el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
+),
+el('span', { className: 'chip mono', text: store.settings().quickCaptureShortcut || '⌥Space' })
+),
+qcWidget.el
+);
+viewRoot.appendChild(qcShell);
+globalThis.__onQuickCaptureSummoned = () => qcWidget.focusAndReset();
+qcWidget.focusAndReset();
+}
+sync.init();
+ensureNlpLoaded();
+finishBoot();
+return;
+}
+if (winMode === 'note' && winParams?.get('noteId')) {
 document.documentElement.setAttribute('data-window-mode', 'note');
 const noteId = winParams.get('noteId');
 sync.init();
@@ -10400,7 +10191,6 @@ finishBoot();
 });
 return;
 }
-} catch (_) {}
 let scrim = document.getElementById('sidebar-scrim');
 if (!scrim) {
 scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
@@ -10449,8 +10239,8 @@ hasUnscopedRemote = true;
 applyPendingRemote(evt.collections || null);
 }
 } else if (evt?.type === 'reload') {
-resetTodayState();
-resetTasksViewState();
+resetTodayStateLazy();
+resetTasksViewStateLazy();
 resetNotesFilterStateLazy();
 renderShell();
 } else if (evt?.type === 'settings') {
@@ -10508,10 +10298,25 @@ const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub
 if (obWait && typeof obWait.then === 'function') obWait.then(finishBoot, finishBoot);
 else finishBoot();
 hydrateAmbientStudy();
+ensureStudyLoaded().then((ok) => {
+if (!ok) return;
+getChunk('study')?.recordUsageHeartbeat?.();
+getChunk('study')?.startUsageTracker?.();
+});
 try {
 const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
 if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
 } catch (_) {}
+if (globalThis.__TAURI_INTERNALS__?.invoke) {
+const scPref = store.settings().quickCaptureShortcut;
+if (scPref !== undefined && scPref !== 'Alt+Space') {
+try {
+globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
+accelerator: scPref || null
+});
+} catch (_) {}
+}
+}
 registerServiceWorker();
 scheduleIdlePreload();
 }

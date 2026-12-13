@@ -14,18 +14,18 @@ import { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initT
 import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
-import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } from './core/crash-seal.js';
-import { ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } from './core/loader.js';
+import { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
 import { closePixelPopovers, initPixelControls } from './ui/pixel-controls.js';
+import { renderOmnibarWidget } from './ui/omnibar-widget.js';
 import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
 import { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } from './ui/alarm-stub.js';
 import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } from './ui/ambient-bridge.js';
 import { renderHomeView } from './features/home/home-view.js';
-import { renderTodayView, resetTodayState } from './features/today/today-view.js';
-import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
+import { renderTodayShellView, resetTodayStateLazy } from './features/today/today-shell.js';
+import { renderTasksShellView, resetTasksViewStateLazy } from './features/tasks/tasks-shell.js';
 import { renderTimetableShellView } from './features/timetable/timetable-shell.js';
 import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } from './features/notes/notes-shell.js';
 import { renderValleyShellView } from './features/valley/valley-shell.js';
@@ -276,12 +276,14 @@ function renderTopbar() {
       }))
     : null;
 
+  const qWarn = syncSt.phase === 'quarantined' || Boolean(getStore()?.dataHealth?.()?.syncBlocked);
   const syncBtn = el('button', {
     type: 'button',
     id: 'sync-btn',
-    className: 'iconbtn',
+    className: `iconbtn${qWarn ? ' iconbtn--bordered' : ''}`,
     'aria-label': t('set_sync'),
-    title: syncSt.code ? `Synced (${syncSt.code})` : t('set_sync'),
+    title: qWarn ? 'Sync Paused (Safe Desync)' : (syncSt.code ? (syncSt.e2ee ? 'Synced (E2EE)' : 'Synced') : t('set_sync')),
+    style: qWarn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined,
     onClick: () => navigate('settings')
   }, icon('cloud', 17));
 
@@ -398,9 +400,9 @@ function renderCurrentView() {
     if (route.view === 'home') {
       viewEl = renderHomeView(ctx);
     } else if (route.view === 'today') {
-      viewEl = renderTodayView(ctx);
+      viewEl = renderTodayShellView(ctx);
     } else if (route.view === 'tasks') {
-      viewEl = renderTasksView(ctx);
+      viewEl = renderTasksShellView(ctx);
     } else if (route.view === 'timetable') {
       viewEl = renderTimetableShellView(ctx);
     } else if (route.view === 'notes') {
@@ -473,9 +475,15 @@ function registerServiceWorker() {
   } catch (_) {}
 }
 
-function boot() {
+async function boot() {
   const store = getStore();
   const sync = getSync();
+  let winMode = '';
+  let winParams = null;
+  try {
+    winParams = new URLSearchParams(globalThis.location?.search || '');
+    winMode = winParams.get('window') || '';
+  } catch (_) {}
 
   installCompatibilityGlobals();
   if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
@@ -484,15 +492,15 @@ function boot() {
     if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
     try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
   }
-  store.init();
-  try {
-    const prevLogins = Number(globalThis.localStorage?.getItem?.('landscape.login_count.v1') || '0') || 0;
-    globalThis.localStorage?.setItem?.('landscape.login_count.v1', String(prevLogins + 1));
-  } catch (_) {}
+  await store.hydrateAsync().catch(() => { store.init(); });
+  if (winMode !== 'capture') {
+    try {
+      const prevLogins = Number(globalThis.localStorage?.getItem?.('landscape.login_count.v1') || '0') || 0;
+      globalThis.localStorage?.setItem?.('landscape.login_count.v1', String(prevLogins + 1));
+    } catch (_) {}
+  }
   initPixelControls();
   initCrashSeal();
-  recordUsageHeartbeat();
-  startUsageTracker();
   initLang();
   initThemeWatcher();
 
@@ -547,24 +555,68 @@ function boot() {
     });
   };
 
-  // Standalone Window Mode (?window=note&noteId=...)
-  try {
-    const winParams = new URLSearchParams(globalThis.location?.search || '');
-    if (winParams.get('window') === 'note' && winParams.get('noteId')) {
-      document.documentElement.setAttribute('data-window-mode', 'note');
-      const noteId = winParams.get('noteId');
-      sync.init();
-      ensureNotesDeskLoaded().then(() => {
-        getChunk('notes')?.openOfficialEditor?.({
-          noteId,
-          standalone: true,
-          allowEmpty: true
-        });
-        finishBoot();
+  // Standalone Quick-Capture Floating Window (?window=capture)
+  if (winMode === 'capture') {
+    document.documentElement.setAttribute('data-window-mode', 'capture');
+    document.documentElement.setAttribute('data-snow', '0');
+    document.documentElement.setAttribute('data-seasonal', '0');
+    document.getElementById('sidebar')?.remove();
+    document.getElementById('topbar')?.remove();
+    document.getElementById('tabbar')?.remove();
+    document.getElementById('pixel-snow-canvas')?.remove();
+    const viewRoot = document.getElementById('view-root');
+    if (viewRoot) {
+      clear(viewRoot);
+      const qcWidget = renderOmnibarWidget({
+        mode: 'capture',
+        store,
+        u: getU(),
+        zh: isZh(),
+        onCommitted: () => {
+          try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
+        },
+        onHeightChange: (h) => {
+          try { globalThis.__TAURI_INTERNALS__?.invoke?.('resize_quick_capture', { height: h }); } catch (_) {}
+        },
+        onEscape: () => {
+          try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
+        }
       });
-      return;
+      const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
+        el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
+          el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
+            createPixelLandscapeMark(20),
+            el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
+          ),
+          el('span', { className: 'chip mono', text: store.settings().quickCaptureShortcut || '⌥Space' })
+        ),
+        qcWidget.el
+      );
+      viewRoot.appendChild(qcShell);
+      globalThis.__onQuickCaptureSummoned = () => qcWidget.focusAndReset();
+      qcWidget.focusAndReset();
     }
-  } catch (_) {}
+    sync.init();
+    ensureNlpLoaded();
+    finishBoot();
+    return;
+  }
+
+  // Standalone Note Window Mode (?window=note&noteId=...)
+  if (winMode === 'note' && winParams?.get('noteId')) {
+    document.documentElement.setAttribute('data-window-mode', 'note');
+    const noteId = winParams.get('noteId');
+    sync.init();
+    ensureNotesDeskLoaded().then(() => {
+      getChunk('notes')?.openOfficialEditor?.({
+        noteId,
+        standalone: true,
+        allowEmpty: true
+      });
+      finishBoot();
+    });
+    return;
+  }
 
   // Ensure #sidebar-scrim exists and closes drawer on tap
   let scrim = document.getElementById('sidebar-scrim');
@@ -624,8 +676,8 @@ function boot() {
         applyPendingRemote(evt.collections || null);
       }
     } else if (evt?.type === 'reload') {
-      resetTodayState();
-      resetTasksViewState();
+      resetTodayStateLazy();
+      resetTasksViewStateLazy();
       resetNotesFilterStateLazy();
       renderShell();
     } else if (evt?.type === 'settings') {
@@ -690,10 +742,26 @@ function boot() {
   else finishBoot();
 
   hydrateAmbientStudy();
+  ensureStudyLoaded().then((ok) => {
+    if (!ok) return;
+    getChunk('study')?.recordUsageHeartbeat?.();
+    getChunk('study')?.startUsageTracker?.();
+  });
   try {
     const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
     if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
   } catch (_) {}
+
+  if (globalThis.__TAURI_INTERNALS__?.invoke) {
+    const scPref = store.settings().quickCaptureShortcut;
+    if (scPref !== undefined && scPref !== 'Alt+Space') {
+      try {
+        globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
+          accelerator: scPref || null
+        });
+      } catch (_) {}
+    }
+  }
 
   registerServiceWorker();
   scheduleIdlePreload();

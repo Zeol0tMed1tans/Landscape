@@ -2665,6 +2665,248 @@ Object.defineProperty(__exp, "VALLEY_SEASONS", { enumerable: true, get: () => VA
 Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
 Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
 });
+__def("core/usage-log.js", function(__req, __exp) {
+const LS_USAGE_LOG = 'sp.v10.usage_log.v1';
+const LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
+const RETENTION_DAYS = 90;
+const COALESCE_SEC = 900;
+const ACTIVITY_THROTTLE_MS = 300000;
+let memState = null;
+let lastActivityMs = 0;
+function pad2(n) {
+return n < 10 ? `0${n}` : String(n);
+}
+function formatLocalDayKey(date = new Date()) {
+const d = date instanceof Date ? date : new Date(date);
+return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function isWeekendDate(date = new Date()) {
+const d = date instanceof Date ? date : new Date(date);
+const dow = d.getDay();
+return dow === 0 || dow === 6;
+}
+function isDaytimeHour(hour) {
+return hour >= 5 && hour < 18;
+}
+function emptyUsageState() {
+return { v: 1, days: {} };
+}
+function normalizeUsageState(rawObj) {
+const out = emptyUsageState();
+const srcDays = rawObj && typeof rawObj === 'object' && rawObj.days && typeof rawObj.days === 'object'
+? rawObj.days
+: {};
+for (const k of Object.keys(srcDays).sort().slice(-RETENTION_DAYS)) {
+const rec = srcDays[k];
+if (!rec || typeof rec !== 'object') continue;
+out.days[k] = {
+firstSeenAt: String(rec.firstSeenAt || ''),
+lastSeenAt: String(rec.lastSeenAt || ''),
+daytimeSeen: Boolean(rec.daytimeSeen),
+nightSeen: Boolean(rec.nightSeen),
+isWeekend: Boolean(rec.isWeekend),
+sessions: Array.isArray(rec.sessions)
+? rec.sessions.filter((p) => Array.isArray(p) && p.length === 2).slice(-32)
+: []
+};
+}
+return out;
+}
+function readOutboxSafe() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_USAGE_OUTBOX);
+const parsed = raw ? JSON.parse(raw) : [];
+return Array.isArray(parsed) ? parsed : [];
+} catch (_) {
+return [];
+}
+}
+function writeOutboxSafe(queue) {
+try {
+if (!queue.length) globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
+else globalThis.localStorage?.setItem?.(LS_USAGE_OUTBOX, JSON.stringify(queue.slice(-200)));
+} catch (_) {}
+}
+function createLocalUsageAdapter() {
+return {
+mode: 'local',
+load() {
+try {
+const raw = globalThis.localStorage?.getItem?.(LS_USAGE_LOG);
+return raw ? normalizeUsageState(JSON.parse(raw)) : emptyUsageState();
+} catch (_) {
+return emptyUsageState();
+}
+},
+save(state) {
+try {
+globalThis.localStorage?.setItem?.(LS_USAGE_LOG, JSON.stringify(normalizeUsageState(state)));
+} catch (_) {}
+},
+enqueue() {},
+async flush() {
+return { ok: true, sent: 0, mode: 'local' };
+},
+clear() {
+try {
+globalThis.localStorage?.removeItem?.(LS_USAGE_LOG);
+globalThis.localStorage?.removeItem?.(LS_USAGE_OUTBOX);
+} catch (_) {}
+}
+};
+}
+function createServerUsageAdapter(opts = {}) {
+const local = createLocalUsageAdapter();
+const endpoint = String(opts.endpoint || '');
+const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+const fetchFn = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
+return {
+mode: 'server',
+load: () => local.load(),
+save: (state) => local.save(state),
+enqueue(evt) {
+const q = readOutboxSafe();
+q.push(evt);
+writeOutboxSafe(q);
+},
+async flush() {
+const q = readOutboxSafe();
+if (!q.length) return { ok: true, sent: 0, mode: 'server' };
+if (!endpoint || typeof fetchFn !== 'function') {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+try {
+const res = await fetchFn(endpoint, {
+method: 'POST',
+headers,
+body: JSON.stringify({ events: q })
+});
+if (!res || !res.ok) {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+writeOutboxSafe([]);
+return { ok: true, sent: q.length, mode: 'server' };
+} catch (_) {
+return { ok: false, sent: 0, pending: q.length, mode: 'server' };
+}
+},
+clear: () => local.clear()
+};
+}
+let activeAdapter = createLocalUsageAdapter();
+function ensureState() {
+if (!memState) memState = activeAdapter.load();
+return memState;
+}
+function getUsageTransportMode() {
+return activeAdapter.mode;
+}
+function configureUsageTransport(opts = {}) {
+memState = null;
+if (opts?.mode === 'server') {
+activeAdapter = createServerUsageAdapter(opts);
+} else {
+activeAdapter = createLocalUsageAdapter();
+}
+return activeAdapter.mode;
+}
+async function flushUsageOutbox() {
+return activeAdapter.flush();
+}
+function getUsageLogState() {
+return normalizeUsageState(ensureState());
+}
+function getUsageDayRecord(dayKey = formatLocalDayKey()) {
+const st = ensureState();
+return st.days[dayKey] ? { ...st.days[dayKey] } : null;
+}
+function resolveEffortHorizon(now = new Date()) {
+const d = now instanceof Date ? now : new Date(now);
+if (isWeekendDate(d)) return 'today';
+if (isDaytimeHour(d.getHours())) return 'today';
+const dayKey = formatLocalDayKey(d);
+const rec = ensureState().days[dayKey];
+return rec && rec.daytimeSeen ? 'today' : 'tonight';
+}
+function recordUsageHeartbeat(now = new Date()) {
+const d = now instanceof Date ? now : new Date(now);
+const dayKey = formatLocalDayKey(d);
+const iso = d.toISOString();
+const epochSec = Math.floor(d.getTime() / 1000);
+const st = ensureState();
+const rec = st.days[dayKey] || {
+firstSeenAt: iso,
+lastSeenAt: iso,
+daytimeSeen: false,
+nightSeen: false,
+isWeekend: isWeekendDate(d),
+sessions: []
+};
+if (!rec.firstSeenAt) rec.firstSeenAt = iso;
+rec.lastSeenAt = iso;
+rec.isWeekend = isWeekendDate(d);
+if (isDaytimeHour(d.getHours())) rec.daytimeSeen = true;
+else rec.nightSeen = true;
+if (!Array.isArray(rec.sessions)) rec.sessions = [];
+const lastPair = rec.sessions[rec.sessions.length - 1];
+if (lastPair && Math.abs(epochSec - lastPair[1]) <= COALESCE_SEC) {
+lastPair[1] = Math.max(lastPair[1], epochSec);
+} else {
+rec.sessions.push([epochSec, epochSec]);
+}
+if (rec.sessions.length > 32) rec.sessions = rec.sessions.slice(-32);
+st.days[dayKey] = rec;
+const pruned = normalizeUsageState(st);
+memState = pruned;
+activeAdapter.save(pruned);
+activeAdapter.enqueue({ dayKey, at: iso, daytime: isDaytimeHour(d.getHours()), weekend: rec.isWeekend });
+return { dayKey, horizon: resolveEffortHorizon(d), record: { ...rec } };
+}
+function resetUsageLog() {
+memState = null;
+activeAdapter.clear();
+}
+function reloadUsageLogCache() {
+memState = null;
+}
+function startUsageTracker() {
+if (typeof globalThis.document === 'undefined') return () => {};
+const ac = new AbortController();
+lastActivityMs = Date.now();
+const ping = () => {
+const nowMs = Date.now();
+if (nowMs - lastActivityMs < ACTIVITY_THROTTLE_MS) return;
+lastActivityMs = nowMs;
+recordUsageHeartbeat(new Date(nowMs));
+};
+globalThis.document.addEventListener?.('visibilitychange', () => {
+if (globalThis.document?.visibilityState === 'visible') {
+lastActivityMs = Date.now();
+recordUsageHeartbeat(new Date());
+}
+}, { signal: ac.signal });
+globalThis.document.addEventListener?.('pointerdown', ping, { passive: true, signal: ac.signal });
+globalThis.document.addEventListener?.('keydown', ping, { passive: true, signal: ac.signal });
+return () => ac.abort();
+}
+globalThis.__LANDSCAPE_RESET_USAGE__ = resetUsageLog;
+globalThis.__LANDSCAPE_RELOAD_USAGE__ = reloadUsageLogCache;
+Object.defineProperty(__exp, "flushUsageOutbox", { enumerable: true, get: () => flushUsageOutbox });
+Object.defineProperty(__exp, "formatLocalDayKey", { enumerable: true, get: () => formatLocalDayKey });
+Object.defineProperty(__exp, "isWeekendDate", { enumerable: true, get: () => isWeekendDate });
+Object.defineProperty(__exp, "isDaytimeHour", { enumerable: true, get: () => isDaytimeHour });
+Object.defineProperty(__exp, "getUsageTransportMode", { enumerable: true, get: () => getUsageTransportMode });
+Object.defineProperty(__exp, "configureUsageTransport", { enumerable: true, get: () => configureUsageTransport });
+Object.defineProperty(__exp, "getUsageLogState", { enumerable: true, get: () => getUsageLogState });
+Object.defineProperty(__exp, "getUsageDayRecord", { enumerable: true, get: () => getUsageDayRecord });
+Object.defineProperty(__exp, "resolveEffortHorizon", { enumerable: true, get: () => resolveEffortHorizon });
+Object.defineProperty(__exp, "recordUsageHeartbeat", { enumerable: true, get: () => recordUsageHeartbeat });
+Object.defineProperty(__exp, "resetUsageLog", { enumerable: true, get: () => resetUsageLog });
+Object.defineProperty(__exp, "reloadUsageLogCache", { enumerable: true, get: () => reloadUsageLogCache });
+Object.defineProperty(__exp, "startUsageTracker", { enumerable: true, get: () => startUsageTracker });
+Object.defineProperty(__exp, "LS_USAGE_LOG", { enumerable: true, get: () => LS_USAGE_LOG });
+Object.defineProperty(__exp, "LS_USAGE_OUTBOX", { enumerable: true, get: () => LS_USAGE_OUTBOX });
+});
 __def("features/study/focus-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
@@ -4193,6 +4435,43 @@ el('div', 'kv-row', el('span', { text: t('set_seasonal') }), seasonalSeg),
 el('div', 'kv-row', el('span', { text: t('set_snow') }), snowSeg),
 el('div', 'kv-row', el('span', { text: t('set_sfx') }), sfxSeg),
 el('div', 'kv-row', el('span', { text: t('set_valley') }), valleySeg),
+(() => {
+const scSel = el('select', {
+className: 'select',
+'data-testid': 'quickcap-shortcut-select',
+value: s.quickCaptureShortcut !== undefined ? s.quickCaptureShortcut : 'Alt+Space'
+},
+el('option', { value: 'Alt+Space', text: isZh() ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)' }),
+el('option', { value: 'CmdOrCtrl+Shift+Space', text: '⌘⇧Space (Cmd+Shift+Space)' }),
+el('option', { value: 'Ctrl+Space', text: '⌃Space (Ctrl+Space)' }),
+el('option', { value: '', text: isZh() ? '已禁用' : 'Disabled' })
+);
+const scMsg = el('span', { className: 'chip', text: isZh() ? '快捷键已被占用，请更换' : 'Shortcut conflict detected' });
+scMsg.hidden = true;
+if (globalThis.__TAURI_INTERNALS__?.invoke) {
+globalThis.__TAURI_INTERNALS__.invoke('get_quick_capture_shortcut_status', {}).then((stSc) => {
+if (stSc?.conflict) scMsg.hidden = false;
+}).catch(() => {});
+}
+scSel.addEventListener('change', async () => {
+const acc = scSel.value;
+store.setSettings({ quickCaptureShortcut: acc });
+if (globalThis.__TAURI_INTERNALS__?.invoke) {
+try {
+const stSc = await globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
+accelerator: acc || null
+});
+scMsg.hidden = !stSc?.conflict;
+if (stSc?.conflict) showToast(scMsg.textContent, 'warn');
+else showToast(t('toast_saved'), 'ok');
+} catch (_) {}
+}
+});
+return el('div', 'kv-row',
+el('span', { text: isZh() ? '全局速记快捷键' : 'Global Quick-Capture Hotkey' }),
+el('div', 'row row--wrap', scSel, scMsg)
+);
+})(),
 el('div', 'kv-row',
 el('span', { text: t('set_replay_guide') }),
 el('button', {
@@ -4242,8 +4521,9 @@ el('button', { type: 'button', className: 'btn btn--sm', text: t('set_subjects')
 ));
 const sync = getSync();
 const st = sync?.state?.() || {};
-const codeInp = el('input', { type: 'text', className: 'input', value: st.code || '', placeholder: t('set_pair_ph') });
-codeInp.style.maxWidth = '180px';
+const health = store.dataHealth?.() || {};
+const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: t('set_pair_ph') });
+codeInp.style.maxWidth = '235px';
 const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
 fileInp.addEventListener('change', async () => {
 const f = fileInp.files?.[0];
@@ -4274,19 +4554,91 @@ fileInp.value = '';
 });
 const syncStatusChip = st.code
 ? el('span', {
-className: `chip${st.status === 'error' ? ' chip--danger' : st.status === 'online' ? ' chip--ok' : ''}`,
-text: `${st.status || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
+className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`,
+text: `${st.phase || 'idle'} · ${t('set_sync_devices', { n: st.deviceCount || 1 })}`
 })
+: null;
+const e2eeChip = st.code
+? el('span', {
+className: `chip${st.e2ee ? ' is-active' : ''}`,
+'data-testid': 'sync-e2ee-badge',
+text: st.e2ee ? (isZh() ? '零知识 E2EE' : 'Zero-Knowledge E2EE') : (isZh() ? '旧版未加密房间' : 'Legacy Unencrypted Room')
+})
+: null;
+const qState = sync?.quarantineState?.() || st.quarantine || {};
+const isQuarantined = st.phase === 'quarantined' || Boolean(qState.active) || Boolean(health.syncBlocked);
+const qReason = health.syncBlocked ? 'sqlite_corrupt' : (qState.reason || 'sync_quarantined');
+const qBanner = isQuarantined
+? el('div', { className: 'card card--pad stack', 'data-testid': 'sync-quarantine-banner', style: { borderColor: 'var(--accent)', marginBottom: '8px' } },
+el('div', 'row row--between',
+el('strong', { text: isZh() ? '同步保护已暂停（Safe Desync）' : 'Sync Protection Paused (Safe Desync)' }),
+el('span', { className: 'chip mono', text: qReason })
+),
+el('p', {
+className: 'cmdk__meta',
+text: qReason === 'sqlite_corrupt'
+? (isZh() ? '检测到本地数据库异常，已从安全备份恢复并暂停上传以防覆盖其他设备。可先导出 JSON 备份，再确认恢复或断开连接。' : 'Local storage integrity check tripped. Records were rescued locally and outgoing sync is paused to protect paired devices.')
+: qReason === 'e2ee_downgrade'
+? (isZh() ? '中继服务器返回了未经端到端加密的异常明文行，应用已拒绝应用并冻结同步游标，你的本地数据完整无损。' : 'Relay returned an unencrypted or mismatched row in a pinned E2EE room. Sync halted cleanly before modifying local records.')
+: (isZh() ? '部分远端记录校验失败或密钥不匹配，已冻结游标以防损坏本地数据。请重试校验、断开房间或确认跳过该坏记录。' : 'Remote ciphertext verification failed (AES-256-GCM/AAD mismatch). Cursor frozen cleanly to protect local data.')
+}),
+el('div', 'row row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'quarantine-retry-btn',
+text: health.syncBlocked ? (isZh() ? '确认已核查并恢复同步' : 'Confirm Recovery & Retry') : (isZh() ? '重新校验同步' : 'Retry Verify'),
+onClick: async () => {
+if (health.syncBlocked) store.acknowledgeRecovery?.();
+await sync?.resumeFromQuarantine?.('retry');
+onGlobalRefresh?.();
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm',
+'data-testid': 'quarantine-disconnect-btn',
+text: isZh() ? '断开并保留本地数据' : 'Disconnect & Keep Local Data',
+onClick: () => {
+if (health.syncBlocked) store.acknowledgeRecovery?.();
+sync?.disable?.();
+showToast(t('toast_saved'), 'ok');
+onGlobalRefresh?.();
+}
+}),
+qReason === 'e2ee_tamper_or_wrong_key'
+? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--danger',
+'data-testid': 'quarantine-skip-btn',
+text: isZh() ? '跳过此损坏记录' : 'Skip Unreadable Row',
+onClick: async () => {
+const ok = await confirmDialog({
+title: isZh() ? '跳过损坏记录' : 'Skip Unreadable Row',
+message: isZh() ? `将永久跳过序号 #${qState.seq || 0} 的无法解密记录，确定继续吗？` : `Skip unreadable remote row #${qState.seq || 0} permanently and resume?`,
+confirmLabel: isZh() ? '确认跳过' : 'Skip Row',
+kind: 'danger'
+});
+if (!ok) return;
+await sync?.resumeFromQuarantine?.('skip_one');
+onGlobalRefresh?.();
+}
+})
+: null
+)
+)
 : null;
 root.appendChild(el('div', 'card',
 el('div', 'card__head',
 el('div', 'card__title', el('span', { text: t('set_sync') })),
-el('div', 'row',
+el('div', 'row row--wrap',
 syncStatusChip,
+e2eeChip,
 el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V10.1.0'} · ${globalThis.APP_BUILD || ''}` })
 )
 ),
 el('div', 'card__body',
+qBanner,
 el('div', 'kv-row',
 el('span', { text: t('set_pair_code') }),
 el('div', 'row row--wrap',
@@ -4338,6 +4690,21 @@ showToast(t('set_link_copied'), 'ok');
 codeInp.value = link;
 codeInp.select();
 showToast(t('set_link_copied'), 'ok');
+}
+}
+}) : null,
+st.code && !st.e2ee ? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'upgrade-e2ee-btn',
+text: isZh() ? '升级为零知识 E2EE' : 'Upgrade to Zero-Knowledge E2EE',
+onClick: async () => {
+try {
+await sync?.upgradeToE2ee?.();
+showToast(t('toast_saved'), 'ok');
+onGlobalRefresh?.();
+} catch (err) {
+showToast(err?.message || t('toast_error'), 'error');
 }
 }
 }) : null,
@@ -4593,12 +4960,15 @@ if (!code) {
 box.appendChild(el('div', { className: 'cmdk__meta', text: isZh() ? '请先在“设置 → 同步与备份”生成或连接同步房间码，即可与同房间设备互传文件。' : 'Connect or generate a sync room code in Settings → Sync & Backup to transfer files across paired devices.' }));
 return;
 }
+const e2ee = Boolean(sync?.isE2ee?.());
+const wireCode = () => (e2ee ? (sync?.relayAuthCode?.() || code) : code);
 const fileInp = el('input', { type: 'file', className: 'sr-only' });
 const listSlot = el('div', 'stack');
 const loadFiles = async () => {
 clear(listSlot);
 try {
-const res = await fetch(`/api/files/list?code=${encodeURIComponent(code)}`);
+const wCode = wireCode();
+const res = await fetch(`/api/files/list?code=${encodeURIComponent(wCode)}`);
 const j = await res.json();
 if (!j?.ok || !Array.isArray(j.files)) throw new Error('load failed');
 if (!j.files.length) {
@@ -4606,10 +4976,33 @@ listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') 
 return;
 }
 for (const f of j.files) {
+const dlEl = e2ee
+? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: isZh() ? '解密下载' : 'Decrypt & Save',
+onClick: async () => {
+try {
+const r = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`);
+const dec = await sync.decryptFile(new Uint8Array(await r.arrayBuffer()));
+if (!dec) throw new Error('decrypt failed');
+const blob = new Blob([dec.bytes], { type: dec.meta?.type || 'application/octet-stream' });
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = dec.meta?.name || f.name || 'file';
+a.click();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+} catch (_) {
+showToast(t('toast_error'), 'error');
+}
+}
+})
+: el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' });
 listSlot.appendChild(el('div', 'kv-row',
 el('span', { className: 'truncate', text: `${f.name} (${Math.max(1, Math.round((f.size || 0) / 1024))} KB)` }),
 el('div', 'row',
-el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(code)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' }),
+dlEl,
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
@@ -4618,7 +5011,7 @@ onClick: async () => {
 await fetch('/api/files/delete', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code, id: f.id })
+body: JSON.stringify({ code: wCode, id: f.id })
 });
 loadFiles();
 }
@@ -4634,9 +5027,21 @@ fileInp.addEventListener('change', async () => {
 const f = fileInp.files?.[0];
 if (!f) return;
 try {
-const res = await fetch(`/api/files/upload?code=${encodeURIComponent(code)}&name=${encodeURIComponent(f.name)}&type=${encodeURIComponent(f.type || 'application/octet-stream')}`, {
+const wCode = wireCode();
+let upName = f.name;
+let upType = f.type || 'application/octet-stream';
+let upBody = f;
+if (e2ee) {
+const packed = await sync.encryptFile(await f.arrayBuffer(), { name: f.name, type: upType });
+if (packed) {
+upName = `enc-${Date.now().toString(36)}.lzk`;
+upType = 'application/octet-stream';
+upBody = packed;
+}
+}
+const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
 method: 'POST',
-body: f
+body: upBody
 });
 const j = await res.json();
 if (!j?.ok) throw new Error(j?.error || 'upload failed');
@@ -4647,7 +5052,7 @@ showToast(err?.message || t('toast_error'), 'error');
 }
 });
 box.appendChild(el('div', 'row row--between',
-el('span', { className: 'chip mono', text: code }),
+el('span', { className: 'chip mono', text: e2ee ? `${code.slice(0, 9)}… (E2EE)` : code }),
 fileInp,
 el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '上传文件' : 'Upload file', onClick: () => fileInp.click() })
 ));
@@ -4833,6 +5238,907 @@ el('span', { className: 'cmdk__meta', text: t(st.descKey) }))))
 );
 }
 Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
+});
+__def("features/tasks/task-ui.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { catLabel, parseQuickLine } = __req("core/parser.js");
+const { createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
+const { showToast } = __req("ui/toast.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
+function priLabel(p) {
+return t(`pri_${p}`) || p;
+}
+function renderQuickCapture(opts = {}) {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+let kind = opts.defaultKind === 'todo' ? 'todo' : 'homework';
+const inp = el('input', {
+type: 'text',
+className: 'input',
+placeholder: t('quick_ph'),
+'aria-label': t('quick_ph'),
+enterkeyhint: 'done'
+});
+const badgesEl = el('div', { className: 'quickcap__badges quickcap__live', 'data-testid': 'quickcap-live-preview' });
+badgesEl.style.display = 'none';
+const hwBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'homework'),
+className: 'seg__btn is-active',
+text: t('quick_hw'),
+onClick: () => {
+kind = 'homework';
+hwBtn.classList.add('is-active');
+tdBtn.classList.remove('is-active');
+hwBtn.setAttribute('aria-selected', 'true');
+tdBtn.setAttribute('aria-selected', 'false');
+}
+});
+const tdBtn = el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(kind === 'todo'),
+className: 'seg__btn',
+text: t('quick_todo'),
+onClick: () => {
+kind = 'todo';
+tdBtn.classList.add('is-active');
+hwBtn.classList.remove('is-active');
+tdBtn.setAttribute('aria-selected', 'true');
+hwBtn.setAttribute('aria-selected', 'false');
+}
+});
+if (kind === 'todo') {
+hwBtn.classList.remove('is-active');
+tdBtn.classList.add('is-active');
+}
+let tagShelf = null;
+const updatePreview = () => {
+clear(badgesEl);
+const val = inp.value;
+tagShelf?.syncActive(val);
+if (!val.trim()) {
+badgesEl.style.display = 'none';
+return;
+}
+const parsed = parseQuickLine(val, { store, u, zh });
+badgesEl.style.display = 'flex';
+badgesEl.appendChild(el('span', {
+className: 'quickcap__saving',
+text: zh ? `-> 将保存：“${parsed.title}”` : `-> Saving: "${parsed.title}"`
+}));
+for (const b of parsed.badges) {
+const cls = b.kind === 'priority' && b.value === 'high' ? 'chip chip--danger' : 'chip';
+badgesEl.appendChild(el('span', { className: cls, text: b.label }));
+}
+};
+tagShelf = mountModularTagShelf({ store, zh, input: inp, onChange: updatePreview, testId: 'quickcap-tokens' });
+const tokensEl = tagShelf.el;
+let loginCount = 0;
+let learned = false;
+try {
+loginCount = Number(localStorage.getItem('landscape.login_count.v1') || '0') || 0;
+learned = localStorage.getItem(LS_QUICKCAP_LEARNED) === '1';
+} catch (_) {}
+let showFormula = loginCount <= 1 && !learned;
+const sampleText = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
+const formulaCard = el('div', { className: 'quickcap__formula', 'data-testid': 'quickcap-formula' },
+el('div', 'quickcap__eq',
+el('span', { className: 'chip', text: zh ? '物理 (科目)' : 'Phy (Subject)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '练习卷3 (标题)' : 'Worksheet 3 (Title)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '明天 (截止)' : 'tmw (Due)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '40分钟 (预算)' : '40m (Budget)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '!! (紧急)' : '!! (Urgent)' }),
+el('span', { className: 'quickcap__plus', text: '+' }),
+el('span', { className: 'chip', text: zh ? '#考试 (类型)' : '#exam (Tag)' })
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft quickcap__try',
+'data-testid': 'quickcap-try-example',
+onClick: () => {
+inp.value = sampleText;
+inp.focus();
+updatePreview();
+}
+}, createPixelIcon('bolt', 11), el('span', { text: t('qc_try_example') }))
+);
+formulaCard.hidden = !showFormula;
+const guideLabel = el('span', { text: showFormula ? t('qc_hide_hint') : t('qc_show_hint') });
+const guideToggleBtn = el('button', {
+type: 'button',
+className: `btn btn--xs btn--ghost quickcap__guide-btn${showFormula ? ' is-active' : ''}`,
+'data-testid': 'quickcap-guide-toggle',
+'aria-expanded': String(showFormula),
+onClick: () => {
+showFormula = !showFormula;
+formulaCard.hidden = !showFormula;
+guideToggleBtn.classList.toggle('is-active', showFormula);
+guideToggleBtn.setAttribute('aria-expanded', String(showFormula));
+guideLabel.textContent = showFormula ? t('qc_hide_hint') : t('qc_show_hint');
+playUiTick();
+}
+}, createPixelIcon('sparkle', 11), guideLabel);
+const submit = (overrideRect) => {
+const raw = inp.value.trim();
+if (!raw) {
+showToast(t('task_title_req'), 'warn');
+inp.focus();
+return;
+}
+const parsed = parseQuickLine(raw, { store, u, zh });
+const srcRect = overrideRect || inp.getBoundingClientRect?.() || null;
+const summary = parsed.badges.length
+? `${parsed.title} · ${parsed.badges.map((b) => b.label).join(' · ')}`
+: parsed.title;
+const added = createTaskFromParsed(parsed, kind, {}, { store, u });
+if (added) {
+try { localStorage.setItem(LS_QUICKCAP_LEARNED, '1'); } catch (_) {}
+inp.value = '';
+updatePreview();
+playUiTick();
+showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
+opts.onCreated?.(added, { taskKey: `${kind}:${added.id}`, srcRect, summary });
+}
+};
+bindPreviewDragToList(badgesEl, {
+getSummary: () => inp.value.trim(),
+getDropZone: opts.getDropZone || (() => document.querySelector('[data-testid="tasks-list-slot"], [data-testid="today-top-card"]')),
+onCommit: (meta) => submit(meta?.srcRect)
+});
+inp.addEventListener('input', updatePreview);
+inp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter' && !e.isComposing) {
+e.preventDefault();
+submit();
+}
+});
+const addBtn = el('button', {
+type: 'button',
+className: 'btn btn--primary btn--sm',
+onClick: () => submit()
+}, icon('plus', 15), el('span', { text: t('add') }));
+const row = el('div', 'quickcap__row', inp, addBtn);
+const top = el('div', 'row row--between row--wrap',
+el('div', { className: 'seg', role: 'tablist' }, hwBtn, tdBtn),
+el('div', 'row',
+guideToggleBtn,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: `+ ${t('task_new')}`,
+onClick: () => openTaskEditor(null, opts.onCreated)
+})
+)
+);
+return el('div', 'card card--pad quickcap', top, formulaCard, row, tokensEl, badgesEl);
+}
+function renderTaskRow(task, opts = {}) {
+const store = getStore();
+const u = getU();
+const today = u.today();
+const tomorrow = u.addDays(today, 1);
+const checkBtn = el('button', {
+type: 'button',
+role: 'checkbox',
+'aria-checked': String(Boolean(task.done)),
+className: `taskrow__check${task.done ? ' is-done' : ''}`,
+'aria-label': task.done ? t('undo') : t('done'),
+onClick: (e) => {
+e.stopPropagation();
+const nextDone = !task.done;
+const undo = setTaskDone(task, nextDone, { store });
+if (nextDone) {
+globalThis.__notifyStudyValley?.('task_done');
+playSuccessChime();
+}
+opts.onMutate?.();
+showToast(nextDone ? `${t('done')}: ${task.title}` : t('toast_restored'), 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}, icon('check', 13));
+const metaParts = [];
+if (task.subjectId) {
+const sName = store.subjectName(task.subjectId);
+const sCol = store.subjectColor(task.subjectId);
+if (sName) {
+metaParts.push(el('span', 'taskrow__subj',
+el('span', { className: 'taskrow__dot', style: { background: sCol } }),
+el('span', { text: sName })
+));
+}
+}
+if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
+metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
+}
+if (task.dueDate) {
+const diff = u.diffDays(today, task.dueDate);
+let label = u.formatDateShort(task.dueDate, isZh() ? 'zh' : 'en');
+let cls = '';
+if (diff < 0 && !task.done) {
+label = isZh() ? `逾期 ${-diff}天` : `${-diff}d overdue`;
+cls = 'chip chip--danger';
+} else if (diff === 0) {
+label = t('today');
+cls = 'chip';
+} else if (diff === 1) {
+label = t('tomorrow');
+}
+metaParts.push(el('span', { className: cls || undefined, text: label }));
+}
+if (task.estMinutes) {
+metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
+}
+if (task.hwPriority === 'ui' && !task.done) {
+metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
+}
+const actions = [];
+if (!task.done) {
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--focus',
+'aria-label': `${t('focus_btn')}: ${task.title}`,
+onClick: (e) => {
+e.stopPropagation();
+startFocusTask({
+id: task.id,
+kind: task.kind,
+title: task.title,
+subjectId: task.subjectId,
+estMinutes: task.estMinutes,
+withBreath: true
+});
+}
+}, icon('play', 12), el('span', { text: t('focus_btn') })));
+if (opts.showDefer !== false && task.dueDate !== tomorrow) {
+actions.push(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('task_defer'),
+onClick: (e) => {
+e.stopPropagation();
+const undo = deferTask(task, tomorrow, { store });
+opts.onMutate?.();
+showToast(`${t('task_defer')}: ${task.title}`, 'ok', {
+label: t('undo'),
+onClick: () => {
+undo();
+opts.onMutate?.();
+}
+});
+}
+}));
+}
+}
+return el('div', {
+className: `taskrow${task.done ? ' is-done' : ''}`,
+'data-task-key': `${task.kind}:${task.id}`,
+role: 'button',
+tabIndex: 0,
+onKeydown: (e) => {
+if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+e.preventDefault();
+openTaskEditor(task, opts.onMutate);
+}
+},
+onClick: () => openTaskEditor(task, opts.onMutate)
+},
+checkBtn,
+el('div', 'taskrow__body',
+el('div', { className: 'taskrow__title', text: task.title }),
+el('div', 'taskrow__meta', metaParts)
+),
+el('div', 'taskrow__actions', actions));
+}
+function openTaskEditor(existingTask, onSaved) {
+const study = getChunk('study');
+if (study?.openTaskEditor) {
+study.openTaskEditor(existingTask, onSaved);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openTaskEditor?.(existingTask, onSaved);
+});
+}
+Object.defineProperty(__exp, "renderQuickCapture", { enumerable: true, get: () => renderQuickCapture });
+Object.defineProperty(__exp, "renderTaskRow", { enumerable: true, get: () => renderTaskRow });
+Object.defineProperty(__exp, "openTaskEditor", { enumerable: true, get: () => openTaskEditor });
+});
+__def("features/today/today-view.js", function(__req, __exp) {
+const { clear, el, patchKeyedList } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { computeEffortBudget, formatCapLabel, parseCustomCapDuration, rescheduleOverdue } = __req("core/tasks.js");
+const { resolveEffortHorizon } = __req("core/usage-log.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
+const { showToast } = __req("ui/toast.js");
+const { getNextUpcomingAlarm } = __req("core/alarms.js");
+const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
+let selectedDay = '';
+let showMonth = false;
+let monthCursor = '';
+let lastTodayKey = '';
+function resetTodayState() {
+selectedDay = '';
+showMonth = false;
+monthCursor = '';
+lastTodayKey = '';
+}
+function parseHmMin(hhmm) {
+const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+if (!m) return NaN;
+return Number(m[1]) * 60 + Number(m[2]);
+}
+function buildNowCard(today) {
+const store = getStore();
+const cur = store.currentPeriod?.();
+const nxt = store.nextPeriod?.();
+const lessons = store.lessonsFor?.(today) || [];
+const nowM = Math.floor(new Date().getHours() * 60 + new Date().getMinutes());
+const card = el('div', 'hero-now');
+if (cur?.entry) {
+const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
+const endMin = parseHmMin(cur.end || cur.period?.end);
+const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
+card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('now_eyebrow') }));
+card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
+card.appendChild(el('div', {
+className: 'hero-now__meta',
+text: t('ends_in', { m: rem, room: cur.room || cur.entry.room || '—' })
+}));
+} else if (nxt?.entry) {
+const subj = store.subjectName(nxt.subjectId || nxt.entry.subjectId) || nxt.entry.subjectName || '';
+const startMin = parseHmMin(nxt.start || nxt.period?.start);
+const wait = Number.isFinite(startMin) ? Math.max(1, startMin - nowM) : 1;
+card.appendChild(el('span', { className: 'hero-now__eyebrow', text: t('up_next_eyebrow') }));
+card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
+card.appendChild(el('div', {
+className: 'hero-now__meta',
+text: t('starts_in', { m: wait, room: nxt.room || nxt.entry.room || '—' })
+}));
+} else {
+card.appendChild(el('span', { className: 'hero-now__eyebrow', text: lessons.length ? t('today') : t('no_classes_today') }));
+card.appendChild(el('div', { className: 'hero-now__title', text: t('after_school_title') }));
+card.appendChild(el('div', { className: 'hero-now__meta', text: t('after_school_sub') }));
+}
+const nextBell = getNextUpcomingAlarm();
+if (nextBell) {
+card.appendChild(el('button', {
+type: 'button',
+className: 'chip alarm-today-pill',
+'data-testid': 'today-next-bell',
+onClick: () => openAlarmPanelLazy()
+}, createPixelIcon('alarm', 12), el('span', { text: `${t('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
+}
+return card;
+}
+function buildBudgetCard(budget, onRefresh, horizon = 'today') {
+const store = getStore();
+const u = getU();
+const pct = Math.min(100, Math.round(budget.ratio * 100));
+const fillCls = budget.status === 'heavy' ? 'progress__fill is-over'
+: budget.status === 'steady' ? 'progress__fill is-warn' : 'progress__fill';
+const PRESETS = [60, 90, 120, 180];
+const isCustomActive = !PRESETS.includes(budget.capMins);
+const caps = PRESETS.map((m) => el('button', {
+type: 'button',
+className: `chip${budget.capMins === m ? ' is-active' : ''}`,
+text: m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m`,
+onClick: () => {
+store.setSettings({ dailyCapMins: m });
+onRefresh();
+}
+}));
+const customInp = el('input', {
+type: 'text',
+className: 'input mono',
+'data-testid': 'budget-custom-input',
+value: isCustomActive ? formatCapLabel(budget.capMins) : '',
+placeholder: t('budget_custom_ph'),
+style: { width: '88px', minHeight: '26px', padding: '2px 6px', fontSize: '12px' }
+});
+const submitCustom = () => {
+const mins = parseCustomCapDuration(customInp.value);
+if (mins === null) {
+showToast(t('budget_custom_err'), 'warn');
+customInp.focus?.();
+return;
+}
+store.setSettings({ dailyCapMins: mins });
+onRefresh();
+};
+const customForm = el('div', {
+className: 'row',
+'data-testid': 'budget-custom-form',
+style: { gap: '4px', marginTop: '4px' }
+},
+customInp,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'budget-custom-apply',
+text: t('done'),
+onClick: submitCustom
+})
+);
+customForm.hidden = true;
+customInp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+else if (e.key === 'Escape') { customForm.hidden = true; }
+});
+const customBtn = el('button', {
+type: 'button',
+className: `chip${isCustomActive ? ' is-active' : ''}`,
+'data-testid': 'budget-custom-chip',
+text: isCustomActive ? formatCapLabel(budget.capMins) : t('budget_custom'),
+onClick: () => {
+customForm.hidden = !customForm.hidden;
+if (!customForm.hidden) {
+customInp.focus?.();
+customInp.select?.();
+}
+}
+});
+const titleKey = horizon === 'today' ? 'budget_title_today' : 'budget_title';
+const statusKey = horizon === 'today' && (budget.status === 'clear' || budget.status === 'steady')
+? `budget_${budget.status}_today`
+: `budget_${budget.status}`;
+return el('div', 'card card--pad budget-card',
+el('div', 'budget-card__row',
+el('strong', { 'data-testid': 'budget-title', text: t(titleKey) }),
+el('span', { className: 'mono', text: `${u.fmtMinutes(budget.openMins)} / ${u.fmtMinutes(budget.capMins)}` })
+),
+el('div', 'progress', el('div', { className: fillCls, style: { width: `${pct}%` } })),
+el('div', 'budget-card__row',
+el('span', { className: 'cmdk__meta', text: t(statusKey) }),
+el('div', { className: 'chips' }, ...caps, customBtn)
+),
+customForm,
+el('div', 'row row--between',
+el('span', { className: 'cmdk__meta', text: t('digest_title') }),
+el('span', { className: 'chip chip--ok', text: t('digest_val', { mins: budget.weekFocusMins, done: budget.completedCount }) })
+)
+);
+}
+function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
+const store = getStore();
+const u = getU();
+const today = u.today();
+const tomorrow = u.addDays(today, 1);
+const move = (targetDay) => {
+const res = rescheduleOverdue(targetDay, { store, u });
+onRefresh();
+if (res.count > 0) {
+globalThis.__notifyStudyValley?.('forgiven');
+showToast(t('forgive_moved', { n: res.count }), 'ok', {
+label: t('undo'),
+onClick: () => {
+res.undo();
+onRefresh();
+}
+});
+}
+};
+return el('div', 'card card--pad forgiveness-card stack',
+el('div', { className: 'card__title', text: t('forgive_title', { n: overdueCount }) }),
+el('p', { className: 'cmdk__meta', text: t(horizon === 'today' ? 'forgive_sub_today' : 'forgive_sub') }),
+el('div', 'row row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'forgive-today-btn',
+text: t(horizon === 'today' ? 'forgive_today' : 'forgive_tonight'),
+onClick: () => move(today)
+}),
+el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorrow'), onClick: () => move(tomorrow) })
+)
+);
+}
+function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
+const study = getChunk('study');
+if (study?.openEventDialog) {
+study.openEventDialog(dayKey, onSaved, existingEv);
+return;
+}
+ensureStudyLoaded().then((ok) => {
+if (ok) getChunk('study')?.openEventDialog?.(dayKey, onSaved, existingEv);
+});
+}
+function renderTodayView(ctx) {
+const store = getStore();
+const u = getU();
+const today = u.today();
+if (lastTodayKey && lastTodayKey !== today) {
+selectedDay = today;
+monthCursor = today;
+}
+lastTodayKey = today;
+if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
+if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
+const root = el('div', 'stack');
+const topBody = el('div', 'tasklist');
+const seeAllBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+onClick: () => ctx.navigate('tasks', 'list')
+});
+const topTitleEl = el('span', { 'data-testid': 'top3-title', text: t('top3_title_today') });
+const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
+el('div', 'card__head',
+el('div', 'card__title', icon('today', 17), topTitleEl),
+seeAllBtn
+),
+topBody
+);
+const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+const rerender = () => {
+clear(root);
+root.appendChild(buildContent());
+};
+function buildContent() {
+const horizon = resolveEffortHorizon(new Date());
+topTitleEl.textContent = horizon === 'today' ? t('top3_title_today') : t('top3_title');
+const budget = computeEffortBudget(today, undefined, { store, u });
+const frag = document.createDocumentFragment();
+frag.appendChild(el('div', 'today-grid',
+buildNowCard(today),
+buildBudgetCard(budget, rerender, horizon)
+));
+frag.appendChild(renderQuickCapture({
+onCreated: (added, flyMeta) => {
+rerender();
+if (flyMeta?.taskKey && flyMeta?.srcRect) {
+const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
+if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
+}
+}
+}));
+if (budget.overdueCount > 0) {
+frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
+}
+const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
+seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
+if (!budget.topQueue.length) {
+patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
+topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
+} else {
+patchKeyedList(
+topBody,
+budget.topQueue,
+(tk) => `${tk.kind}:${tk.id}`,
+(tk) => {
+const r = renderTaskRow(tk, { onMutate: rerender });
+r.setAttribute('data-sig', topSig(tk));
+return r;
+},
+(existingRow, tk) => {
+const ns = topSig(tk);
+if (existingRow.getAttribute?.('data-sig') === ns) return existingRow;
+const r = renderTaskRow(tk, { onMutate: rerender });
+r.setAttribute('data-sig', ns);
+return r;
+}
+);
+}
+frag.appendChild(topCard);
+const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
+const weekDays = [];
+const todosForDay = (dk) => (typeof store.todosFor === 'function'
+? store.todosFor(dk)
+: store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
+for (let i = 0; i < 7; i++) {
+const k = u.addDays(weekStart, i);
+const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
+const hasEv = store.eventsFor(k).length > 0;
+const dt = u.fromKey(k);
+weekDays.push(el('button', {
+type: 'button',
+className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
+onClick: () => {
+selectedDay = k;
+monthCursor = k;
+rerender();
+}
+},
+el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
+el('span', { className: 'weekstrip__num', text: String(dt.getDate()) }),
+el('span', 'weekstrip__dots',
+hasTask ? el('span', 'weekstrip__dot') : null,
+hasEv ? el('span', 'weekstrip__dot') : null
+)));
+}
+const dayDetail = el('div', 'stack');
+const dayLessons = store.lessonsFor(selectedDay);
+const dayHw = store.homeworkFor(selectedDay);
+const dayTodos = todosForDay(selectedDay);
+const dayEvents = store.eventsFor(selectedDay);
+if (dayLessons.length) {
+dayDetail.appendChild(el('div', 'chips chips--scroll',
+...dayLessons.map((l) => {
+const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
+return el('span', {
+className: 'chip',
+text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim()
+});
+})
+));
+}
+for (const ev of dayEvents) {
+dayDetail.appendChild(el('div', 'kv-row',
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
+onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+text: t('delete'),
+onClick: () => {
+store.remove('events', ev.id);
+rerender();
+}
+})
+));
+}
+for (const h of dayHw) {
+dayDetail.appendChild(el('div', 'kv-row',
+el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }),
+el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })
+));
+}
+for (const td of dayTodos) {
+dayDetail.appendChild(el('div', 'kv-row',
+el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }),
+el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })
+));
+}
+if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
+dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+}
+const calBody = el('div', 'card__body',
+el('div', 'weekstrip', ...weekDays),
+dayDetail
+);
+if (showMonth) {
+const renderDrawer = getChunk('study')?.renderMonthDrawer;
+if (renderDrawer) {
+calBody.appendChild(renderDrawer({
+monthCursor,
+selectedDay,
+onCursor: (next) => { monthCursor = next; rerender(); },
+onSelectDay: (k) => { selectedDay = k; rerender(); }
+}));
+} else {
+ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
+}
+}
+frag.appendChild(el('div', 'card',
+el('div', 'card__head',
+el('div', 'card__title', icon('calendar', 17), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+el('div', 'row',
+el('button', {
+type: 'button',
+className: 'btn btn--xs',
+text: t('add_event'),
+onClick: () => openEventDialogLazy(selectedDay, rerender)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: showMonth ? t('hide_month') : t('month_toggle'),
+onClick: () => { showMonth = !showMonth; rerender(); }
+})
+)
+),
+calBody
+));
+return frag;
+}
+rerender();
+return root;
+}
+Object.defineProperty(__exp, "resetTodayState", { enumerable: true, get: () => resetTodayState });
+Object.defineProperty(__exp, "renderTodayView", { enumerable: true, get: () => renderTodayView });
+});
+__def("features/tasks/tasks-view.js", function(__req, __exp) {
+const { clear, el, patchKeyedList } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded } = __req("core/loader.js");
+const { getUnifiedTasks } = __req("core/tasks.js");
+const { renderQuickCapture, renderTaskRow } = __req("features/tasks/task-ui.js");
+const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
+const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
+const viewState = {
+tab: 'list',
+status: 'open',
+subject: '',
+search: '',
+wfCap: 90,
+wfMode: 'due',
+selectedDay: ''
+};
+function resetTasksViewState() {
+viewState.tab = 'list';
+viewState.status = 'open';
+viewState.subject = '';
+viewState.search = '';
+viewState.wfCap = 90;
+viewState.wfMode = 'due';
+viewState.selectedDay = '';
+}
+function renderTasksView(ctx = {}) {
+if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'list') {
+viewState.tab = ctx.sub;
+} else if (ctx.sub === 'done') {
+viewState.tab = 'list';
+viewState.status = 'done';
+}
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
+const modeSlot = el('div', 'stack');
+const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+const listWrap = el('div', 'tasklist');
+const drawList = () => {
+const today = u.today();
+const soonMax = u.addDays(today, 3);
+const includeDone = viewState.status === 'done';
+const all = getUnifiedTasks({ includeDone }, { store }).filter((task) => {
+if (viewState.status === 'done') return task.done;
+if (task.done) return false;
+if (viewState.status === 'soon' && (!task.dueDate || task.dueDate > soonMax)) return false;
+if (viewState.status === 'exams' && task.raw?.category !== 'exam' && task.raw?.category !== 'test') return false;
+if (viewState.subject && task.subjectId !== viewState.subject) return false;
+if (viewState.search.trim()) {
+const hay = `${task.title} ${store.subjectName(task.subjectId)}`.toLowerCase();
+if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
+}
+return true;
+});
+if (!all.length) {
+patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
+clear(listSlot);
+const emp = el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') }));
+mountSeasonalTraceLazy(emp);
+listSlot.appendChild(emp);
+return;
+}
+if (listWrap.parentNode !== listSlot) {
+clear(listSlot);
+listSlot.appendChild(listWrap);
+}
+patchKeyedList(
+listWrap,
+all,
+(tk) => `${tk.kind}:${tk.id}`,
+(tk) => {
+const row = renderTaskRow(tk, { onMutate: drawList });
+row.setAttribute('data-sig', taskSig(tk));
+return row;
+},
+(existingRow, tk) => {
+const nextSig = taskSig(tk);
+if (existingRow.getAttribute?.('data-sig') === nextSig) return existingRow;
+const fresh = renderTaskRow(tk, { onMutate: drawList });
+fresh.setAttribute('data-sig', nextSig);
+return fresh;
+}
+);
+};
+const drawMode = () => {
+clear(modeSlot);
+if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
+const study = getChunk('study');
+const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
+if (fn) {
+modeSlot.appendChild(fn(viewState));
+} else {
+modeSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: isZh() ? '正在加载…' : 'Loading…' })));
+ensureStudyLoaded().then((ok) => { if (ok) drawMode(); });
+}
+return;
+}
+const filterBtns = el('div', 'chips chips--scroll',
+...[['open', t('task_open')], ['soon', t('task_soon')], ['exams', t('task_exams')], ['done', t('task_done')]].map(([id, label]) => el('button', {
+type: 'button',
+className: `chip${viewState.status === id ? ' is-active' : ''}`,
+text: label,
+onClick: () => {
+viewState.status = id;
+drawMode();
+}
+}))
+);
+const subjSel = el('select', 'select',
+el('option', { value: '', text: t('task_all_subj') }),
+...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+subjSel.value = viewState.subject;
+subjSel.style.maxWidth = '180px';
+subjSel.addEventListener('change', () => { viewState.subject = subjSel.value; drawList(); });
+const searchInp = el('input', {
+type: 'search',
+className: 'input',
+value: viewState.search,
+placeholder: t('search'),
+'aria-label': t('search')
+});
+searchInp.style.maxWidth = '200px';
+searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawList(); });
+modeSlot.appendChild(el('div', 'row row--between row--wrap', filterBtns, el('div', 'row', subjSel, searchInp)));
+modeSlot.appendChild(listSlot);
+drawList();
+};
+const tabBar = el('div', { className: 'seg', role: 'tablist' }, ...[
+['list', t('task_tab_list')],
+['forecast', t('task_tab_forecast')],
+['matrix', t('task_tab_matrix')]
+].map(([id, label]) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(viewState.tab === id),
+className: `seg__btn${viewState.tab === id ? ' is-active' : ''}`,
+text: label,
+onClick: () => {
+viewState.tab = id;
+Array.from(tabBar.children).forEach((b, idx) => {
+const active = ['list', 'forecast', 'matrix'][idx] === id;
+b.classList.toggle('is-active', active);
+b.setAttribute('aria-selected', String(active));
+});
+drawMode();
+}
+})));
+const qcCard = renderQuickCapture({
+onCreated: (added, flyMeta) => {
+if (viewState.tab === 'list') drawList();
+else drawMode();
+if (flyMeta?.taskKey && flyMeta?.srcRect) {
+const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
+if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
+}
+}
+});
+mountNpcPerchLazy(qcCard, { character: 'pip', slot: 'tasks', withValleyState: true });
+root.appendChild(qcCard);
+root.appendChild(el('div', 'row row--between', tabBar));
+root.appendChild(modeSlot);
+drawMode();
+return root;
+}
+Object.defineProperty(__exp, "resetTasksViewState", { enumerable: true, get: () => resetTasksViewState });
+Object.defineProperty(__exp, "renderTasksView", { enumerable: true, get: () => renderTasksView });
 });
 __def("ui/reward-pacing.js", function(__req, __exp) {
 const GLOBAL_EMOTE_COOLDOWN_MS = 15000;
@@ -7541,11 +8847,18 @@ function renderPrivacyCard() {
 const zh = isZh();
 const syncSt = getSync()?.state?.() || {};
 const paired = Boolean(syncSt.code);
+const e2ee = Boolean(getSync()?.isE2ee?.() || syncSt.e2ee);
 const count = Number(getStore()?.countRecords?.() || 0);
 const statusText = zh
-? (paired ? '同步已开启 · 已配对房间' : '离线 · 仅保存在本设备')
-: (paired ? 'Sync Active — Paired Room' : 'Offline / On-Device Only');
+? (!paired ? '离线 · 仅保存在本设备' : e2ee ? '同步已开启 · 零知识端到端加密 (E2EE)' : '同步已开启 · 旧版未加密房间')
+: (!paired ? 'Offline / On-Device Only' : e2ee ? 'Sync Active · Zero-Knowledge E2EE' : 'Sync Active · Legacy Unencrypted Room');
 const countText = zh ? `本设备共 ${count} 条记录` : `${count} records on this device`;
+const sec3bZh = e2ee
+? '在 20 位零知识 E2EE 房间中，记录标题、正文、分类名称与记录 ID 均会在离开本设备前使用 AES-256-GCM 与 HMAC 盲化加密，主密钥与完整配对密钥永不发送给服务器；只有托管主机仍可观察到连接 IP、同步时间戳与密文大小。'
+: '你当前连接的是旧版 12 位配对码房间（服务端记录未加密）；任何持有该房间码的人都可读取和修改房间内容。可在上方点击「升级为零知识 E2EE」开启本机端到端加密。';
+const sec3bEn = e2ee
+? 'In 20-char Zero-Knowledge E2EE rooms, record contents, titles, collection types, and IDs are AES-256-GCM encrypted and HMAC-blinded on-device before leaving your computer using keys never sent to the server. Network metadata (IP address, request timestamps, and ciphertext sizes) remains observable by the relay host.'
+: 'You are paired to a legacy 12-char room whose server records are unencrypted; anyone with that code can read or modify the room. Click Upgrade to Zero-Knowledge E2EE above to encrypt all records on-device.';
 const sections = zh
 ? [
 [
@@ -7568,7 +8881,7 @@ const sections = zh
 '第三条 · 唯一例外：你主动开启的同步功能',
 [
 ['(a) 默认关闭：', '除非你在上方「同步与备份」中主动生成或输入配对码，否则没有任何数据会离开这台设备。'],
-['(b) 开启后的透明说明：', '一旦配对成功，你的记录会按配对码发送到托管本应用的同步服务器，以便你的其他设备读取。任何持有同一配对码的人都能查看和修改该同步房间的内容。同步服务器上的记录未进行端到端加密。'],
+['(b) 开启后的透明说明：', sec3bZh],
 ['(c) 停止与清除：', '你可随时点击上方「断开配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
 ]
 ],
@@ -7602,7 +8915,7 @@ const sections = zh
 'SECTION 3. THE ONLY EXCEPTION — OPTIONAL SYNC',
 [
 ['(a) Off by Default:', 'Zero data leaves this device unless you explicitly create or enter a Pairing Code in Sync & Backup above.'],
-['(b) Plain Disclosure When Enabled:', 'When paired, your records are sent to the sync server hosting this app under your Pairing Code so your other devices can load them. Anyone with that exact Pairing Code can read and edit that shared room. Records on the sync server are not end-to-end encrypted.'],
+['(b) Plain Disclosure When Enabled:', sec3bEn],
 ['(c) Stopping & Deleting:', 'Click Disconnect above at any time to stop sending updates. Using Reset local data clears this device only; it does not wipe copies already on other paired devices or the sync room.']
 ]
 ],
@@ -12780,7 +14093,10 @@ const { SHSIDGPA } = __req("engines/shsid-gpa.js");
 const { SCICALC } = __req("engines/scicalc.js");
 const { registerChunk } = __req("core/chunks.js");
 const { computeValleyState } = __req("core/valley-state.js");
+const { recordUsageHeartbeat, startUsageTracker } = __req("core/usage-log.js");
 const { renderStudyFeature } = __req("features/study/study-hub.js");
+const { renderTodayView, resetTodayState } = __req("features/today/today-view.js");
+const { renderTasksView, resetTasksViewState } = __req("features/tasks/tasks-view.js");
 const { renderValleyView } = __req("features/valley/valley-view.js");
 const { openSubjectsManager, renderSettingsView } = __req("features/settings/settings-view.js");
 const { renderTimetableView } = __req("features/timetable/timetable-view.js");
@@ -12817,6 +14133,10 @@ globalThis.Store.setSettings({ gpaModel: cleanModel });
 } catch (_) {}
 registerChunk('study', {
 renderStudy: renderStudyFeature,
+renderToday: renderTodayView,
+resetTodayState,
+renderTasks: renderTasksView,
+resetTasksViewState,
 renderValley: renderValleyView,
 renderTimetable: renderTimetableView,
 renderSettings: renderSettingsView,
@@ -12830,6 +14150,8 @@ mountNpcPerch,
 mountSeasonalTrace,
 destroyNpcPerches,
 computeValleyState,
+recordUsageHeartbeat,
+startUsageTracker,
 createPixelSantaHat,
 createPixelHolly,
 createPixelSantaWidget,

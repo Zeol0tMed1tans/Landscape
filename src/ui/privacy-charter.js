@@ -28,12 +28,20 @@ export function renderPrivacyCard() {
   const zh = isZh();
   const syncSt = getSync()?.state?.() || {};
   const paired = Boolean(syncSt.code);
+  const e2ee = Boolean(getSync()?.isE2ee?.() || syncSt.e2ee);
   const count = Number(getStore()?.countRecords?.() || 0);
 
   const statusText = zh
-    ? (paired ? '同步已开启 · 已配对房间' : '离线 · 仅保存在本设备')
-    : (paired ? 'Sync Active — Paired Room' : 'Offline / On-Device Only');
+    ? (!paired ? '离线 · 仅保存在本设备' : e2ee ? '同步已开启 · 零知识端到端加密 (E2EE)' : '同步已开启 · 旧版未加密房间')
+    : (!paired ? 'Offline / On-Device Only' : e2ee ? 'Sync Active · Zero-Knowledge E2EE' : 'Sync Active · Legacy Unencrypted Room');
   const countText = zh ? `本设备共 ${count} 条记录` : `${count} records on this device`;
+
+  const sec3bZh = e2ee
+    ? '在 20 位零知识 E2EE 房间中，记录标题、正文、分类名称与记录 ID 均会在离开本设备前使用 AES-256-GCM 与 HMAC 盲化加密，主密钥与完整配对密钥永不发送给服务器；只有托管主机仍可观察到连接 IP、同步时间戳与密文大小。'
+    : '你当前连接的是旧版 12 位配对码房间（服务端记录未加密）；任何持有该房间码的人都可读取和修改房间内容。可在上方点击「升级为零知识 E2EE」开启本机端到端加密。';
+  const sec3bEn = e2ee
+    ? 'In 20-char Zero-Knowledge E2EE rooms, record contents, titles, collection types, and IDs are AES-256-GCM encrypted and HMAC-blinded on-device before leaving your computer using keys never sent to the server. Network metadata (IP address, request timestamps, and ciphertext sizes) remains observable by the relay host.'
+    : 'You are paired to a legacy 12-char room whose server records are unencrypted; anyone with that code can read or modify the room. Click Upgrade to Zero-Knowledge E2EE above to encrypt all records on-device.';
 
   const sections = zh
     ? [
@@ -57,7 +65,7 @@ export function renderPrivacyCard() {
           '第三条 · 唯一例外：你主动开启的同步功能',
           [
             ['(a) 默认关闭：', '除非你在上方「同步与备份」中主动生成或输入配对码，否则没有任何数据会离开这台设备。'],
-            ['(b) 开启后的透明说明：', '一旦配对成功，你的记录会按配对码发送到托管本应用的同步服务器，以便你的其他设备读取。任何持有同一配对码的人都能查看和修改该同步房间的内容。同步服务器上的记录未进行端到端加密。'],
+            ['(b) 开启后的透明说明：', sec3bZh],
             ['(c) 停止与清除：', '你可随时点击上方「断开配对」停止向外发送更新。点击「重置本地数据」仅清除当前设备记录，不会删除已配对的其他设备或同步房间里的已有副本。']
           ]
         ],
@@ -91,7 +99,7 @@ export function renderPrivacyCard() {
           'SECTION 3. THE ONLY EXCEPTION — OPTIONAL SYNC',
           [
             ['(a) Off by Default:', 'Zero data leaves this device unless you explicitly create or enter a Pairing Code in Sync & Backup above.'],
-            ['(b) Plain Disclosure When Enabled:', 'When paired, your records are sent to the sync server hosting this app under your Pairing Code so your other devices can load them. Anyone with that exact Pairing Code can read and edit that shared room. Records on the sync server are not end-to-end encrypted.'],
+            ['(b) Plain Disclosure When Enabled:', sec3bEn],
             ['(c) Stopping & Deleting:', 'Click Disconnect above at any time to stop sending updates. Using Reset local data clears this device only; it does not wipe copies already on other paired devices or the sync room.']
           ]
         ],

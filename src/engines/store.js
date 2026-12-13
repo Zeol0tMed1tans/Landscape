@@ -11,10 +11,12 @@
  * network, so a failed or absent connection can never lose a write.
  */
 import { U } from './util.js';
+import { getStorageDriver, setStorageDriver } from './storage-driver.js';
 const global = globalThis;
   var LS_KEY = 'landscape.data.v1';
   var LS_META = 'landscape.meta.v1';
   var LS_SNAP = 'landscape.snapshots.v1';
+  var LS_PRE_SQLITE_RESCUE = 'landscape.pre_sqlite_rescue.v1';
   var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
   var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
   var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
@@ -48,7 +50,7 @@ const global = globalThis;
   /* What the last load had to do to keep the data: '' when nothing was
      wrong, otherwise 'rescued' (the blob was unreadable) or
      'recovered' (unreadable, but a snapshot brought it back). */
-  var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '' };
+  var loadState = { status: '', bytes: 0, recovered: '', fromBuild: '', toBuild: '', syncBlocked: false, integrityError: '', quarantinedPath: '' };
 
   function schoolYearFallback() {
     var k = global.U && global.U.today ? String(global.U.today()) : '';
@@ -93,6 +95,7 @@ const global = globalThis;
       var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
       var coreChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.core;
       if (notesChunk && notesChunk.init && coreChunk) notesChunk.init(coreChunk);
+      if (!suppressDriverWrite) scheduleDriverFlush();
     } catch (_) {}
   }
   function readUsageLog() {
@@ -113,6 +116,7 @@ const global = globalThis;
       } else {
         global.localStorage.removeItem(LS_USAGE_LOG);
       }
+      if (!suppressDriverWrite) scheduleDriverFlush();
     } catch (_) {}
   }
 
@@ -883,6 +887,73 @@ const global = globalThis;
   }
 
   var lastFullToast = 0;
+  var suppressDriverWrite = false;
+  var driverUnsub = null;
+  var driverFlushQueued = false;
+  var driverFlushGen = 0;
+
+  function toDbRow(collection, rec, isTombstone) {
+    var rid = collection === 'settings' ? 'global' : String((rec && rec.id) || '');
+    return {
+      collection: String(collection),
+      id: rid,
+      rev: Number((rec && rec._rev) || 0),
+      upd: String((rec && rec._upd) || ''),
+      dev: String((rec && rec._dev) || meta.deviceId || ''),
+      del: isTombstone || (rec && rec._del) ? 1 : 0,
+      dirty: (rec && rec._dirty) ? 1 : 0,
+      payload_json: JSON.stringify(rec || {})
+    };
+  }
+
+  function buildFullDriverBatch() {
+    var rows = [];
+    if (data) {
+      COLLECTIONS.forEach(function (c) {
+        (Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+          if (r && r.id !== undefined && r.id !== null && r.id !== '') rows.push(toDbRow(c, r, false));
+        });
+      });
+      if (data.settings) rows.push(toDbRow('settings', data.settings, false));
+      (Array.isArray(data._tombstones) ? data._tombstones : []).forEach(function (t) {
+        if (t && t.collection && t.id) rows.push(toDbRow(t.collection, t, true));
+      });
+    }
+    var kv = [
+      { key: LS_META, value_json: JSON.stringify(meta) },
+      { key: LS_INSTANT_NOTES, value_json: JSON.stringify(readInstantNotes()) },
+      { key: LS_USAGE_LOG, value_json: JSON.stringify(readUsageLog() || { v: 1, days: {} }) }
+    ];
+    if (data && data._replaced) kv.push({ key: '_replaced', value_json: String(data._replaced) });
+    return { rows: rows, kv: kv };
+  }
+
+  function flushDriverNow() {
+    if (suppressDriverWrite || !data) return Promise.resolve(null);
+    var drv = getStorageDriver();
+    var batch = buildFullDriverBatch();
+    return Promise.resolve(drv.upsertBatch(batch.rows, batch.kv, revCounter)).catch(function (err) {
+      var msg = String((err && err.message) || err || '');
+      if (/SQLITE_CORRUPT|malformed|not a database/i.test(msg)) {
+        loadState.status = 'sqlite_corrupt';
+        loadState.syncBlocked = true;
+        loadState.integrityError = msg;
+      }
+      return null;
+    });
+  }
+
+  function scheduleDriverFlush() {
+    if (suppressDriverWrite || driverFlushQueued || !data) return;
+    driverFlushQueued = true;
+    var gen = driverFlushGen;
+    Promise.resolve().then(function () {
+      driverFlushQueued = false;
+      if (gen !== driverFlushGen) return;
+      flushDriverNow();
+    });
+  }
+
   function saveNow() {
     /* An unreadable main file is left exactly as found until its bytes are
        safely copied to the rescue slot. Retry that copy on every save. */
@@ -900,6 +971,7 @@ const global = globalThis;
       try {
         localStorage.setItem(LS_KEY, json);
         persistMeta();
+        if (!suppressDriverWrite) scheduleDriverFlush();
         return true;
       } catch (e) {
         /* Live edits matter more than the twelfth restore point. Never trim
@@ -1092,7 +1164,210 @@ const global = globalThis;
   Store.init = function () {
     load();
     listenToOtherTabs();
+    ensureDriverSubscription();
     return Store;
+  };
+
+  function ensureDriverSubscription() {
+    if (driverUnsub) return;
+    try {
+      driverUnsub = getStorageDriver().onCommitted(function (evt) {
+        try { Store.applyCommittedRows(evt); } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
+  Store.setStorageDriver = function (drv) {
+    driverFlushGen++;
+    driverFlushQueued = false;
+    if (driverUnsub) { try { driverUnsub(); } catch (_) {} driverUnsub = null; }
+    return setStorageDriver(drv);
+  };
+
+  Store.storageDriverName = function () {
+    return getStorageDriver().name || 'memory';
+  };
+
+  function quietSave() {
+    suppressDriverWrite = true;
+    try { saveNow(); } finally { suppressDriverWrite = false; }
+  }
+
+  function adoptMaxRev() {
+    eachRecord(function (r) { if (r._rev && r._rev > revCounter) revCounter = r._rev; });
+  }
+
+  function applyKvEntries(list, targetData) {
+    var touched = false;
+    (Array.isArray(list) ? list : []).forEach(function (entry) {
+      if (!entry || !entry.key) return;
+      try {
+        var v = JSON.parse(entry.value_json);
+        if (entry.key === LS_INSTANT_NOTES && Array.isArray(v)) {
+          if (targetData) {
+            var curInst = readInstantNotes();
+            var curMaxU = curInst.reduce(function (m, x) { return Math.max(m, Number(x && x.updated || 0)); }, 0);
+            var dbMaxU = v.reduce(function (m, x) { return Math.max(m, Number(x && x.updated || 0)); }, 0);
+            if (!v.length && curInst.length) return;
+            if (curMaxU > dbMaxU) return;
+          }
+          suppressDriverWrite = true;
+          try { writeInstantNotes(v); } finally { suppressDriverWrite = false; }
+          touched = true;
+        } else if (entry.key === LS_USAGE_LOG && v && v.days) {
+          suppressDriverWrite = true;
+          try { writeUsageLog(v); } finally { suppressDriverWrite = false; }
+          if (typeof global.__LANDSCAPE_RELOAD_USAGE__ === 'function') global.__LANDSCAPE_RELOAD_USAGE__();
+        } else if (entry.key === LS_META && v && typeof v === 'object') {
+          if (targetData) Object.keys(meta).forEach(function (k) { if (v[k] !== undefined) meta[k] = v[k]; });
+          else if (Number(v.rev || 0) > revCounter) revCounter = Number(v.rev);
+        } else if (targetData && entry.key === '_replaced') {
+          targetData._replaced = Number(v) || 0;
+        }
+      } catch (_) {}
+    });
+    return touched;
+  }
+
+  Store.applyCommittedRows = function (evt) {
+    if (!evt || typeof evt !== 'object') return false;
+    if (!data) Store.init();
+    if (evt.wiped) {
+      suppressDriverWrite = true;
+      try { Store.wipe(); } finally { suppressDriverWrite = false; }
+      return true;
+    }
+    var changedCols = {};
+    (Array.isArray(evt.rows) ? evt.rows : []).forEach(function (row) {
+      if (!row || !row.collection || !row.id) return;
+      var rec = null;
+      try { rec = row.payload && typeof row.payload === 'object' ? Object.assign({}, row.payload) : JSON.parse(row.payload_json || '{}'); } catch (_) { return; }
+      if (!rec || typeof rec !== 'object') return;
+      rec.id = row.collection === 'settings' ? 'global' : row.id;
+      rec._rev = Number(row.rev !== undefined ? row.rev : (rec._rev || 0));
+      rec._upd = row.upd || rec._upd || '';
+      rec._dev = row.dev || rec._dev || '';
+      rec._del = !!(row.del || rec._del);
+      rec._dirty = !!row.dirty;
+      if (Store.applyRemote(row.collection, row.id, rec)) changedCols[row.collection] = 1;
+    });
+    if (applyKvEntries(evt.kv, null)) changedCols.notes = 1;
+    if (Number(evt.meta_rev) > revCounter) revCounter = Number(evt.meta_rev);
+    var cols = Object.keys(changedCols);
+    if (!cols.length) return false;
+    quietSave();
+    emit({ type: 'remote', reason: 'cross-window', collections: cols });
+    return true;
+  };
+
+  function recoverFromRescueOrSnapshots(lsRaw, lsParsed) {
+    var picked = null;
+    try {
+      var rParsed = JSON.parse((global.localStorage && global.localStorage.getItem(LS_PRE_SQLITE_RESCUE)) || 'null');
+      if (rParsed && typeof rParsed === 'object' && !Array.isArray(rParsed) && dataHasUserRecords(rParsed)) picked = rParsed;
+    } catch (_) {}
+    if (!picked && lsParsed && dataHasUserRecords(lsParsed)) picked = lsParsed;
+    if (!picked) {
+      try {
+        var snaps = Store.snapshots().concat(Store.safetyBackups()).sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+        for (var i = 0; i < snaps.length; i++) {
+          if (snaps[i] && dataHasUserRecords(snaps[i].data)) { picked = snaps[i].data; break; }
+        }
+      } catch (_) {}
+    }
+    data = picked || emptyData();
+    normalize();
+    adoptMaxRev();
+    if (lsRaw === null || picked) quietSave();
+  }
+
+  Store.hydrateAsync = async function () {
+    driverFlushGen++;
+    driverFlushQueued = false;
+    var drv = getStorageDriver();
+    listenToOtherTabs();
+    ensureDriverSubscription();
+    loadMeta();
+    var boot = null;
+    var bootFailed = false;
+    try { boot = await drv.bootstrap(); } catch (_) { bootFailed = true; }
+    var dbRows = Array.isArray(boot && boot.records) ? boot.records : [];
+    var dbKv = Array.isArray(boot && boot.kv) ? boot.kv : [];
+    var lsRaw = null;
+    var lsParsed = null;
+    try {
+      lsRaw = global.localStorage ? global.localStorage.getItem(LS_KEY) : null;
+      var p = lsRaw ? JSON.parse(lsRaw) : null;
+      if (p && typeof p === 'object' && !Array.isArray(p)) lsParsed = p;
+    } catch (_) {}
+
+    if (bootFailed || (boot && boot.integrity_ok === false)) {
+      loadState.status = 'sqlite_corrupt';
+      loadState.syncBlocked = true;
+      loadState.integrityError = String((boot && boot.integrity_error) || 'SQLite integrity check failed');
+      loadState.quarantinedPath = String((boot && boot.quarantined_path) || '');
+      recoverFromRescueOrSnapshots(lsRaw, lsParsed);
+      return Store;
+    }
+
+    if (dbRows.length === 0 && lsParsed && dataHasUserRecords(lsParsed)) {
+      try { if (global.localStorage && !global.localStorage.getItem(LS_PRE_SQLITE_RESCUE)) global.localStorage.setItem(LS_PRE_SQLITE_RESCUE, lsRaw); } catch (_) {}
+      data = lsParsed;
+      normalize();
+      adoptMaxRev();
+      var migBatch = buildFullDriverBatch();
+      var ack = await drv.upsertBatch(migBatch.rows, migBatch.kv, revCounter);
+      if (ack && Number(ack.upserted || 0) >= migBatch.rows.length) {
+        await drv.upsertBatch([], [{ key: 'migration_v1_done', value_json: 'true' }], revCounter);
+      }
+      quietSave();
+      return Store;
+    }
+
+    if (dbRows.length > 0 || dbKv.length > 0) {
+      var reconstructed = emptyData();
+      dbRows.forEach(function (row) {
+        if (!row || !row.collection || !row.id) return;
+        var obj = null;
+        try { obj = JSON.parse(row.payload_json || '{}'); } catch (_) { return; }
+        if (!obj || typeof obj !== 'object') return;
+        obj.id = row.collection === 'settings' ? 'global' : row.id;
+        obj._rev = Number(row.rev || obj._rev || 0);
+        obj._upd = row.upd || obj._upd || '';
+        obj._dev = row.dev || obj._dev || '';
+        obj._dirty = !!row.dirty;
+        if (row.del) reconstructed._tombstones.push({ collection: row.collection, id: row.id, _rev: obj._rev, _upd: obj._upd, _dev: obj._dev, _dirty: obj._dirty, _del: true });
+        else if (row.collection === 'settings') reconstructed.settings = obj;
+        else if (Array.isArray(reconstructed[row.collection])) reconstructed[row.collection].push(obj);
+      });
+      applyKvEntries(dbKv, reconstructed);
+      data = reconstructed;
+      normalize();
+      if (lsRaw) { suppressDriverWrite = true; try { mergeOtherTab(lsRaw); } finally { suppressDriverWrite = false; } }
+      adoptMaxRev();
+      quietSave();
+      return Store;
+    }
+
+    Store.init();
+    return Store;
+  };
+
+  Store.flushDriverNow = flushDriverNow;
+
+  Store.acknowledgeRecovery = function () {
+    loadState.syncBlocked = false;
+    if (loadState.status === 'sqlite_corrupt') loadState.status = '';
+    loadState.integrityError = '';
+    loadState.quarantinedPath = '';
+    return Store.dataHealth();
+  };
+
+  Store.searchNotesAsync = function (query, limit) {
+    var fallback = []
+      .concat(Store.all('notes').map(function (n) { return Object.assign({ _collection: 'notes' }, n); }))
+      .concat(Store.all('folio_note').map(function (n) { return Object.assign({ _collection: 'folio_note' }, n); }));
+    return Promise.resolve(getStorageDriver().searchNotes(query, limit || 30, fallback));
   };
 
   /* A plain-language report of what the last load found. The About page shows
@@ -1125,6 +1400,10 @@ const global = globalThis;
       upgraded: !!loadState.fromBuild && loadState.fromBuild !== loadState.toBuild,
       records: total,
       counts: counts,
+      driver: Store.storageDriverName(),
+      syncBlocked: !!loadState.syncBlocked,
+      integrityError: loadState.integrityError || '',
+      quarantinedPath: loadState.quarantinedPath || '',
       bytes: bytes,
       snapshots: Store.snapshots().length,
       safetyCopies: Store.safetyBackups().length,
@@ -2007,6 +2286,7 @@ const global = globalThis;
         global.localStorage.removeItem(LS_USAGE_LOG);
         global.localStorage.removeItem(LS_USAGE_OUTBOX);
         global.localStorage.removeItem(LS_CRASH_SEAL);
+        global.localStorage.removeItem(LS_PRE_SQLITE_RESCUE);
         global.localStorage.removeItem('sp.v10.quest_bonus');
         global.localStorage.removeItem('sp.v10.valley_salt');
         global.localStorage.removeItem('sp.v10.quickcap_learned');
@@ -2018,7 +2298,12 @@ const global = globalThis;
     if (typeof global.__LANDSCAPE_RESET_VALLEY__ === 'function') global.__LANDSCAPE_RESET_VALLEY__();
     var notesChunk = global.__NOEMA_CHUNKS__ && global.__NOEMA_CHUNKS__.notes;
     if (notesChunk && notesChunk.resetInstantNotes) notesChunk.resetInstantNotes();
-    saveNow();
+    driverFlushGen++;
+    driverFlushQueued = false;
+    quietSave();
+    if (!suppressDriverWrite) {
+      Promise.resolve(getStorageDriver().wipe()).catch(function () {});
+    }
     emit({ type: 'reload', reason: 'wipe' });
   };
 

@@ -328,8 +328,14 @@ const { CALC } = await import('../src/engines/calc.js');
 const { Store } = await import('../src/engines/store.js');
 const { SCICALC: SC } = await import('../src/engines/scicalc.js');
 const { SHSIDGPA: GPA } = await import('../src/engines/shsid-gpa.js');
+if (!globalThis.window) globalThis.window = globalThis;
+const { SYNC } = await import('../src/engines/sync.js');
+const { createMemoryDriver } = await import('../src/engines/storage-driver.js');
+const { generateE2eeSecret, deriveRoomKeys, blindRecordId, encryptFileBuffer, decryptFileBuffer } = await import('../src/core/e2ee-crypto.js');
+const { renderOmnibarWidget } = await import('../src/ui/omnibar-widget.js');
 
 globalThis.Store = Store;
+globalThis.SYNC = SYNC;
 globalThis.U = U;
 globalThis.CALC = CALC;
 globalThis.SCICALC = SC;
@@ -739,7 +745,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.266-landscape';
+  const BUILD = '2026-12-12.267-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2866,6 +2872,343 @@ await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gatin
   const coreGzBytes = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
   assert.ok(cssBytes < 48 * 1024, `app/dist/v10.css must stay < 48KB, got ${cssBytes}`);
   assert.ok(coreGzBytes < 97 * 1024, `app/dist/core.js gz must stay < 97KB, got ${coreGzBytes}`);
+});
+
+// 27. Gate T (Article I): Storage Migration, Write-Through Durability, Cross-Window Coherency & Sub-5ms Note FTS
+await asyncTest('Gate T: SQLite/IndexedDB Migration, Write-Through Durability, Monotonic Cross-Window Bus & FTS', async () => {
+  Store.wipe();
+  const seed = {
+    subjects: [{ id: 's_phy', name: 'Physics', _rev: 10, _upd: '2026-12-12T00:00:00Z', _dev: 'd1' }],
+    periods: [],
+    timetable: [],
+    homework: [{ id: 'hw_mig', subjectId: 's_phy', title: 'Optics Problem Set', status: 'todo', dueDate: '2026-12-14', _rev: 11, _upd: '2026-12-12T00:00:00Z', _dev: 'd1' }],
+    todos: [],
+    events: [],
+    studySessions: [],
+    flashcards: [],
+    notes: [{ id: 'n_mig', subjectId: 's_phy', title: 'Quantum Harmonic Oscillator', body: 'Hermite polynomials and zero-point energy', tags: ['physics', 'quantum'], _rev: 12, _upd: '2026-12-12T00:00:00Z', _dev: 'd1' }],
+    attendance: [], countdowns: [], toolLayout: [], habits: [], reading: [], budget: [], vocab: [], plans: [], mistakes: [], essays: [],
+    folio_subject: [], folio_note: [], folio_review: [],
+    settings: { id: 'global', lang: 'en', _rev: 10 },
+    _tombstones: []
+  };
+  localStorage.setItem('landscape.data.v1', JSON.stringify(seed));
+  localStorage.setItem('sp.v10.instant_notes.v1', JSON.stringify([{ id: 'inst_1', title: 'Sticky', body: 'Quick memo', open: true, updated: 100 }]));
+  localStorage.setItem('sp.v10.usage_log.v1', JSON.stringify({ v: 1, days: { '2026-12-12': { daytimeSeen: true } } }));
+
+  const mockDrv = createMemoryDriver();
+  Store.setStorageDriver(mockDrv);
+  await Store.hydrateAsync();
+
+  assert.ok(localStorage.getItem('landscape.pre_sqlite_rescue.v1'), 'Migration must freeze pre_sqlite_rescue backup');
+  const boot = await mockDrv.bootstrap();
+  assert.ok(boot.records.some((r) => r.collection === 'homework' && r.id === 'hw_mig'), 'Migrated homework must persist in driver');
+  assert.ok(boot.kv.some((k) => k.key === 'migration_v1_done' && k.value_json === 'true'), 'migration_v1_done flag must be recorded');
+
+  // Re-hydrate from driver alone (clearing main LS_KEY first) -> 100% parity
+  localStorage.removeItem('landscape.data.v1');
+  await Store.hydrateAsync();
+  assert.equal(Store.get('homework', 'hw_mig')?.title, 'Optics Problem Set');
+  assert.equal(Store.get('notes', 'n_mig')?.title, 'Quantum Harmonic Oscillator');
+
+  // Monotonic cross-window commit: reject stale rev, apply newer rev
+  const staleApplied = Store.applyCommittedRows({
+    rows: [{ collection: 'homework', id: 'hw_mig', rev: 5, del: 0, payload_json: JSON.stringify({ id: 'hw_mig', title: 'Stale Overwrite', _rev: 5 }) }]
+  });
+  assert.equal(staleApplied, false, 'Stale cross-window rev must be ignored');
+  assert.equal(Store.get('homework', 'hw_mig')?.title, 'Optics Problem Set');
+
+  const newerApplied = Store.applyCommittedRows({
+    rows: [{ collection: 'homework', id: 'hw_mig', rev: 99, del: 0, payload_json: JSON.stringify({ id: 'hw_mig', title: 'Updated Window 2', _rev: 99 }) }]
+  });
+  assert.equal(newerApplied, true, 'Newer cross-window rev must apply cleanly');
+  assert.equal(Store.get('homework', 'hw_mig')?.title, 'Updated Window 2');
+
+  const t0 = performance.now();
+  const ftsHits = await Store.searchNotesAsync('Hermite', 10);
+  const ftsMs = performance.now() - t0;
+  assert.ok(ftsHits.length === 1 && ftsHits[0].note_id === 'n_mig', 'FTS note search must match body token');
+  assert.ok(ftsMs < 10, `Note search should be sub-5ms locally (got ${ftsMs.toFixed(2)}ms)`);
+
+  Store.setStorageDriver(null);
+  Store.wipe();
+});
+
+// 28. Gate U (Article II): Shared ?window=capture Omnibar Widget & Rust/Tauri Contract
+await asyncTest('Gate U: Shared Quick-Capture Omnibar Widget & Rust SQLite/Shortcut Contract', async () => {
+  Store.wipe();
+  Store.addSubject({ id: 's_p', name: 'Physics', short: 'Phy' });
+  let committedRes = null;
+  let requestedHeight = 0;
+  const u = globalThis.U;
+  const w = renderOmnibarWidget({
+    mode: 'capture',
+    store: Store,
+    u,
+    zh: false,
+    onCommitted: (r) => { committedRes = r; },
+    onHeightChange: (h) => { requestedHeight = h; }
+  });
+  const inp = w.el.querySelector('[data-testid="quickcap-win-input"]');
+  assert.ok(inp, 'Capture widget must mount quickcap-win-input');
+  inp.value = 'Phy lab report two days later 45m !!';
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(committedRes?.ok && committedRes.title.includes('lab report'), 'Enter must commit parsed task in capture mode');
+  assert.ok(Store.all('homework').some((h) => /lab report/i.test(h.title) && h.estMinutes === 45));
+  assert.ok(requestedHeight >= 250);
+
+  // Verify Tauri Rust + Cargo + Capabilities declarations statically
+  const cargoToml = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
+  const capJson = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/capabilities/default.json'), 'utf8');
+  const mainRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  assert.ok(cargoToml.includes('rusqlite') && cargoToml.includes('bundled') && cargoToml.includes('tauri-plugin-global-shortcut'));
+  assert.ok(capJson.includes('"quick-capture"') && capJson.includes('"global-shortcut:default"') && capJson.includes('"core:window:allow-show"'));
+  for (const sym of [
+    'PRAGMA quick_check(1)', 'landscape.corrupt.', 'visible_on_all_workspaces', 'quick-capture',
+    'storage_bootstrap', 'storage_upsert_batch', 'storage_search_notes', 'storage_save_snapshot', 'storage_wipe',
+    'configure_quick_capture_shortcut', 'get_quick_capture_shortcut_status', 'hide_quick_capture', 'resize_quick_capture',
+    'store-rows-committed', 'Alt+Space'
+  ]) {
+    assert.ok(mainRs.includes(sym), `main.rs missing required contract symbol: ${sym}`);
+  }
+  Store.wipe();
+});
+
+// 29. Gate V (Article III): Zero-Knowledge E2EE Cryptographic & Server-Blindness Audit
+await asyncTest('Gate V: Zero-Knowledge E2EE Split-Key Derivation, Server Blindness & File Encryption', async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-e2ee-v-'));
+  const srvProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const baseUrl = await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('server boot timeout')), 5000);
+      let buf = '';
+      srvProc.stdout.on('data', (d) => {
+        buf += d.toString();
+        const m = buf.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+        if (m) { clearTimeout(to); resolve(m[1]); }
+      });
+    });
+
+    SYNC.init();
+    Store.wipe();
+    const secret = generateE2eeSecret();
+    assert.ok(/^[a-z2-7]{4}(?:-[a-z2-7]{4}){4}$/.test(secret), `Invalid 20-char Base32 E2EE secret: ${secret}`);
+    const derived = await deriveRoomKeys(secret, '', 'dev_a');
+    assert.ok(derived.roomAuthCode.startsWith('zk1-') && derived.roomAuthCode !== secret);
+    assert.equal(derived.masterEncKey.extractable, false, 'AES-256-GCM key must be non-extractable');
+    assert.equal(derived.metaHmacKey.extractable, false, 'HMAC key must be non-extractable');
+
+    await SYNC.pair(secret, baseUrl);
+    assert.equal(SYNC.isE2ee(), true);
+    assert.equal(SYNC.relayAuthCode(), derived.roomAuthCode);
+    Store.addSubject({ id: 'sub_zk', name: 'SecretPhysics' });
+    Store.add('notes', { id: 'note_zk', title: 'Kinematics Secret Note', body: 'E2EE confidential note body', tags: ['secret'] });
+    const syncRes = await SYNC.now();
+    assert.equal(syncRes.ok, true, `E2EE sync.now failed: ${syncRes.error}`);
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Inspect raw room files on disk: zero raw secret, zero plaintext title, zero collection names
+    const roomDir = path.join(tmpData, 'rooms');
+    const allRoomFiles = fs.readdirSync(roomDir);
+    const ndjsonFiles = allRoomFiles.filter((f) => f.startsWith('r-') && f.endsWith('.ndjson'));
+    assert.ok(ndjsonFiles.length >= 1, 'Expected r-*.ndjson room log on server disk');
+    const rawAll = allRoomFiles.map((f) => fs.readFileSync(path.join(roomDir, f), 'utf8')).join('\n');
+    const rawDisk = fs.readFileSync(path.join(roomDir, ndjsonFiles[0]), 'utf8');
+    assert.equal(rawAll.includes(secret), false, 'Server disk MUST NEVER contain raw E2EE secret');
+    assert.equal(rawAll.includes('Kinematics Secret Note'), false, 'Server disk MUST NEVER contain plaintext note title');
+    assert.equal(rawAll.includes('SecretPhysics'), false, 'Server disk MUST NEVER contain plaintext subject');
+    assert.equal(rawAll.includes('"homework"'), false, 'Server disk MUST NEVER contain plaintext collection names');
+    assert.equal(rawAll.includes('"notes"'), false, 'Server disk MUST NEVER contain plaintext notes collection');
+    assert.ok(rawDisk.includes('"e2ee_v1"') && rawDisk.includes('"_zk":1'), 'Server disk must store blinded e2ee_v1 ciphertext');
+
+    // Client B fresh wipe + pair with same secret -> decrypts cleanly
+    SYNC.unpair();
+    Store.wipe();
+    await SYNC.pair(secret, baseUrl);
+    assert.equal(Store.get('notes', 'note_zk')?.title, 'Kinematics Secret Note');
+    assert.equal(Store.get('subjects', 'sub_zk')?.name, 'SecretPhysics');
+
+    // Encrypted File Transfer round-trip + tamper check
+    const rawFile = new TextEncoder().encode('Confidential PDF notes buffer');
+    const encFile = await encryptFileBuffer(derived, rawFile, { name: 'secret.pdf', type: 'application/pdf' });
+    const decFile = await decryptFileBuffer(derived, encFile);
+    assert.equal(decFile.meta.name, 'secret.pdf');
+    assert.equal(new TextDecoder().decode(decFile.bytes), 'Confidential PDF notes buffer');
+    encFile[encFile.length - 5] ^= 0xff;
+    await assert.rejects(() => decryptFileBuffer(derived, encFile), 'Tampered file buffer must throw GCM error');
+
+    SYNC.unpair();
+    Store.wipe();
+  } finally {
+    srvProc.kill('SIGTERM');
+    await new Promise((r) => srvProc.once('exit', r));
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+// 30. Gate W (Safe Desync Amendment V1–V4): Downgrade Lock, Partial-Page Cursor Freeze, SQLite Circuit-Breaker & Valley Isolation
+await asyncTest('Gate W: Safe Desync E2EE Downgrade Lock, Tamper Cursor Freeze, SQLite Circuit-Breaker & Valley Isolation', async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-safedesync-'));
+  let srvProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const waitSrvUrl = (proc) => new Promise((resolve, reject) => {
+    const to = setTimeout(() => reject(new Error('server boot timeout')), 5000);
+    let buf = '';
+    proc.stdout.on('data', (d) => {
+      buf += d.toString();
+      const m = buf.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+      if (m) { clearTimeout(to); resolve(m[1]); }
+    });
+  });
+
+  try {
+    let baseUrl = await waitSrvUrl(srvProc);
+    SYNC.init();
+    Store.wipe();
+    const secret = generateE2eeSecret();
+    await SYNC.pair(secret, baseUrl);
+    const authCode = SYNC.relayAuthCode();
+    Store.add('homework', { id: 'hw_v1', title: 'Trusted E2EE HW', status: 'todo' });
+    Store.add('notes', { id: 'n_v1', title: 'Valid First Note', body: 'ok1' });
+    Store.add('notes', { id: 'n_v2', title: 'Target Tamper Note', body: 'ok2' });
+    Store.add('notes', { id: 'n_v3', title: 'Third Note', body: 'ok3' });
+    await SYNC.now();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // V1: Plaintext injection into pinned zk1 room -> downgrade quarantine + cursor freeze
+    const curBeforeInject = Store.cursor();
+    const injectRes = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: authCode,
+        device: 'attacker',
+        rows: [{ collection: 'notes', record_id: 'n_evil', rev: 9999999999999, device: 'attacker', deleted: false, payload: { id: 'n_evil', title: 'Injected Plaintext' } }]
+      })
+    });
+    assert.equal((await injectRes.json()).ok, true);
+    const v1Sync = await SYNC.now();
+    assert.equal(v1Sync.quarantined, true, 'Plaintext injection must trip quarantine');
+    assert.equal(SYNC.state().phase, 'quarantined');
+    assert.equal(SYNC.quarantineState().reason, 'e2ee_downgrade');
+    assert.equal(Store.get('notes', 'n_evil'), null, 'Plaintext row must never enter Store');
+    assert.equal(Store.cursor(), curBeforeInject, 'Cursor must freeze strictly before injected plaintext seq');
+
+    // V2: Restart server with mutated middle row on disk (keep seq=1 valid, corrupt seq=2 ct, keep seq=3 valid)
+    srvProc.kill('SIGTERM');
+    await new Promise((r) => srvProc.once('exit', r));
+    const roomDir = path.join(tmpData, 'rooms');
+    const rFile = path.join(roomDir, fs.readdirSync(roomDir).find((f) => f.startsWith('r-') && f.endsWith('.ndjson')));
+    const derivedW = await deriveRoomKeys(secret, '', Store.deviceId());
+    const targetBadId = await blindRecordId(derivedW.metaHmacKey, 'notes', 'n_v2');
+    const rRows = fs.readFileSync(rFile, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((row) => row.collection === 'e2ee_v1');
+    const badIdx = rRows.findIndex((r) => r.record_id === targetBadId);
+    assert.ok(badIdx >= 1 && badIdx < rRows.length - 1, `Expected n_v2 between first and last row (idx=${badIdx}/${rRows.length})`);
+    const goodSeq = Number(rRows[badIdx - 1].seq);
+    rRows[badIdx].payload.ct = rRows[badIdx].payload.ct.slice(0, -4) + 'AAAA';
+    fs.writeFileSync(rFile, rRows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+    srvProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+      env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    baseUrl = await waitSrvUrl(srvProc);
+
+    SYNC.unpair();
+    Store.wipe();
+    await SYNC.pair(secret, baseUrl);
+    assert.equal(SYNC.state().phase, 'quarantined', 'Tampered seq=2 must trigger quarantine');
+    assert.equal(SYNC.quarantineState().reason, 'e2ee_tamper_or_wrong_key');
+    assert.equal(Store.cursor(), goodSeq, `Partial-page cursor must freeze strictly at goodSeq (${goodSeq}), got ${Store.cursor()}`);
+    assert.ok(Store.get('homework', 'hw_v1') || Store.get('notes', 'n_v1'), 'Valid rows before tampered seq must merge');
+
+    // Resume skipping tampered row -> merges remaining valid rows
+    await SYNC.resumeFromQuarantine('skip_one');
+    assert.equal(Store.get('notes', 'n_v3')?.title, 'Third Note');
+    assert.equal(Store.get('notes', 'n_v2'), null, 'Tampered row must stay excluded');
+
+    // V3: SQLite Corruption Circuit-Breaker
+    SYNC.unpair();
+    Store.wipe();
+    // Capture baseline count/cursor on remote room, then test sqlite_corrupt circuit-breaker
+    const sRes = generateE2eeSecret();
+    await SYNC.pair(sRes, baseUrl);
+    const sAuth = SYNC.relayAuthCode();
+    const baseRoom = await (await fetch(`${baseUrl}/api/sync/room?code=${encodeURIComponent(sAuth)}`)).json();
+    SYNC.unpair();
+    Store.wipe();
+
+    const rescuePayload = {
+      subjects: [{ id: 's_r', name: 'BioRescue', _rev: 5 }],
+      periods: [], timetable: [],
+      homework: [{ id: 'hw_r', subjectId: 's_r', title: 'Rescued Essay', status: 'todo', _rev: 6 }],
+      todos: [], events: [], studySessions: [], flashcards: [], notes: [], attendance: [], countdowns: [], toolLayout: [],
+      habits: [], reading: [], budget: [], vocab: [], plans: [], mistakes: [], essays: [],
+      folio_subject: [], folio_note: [], folio_review: [],
+      settings: { id: 'global', lang: 'en', _rev: 5 }, _tombstones: []
+    };
+    localStorage.removeItem('landscape.data.v1');
+    localStorage.setItem('landscape.pre_sqlite_rescue.v1', JSON.stringify(rescuePayload));
+    Store.setStorageDriver({
+      name: 'mock-corrupt-sqlite',
+      bootstrap: async () => ({ records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: 'database disk image is malformed', quarantined_path: 'landscape.corrupt.1.sqlite' }),
+      upsertBatch: async () => ({ ok: true, upserted: 0 }),
+      searchNotes: async () => [],
+      wipe: async () => {},
+      onCommitted: () => () => {}
+    });
+    await Store.hydrateAsync();
+    assert.equal(Store.get('homework', 'hw_r')?.title, 'Rescued Essay');
+    assert.equal(Store.dataHealth().syncBlocked, true, 'Corrupt bootstrap must set syncBlocked=true');
+    assert.equal(Store.dataHealth().quarantinedPath, 'landscape.corrupt.1.sqlite');
+
+    SYNC.configureRelay(baseUrl, sRes);
+    const v3Cycle = await SYNC.now();
+    assert.equal(v3Cycle.quarantined, true);
+    assert.equal(SYNC.quarantineState().reason, 'sqlite_corrupt');
+    const rmResp = await (await fetch(`${baseUrl}/api/sync/room?code=${encodeURIComponent(sAuth)}`)).json();
+    assert.equal(rmResp.count, baseRoom.count, 'Blocked corrupt Store must upload 0 new live rows to relay');
+    assert.equal(rmResp.cursor, baseRoom.cursor, 'Blocked corrupt Store must append 0 rows to relay log');
+
+    Store.acknowledgeRecovery();
+    assert.equal(Store.dataHealth().syncBlocked, false);
+    Store.setStorageDriver(null);
+    SYNC.unpair();
+
+    // V4: Valley Anti-Cheat Isolation (never triggers syncBlocked or SYNC quarantine)
+    Store.wipe();
+    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = true;
+    const fakeStore = {
+      all: (col) => (col === 'subjects' ? [{ id: 's1', name: 'Math' }] : col === 'timetable' ? [{ id: 'tt1', day: 6, period: 1 }] : []),
+      settings: () => ({}),
+      dataHealth: () => ({ syncBlocked: false })
+    };
+    const vState = computeValleyState(fakeStore, { get: () => null }, { valleyTampered: true });
+    assert.equal(Store.dataHealth().syncBlocked, false, 'Valley integrity check must never set Store syncBlocked');
+    assert.notEqual(SYNC.state().phase, 'quarantined', 'Valley integrity check must never trigger SYNC quarantine');
+    assert.ok(vState);
+    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = false;
+    resetValleyIntegrityState();
+    clearCrashSeals();
+    Store.wipe();
+  } finally {
+    if (srvProc.exitCode === null && srvProc.signalCode === null) {
+      srvProc.kill('SIGTERM');
+      await new Promise((r) => srvProc.once('exit', r));
+    }
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

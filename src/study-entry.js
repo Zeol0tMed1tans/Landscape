@@ -8,7 +8,10 @@ import { SHSIDGPA } from './engines/shsid-gpa.js';
 import { SCICALC } from './engines/scicalc.js';
 import { registerChunk } from './core/chunks.js';
 import { computeValleyState } from './core/valley-state.js';
+import { recordUsageHeartbeat, startUsageTracker } from './core/usage-log.js';
 import { renderStudyFeature } from './features/study/study-hub.js';
+import { renderTodayView, resetTodayState } from './features/today/today-view.js';
+import { renderTasksView, resetTasksViewState } from './features/tasks/tasks-view.js';
 import { renderValleyView } from './features/valley/valley-view.js';
 import { openSubjectsManager, renderSettingsView } from './features/settings/settings-view.js';
 import { renderTimetableView } from './features/timetable/timetable-view.js';
@@ -48,6 +51,10 @@ try {
 
 registerChunk('study', {
   renderStudy: renderStudyFeature,
+  renderToday: renderTodayView,
+  resetTodayState,
+  renderTasks: renderTasksView,
+  resetTasksViewState,
   renderValley: renderValleyView,
   renderTimetable: renderTimetableView,
   renderSettings: renderSettingsView,
@@ -61,6 +68,8 @@ registerChunk('study', {
   mountSeasonalTrace,
   destroyNpcPerches,
   computeValleyState,
+  recordUsageHeartbeat,
+  startUsageTracker,
   createPixelSantaHat,
   createPixelHolly,
   createPixelSantaWidget,
