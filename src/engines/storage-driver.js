@@ -107,11 +107,11 @@ function createIndexedDbDriver() {
       const tx = db.transaction(['records', 'kv_meta'], 'readwrite');
       const rs = tx.objectStore('records');
       const ks = tx.objectStore('kv_meta');
-      for (const row of rows) {
-        if (!row?.collection || !row?.id) continue;
-        const cur = await reqP(rs.get([row.collection, row.id]));
-        if (!cur || Number(cur.rev || 0) <= Number(row.rev || 0)) rs.put(row);
-      }
+      const validRows = rows.filter((r) => r?.collection && r?.id);
+      const existing = await Promise.all(validRows.map((row) => reqP(rs.get([row.collection, row.id]))));
+      validRows.forEach((row, i) => {
+        if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row);
+      });
       for (const e of kv) if (e?.key) ks.put(e);
       await txDone(tx);
       hookBc();

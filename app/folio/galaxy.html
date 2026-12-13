@@ -2612,6 +2612,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   }
 
   window.addEventListener('message', (ev) => {
+    if (ev.source !== window.parent || (ev.origin !== window.location.origin && ev.origin !== 'null')) return;
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'orbit-theme') setTheme(msg.theme);

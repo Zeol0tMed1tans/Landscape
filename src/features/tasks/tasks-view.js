@@ -50,6 +50,7 @@ export function renderTasksView(ctx = {}) {
   const u = getU();
   const root = el('div', 'stack');
   const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
+  const infoStrip = el('div', { className: 'mac-infobar mono', 'data-testid': 'tasks-info-strip' });
   const modeSlot = el('div', 'stack');
 
   const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
@@ -71,6 +72,15 @@ export function renderTasksView(ctx = {}) {
       }
       return true;
     });
+
+    const totalMins = all.reduce((s, tk) => s + (Number(tk.estMinutes) || 0), 0);
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    const estTxt = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+    const urgentCount = all.filter((tk) => tk.dueDate && tk.dueDate <= today).length;
+    infoStrip.textContent = isZh()
+      ? `${all.length} 项 · 预计 ${estTxt}${urgentCount ? ` · ${urgentCount} 项今日/逾期` : ''}`
+      : `${all.length} item${all.length === 1 ? '' : 's'} · ${estTxt} est${urgentCount ? ` · ${urgentCount} due today/overdue` : ''}`;
 
     if (!all.length) {
       patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
@@ -149,6 +159,7 @@ export function renderTasksView(ctx = {}) {
     searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawList(); });
 
     modeSlot.appendChild(el('div', 'row row--between row--wrap', filterBtns, el('div', 'row', subjSel, searchInp)));
+    modeSlot.appendChild(infoStrip);
     modeSlot.appendChild(listSlot);
     drawList();
   };

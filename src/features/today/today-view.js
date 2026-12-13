@@ -23,6 +23,7 @@ import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
 import { startFocusTask } from '../../ui/focus-dock.js';
 import { getComputeClient } from '../../core/compute-client.ts';
 import { buildScheduleInputFromStore, computeAdaptiveSchedule } from '../../planner/scheduler.ts';
+import { createCardShadeControl } from '../../ui/card-shade.js';
 
 let selectedDay = '';
 let showMonth = false;
@@ -374,13 +375,17 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
       : null
   );
 
+  const bodyEl = el('div', 'stack',
+    ...rows,
+    ...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+  );
+
   return el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'today-adaptive-plan' },
     el('div', 'card__head',
       el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '推演时序' : 'Predicted Hours' })),
-      el('div', 'row', metaChips, reflowBtn)
+      el('div', 'row', metaChips, reflowBtn, createCardShadeControl('today-predicted', null, bodyEl, zh))
     ),
-    ...rows,
-    ...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+    bodyEl
   );
 }
 

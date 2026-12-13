@@ -240,11 +240,11 @@
     border-color: var(--accent);
   }
 
-  .btn:active,
+  :is(.btn,.iconbtn):active:not(:disabled),
   .chip:active,
   .ckey:active,
   .weekstrip__day:active {
-    transform: translate(2px, 2px);
+    transform: translate(1px, 1px);
     box-shadow: none;
   }
 
@@ -538,10 +538,7 @@
     color: var(--text);
   }
 
-  .pixel-spotlight {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+  .pixel-spotlight,.dlg__foot .btn--primary{outline:2px solid var(--accent);outline-offset:2px}
 
   .onboarding-finale {
     animation: px-pop-bounce 260ms steps(3, end);
@@ -747,4 +744,12 @@
   .unspoken-canvas{width:100%;height:72px;display:block;border:1px solid var(--px-edge)}
   .atelier-arr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
   .opus-pill{font-size:11px}
+  .dlg__head{background:repeating-linear-gradient(180deg,transparent 0 2px,var(--px-edge) 2px 3px,transparent 3px 5px),var(--px-panel-2)}
+  .dlg__title,.mac-infobar{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dlg__title{padding:1px 6px;border:1px solid var(--px-edge);min-width:0}
+  :is(.dlg__title,.dlg__head .iconbtn,.mac-winbox,.mac-infobar){background:var(--px-panel-2)}
+  :is(.dlg__head .iconbtn,.mac-winbox){width:18px;height:18px;padding:0;border:2px solid var(--px-edge);display:inline-grid;place-items:center}
+  .mac-winbox{color:var(--text);font:700 11px/1 var(--font-mono);flex:0 0 auto}
+  .mac-winbox:hover,.mac-winbox:active{background:var(--accent);color:var(--on-accent)}
+  .mac-infobar{border-block:1px solid var(--px-edge);padding:1px 8px;font-size:11px;color:var(--text-dim)}
 }

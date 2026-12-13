@@ -10,6 +10,7 @@ import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { showToast } from '../../ui/toast.js';
 import { evaluateCasExpression } from '../../cas/index.ts';
 import { startFocusTask } from '../../ui/focus-dock.js';
+import { createCardShadeControl } from '../../ui/card-shade.js';
 
 export const ATELIER_INSTRUMENTS = [
   { id: 'inst_principia', order: 0, hidden: false, en: 'Principia Evaluator', zh: '公理速算器' },
@@ -259,18 +260,7 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
   );
 
   const opuses = computeCourseOpuses(store);
-  const opusShelf = el('div', {
-    className: 'card card--quiet card--pad stack',
-    'data-testid': 'atelier-opus-shelf'
-  },
-  el('div', 'row row--between row--wrap',
-    el('div', 'card__title',
-      createPixelIcon('preserve', 10),
-      el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
-    ),
-    el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' })
-  ),
-  opuses.length
+  const opusBody = opuses.length
     ? el('div', 'stack', ...opuses.map((op) => el('div', {
         className: 'kv-row',
         style: { gap: '8px', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }
@@ -299,7 +289,23 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
         }
       })
       )))
-    : el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' })
+    : el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' });
+
+  const opusShelf = el('div', {
+    className: 'card card--quiet card--pad stack',
+    'data-testid': 'atelier-opus-shelf'
+  },
+  el('div', 'row row--between row--wrap',
+    el('div', 'card__title',
+      createPixelIcon('preserve', 10),
+      el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
+    ),
+    el('div', { className: 'row', style: { gap: '6px' } },
+      el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' }),
+      createCardShadeControl('atelier-progress', null, opusBody, zh)
+    )
+  ),
+  opusBody
   );
 
   return el('div', 'stack', arrangementCard, opusShelf);

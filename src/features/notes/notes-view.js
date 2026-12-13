@@ -113,7 +113,7 @@ export function renderFastNotesList(onToggleGalaxy) {
   const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
   const chipsSlot = el('div', 'chips chips--scroll');
   const listSlot = el('div', 'notes-list');
-  const subTitle = el('div', { className: 'cmdk__meta' });
+  const subTitle = el('div', { className: 'mac-infobar mono', 'data-testid': 'notes-info-strip' });
 
   const openNoteModal = (existing) => {
     const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
@@ -124,7 +124,10 @@ export function renderFastNotesList(onToggleGalaxy) {
   function drawChips() {
     clear(chipsSlot);
     const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
-    subTitle.textContent = isZh() ? `${notes.length} 篇笔记 · 极速列表` : `${notes.length} notes · Fast List`;
+    const starredNum = notes.filter((n) => n.starred).length;
+    subTitle.textContent = isZh()
+      ? `${notes.length} 篇笔记 · 极速列表${starredNum ? ` · ★ ${starredNum}` : ''}`
+      : `${notes.length} notes · Fast List${starredNum ? ` · ★ ${starredNum}` : ''}`;
 
     const mk = (key, label) => el('button', {
       type: 'button',
@@ -399,12 +402,13 @@ export function renderFastNotesList(onToggleGalaxy) {
 
     const headerCard = el('div', 'card card--pad stack',
       el('div', 'row row--between row--wrap',
-        el('div', null, el('strong', { text: st('notes_fast_list') }), subTitle),
+        el('strong', { text: st('notes_fast_list') }),
         el('div', 'row',
           el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: st('notes_new'), onClick: () => openNoteModal(null) }),
           el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
         )
       ),
+      subTitle,
       searchInp,
       chipsSlot
     );

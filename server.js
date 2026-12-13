@@ -1307,36 +1307,47 @@ function handleApi(req, res, parsed) {
         return sendJson(res, 400, { ok: false, error: 'code too short', minLength: MIN_CODE_LEN }, CORS);
       }
 
-      var next = freshCode();
-      try {
-        var oldRoom = roomFile(c);
-        var newRoom = roomFile(next);
-        if (fs.existsSync(oldRoom)) fs.renameSync(oldRoom, newRoom);
+      return withFileLock(c, function () {
+        if (aliases[c]) {
+          return sendJson(res, 200, { ok: true, code: aliases[c], changed: true, already: true }, CORS);
+        }
+        var live = rooms.get(c);
+        var waitLive = live && (live.commit || live.pending)
+          ? Promise.resolve(live.commit || live.pending).catch(function () {})
+          : Promise.resolve();
+        return waitLive.then(function () {
+          var next = freshCode();
+          try {
+            var oldRoom = roomFile(c);
+            var newRoom = roomFile(next);
+            if (fs.existsSync(oldRoom)) fs.renameSync(oldRoom, newRoom);
 
-        var oldDev = deviceFile(c);
-        var newDev = deviceFile(next);
-        if (fs.existsSync(oldDev)) fs.renameSync(oldDev, newDev);
+            var oldDev = deviceFile(c);
+            var newDev = deviceFile(next);
+            if (fs.existsSync(oldDev)) fs.renameSync(oldDev, newDev);
 
-        var oldFiles = fileRoomDir(c);
-        var newFiles = fileRoomDir(next);
-        if (fs.existsSync(oldFiles)) fs.renameSync(oldFiles, newFiles);
-      } catch (e) {
-        return sendJson(res, 500, { ok: false, error: 'could not move the room: ' + e.message }, CORS);
-      }
+            var oldFiles = fileRoomDir(c);
+            var newFiles = fileRoomDir(next);
+            if (fs.existsSync(oldFiles)) fs.renameSync(oldFiles, newFiles);
+          } catch (e) {
+            return sendJson(res, 500, { ok: false, error: 'could not move the room: ' + e.message }, CORS);
+          }
 
-      /* A room already in memory must move with the code, or the next push
-         would write to the old file name again. */
-      var live = rooms.get(c);
-      if (live) {
-        rooms.delete(c);
-        live.code = next;
-        rooms.set(next, live);
-      }
+          /* A room already in memory must move with the code, or the next push
+             would write to the old file name again. */
+          var curLive = rooms.get(c);
+          if (curLive) {
+            rooms.delete(c);
+            curLive.code = next;
+            rooms.set(next, curLive);
+          }
 
-      aliases[c] = next;
-      saveAliases();
-      console.log('[relay] rekeyed ' + c + ' -> ' + next);
-      return sendJson(res, 200, { ok: true, code: next, changed: true }, CORS);
+          aliases[c] = next;
+          saveAliases();
+          console.log('[relay] rekeyed ' + c + ' -> ' + next);
+          return sendJson(res, 200, { ok: true, code: next, changed: true }, CORS);
+        });
+      });
     }).catch(function (e) { sendJson(res, 400, { ok: false, error: e.message }, CORS); });
   }
 
@@ -1431,8 +1442,8 @@ function handleApi(req, res, parsed) {
             (rw.payload !== undefined && (!rw.payload || typeof rw.payload !== 'object' || Array.isArray(rw.payload)))) {
           return sendJson(res, 400, { ok: false, error: 'invalid sync row' }, CORS);
         }
-        if (rw.payload !== undefined && Buffer.byteLength(JSON.stringify(rw.payload), 'utf8') > 512 * 1024) {
-          return sendJson(res, 413, { ok: false, error: 'row too large', limit: 512 * 1024 }, CORS);
+        if (rw.payload !== undefined && Buffer.byteLength(JSON.stringify(rw.payload), 'utf8') > 2 * 1024 * 1024) {
+          return sendJson(res, 413, { ok: false, error: 'row too large', limit: 2 * 1024 * 1024 }, CORS);
         }
       }
 
@@ -1549,7 +1560,7 @@ server.on('clientError', function (err, socket) {
 });
 
 /* Keep SSE connections alive through proxies that close idle sockets. */
-server.headersTimeout = 0;
+server.headersTimeout = 30000;
 server.requestTimeout = 0;
 server.keepAliveTimeout = 120000;
 

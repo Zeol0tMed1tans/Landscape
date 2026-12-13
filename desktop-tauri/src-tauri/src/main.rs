@@ -125,11 +125,15 @@ fn url_encode_component(input: &str) -> String {
     out
 }
 
-fn extract_note_fts_fields(payload_json: &str) -> (String, String, String) {
+fn extract_note_fts_fields(payload_json: &str) -> (String, String, String, bool) {
     let val: serde_json::Value = match serde_json::from_str(payload_json) {
         Ok(v) => v,
-        Err(_) => return (String::new(), String::new(), String::new()),
+        Err(_) => return (String::new(), String::new(), String::new(), false),
     };
+    let is_unspoken = val
+        .get("unspoken")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let title = val
         .get("title")
         .or_else(|| val.get("name"))
@@ -152,7 +156,7 @@ fn extract_note_fts_fields(payload_json: &str) -> (String, String, String) {
         Some(serde_json::Value::String(s)) => s.clone(),
         _ => String::new(),
     };
-    (title, body, tags)
+    (title, body, tags, is_unspoken)
 }
 
 fn build_fts_query(raw: &str) -> String {
@@ -391,7 +395,7 @@ fn storage_upsert_batch(
                 .map_err(|e| e.to_string())?;
 
             for row in &rows {
-                upsert_rec
+                let affected = upsert_rec
                     .execute(params![
                         row.collection,
                         row.id,
@@ -404,15 +408,17 @@ fn storage_upsert_batch(
                     ])
                     .map_err(map_db_err)?;
 
-                if row.collection == "notes" || row.collection == "folio_note" {
+                if affected > 0 && (row.collection == "notes" || row.collection == "folio_note") {
                     del_fts
                         .execute(params![row.id, row.collection])
                         .map_err(map_db_err)?;
                     if row.del == 0 {
-                        let (title, body, tags) = extract_note_fts_fields(&row.payload_json);
-                        ins_fts
-                            .execute(params![row.id, row.collection, title, body, tags])
-                            .map_err(map_db_err)?;
+                        let (title, body, tags, is_unspoken) = extract_note_fts_fields(&row.payload_json);
+                        if !is_unspoken {
+                            ins_fts
+                                .execute(params![row.id, row.collection, title, body, tags])
+                                .map_err(map_db_err)?;
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ export function setOnDialogsClosed(fn) {
  *   title: string,
  *   body: HTMLElement | string,
  *   size?: 'sm'|'md'|'lg',
+ *   onClose?: () => void,
  *   actions?: Array<{ label: string, kind?: string, apart?: boolean, submit?: boolean, value?: any, onClick?: (body: HTMLElement, close: (val?: any) => void) => boolean|void }>
  * }} opts
  */
@@ -52,6 +53,7 @@ export function openDialog(opts) {
     activeClosers.delete(close);
     ac.abort();
     if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    try { opts.onClose?.(); } catch (_) {}
     if (prevFocus && typeof prevFocus.focus === 'function') {
       try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
     }
@@ -123,8 +125,11 @@ export function openDialog(opts) {
   }, { signal: ac.signal });
 
   globalThis.addEventListener('keydown', (e) => {
+    const ch = root.children;
+    if (ch?.length && ch[ch.length - 1] !== backdrop) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopImmediatePropagation?.();
       close();
       return;
     }
@@ -175,8 +180,9 @@ export function confirmDialog({ title, message, confirmLabel, kind = 'danger' })
       title,
       body: message,
       size: 'sm',
+      onClose: () => done(false),
       actions: [
-        { label: t('cancel'), onClick: () => done(false) },
+        { label: t('cancel') },
         { label: confirmLabel || t('save'), kind, submit: true, onClick: () => done(true) }
       ]
     });

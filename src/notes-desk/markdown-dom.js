@@ -12,13 +12,13 @@ const TOOLBAR_ACTIONS = [
   { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
   { id: 'italic', label: 'I', title: 'Italic (Ctrl/⌘+I)' },
   { id: 'strike', label: 'S', title: 'Strikethrough' },
-  { id: 'heading', label: 'H2', title: 'Heading' },
-  { id: 'ul', label: '• List', title: 'Bullet List' },
-  { id: 'ol', label: '1. List', title: 'Numbered List' },
+  { id: 'heading', label: 'H2', title: 'Heading', sepBefore: true },
+  { id: 'ul', label: '•', title: 'Bullet List' },
+  { id: 'ol', label: '1.', title: 'Numbered List' },
   { id: 'check', label: '[ ]', title: 'Checklist' },
-  { id: 'quote', 'label': '> Quote', title: 'Blockquote' },
-  { id: 'code', label: '</>', title: 'Code' },
-  { id: 'link', label: 'Link', title: 'Link' }
+  { id: 'quote', label: '>', title: 'Blockquote', sepBefore: true },
+  { id: 'code', label: '<>', title: 'Code' },
+  { id: 'link', label: '↗', title: 'Link' }
 ];
 
 function dispatchInputEvent(textarea) {
@@ -126,19 +126,21 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
     isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
     label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
     if (rec && store?.patch) {
+      const recId = rec.id;
       onClick = (btn) => {
+        const curRec = store.get?.(col, recId) || store.all?.(col)?.find((r) => r && !r._del && r.id === recId);
+        if (!curRec) return;
         if (chip.kind === 'HW') {
-          const nextStatus = rec.status === 'done' ? 'todo' : 'done';
-          store.patch('homework', rec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
-          rec.status = nextStatus;
+          const nextStatus = curRec.status === 'done' ? 'todo' : 'done';
+          store.patch('homework', curRec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
           isDone = nextStatus === 'done';
         } else {
-          const nextDone = !rec.done;
-          store.patch('todos', rec.id, { done: nextDone });
-          rec.done = nextDone;
+          const nextDone = !curRec.done;
+          store.patch('todos', curRec.id, { done: nextDone });
           isDone = nextDone;
         }
         store.flush?.();
+        globalThis.SYNC?.now?.();
         btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
         btn.classList?.toggle?.('is-done', isDone);
       };
@@ -259,7 +261,7 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
 function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
   const doc = globalThis.document;
   const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-  const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
+  const inlineRe = /(\*\*([^\s*](?:(?:[^*\n]|\*(?!\*))*?[^\s*])?)\*\*|\*([^\s*](?:[^*\n]*?[^\s*])?)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
   let lastIdx = 0;
   let match;
   while ((match = inlineRe.exec(lineText)) !== null) {
@@ -408,23 +410,31 @@ export function createFormattingToolbar(opts = {}) {
   const { el, clear, isZh, textarea, previewEl, onTogglePreview, storeRef } = opts;
   let previewMode = false;
 
-  const fmtBtns = TOOLBAR_ACTIONS.map((act) => el('button', {
-    type: 'button',
-    className: 'btn btn--xs btn--ghost note-fmtbar__btn',
-    'data-fmt': act.id,
-    'data-testid': `fmt-btn-${act.id}`,
-    title: act.title,
-    text: act.label,
-    onClick: () => {
-      if (previewMode) setPreviewMode(false);
-      applyMarkdownFormat(textarea, act.id);
-    }
-  }));
+  const groupChildren = [];
+  const fmtBtns = [];
+  for (const act of TOOLBAR_ACTIONS) {
+    if (act.sepBefore) groupChildren.push(el('span', { className: 'note-fmtbar__sep', 'aria-hidden': 'true' }));
+    const btn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--ghost note-fmtbar__btn',
+      'data-fmt': act.id,
+      'data-testid': `fmt-btn-${act.id}`,
+      title: act.title,
+      text: act.label,
+      onClick: () => {
+        if (previewMode) setPreviewMode(false);
+        applyMarkdownFormat(textarea, act.id);
+      }
+    });
+    fmtBtns.push(btn);
+    groupChildren.push(btn);
+  }
 
   const modeBtn = el('button', {
     type: 'button',
     className: 'btn btn--xs btn--soft note-fmtbar__mode',
     'data-testid': 'fmt-preview-toggle',
+    title: isZh?.() ? '阅读预览 / 编辑' : 'Read Preview / Write',
     text: nt('note_preview', isZh?.())
   });
 
@@ -459,7 +469,7 @@ export function createFormattingToolbar(opts = {}) {
   }
 
   const barEl = el('div', { className: 'note-fmtbar', 'data-testid': 'note-fmt-toolbar' },
-    el('div', { className: 'note-fmtbar__group' }, ...fmtBtns),
+    el('div', { className: 'note-fmtbar__group' }, ...groupChildren),
     modeBtn
   );
 

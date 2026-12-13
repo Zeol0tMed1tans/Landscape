@@ -12,6 +12,8 @@ interface PendingJob {
 
 const REQUEST_TIMEOUT_MS = 8000;
 
+const isStop = (err: unknown): boolean => err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+
 function rankNotesLocal(query: string, docs: readonly NoteSearchDoc[], limit: number = 25): RankedNoteHit[] {
   const qLow = String(query || '').trim().toLowerCase();
   if (!qLow) return [];
@@ -31,17 +33,20 @@ function rankNotesLocal(query: string, docs: readonly NoteSearchDoc[], limit: nu
   return hits.slice(0, Math.max(1, limit));
 }
 
-export function createComputeClient(): ComputeClientApi {
+export function createComputeClient(opts?: { timeoutMs?: number }): ComputeClientApi {
   let worker: Worker | null = null;
   let workerActive = false;
   let nextId = 1;
+  const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts?.timeoutMs) : REQUEST_TIMEOUT_MS;
   const pending = new Map<number, PendingJob>();
 
-  const rejectAll = (reason: string) => {
+  const rejectAll = (reason: string, isTimeout?: boolean) => {
     for (const [, job] of pending.entries()) {
       clearTimeout(job.timer);
       job.cleanupAbort();
-      job.reject(new Error(reason));
+      const err = new Error(reason);
+      if (isTimeout) err.name = 'TimeoutError';
+      job.reject(err);
     }
     pending.clear();
   };
@@ -113,9 +118,16 @@ export function createComputeClient(): ComputeClientApi {
         if (!job) return;
         pending.delete(id);
         job.cleanupAbort();
-        try { w.postMessage({ id, cancel: true } satisfies ComputeWorkerRequest); } catch (_) {}
-        reject(new Error(`Compute worker timeout on ${op}`));
-      }, REQUEST_TIMEOUT_MS);
+        try { w.terminate(); } catch (_) {}
+        if (worker === w) {
+          worker = null;
+          workerActive = false;
+        }
+        const tErr = new Error(`Timeout: ${op}`);
+        tErr.name = 'TimeoutError';
+        job.reject(tErr);
+        rejectAll(`Timeout: ${op}`, true);
+      }, timeoutMs);
 
       pending.set(id, {
         resolve: resolve as (v: unknown) => void,
@@ -137,69 +149,30 @@ export function createComputeClient(): ComputeClientApi {
     });
   };
 
+  const run = async <T>(op: ComputeWorkerOp, payload: unknown, fb: () => T, signal?: AbortSignal): Promise<T> => {
+    try { return await callWorker<T>(op, payload, signal); }
+    catch (err) { if (isStop(err)) throw err; return fb(); }
+  };
+
   return {
-    async casEval(expr: string, signal?: AbortSignal): Promise<CasEvalResult> {
-      try {
-        return await callWorker<CasEvalResult>('cas.eval', { expr }, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return evaluateCasExpression(expr);
-      }
-    },
-    async casBatch(exprs: string[], signal?: AbortSignal): Promise<CasEvalResult[]> {
-      try {
-        return await callWorker<CasEvalResult[]>('cas.batch', { exprs }, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return exprs.map((ex) => evaluateCasExpression(ex));
-      }
-    },
-    async notesSearch(query: string, docs: NoteSearchDoc[], limit: number = 25, signal?: AbortSignal): Promise<RankedNoteHit[]> {
-      try {
-        return await callWorker<RankedNoteHit[]>('notes.search', { query, docs, limit }, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return rankNotesLocal(query, docs, limit);
-      }
-    },
-    async timetableParse(text: string, opts: Record<string, unknown> = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
-      return callWorker<Record<string, unknown>>('timetable.parse', { text, opts }, signal);
-    },
-    async gpaSweep(state: unknown, targetGpa?: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
-      return callWorker<Record<string, unknown>>('gpa.sweep', { state, targetGpa }, signal);
-    },
-    async planSchedule(input: ScheduleInput, signal?: AbortSignal): Promise<ScheduleOutput> {
-      try {
-        return await callWorker<ScheduleOutput>('planner.schedule', input, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return computeAdaptiveSchedule(input);
-      }
-    },
-    async fsrsPreview(card: FsrsCard, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsPreviewMap> {
-      try {
-        return await callWorker<FsrsPreviewMap>('fsrs.preview', { card, todayKey, examDaysLeft }, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return previewRatings(card, todayKey, examDaysLeft);
-      }
-    },
-    async fsrsReview(card: FsrsCard, rating: FsrsRating, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsRatingPreview> {
-      try {
-        return await callWorker<FsrsRatingPreview>('fsrs.review', { card, rating, todayKey, examDaysLeft }, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return scheduleFsrsReview(card, rating, todayKey, examDaysLeft);
-      }
-    },
-    async copilotContext(req: CopilotContextRequest, signal?: AbortSignal): Promise<CopilotContextResponse> {
-      try {
-        return await callWorker<CopilotContextResponse>('copilot.context', req, signal);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-        return buildCopilotContext(req);
-      }
-    },
+    casEval: (expr: string, signal?: AbortSignal): Promise<CasEvalResult> =>
+      run('cas.eval', { expr }, () => evaluateCasExpression(expr), signal),
+    casBatch: (exprs: string[], signal?: AbortSignal): Promise<CasEvalResult[]> =>
+      run('cas.batch', { exprs }, () => exprs.map((ex) => evaluateCasExpression(ex)), signal),
+    notesSearch: (query: string, docs: NoteSearchDoc[], limit: number = 25, signal?: AbortSignal): Promise<RankedNoteHit[]> =>
+      run('notes.search', { query, docs, limit }, () => rankNotesLocal(query, docs, limit), signal),
+    timetableParse: (text: string, opts: Record<string, unknown> = {}, signal?: AbortSignal): Promise<Record<string, unknown>> =>
+      callWorker<Record<string, unknown>>('timetable.parse', { text, opts }, signal),
+    gpaSweep: (state: unknown, targetGpa?: number, signal?: AbortSignal): Promise<Record<string, unknown>> =>
+      callWorker<Record<string, unknown>>('gpa.sweep', { state, targetGpa }, signal),
+    planSchedule: (input: ScheduleInput, signal?: AbortSignal): Promise<ScheduleOutput> =>
+      run('planner.schedule', input, () => computeAdaptiveSchedule(input), signal),
+    fsrsPreview: (card: FsrsCard, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsPreviewMap> =>
+      run('fsrs.preview', { card, todayKey, examDaysLeft }, () => previewRatings(card, todayKey, examDaysLeft), signal),
+    fsrsReview: (card: FsrsCard, rating: FsrsRating, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsRatingPreview> =>
+      run('fsrs.review', { card, rating, todayKey, examDaysLeft }, () => scheduleFsrsReview(card, rating, todayKey, examDaysLeft), signal),
+    copilotContext: (req: CopilotContextRequest, signal?: AbortSignal): Promise<CopilotContextResponse> =>
+      run('copilot.context', req, () => buildCopilotContext(req), signal),
     isWorkerActive(): boolean {
       return workerActive;
     },

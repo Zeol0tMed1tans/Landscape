@@ -4720,6 +4720,7 @@ const { computeAdaptiveSchedule } = __req("planner/scheduler.ts");
 const { previewRatings, scheduleFsrsReview } = __req("fsrs/fsrs.ts");
 const { buildCopilotContext } = __req("copilot/context-graph.ts");
 const REQUEST_TIMEOUT_MS = 8e3;
+const isStop = (err) => err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
 function rankNotesLocal(query, docs, limit = 25) {
 const qLow = String(query || "").trim().toLowerCase();
 if (!qLow) return [];
@@ -4738,16 +4739,19 @@ hits.push({ id: d.id, score, snippet: body.slice(0, 120).replace(/\s+/g, " ").tr
 hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 return hits.slice(0, Math.max(1, limit));
 }
-function createComputeClient() {
+function createComputeClient(opts) {
 let worker = null;
 let workerActive = false;
 let nextId = 1;
+const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts?.timeoutMs) : REQUEST_TIMEOUT_MS;
 const pending =  new Map();
-const rejectAll = (reason) => {
+const rejectAll = (reason, isTimeout) => {
 for (const [, job] of pending.entries()) {
 clearTimeout(job.timer);
 job.cleanupAbort();
-job.reject(new Error(reason));
+const err = new Error(reason);
+if (isTimeout) err.name = "TimeoutError";
+job.reject(err);
 }
 pending.clear();
 };
@@ -4822,11 +4826,18 @@ if (!job) return;
 pending.delete(id);
 job.cleanupAbort();
 try {
-w.postMessage({ id, cancel: true });
+w.terminate();
 } catch (_) {
 }
-reject(new Error(`Compute worker timeout on ${op}`));
-}, REQUEST_TIMEOUT_MS);
+if (worker === w) {
+worker = null;
+workerActive = false;
+}
+const tErr = new Error(`Timeout: ${op}`);
+tErr.name = "TimeoutError";
+job.reject(tErr);
+rejectAll(`Timeout: ${op}`, true);
+}, timeoutMs);
 pending.set(id, {
 resolve,
 reject,
@@ -4845,69 +4856,24 @@ reject(err instanceof Error ? err : new Error("Failed to post message to compute
 }
 });
 };
+const run = async (op, payload, fb, signal) => {
+try {
+return await callWorker(op, payload, signal);
+} catch (err) {
+if (isStop(err)) throw err;
+return fb();
+}
+};
 return {
-async casEval(expr, signal) {
-try {
-return await callWorker("cas.eval", { expr }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return evaluateCasExpression(expr);
-}
-},
-async casBatch(exprs, signal) {
-try {
-return await callWorker("cas.batch", { exprs }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return exprs.map((ex) => evaluateCasExpression(ex));
-}
-},
-async notesSearch(query, docs, limit = 25, signal) {
-try {
-return await callWorker("notes.search", { query, docs, limit }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return rankNotesLocal(query, docs, limit);
-}
-},
-async timetableParse(text, opts = {}, signal) {
-return callWorker("timetable.parse", { text, opts }, signal);
-},
-async gpaSweep(state, targetGpa, signal) {
-return callWorker("gpa.sweep", { state, targetGpa }, signal);
-},
-async planSchedule(input, signal) {
-try {
-return await callWorker("planner.schedule", input, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return computeAdaptiveSchedule(input);
-}
-},
-async fsrsPreview(card, todayKey, examDaysLeft = null, signal) {
-try {
-return await callWorker("fsrs.preview", { card, todayKey, examDaysLeft }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return previewRatings(card, todayKey, examDaysLeft);
-}
-},
-async fsrsReview(card, rating, todayKey, examDaysLeft = null, signal) {
-try {
-return await callWorker("fsrs.review", { card, rating, todayKey, examDaysLeft }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return scheduleFsrsReview(card, rating, todayKey, examDaysLeft);
-}
-},
-async copilotContext(req, signal) {
-try {
-return await callWorker("copilot.context", req, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return buildCopilotContext(req);
-}
-},
+casEval: (expr, signal) => run("cas.eval", { expr }, () => evaluateCasExpression(expr), signal),
+casBatch: (exprs, signal) => run("cas.batch", { exprs }, () => exprs.map((ex) => evaluateCasExpression(ex)), signal),
+notesSearch: (query, docs, limit = 25, signal) => run("notes.search", { query, docs, limit }, () => rankNotesLocal(query, docs, limit), signal),
+timetableParse: (text, opts2 = {}, signal) => callWorker("timetable.parse", { text, opts: opts2 }, signal),
+gpaSweep: (state, targetGpa, signal) => callWorker("gpa.sweep", { state, targetGpa }, signal),
+planSchedule: (input, signal) => run("planner.schedule", input, () => computeAdaptiveSchedule(input), signal),
+fsrsPreview: (card, todayKey, examDaysLeft = null, signal) => run("fsrs.preview", { card, todayKey, examDaysLeft }, () => previewRatings(card, todayKey, examDaysLeft), signal),
+fsrsReview: (card, rating, todayKey, examDaysLeft = null, signal) => run("fsrs.review", { card, rating, todayKey, examDaysLeft }, () => scheduleFsrsReview(card, rating, todayKey, examDaysLeft), signal),
+copilotContext: (req, signal) => run("copilot.context", req, () => buildCopilotContext(req), signal),
 isWorkerActive() {
 return workerActive;
 },
@@ -8269,10 +8235,16 @@ const ATTACHMENT_BLOB_DB = 'landscape_att_blobs_v1';
 const BLOB_STORE = 'blobs';
 const memoryBlobs = new Map();
 let dbPromise = null;
+let openedIdbRef = null;
 function openBlobDb() {
 const idb = globalThis.indexedDB;
-if (!idb || typeof idb.open !== 'function') return Promise.resolve(null);
-if (dbPromise) return dbPromise;
+if (!idb || typeof idb.open !== 'function') {
+dbPromise = null;
+openedIdbRef = null;
+return Promise.resolve(null);
+}
+if (dbPromise && openedIdbRef === idb) return dbPromise;
+openedIdbRef = idb;
 dbPromise = new Promise((resolve) => {
 try {
 const req = idb.open(ATTACHMENT_BLOB_DB, 1);
@@ -8316,20 +8288,25 @@ mime: String(meta.mime || blob.type || 'application/octet-stream').slice(0, 120)
 size: Number(meta.size ?? blob.size) || 0,
 updatedAt: Date.now()
 };
-memoryBlobs.set(rec.id, rec);
 const db = await openBlobDb();
-if (!db) return true;
+if (!db) {
+memoryBlobs.set(rec.id, rec);
+return true;
+}
 return new Promise((resolve) => {
 try {
 const tx = db.transaction(BLOB_STORE, 'readwrite');
 tx.objectStore(BLOB_STORE).put(rec);
 tx.oncomplete = () => resolve(true);
-tx.onerror = () => resolve(true);
-tx.onabort = () => resolve(true);
+tx.onerror = () => resolve(false);
+tx.onabort = () => resolve(false);
 } catch (_) {
-resolve(true);
+resolve(false);
 }
 });
+}
+function getMemoryAttachmentBlobCount() {
+return memoryBlobs.size;
 }
 async function getAttachmentBlob(id) {
 if (!id) return null;
@@ -8424,10 +8401,11 @@ Object.defineProperty(__exp, "deleteAttachmentBlob", { enumerable: true, get: ()
 Object.defineProperty(__exp, "clearAllAttachmentBlobs", { enumerable: true, get: () => clearAllAttachmentBlobs });
 Object.defineProperty(__exp, "requestPersistentAttachmentQuota", { enumerable: true, get: () => requestPersistentAttachmentQuota });
 Object.defineProperty(__exp, "getAttachmentStorageQuota", { enumerable: true, get: () => getAttachmentStorageQuota });
+Object.defineProperty(__exp, "getMemoryAttachmentBlobCount", { enumerable: true, get: () => getMemoryAttachmentBlobCount });
 Object.defineProperty(__exp, "ATTACHMENT_BLOB_DB", { enumerable: true, get: () => ATTACHMENT_BLOB_DB });
 });
 __def("core/attachments.js", function(__req, __exp) {
-const { getStore, getSync, getU } = __req("core/env.js");
+const { getStore, getSync, getU, withRelayUrl } = __req("core/env.js");
 const { isZh, t } = __req("core/i18n.js");
 const { el } = __req("ui/dom.js");
 const { openDialog } = __req("ui/dialog.js");
@@ -8485,7 +8463,11 @@ const zh = isZh();
 showToast(zh ? '浏览器剩余空间可能不足，正在尝试写入附件存储库。' : 'Browser quota headroom is tight; attempting Attachment Vault write.', 'warn');
 }
 } catch (_) {}
-await putAttachmentBlob(id, file, { name, mime, size });
+const persisted = await putAttachmentBlob(id, file, { name, mime, size });
+if (!persisted) {
+const zh = isZh();
+showToast(zh ? '本地附件存储写入失败（配额不足或 IndexedDB 异常）。' : 'Attachment Vault could not persist this file (storage quota or IndexedDB error).', 'warn');
+}
 return { id, name, mime, size, storage: 'idb', dataUrl: '', remoteFileId: '', addedAt };
 }
 const dataUrl = await readSmallFileAsDataUrl(file);
@@ -8520,20 +8502,26 @@ updated: Date.now()
 store.flush?.();
 getSync()?.now?.();
 }
-async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride) {
+function resolveRelayFileUrl(pathWithQuery) {
+const sync = getSync();
+const rawBase = String(sync?.relayBase?.() || sync?.state?.()?.url || '').trim().replace(/\/+$/, '');
+const cleanPath = String(pathWithQuery || '').startsWith('/') ? String(pathWithQuery) : `/${String(pathWithQuery || '')}`;
+return withRelayUrl(rawBase ? `${rawBase}${cleanPath}` : cleanPath);
+}
+async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride, blobOverride = null) {
 if (!att?.id || att.remoteFileId || typeof globalThis.fetch !== 'function') return null;
 const sync = getSync();
 const code = sync?.state?.()?.code || '';
 if (!code) return null;
-const stored = await getAttachmentBlob(att.id);
-if (!stored?.blob) return null;
+const blob = blobOverride || (await getAttachmentBlob(att.id))?.blob;
+if (!blob) return null;
 const e2ee = Boolean(sync?.isE2ee?.());
 const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
 let upName = att.name || 'attachment';
 let upType = att.mime || 'application/octet-stream';
-let upBody = stored.blob;
+let upBody = blob;
 if (e2ee && typeof sync?.encryptFile === 'function') {
-const buf = await stored.blob.arrayBuffer();
+const buf = await blob.arrayBuffer();
 const packed = await sync.encryptFile(buf, { name: upName, type: upType });
 if (packed) {
 upName = `enc-${Date.now().toString(36)}.lzk`;
@@ -8541,7 +8529,8 @@ upType = 'application/octet-stream';
 upBody = packed;
 }
 }
-const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
+const url = resolveRelayFileUrl(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`);
+const res = await fetch(url, {
 method: 'POST',
 body: upBody
 });
@@ -8557,7 +8546,8 @@ const code = sync?.state?.()?.code || '';
 if (!code) return null;
 const e2ee = Boolean(sync?.isE2ee?.());
 const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
-const res = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(att.remoteFileId)}`);
+const url = resolveRelayFileUrl(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(att.remoteFileId)}`);
+const res = await fetch(url);
 if (!res.ok) return null;
 const buf = await res.arrayBuffer();
 let blob = null;
@@ -8625,9 +8615,10 @@ if (!store || !taskSpec?.id || !att?.id) return null;
 const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
 const cur = store.get?.(col, taskSpec.id);
 if (!cur || cur._del) return null;
-if (att._blob || att.blob) {
-putAttachmentBlob(att.id, att._blob || att.blob, { name: att.name, mime: att.mime, size: att.size }).catch(() => {});
-}
+const rawBlob = att._blob || att.blob || null;
+const putPromise = rawBlob
+? putAttachmentBlob(att.id, rawBlob, { name: att.name, mime: att.mime, size: att.size })
+: null;
 const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
 const stamped = sanitizeAttRecord(att);
 list.push(stamped);
@@ -8635,8 +8626,18 @@ store.patch(col, taskSpec.id, { attachments: list });
 syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
 store.flush?.();
 getSync()?.now?.();
-if ((stamped.storage === 'idb' || (Number(stamped.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !stamped.remoteFileId) {
-uploadAttachmentBlobToRelay(taskSpec, stamped, store).catch(() => {});
+const needUpload = (stamped.storage === 'idb' || (Number(stamped.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !stamped.remoteFileId;
+if (putPromise) {
+putPromise.then((ok) => {
+if (!ok) {
+const zh = isZh();
+showToast(zh ? '本地附件存储写入失败（配额不足或 IndexedDB 异常）。' : 'Attachment Vault could not persist this file (storage quota or IndexedDB error).', 'warn');
+}
+if (needUpload) return uploadAttachmentBlobToRelay(taskSpec, stamped, store, rawBlob);
+return null;
+}).catch(() => {});
+} else if (needUpload) {
+uploadAttachmentBlobToRelay(taskSpec, stamped, store, rawBlob).catch(() => {});
 }
 return stamped;
 }
@@ -9025,6 +9026,7 @@ openDialog({
 title: att?.name || (zh ? '查看文件' : 'Show File'),
 body,
 size: 'lg',
+onClose: () => revokeViewerBlob(),
 actions: [
 {
 label: zh ? '新标签页打开' : 'Open in New Tab',
@@ -9078,6 +9080,7 @@ Object.defineProperty(__exp, "readFileAsAttachment", { enumerable: true, get: ()
 Object.defineProperty(__exp, "migrateInlineAttachmentsToBlobStore", { enumerable: true, get: () => migrateInlineAttachmentsToBlobStore });
 Object.defineProperty(__exp, "resolveAttachmentBlob", { enumerable: true, get: () => resolveAttachmentBlob });
 Object.defineProperty(__exp, "formatFileSize", { enumerable: true, get: () => formatFileSize });
+Object.defineProperty(__exp, "resolveRelayFileUrl", { enumerable: true, get: () => resolveRelayFileUrl });
 Object.defineProperty(__exp, "syncAttachmentNote", { enumerable: true, get: () => syncAttachmentNote });
 Object.defineProperty(__exp, "attachFileToTask", { enumerable: true, get: () => attachFileToTask });
 Object.defineProperty(__exp, "removeAttachmentFromTask", { enumerable: true, get: () => removeAttachmentFromTask });
@@ -9091,6 +9094,42 @@ Object.defineProperty(__exp, "INLINE_ATTACHMENT_MAX_BYTES", { enumerable: true, 
 Object.defineProperty(__exp, "clearAllAttachmentBlobs", { enumerable: true, get: () => clearAllAttachmentBlobs });
 Object.defineProperty(__exp, "getAttachmentStorageQuota", { enumerable: true, get: () => getAttachmentStorageQuota });
 Object.defineProperty(__exp, "requestPersistentAttachmentQuota", { enumerable: true, get: () => requestPersistentAttachmentQuota });
+});
+__def("ui/card-shade.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const PFX = 'ls.sh.';
+const mem = {};
+function resetCardShades() {
+for (const k of Object.keys(mem)) delete mem[k];
+try {
+const ss = globalThis.sessionStorage;
+if (ss) Object.keys(ss).forEach((k) => { if (k.startsWith(PFX)) ss.removeItem(k); });
+} catch (_) {}
+}
+function createCardShadeControl(cardKey, cardEl, bodyEl, zh = false) {
+const k = String(cardKey || '');
+let sh = Boolean(mem[k]);
+try { sh = (globalThis.sessionStorage?.getItem?.(PFX + k) ?? (sh ? '1' : '0')) === '1'; } catch (_) {}
+const btn = el('button', {
+type: 'button',
+className: 'mac-winbox',
+'data-testid': 'card-shade-btn',
+title: zh ? '卷起 / 展开' : 'WindowShade',
+onClick: () => {
+sh = !sh;
+if (k) { mem[k] = sh; try { globalThis.sessionStorage?.setItem?.(PFX + k, sh ? '1' : '0'); } catch (_) {} }
+if (bodyEl) bodyEl.hidden = sh;
+btn.setAttribute('aria-pressed', String(sh));
+btn.textContent = sh ? '▭' : '⊟';
+}
+});
+if (bodyEl) bodyEl.hidden = sh;
+btn.setAttribute('aria-pressed', String(sh));
+btn.textContent = sh ? '▭' : '⊟';
+return btn;
+}
+Object.defineProperty(__exp, "resetCardShades", { enumerable: true, get: () => resetCardShades });
+Object.defineProperty(__exp, "createCardShadeControl", { enumerable: true, get: () => createCardShadeControl });
 });
 __def("features/tasks/task-ui.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -9536,6 +9575,7 @@ const { startFocusTask } = __req("ui/focus-dock.js");
 const { showToast } = __req("ui/toast.js");
 const { playSuccessChime, playUiTick } = __req("core/audio.js");
 const { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } = __req("core/attachments.js");
+const { createCardShadeControl } = __req("ui/card-shade.js");
 const { createTaskTimeAddControls } = __req("features/tasks/task-ui.js");
 const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
 const sessionHiddenKeys = new Set();
@@ -10067,20 +10107,25 @@ const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.
 const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
 const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
 const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const duesBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
 const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
 el('div', { className: 'row row--between row--wrap', style: headStyle },
 el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
+el('div', { className: 'row', style: { gap: '5px' } },
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 style: { maxWidth: '100%' },
 text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
 onClick: () => ctx.navigate?.('tasks')
-})
+}),
+createCardShadeControl('home-hw-dues', null, duesBody, zh)
 )
+),
+duesBody
 );
 if (!hwOpen.length) {
-duesFocusCard.appendChild(el('span', {
+duesBody.appendChild(el('span', {
 className: 'cmdk__meta',
 text: hwOpenAll.length > 0
 ? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
@@ -10091,7 +10136,7 @@ for (const hw of hwOpen.slice(0, 6)) {
 const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
 const tp = resolveDeskTitleParts(store, hw, 52);
 const key = deskItemKey(hw);
-duesFocusCard.appendChild(makeDoubleLineDeskRow(
+duesBody.appendChild(makeDoubleLineDeskRow(
 [
 makeDoneCheck(hw, store, redraw),
 makeSubjectBadge(store, hw.subjectId, tp.subjectName),
@@ -10119,20 +10164,25 @@ makeFocusBtn(hw, zh, 'home-start-focus-btn')
 ));
 }
 }
+const impBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
 const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
 el('div', { className: 'row row--between row--wrap', style: headStyle },
 el('strong', { text: zh ? '重要事项' : 'Important' }),
+el('div', { className: 'row', style: { gap: '5px' } },
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 style: { maxWidth: '100%' },
 text: zh ? '决断 →' : 'Decisions →',
 onClick: () => ctx.navigate?.('today')
-})
+}),
+createCardShadeControl('home-important', null, impBody, zh)
 )
+),
+impBody
 );
 if (!importantItems.length && !dueEvents.length) {
-impCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
+impBody.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
 } else {
 for (const tk of importantItems.slice(0, 4)) {
 const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test')
@@ -10140,7 +10190,7 @@ const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?
 : (tk.hwPriority === 'ui' ? t('pri_ui') : (tk.dueDate && tk.dueDate < today ? t('overdue') : t('pri_i')));
 const tp = resolveDeskTitleParts(store, tk, 42);
 const key = deskItemKey(tk);
-impCard.appendChild(makeDeskRow(
+impBody.appendChild(makeDeskRow(
 [
 makeDoneCheck(tk, store, redraw),
 el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
@@ -10157,7 +10207,7 @@ makeDeskDismissBtn(key, tp.display, zh, dismissState, redraw)
 for (const { ev, dayK } of dueEvents.slice(0, 2)) {
 const evTitle = formatDeskTaskTitle(ev.title || 'Event', { maxChars: 44 });
 const key = `event:${ev.id}`;
-impCard.appendChild(makeDeskRow(
+impBody.appendChild(makeDeskRow(
 [
 makeDeskTitleSpan(evTitle, ev.title || 'Event')
 ],
@@ -11359,6 +11409,7 @@ const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { showToast } = __req("ui/toast.js");
 const { evaluateCasExpression } = __req("cas/index.ts");
 const { startFocusTask } = __req("ui/focus-dock.js");
+const { createCardShadeControl } = __req("ui/card-shade.js");
 const ATELIER_INSTRUMENTS = [
 { id: 'inst_principia', order: 0, hidden: false, en: 'Principia Evaluator', zh: '公理速算器' },
 { id: 'inst_echo', order: 1, hidden: false, en: 'Remembrance Peek', zh: '抗遗忘回响' },
@@ -11582,18 +11633,7 @@ renderInstrumentBody(item.id, ctx, zh)
 : el('p', { className: 'cmdk__meta', text: zh ? '所有器物已收起，点击上方芯片重新陈列。' : 'All instruments veiled — select any chip above to arrange.' })
 );
 const opuses = computeCourseOpuses(store);
-const opusShelf = el('div', {
-className: 'card card--quiet card--pad stack',
-'data-testid': 'atelier-opus-shelf'
-},
-el('div', 'row row--between row--wrap',
-el('div', 'card__title',
-createPixelIcon('preserve', 10),
-el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
-),
-el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' })
-),
-opuses.length
+const opusBody = opuses.length
 ? el('div', 'stack', ...opuses.map((op) => el('div', {
 className: 'kv-row',
 style: { gap: '8px', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }
@@ -11622,7 +11662,22 @@ onRefresh?.();
 }
 })
 )))
-: el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' })
+: el('p', { className: 'cmdk__meta', text: zh ? '先于设置或课表中添加学科，即可追踪进度。' : 'Add subjects in Settings or Hours to track subject progress.' });
+const opusShelf = el('div', {
+className: 'card card--quiet card--pad stack',
+'data-testid': 'atelier-opus-shelf'
+},
+el('div', 'row row--between row--wrap',
+el('div', 'card__title',
+createPixelIcon('preserve', 10),
+el('span', { text: zh ? '学科进度 · 草稿 → 笔记 → 指南 → 完成' : 'Subject Progress · Draft → Notes → Guide → Complete' })
+),
+el('div', { className: 'row', style: { gap: '6px' } },
+el('span', { className: 'cmdk__meta', text: zh ? '由笔记、闪卡与错题整理累积' : 'Built from your notes, flashcards & focus time' }),
+createCardShadeControl('atelier-progress', null, opusBody, zh)
+)
+),
+opusBody
 );
 return el('div', 'stack', arrangementCard, opusShelf);
 }
@@ -11714,6 +11769,7 @@ const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { getComputeClient } = __req("core/compute-client.ts");
 const { buildScheduleInputFromStore, computeAdaptiveSchedule } = __req("planner/scheduler.ts");
+const { createCardShadeControl } = __req("ui/card-shade.js");
 let selectedDay = '';
 let showMonth = false;
 let monthCursor = '';
@@ -12043,13 +12099,16 @@ previewOut.overloadMins > 0
 ? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
 : null
 );
+const bodyEl = el('div', 'stack',
+...rows,
+...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+);
 return el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'today-adaptive-plan' },
 el('div', 'card__head',
 el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '推演时序' : 'Predicted Hours' })),
-el('div', 'row', metaChips, reflowBtn)
+el('div', 'row', metaChips, reflowBtn, createCardShadeControl('today-predicted', null, bodyEl, zh))
 ),
-...rows,
-...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+bodyEl
 );
 }
 function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
@@ -12357,6 +12416,7 @@ const store = getStore();
 const u = getU();
 const root = el('div', 'stack');
 const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
+const infoStrip = el('div', { className: 'mac-infobar mono', 'data-testid': 'tasks-info-strip' });
 const modeSlot = el('div', 'stack');
 const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
 const listWrap = el('div', 'tasklist');
@@ -12376,6 +12436,14 @@ if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
 }
 return true;
 });
+const totalMins = all.reduce((s, tk) => s + (Number(tk.estMinutes) || 0), 0);
+const hrs = Math.floor(totalMins / 60);
+const mins = totalMins % 60;
+const estTxt = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+const urgentCount = all.filter((tk) => tk.dueDate && tk.dueDate <= today).length;
+infoStrip.textContent = isZh()
+? `${all.length} 项 · 预计 ${estTxt}${urgentCount ? ` · ${urgentCount} 项今日/逾期` : ''}`
+: `${all.length} item${all.length === 1 ? '' : 's'} · ${estTxt} est${urgentCount ? ` · ${urgentCount} due today/overdue` : ''}`;
 if (!all.length) {
 patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
 clear(listSlot);
@@ -12447,6 +12515,7 @@ placeholder: t('search'),
 searchInp.style.maxWidth = '200px';
 searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawList(); });
 modeSlot.appendChild(el('div', 'row row--between row--wrap', filterBtns, el('div', 'row', subjSel, searchInp)));
+modeSlot.appendChild(infoStrip);
 modeSlot.appendChild(listSlot);
 drawList();
 };
@@ -18373,7 +18442,7 @@ ensureNotesDeskLoaded();
 const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
 const chipsSlot = el('div', 'chips chips--scroll');
 const listSlot = el('div', 'notes-list');
-const subTitle = el('div', { className: 'cmdk__meta' });
+const subTitle = el('div', { className: 'mac-infobar mono', 'data-testid': 'notes-info-strip' });
 const openNoteModal = (existing) => {
 const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
 const refreshList = () => { drawChips(); drawCards(); };
@@ -18382,7 +18451,10 @@ openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refre
 function drawChips() {
 clear(chipsSlot);
 const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
-subTitle.textContent = isZh() ? `${notes.length} 篇笔记 · 极速列表` : `${notes.length} notes · Fast List`;
+const starredNum = notes.filter((n) => n.starred).length;
+subTitle.textContent = isZh()
+? `${notes.length} 篇笔记 · 极速列表${starredNum ? ` · ★ ${starredNum}` : ''}`
+: `${notes.length} notes · Fast List${starredNum ? ` · ★ ${starredNum}` : ''}`;
 const mk = (key, label) => el('button', {
 type: 'button',
 className: `chip${filterSubject === key ? ' is-active' : ''}`,
@@ -18642,12 +18714,13 @@ return;
 }
 const headerCard = el('div', 'card card--pad stack',
 el('div', 'row row--between row--wrap',
-el('div', null, el('strong', { text: st('notes_fast_list') }), subTitle),
+el('strong', { text: st('notes_fast_list') }),
 el('div', 'row',
 el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: st('notes_new'), onClick: () => openNoteModal(null) }),
 el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
 )
 ),
+subTitle,
 searchInp,
 chipsSlot
 );

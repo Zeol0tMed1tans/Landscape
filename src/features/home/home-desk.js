@@ -17,6 +17,7 @@ import { startFocusTask } from '../../ui/focus-dock.js';
 import { showToast } from '../../ui/toast.js';
 import { playSuccessChime, playUiTick } from '../../core/audio.js';
 import { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } from '../../core/attachments.js';
+import { createCardShadeControl } from '../../ui/card-shade.js';
 import { createTaskTimeAddControls } from '../tasks/task-ui.js';
 
 const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
@@ -604,20 +605,25 @@ export function renderHomeDesk(container, ctx = {}) {
   const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
   // Row Group 1 (Combined): Homework · Dues & Focus (Double-lined row)
+  const duesBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
   const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
     el('div', { className: 'row row--between row--wrap', style: headStyle },
       el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
-      el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--ghost',
-        style: { maxWidth: '100%' },
-        text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
-        onClick: () => ctx.navigate?.('tasks')
-      })
-    )
+      el('div', { className: 'row', style: { gap: '5px' } },
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          style: { maxWidth: '100%' },
+          text: zh ? `全部 (${hwOpenAll.length}) →` : `All (${hwOpenAll.length}) →`,
+          onClick: () => ctx.navigate?.('tasks')
+        }),
+        createCardShadeControl('home-hw-dues', null, duesBody, zh)
+      )
+    ),
+    duesBody
   );
   if (!hwOpen.length) {
-    duesFocusCard.appendChild(el('span', {
+    duesBody.appendChild(el('span', {
       className: 'cmdk__meta',
       text: hwOpenAll.length > 0
         ? (zh ? '当前作业已在此处隐藏。' : 'Homework items hidden for now.')
@@ -628,7 +634,7 @@ export function renderHomeDesk(container, ctx = {}) {
       const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
       const tp = resolveDeskTitleParts(store, hw, 52);
       const key = deskItemKey(hw);
-      duesFocusCard.appendChild(makeDoubleLineDeskRow(
+      duesBody.appendChild(makeDoubleLineDeskRow(
         [
           makeDoneCheck(hw, store, redraw),
           makeSubjectBadge(store, hw.subjectId, tp.subjectName),
@@ -658,20 +664,25 @@ export function renderHomeDesk(container, ctx = {}) {
   }
 
   // Row Group 2: Important Stuff (Urgent/Important tasks, Exams/ICTA, Events)
+  const impBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
   const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
     el('div', { className: 'row row--between row--wrap', style: headStyle },
       el('strong', { text: zh ? '重要事项' : 'Important' }),
-      el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--ghost',
-        style: { maxWidth: '100%' },
-        text: zh ? '决断 →' : 'Decisions →',
-        onClick: () => ctx.navigate?.('today')
-      })
-    )
+      el('div', { className: 'row', style: { gap: '5px' } },
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          style: { maxWidth: '100%' },
+          text: zh ? '决断 →' : 'Decisions →',
+          onClick: () => ctx.navigate?.('today')
+        }),
+        createCardShadeControl('home-important', null, impBody, zh)
+      )
+    ),
+    impBody
   );
   if (!importantItems.length && !dueEvents.length) {
-    impCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
+    impBody.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无考试、重要优先或加急事项。' : 'No urgent items, exams, or priority alerts.' }));
   } else {
     for (const tk of importantItems.slice(0, 4)) {
       const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test')
@@ -679,7 +690,7 @@ export function renderHomeDesk(container, ctx = {}) {
         : (tk.hwPriority === 'ui' ? t('pri_ui') : (tk.dueDate && tk.dueDate < today ? t('overdue') : t('pri_i')));
       const tp = resolveDeskTitleParts(store, tk, 42);
       const key = deskItemKey(tk);
-      impCard.appendChild(makeDeskRow(
+      impBody.appendChild(makeDeskRow(
         [
           makeDoneCheck(tk, store, redraw),
           el('span', { className: 'chip chip--danger', style: chipTruncStyle, text: catTag }),
@@ -696,7 +707,7 @@ export function renderHomeDesk(container, ctx = {}) {
     for (const { ev, dayK } of dueEvents.slice(0, 2)) {
       const evTitle = formatDeskTaskTitle(ev.title || 'Event', { maxChars: 44 });
       const key = `event:${ev.id}`;
-      impCard.appendChild(makeDeskRow(
+      impBody.appendChild(makeDeskRow(
         [
           makeDeskTitleSpan(evTitle, ev.title || 'Event')
         ],

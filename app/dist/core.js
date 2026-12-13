@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-13.273-landscape';
+const APP_BUILD = '2026-12-13.274-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -679,11 +679,11 @@ const db = await getDb();
 const tx = db.transaction(['records', 'kv_meta'], 'readwrite');
 const rs = tx.objectStore('records');
 const ks = tx.objectStore('kv_meta');
-for (const row of rows) {
-if (!row?.collection || !row?.id) continue;
-const cur = await reqP(rs.get([row.collection, row.id]));
-if (!cur || Number(cur.rev || 0) <= Number(row.rev || 0)) rs.put(row);
-}
+const validRows = rows.filter((r) => r?.collection && r?.id);
+const existing = await Promise.all(validRows.map((row) => reqP(rs.get([row.collection, row.id]))));
+validRows.forEach((row, i) => {
+if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row);
+});
 for (const e of kv) if (e?.key) ks.put(e);
 await txDone(tx);
 hookBc();
@@ -6192,6 +6192,7 @@ closed = true;
 activeClosers.delete(close);
 ac.abort();
 if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+try { opts.onClose?.(); } catch (_) {}
 if (prevFocus && typeof prevFocus.focus === 'function') {
 try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
 }
@@ -6255,8 +6256,11 @@ backdrop.addEventListener('click', (e) => {
 if (e.target === backdrop) close();
 }, { signal: ac.signal });
 globalThis.addEventListener('keydown', (e) => {
+const ch = root.children;
+if (ch?.length && ch[ch.length - 1] !== backdrop) return;
 if (e.key === 'Escape') {
 e.preventDefault();
+e.stopImmediatePropagation?.();
 close();
 return;
 }
@@ -6303,8 +6307,9 @@ openDialog({
 title,
 body: message,
 size: 'sm',
+onClose: () => done(false),
 actions: [
-{ label: t('cancel'), onClick: () => done(false) },
+{ label: t('cancel') },
 { label: confirmLabel || t('save'), kind, submit: true, onClick: () => done(true) }
 ]
 });
@@ -9348,10 +9353,7 @@ const isWinOs = () => /Win/i.test(platStr());
 const fmtShortcut = (acc) => {
 const m = isMacOs();
 const a = acc || (m ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space');
-if (a === 'Alt+Space') return m ? '⌥Space' : 'Alt+Space';
-if (a === 'CmdOrCtrl+Shift+Space') return m ? '⌘⇧Space' : 'Ctrl+Shift+Space';
-if (a === 'Ctrl+Space') return m ? '⌃Space' : 'Ctrl+Space';
-return a;
+return a === 'Alt+Space' ? (m ? '⌥Space' : a) : a === 'Ctrl+Space' ? (m ? '⌃Space' : a) : a === 'CmdOrCtrl+Shift+Space' ? (m ? '⌘⇧Space' : 'Ctrl+Shift+Space') : a;
 };
 const route = { view: 'home', sub: '' };
 let activeScope = null;
@@ -9403,7 +9405,7 @@ kind: 'danger'
 if (!ok) return;
 globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
 tauri('set_window_dirty', { dirty: false });
-try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, '*'); } catch (_) {}
+try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, globalThis.location?.origin || '*'); } catch (_) {}
 onProceed?.();
 });
 return;
@@ -9469,19 +9471,16 @@ className: 'iconbtn sidebar__close',
 onClick: () => setDrawer(false)
 }, icon('close', 16))
 ));
+const zh = isZh();
 const profSt = getStore()?.settings?.() || {};
 const profAv = typeof profSt.userAvatar === 'string' && /^data:image\//i.test(profSt.userAvatar) ? profSt.userAvatar : '';
-const profGender = profSt.userGender === 'female' ? 'female' : (profSt.userGender === 'male' ? 'male' : '');
-const profName = String(profSt.displayName || '').trim() || (isZh() ? '个人档案' : 'Profile');
-const profSub = profGender === 'female' ? (isZh() ? '女生形象 · 头像设置' : 'Female · Edit Profile')
-: (profGender === 'male' ? (isZh() ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (isZh() ? '设置头像与性别' : 'Avatar & Gender'));
+const profG = profSt.userGender === 'female' ? 'female' : (profSt.userGender === 'male' ? 'male' : '');
+const profName = String(profSt.displayName || '').trim() || (zh ? '个人档案' : 'Profile');
+const profSub = profG === 'female' ? (zh ? '女生形象 · 头像设置' : 'Female · Edit Profile')
+: (profG === 'male' ? (zh ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (zh ? '设置头像与性别' : 'Avatar & Gender'));
 const profThumb = profAv
-? el('img', {
-src: profAv,
-alt: profName,
-style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' }
-})
-: createPixelIcon(profGender === 'female' ? 'avatarFemale' : (profGender === 'male' ? 'avatarMale' : 'avatarUser'), 22);
+? el('img', { src: profAv, alt: profName, style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' } })
+: createPixelIcon(profG === 'female' ? 'avatarFemale' : (profG === 'male' ? 'avatarMale' : 'avatarUser'), 22);
 sb.appendChild(el('button', {
 type: 'button',
 className: 'navitem',
@@ -9514,7 +9513,7 @@ el('button', {
 type: 'button',
 className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
 dataset: { view: 'settings' },
-onClick: () => navigate('settings', 'sync')
+onClick: () => navigate('settings')
 }, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
 ));
 if (seasonalOn) {
@@ -9683,7 +9682,7 @@ const map = {
 home: renderHomeView,
 today: (c) => renderStudySlot((s) => s.renderToday?.(c), c),
 tasks: (c) => renderStudySlot((s) => s.renderTasks?.(c), c),
-timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(), c),
+timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(c), c),
 notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
 valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
 study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
@@ -9797,7 +9796,7 @@ winMode = winParams.get('window') || '';
 installCompatibilityGlobals();
 const docEl = document.documentElement;
 docEl.setAttribute('data-platform', isMacOs() ? 'macos' : (isWinOs() ? 'windows' : 'linux'));
-if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
+if (globalThis.__TAURI_INTERNALS__) {
 docEl.setAttribute('data-tauri', '1');
 tauri('set_window_dirty', { dirty: false });
 }
@@ -9837,14 +9836,12 @@ ensureNotesDesk: ensureNotesDeskLoaded
 });
 const finishBoot = () => {
 if (IS_RELEASE_BUILD) {
-for (const key of ['Store', 'SYNC', 'U', 'UI', 'App']) {
-try {
-if (globalThis[key] && typeof globalThis[key] === 'object') Object.freeze(globalThis[key]);
-} catch (_) {}
-}
+['Store', 'SYNC', 'U', 'UI', 'App'].forEach((k) => {
+try { if (globalThis[k] && typeof globalThis[k] === 'object') Object.freeze(globalThis[k]); } catch (_) {}
+});
 }
 globalThis.__spBooted = true;
-if (typeof globalThis.__hideBoot === 'function') globalThis.__hideBoot();
+globalThis.__hideBoot?.();
 };
 globalThis.addEventListener?.('beforeunload', (e) => {
 const desk = getChunk('notes');
@@ -9897,14 +9894,12 @@ if (winMode === 'note' && winParams?.get('noteId')) {
 document.documentElement.setAttribute('data-window-mode', 'note');
 const noteId = winParams.get('noteId');
 sync.init();
-ensureNotesDeskLoaded().then(() => {
-getChunk('notes')?.openOfficialEditor?.({
-noteId,
-standalone: true,
-allowEmpty: true
-});
+ensureNotesDeskLoaded().then((ok) => {
+const desk = ok ? getChunk('notes') : null;
+if (desk?.openOfficialEditor) desk.openOfficialEditor({ noteId, standalone: true, allowEmpty: true });
+else document.getElementById('view-root')?.appendChild(el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('sw_reload_now'), onClick: () => globalThis.location?.reload?.() }));
 finishBoot();
-});
+}, () => finishBoot());
 return;
 }
 let scrim = document.getElementById('sidebar-scrim');

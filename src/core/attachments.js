@@ -5,7 +5,7 @@
  * sync across devices via `/api/files/upload` & `/api/files/get` when Sync is active.
  * Bundled inside `dist/study.js` (+0 B in `dist/core.js`).
  */
-import { getStore, getSync, getU } from './env.js';
+import { getStore, getSync, getU, withRelayUrl } from './env.js';
 import { isZh, t } from './i18n.js';
 import { el } from '../ui/dom.js';
 import { openDialog } from '../ui/dialog.js';
@@ -85,7 +85,11 @@ export async function readFileAsAttachment(file) {
         showToast(zh ? '浏览器剩余空间可能不足，正在尝试写入附件存储库。' : 'Browser quota headroom is tight; attempting Attachment Vault write.', 'warn');
       }
     } catch (_) {}
-    await putAttachmentBlob(id, file, { name, mime, size });
+    const persisted = await putAttachmentBlob(id, file, { name, mime, size });
+    if (!persisted) {
+      const zh = isZh();
+      showToast(zh ? '本地附件存储写入失败（配额不足或 IndexedDB 异常）。' : 'Attachment Vault could not persist this file (storage quota or IndexedDB error).', 'warn');
+    }
     return { id, name, mime, size, storage: 'idb', dataUrl: '', remoteFileId: '', addedAt };
   }
 
@@ -124,21 +128,28 @@ function patchAttachmentRemoteMeta(taskSpec, attId, patchFields, storeOverride) 
   getSync()?.now?.();
 }
 
-async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride) {
+export function resolveRelayFileUrl(pathWithQuery) {
+  const sync = getSync();
+  const rawBase = String(sync?.relayBase?.() || sync?.state?.()?.url || '').trim().replace(/\/+$/, '');
+  const cleanPath = String(pathWithQuery || '').startsWith('/') ? String(pathWithQuery) : `/${String(pathWithQuery || '')}`;
+  return withRelayUrl(rawBase ? `${rawBase}${cleanPath}` : cleanPath);
+}
+
+async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride, blobOverride = null) {
   if (!att?.id || att.remoteFileId || typeof globalThis.fetch !== 'function') return null;
   const sync = getSync();
   const code = sync?.state?.()?.code || '';
   if (!code) return null;
-  const stored = await getAttachmentBlob(att.id);
-  if (!stored?.blob) return null;
+  const blob = blobOverride || (await getAttachmentBlob(att.id))?.blob;
+  if (!blob) return null;
 
   const e2ee = Boolean(sync?.isE2ee?.());
   const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
   let upName = att.name || 'attachment';
   let upType = att.mime || 'application/octet-stream';
-  let upBody = stored.blob;
+  let upBody = blob;
   if (e2ee && typeof sync?.encryptFile === 'function') {
-    const buf = await stored.blob.arrayBuffer();
+    const buf = await blob.arrayBuffer();
     const packed = await sync.encryptFile(buf, { name: upName, type: upType });
     if (packed) {
       upName = `enc-${Date.now().toString(36)}.lzk`;
@@ -146,7 +157,8 @@ async function uploadAttachmentBlobToRelay(taskSpec, att, storeOverride) {
       upBody = packed;
     }
   }
-  const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
+  const url = resolveRelayFileUrl(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`);
+  const res = await fetch(url, {
     method: 'POST',
     body: upBody
   });
@@ -163,7 +175,8 @@ async function downloadRemoteAttachmentBlob(att) {
   if (!code) return null;
   const e2ee = Boolean(sync?.isE2ee?.());
   const wCode = e2ee ? (sync?.relayAuthCode?.() || code) : code;
-  const res = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(att.remoteFileId)}`);
+  const url = resolveRelayFileUrl(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(att.remoteFileId)}`);
+  const res = await fetch(url);
   if (!res.ok) return null;
   const buf = await res.arrayBuffer();
   let blob = null;
@@ -244,9 +257,10 @@ export function attachFileToTask(taskSpec, att, storeOverride) {
   const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
   const cur = store.get?.(col, taskSpec.id);
   if (!cur || cur._del) return null;
-  if (att._blob || att.blob) {
-    putAttachmentBlob(att.id, att._blob || att.blob, { name: att.name, mime: att.mime, size: att.size }).catch(() => {});
-  }
+  const rawBlob = att._blob || att.blob || null;
+  const putPromise = rawBlob
+    ? putAttachmentBlob(att.id, rawBlob, { name: att.name, mime: att.mime, size: att.size })
+    : null;
   const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
   const stamped = sanitizeAttRecord(att);
   list.push(stamped);
@@ -254,8 +268,18 @@ export function attachFileToTask(taskSpec, att, storeOverride) {
   syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
   store.flush?.();
   getSync()?.now?.();
-  if ((stamped.storage === 'idb' || (Number(stamped.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !stamped.remoteFileId) {
-    uploadAttachmentBlobToRelay(taskSpec, stamped, store).catch(() => {});
+  const needUpload = (stamped.storage === 'idb' || (Number(stamped.size) || 0) > INLINE_ATTACHMENT_MAX_BYTES) && !stamped.remoteFileId;
+  if (putPromise) {
+    putPromise.then((ok) => {
+      if (!ok) {
+        const zh = isZh();
+        showToast(zh ? '本地附件存储写入失败（配额不足或 IndexedDB 异常）。' : 'Attachment Vault could not persist this file (storage quota or IndexedDB error).', 'warn');
+      }
+      if (needUpload) return uploadAttachmentBlobToRelay(taskSpec, stamped, store, rawBlob);
+      return null;
+    }).catch(() => {});
+  } else if (needUpload) {
+    uploadAttachmentBlobToRelay(taskSpec, stamped, store, rawBlob).catch(() => {});
   }
   return stamped;
 }
@@ -701,6 +725,7 @@ function renderViewerDialog(att, storeOverride, mime, openHref, textPreview) {
     title: att?.name || (zh ? '查看文件' : 'Show File'),
     body,
     size: 'lg',
+    onClose: () => revokeViewerBlob(),
     actions: [
       {
         label: zh ? '新标签页打开' : 'Open in New Tab',

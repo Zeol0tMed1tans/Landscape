@@ -13,9 +13,12 @@ import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
 import {
   INLINE_ATTACHMENT_MAX_BYTES, MAX_ATTACHMENT_BYTES, attachFileToTask, downloadAttachment,
   getAllBurdenAttachments, migrateInlineAttachmentsToBlobStore, openAttachment, readFileAsAttachment,
-  removeAttachmentFromTask, resolveAttachmentBlob, resolveAttachmentDataUrl
+  removeAttachmentFromTask, resolveAttachmentBlob, resolveAttachmentDataUrl, resolveRelayFileUrl
 } from '../src/core/attachments.js';
-import { ATTACHMENT_BLOB_DB, clearAllAttachmentBlobs, getAttachmentBlob, getAttachmentStorageQuota, putAttachmentBlob } from '../src/core/attachment-blob-store.js';
+import { ATTACHMENT_BLOB_DB, clearAllAttachmentBlobs, getAttachmentBlob, getAttachmentStorageQuota, getMemoryAttachmentBlobCount, putAttachmentBlob } from '../src/core/attachment-blob-store.js';
+import { createComputeClient } from '../src/core/compute-client.ts';
+import { renderTasksView } from '../src/features/tasks/tasks-view.js';
+import { resetCardShades } from '../src/ui/card-shade.js';
 import { drawGenderFigureCanvas, openUserProfileModal } from '../src/ui/user-profile.js';
 import { clearHomeDeskSessionHides, formatDeskTaskTitle, renderHomeDesk, resetHomeDeskDismissState } from '../src/features/home/home-desk.js';
 import { renderTimetableView } from '../src/features/timetable/timetable-view.js';
@@ -776,7 +779,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-13.273-landscape';
+  const BUILD = '2026-12-13.274-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -4301,9 +4304,9 @@ await asyncTest('Gate AN: 10 MB attachment blob vault, Reset All Data hygiene, b
   const creditsStr = fs.readFileSync(path.join(ROOT, 'app/folio/sprites/CREDITS.txt'), 'utf8');
   assert.equal(creditsStr.includes('S-Planner'), false, 'CREDITS.txt must not reference S-Planner');
   const v10CssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
-  assert.ok(v10CssBytes < 50000, `app/dist/v10.css must be < 50000 B, got ${v10CssBytes}`);
+  assert.ok(v10CssBytes < 50800, `app/dist/v10.css must be < 50800 B, got ${v10CssBytes}`);
   const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
-  assert.ok(coreGz <= 96700, `app/dist/core.js Dev gz must stay <= 96700 B, got ${coreGz}`);
+  assert.ok(coreGz <= 96800, `app/dist/core.js Dev gz must stay <= 96800 B, got ${coreGz}`);
 
   const fuzzRun = spawnSync(process.execPath, [path.join(ROOT, 'scripts/fuzz-noema.mts')], {
     cwd: ROOT,
@@ -4313,6 +4316,304 @@ await asyncTest('Gate AN: 10 MB attachment blob vault, Reset All Data hygiene, b
   assert.equal(fuzzRun.status, 0, `fuzz-noema.mts failed: ${fuzzRun.stderr}`);
   assert.equal(String(fuzzRun.stderr || '').includes('MODULE_TYPELESS_PACKAGE_JSON'), false, 'fuzz-noema.mts must emit zero MODULE_TYPELESS_PACKAGE_JSON warning');
   assert.ok(INLINE_ATTACHMENT_MAX_BYTES === 128 * 1024);
+  Store.wipe();
+});
+
+// Gate AO: Codebase-Wide Code Quality, Concurrency & Reliability Hardening
+await asyncTest('Gate AO: Lookbehind-free MD, stacked Escape/onClose, wedged worker termination, vault heap/URL & Rust/Server hardening', async () => {
+  Store.wipe();
+  await clearAllAttachmentBlobs();
+
+  // 1. Zero ES2018 lookbehind patterns across src/ and app/folio/
+  const scanLookbehinds = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fp = path.join(dir, ent.name);
+      if (ent.isDirectory()) scanLookbehinds(fp);
+      else if (/\.(js|mjs|ts|mts|html)$/.test(ent.name)) {
+        const txt = fs.readFileSync(fp, 'utf8');
+        assert.equal(/\(\?<[=!]/.test(txt), false, `Found ES2018 lookbehind in ${fp}`);
+      }
+    }
+  };
+  scanLookbehinds(path.join(ROOT, 'src'));
+  scanLookbehinds(path.join(ROOT, 'app/folio'));
+
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const hwChip = Store.add('homework', {
+    id: 'hw_ao_chip',
+    title: 'Wave Optics',
+    subjectId: phy.id,
+    dueDate: '2026-12-15',
+    estMinutes: 30,
+    status: 'todo'
+  });
+  let syncChipNowCalls = 0;
+  const prevSyncNow = globalThis.SYNC.now;
+  globalThis.SYNC.now = () => { syncChipNowCalls += 1; };
+  try {
+    const mdBox = el('div');
+    renderMarkdownDom('**bold** *italic* ~~old~~ `code` [Wiki](https://en.wikipedia.org/wiki/Function_(mathematics))\n@[HW: Wave Optics|hw_ao_chip]', mdBox, el, clear, { storeRef: Store });
+    assert.equal(mdBox.querySelector('strong')?.textContent, 'bold');
+    assert.equal(mdBox.querySelector('em')?.textContent, 'italic');
+    assert.equal(mdBox.querySelector('del')?.textContent, 'old');
+    assert.equal(mdBox.querySelector('code')?.textContent, 'code');
+    const mdLink = mdBox.querySelector('.note-md__link');
+    assert.equal(mdLink?.getAttribute?.('href') || mdLink?.href, 'https://en.wikipedia.org/wiki/Function_(mathematics)');
+    const refBtn = mdBox.querySelector('[data-testid="note-md-ref"]');
+    assert.ok(refBtn, 'Markdown preview must render HW chip');
+    Store.patch('homework', hwChip.id, { status: 'done' });
+    refBtn.click(); // live lookup sees done -> toggles back to todo & calls SYNC.now
+    assert.equal(Store.get('homework', hwChip.id)?.status, 'todo', 'Live chip click must read latest Store record');
+    assert.ok(syncChipNowCalls >= 1, 'Live chip click must trigger SYNC.now()');
+  } finally {
+    globalThis.SYNC.now = prevSyncNow;
+  }
+
+  // 2. Stacked dialog Escape closes only topmost + onClose invokes cleanly on all paths
+  closeAllDialogs();
+  let aClosed = 0;
+  let bClosed = 0;
+  let cClosed = 0;
+  let dClosed = 0;
+  openDialog({ title: 'Dialog A', body: el('p', { text: 'A' }), onClose: () => { aClosed += 1; } });
+  openDialog({ title: 'Dialog B', body: el('p', { text: 'B' }), onClose: () => { bClosed += 1; } });
+  const keyListeners = Array.from(globalListeners.get('keydown') || []);
+  const escEvt = {
+    key: 'Escape',
+    defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopImmediatePropagation() { this._stopped = true; }
+  };
+  for (const fn of keyListeners) {
+    fn(escEvt);
+    if (escEvt._stopped) break;
+  }
+  assert.equal(bClosed, 1, 'Escape must close topmost Dialog B');
+  assert.equal(aClosed, 0, 'Escape must leave underlying Dialog A open');
+  closeAllDialogs();
+  assert.equal(aClosed, 1, 'closeAllDialogs must invoke Dialog A onClose once');
+
+  const closeD3 = openDialog({ title: 'Dialog C', body: el('p', { text: 'C' }), onClose: () => { cClosed += 1; } });
+  modalRootEl.children[0].dispatchEvent({ type: 'click', target: modalRootEl.children[0] }); // backdrop click
+  assert.equal(cClosed, 1, 'Backdrop click must trigger onClose');
+  closeD3();
+  assert.equal(cClosed, 1, 'onClose must be idempotent across duplicate close calls');
+
+  openDialog({ title: 'Dialog D', body: el('p', { text: 'D' }), onClose: () => { dClosed += 1; } });
+  modalRootEl.querySelector('.dlg__head')?.querySelector('.iconbtn')?.click();
+  assert.equal(dClosed, 1, 'Header Close Box click must trigger onClose');
+
+  // 3. Wedged compute worker termination + TimeoutError blocks main-thread hang
+  const prevWorker = globalThis.Worker;
+  let terminated = 0;
+  globalThis.Worker = class MockWedgedWorker {
+    addEventListener() {}
+    postMessage() {} // intentionally never responds
+    terminate() { terminated += 1; }
+  };
+  try {
+    const client = createComputeClient({ timeoutMs: 25 });
+    let caughtErr = null;
+    try {
+      await client.casEval('1/0'); // 1/0 is used only to ensure Error propagation, not fallback
+    } catch (err) {
+      caughtErr = err;
+    }
+    assert.ok(caughtErr && caughtErr.name === 'TimeoutError', `Expected TimeoutError, got ${caughtErr?.name}: ${caughtErr?.message}`);
+    assert.equal(terminated, 1, 'Timed-out worker must be terminated immediately');
+    client.terminate();
+  } finally {
+    globalThis.Worker = prevWorker;
+  }
+
+  // 4. Attachment Vault heap avoidance + tx failure + relay URL resolution
+  const prevIdb = globalThis.indexedDB;
+  let mockForceError = false;
+  const mockStoreMap = new Map();
+  globalThis.indexedDB = {
+    open() {
+      const req = {
+        result: {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            const tx = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              objectStore() {
+                return {
+                  put(val) {
+                    queueMicrotask(() => {
+                      if (mockForceError) tx.onerror?.(new Error('QuotaExceededError'));
+                      else {
+                        mockStoreMap.set(val.id, val);
+                        tx.oncomplete?.();
+                      }
+                    });
+                  },
+                  get(k) {
+                    const greq = { result: mockStoreMap.get(k) || null, onsuccess: null, onerror: null };
+                    queueMicrotask(() => greq.onsuccess?.());
+                    return greq;
+                  }
+                };
+              }
+            };
+            return tx;
+          }
+        },
+        onsuccess: null,
+        onerror: null,
+        onupgradeneeded: null,
+        onblocked: null
+      };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    }
+  };
+  try {
+    await clearAllAttachmentBlobs();
+    const okPut = await putAttachmentBlob('ao_heap_check', new Blob(['abc']), { name: 'a.txt', size: 3 });
+    assert.equal(okPut, true);
+    assert.equal(getMemoryAttachmentBlobCount(), 0, 'memoryBlobs must remain 0 when IndexedDB succeeds');
+    mockForceError = true;
+    const failPut = await putAttachmentBlob('ao_quota_fail', new Blob(['xyz']), { name: 'q.txt', size: 3 });
+    assert.equal(failPut, false, 'putAttachmentBlob must resolve false when IndexedDB transaction errors');
+  } finally {
+    globalThis.indexedDB = prevIdb;
+    await clearAllAttachmentBlobs();
+  }
+
+  const prevRelayBase = globalThis.SYNC.relayBase;
+  globalThis.SYNC.relayBase = () => 'https://relay.example.com:8443/';
+  try {
+    assert.equal(resolveRelayFileUrl('/api/files/upload?code=abc'), 'https://relay.example.com:8443/api/files/upload?code=abc');
+  } finally {
+    if (prevRelayBase === undefined) delete globalThis.SYNC.relayBase;
+    else globalThis.SYNC.relayBase = prevRelayBase;
+  }
+
+  // 5. Static contracts for main.js, galaxy.html, storage-driver.js, main.rs & server.js
+  const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  assert.ok(mainJs.includes("onClick: () => navigate('settings')"), 'Sidebar Settings must open general Settings');
+  assert.ok(mainJs.includes('renderTimetable?.(c)'), 'renderCurrentView must forward ctx into renderTimetable');
+  assert.ok(mainJs.includes("if (globalThis.__TAURI_INTERNALS__) {\n    docEl.setAttribute('data-tauri', '1');"), 'Dev & Release Tauri builds must set data-tauri="1"');
+  assert.equal(mainJs.includes("postMessage?.({ type: 'orbit-close-noteview-discard' }, '*')"), false, 'main.js must not use wildcard targetOrigin *');
+
+  const galaxyHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(galaxyHtml.includes('ev.source !== window.parent'), 'galaxy.html must validate postMessage source === window.parent');
+
+  const drvJs = fs.readFileSync(path.join(ROOT, 'src/engines/storage-driver.js'), 'utf8');
+  assert.ok(drvJs.includes('Promise.all(validRows.map'), 'storage-driver.js must pipeline rs.get lookups in one tick');
+
+  const rustRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
+  assert.ok(rustRs.includes('"unspoken"') && rustRs.includes('!is_unspoken'), 'main.rs must exclude unspoken notes from notes_fts');
+  assert.ok(rustRs.includes('let affected = upsert_rec'), 'main.rs must gate notes_fts updates on affected > 0');
+
+  const srvJs = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  assert.ok(srvJs.includes('server.headersTimeout = 30000;'), 'server.js must set headersTimeout = 30000');
+  assert.ok(srvJs.includes('2 * 1024 * 1024'), 'server.js /api/sync/push per-row cap must be 2 MB');
+  assert.ok(srvJs.includes('withFileLock(c, function ()'), 'server.js /api/sync/rekey must acquire withFileLock');
+  Store.wipe();
+});
+
+// Gate AP: Classic Macintosh System 7 Notes & Workload-Light UI Upgrades
+await asyncTest('Gate AP: 4-band Classic Macintosh Note architecture, glyph ruler, WindowShade & Finder info strips', async () => {
+  Store.wipe();
+  resetCardShades();
+  setLang('en');
+  localStorage.removeItem('sp.v10.instant_notes.v1');
+  clear(mockDoc.body);
+
+  const mgr = createInstantNotesManager({
+    el, clear, icon: ICON_DEFS ? (name) => el('span', { text: name }) : null, createPixelIcon, t, isZh,
+    showToast, storeRef: Store, syncRef: SYNC, navigate: () => {}
+  });
+  const padRec = mgr.openNew();
+  assert.ok(padRec, 'openNew must create a Classic Macintosh Instant Note pad');
+  const pad = mockDoc.body.querySelector('[data-testid="instant-note-pad"]');
+  assert.ok(pad, 'Instant Note pad DOM must mount');
+
+  // 1. Verify 4 Macintosh Bands + left close box + shade/zoom boxes + compact menu + 10 glyph buttons + status bar
+  const head = pad.querySelector('[data-testid="instant-note-drag-handle"]');
+  const closeBtn = pad.querySelector('[data-testid="instant-note-close-btn"]');
+  const shadeBtn = pad.querySelector('[data-testid="instant-note-shade-btn"]');
+  const popBtn = pad.querySelector('[data-testid="instant-note-popout-btn"]');
+  const menuBar = pad.querySelector('[data-testid="instant-note-menubar"]');
+  const rulerToggle = pad.querySelector('[data-testid="instant-note-ruler-toggle"]');
+  const promBtn = pad.querySelector('[data-testid="instant-note-promote-btn"]');
+  const fmtBar = pad.querySelector('[data-testid="note-fmt-toolbar"]');
+  const statusBar = pad.querySelector('[data-testid="instant-note-statusbar"]');
+
+  assert.ok(head && head.classList.contains('mac-titlebar'), 'Band 1 must use .mac-titlebar');
+  assert.equal(head.children[0], closeBtn, 'Close Box must sit on far left of Macintosh title bar');
+  assert.ok(shadeBtn && popBtn, 'Title bar must include WindowShade and Zoom/Popout boxes');
+  assert.ok(menuBar && rulerToggle && promBtn, 'Band 2 menu strip must expose History, Aa ruler toggle, and Preserve');
+  assert.equal(promBtn.textContent, 'Preserve', 'Preserve button must use compact Preserve label');
+  for (const id of ['bold', 'italic', 'strike', 'heading', 'ul', 'ol', 'check', 'quote', 'code', 'link']) {
+    assert.ok(fmtBar.querySelector(`[data-testid="fmt-btn-${id}"]`), `Missing glyph button fmt-btn-${id}`);
+  }
+  assert.ok(fmtBar.querySelector('[data-testid="fmt-preview-toggle"]'), 'Formatting bar must include Read/Write toggle');
+  assert.ok(statusBar && statusBar.textContent.includes('Auto-saved'), 'Band 4 must include Macintosh status footer');
+
+  // 2. Test WindowShade collapse & expand preserving stored rec.h
+  const prevHeight = mgr.getState().records[0].h;
+  shadeBtn.click();
+  assert.equal(mgr.getState().records[0].shaded, true, 'WindowShade click must collapse pad');
+  assert.equal(pad.style.height, 'auto');
+  assert.equal(menuBar.hidden, true);
+  assert.equal(statusBar.hidden, true);
+  assert.equal(mgr.getState().records[0].h, prevHeight, 'WindowShade collapse must preserve stored rec.h');
+  shadeBtn.click();
+  assert.equal(mgr.getState().records[0].shaded, false, 'Second WindowShade click must restore pad');
+  assert.equal(menuBar.hidden, false);
+  assert.equal(statusBar.hidden, false);
+
+  // Toggle ruler visibility
+  rulerToggle.click();
+  assert.equal(fmtBar.hidden, true, 'Aa ruler toggle must hide formatting bar');
+  rulerToggle.click();
+  assert.equal(fmtBar.hidden, false, 'Second Aa click must show formatting bar');
+  mgr.destroy();
+
+  // 3. Card WindowShade on Threshold Desk, Decisions Predicted Hours & Atelier Subject Progress
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  Store.add('homework', { title: 'Maxwell Problem Set', subjectId: phy.id, dueDate: '2026-12-15', estMinutes: 45, status: 'todo' });
+  const deskHost = el('div');
+  renderHomeDesk(deskHost, { navigate: () => {} });
+  const duesCard = deskHost.querySelector('[data-testid="home-hw-dues"]');
+  const duesShade = duesCard?.querySelector('[data-testid="card-shade-btn"]');
+  assert.ok(duesShade, 'Homework · Dues & Focus card must have a Card WindowShade toggle');
+  assert.equal(duesCard.children[1].hidden, false);
+  duesShade.click();
+  assert.equal(duesCard.children[1].hidden, true, 'Card WindowShade must collapse card body');
+  duesShade.click();
+  assert.equal(duesCard.children[1].hidden, false, 'Card WindowShade must expand card body');
+
+  const todayEl = renderTodayView({ navigate: () => {} });
+  assert.ok(todayEl.querySelector('[data-testid="today-adaptive-plan"]')?.querySelector('[data-testid="card-shade-btn"]'), 'Predicted Hours card must expose WindowShade button');
+
+  const atelierEl = renderAtelierTopSection({}, () => {});
+  assert.ok(atelierEl.querySelector('[data-testid="atelier-opus-shelf"]')?.querySelector('[data-testid="card-shade-btn"]'), 'Subject Progress card must expose WindowShade button');
+
+  // 4. Finder-style info strips on Burdens & Memories
+  const tasksEl = renderTasksView({});
+  const tStrip = tasksEl.querySelector('[data-testid="tasks-info-strip"]');
+  assert.ok(tStrip && tStrip.textContent.includes('1 item') && tStrip.textContent.includes('45m est'), `Unexpected Tasks info strip: ${tStrip?.textContent}`);
+
+  const notesEl = renderFastNotesList(() => {});
+  const nStrip = notesEl.querySelector('[data-testid="notes-info-strip"]');
+  assert.ok(nStrip && nStrip.textContent.includes('Fast List'), `Unexpected Notes info strip: ${nStrip?.textContent}`);
+
+  // 5. Hard size & CSS cleanliness contracts
+  const notesCss = fs.readFileSync(path.join(ROOT, 'app/dist/notes-desk.css'), 'utf8');
+  assert.ok(notesCss.includes('.mac-titlebar') && notesCss.includes('.mac-statusbar'), 'dist/notes-desk.css must include Classic Mac chrome');
+  assert.equal(/!important/i.test(notesCss), false);
+  const v10CssSize = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10CssSize < 50800, `v10.css must be < 50800 B, got ${v10CssSize}`);
+  const coreGzSize = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGzSize <= 96800, `core.js Dev gz must stay <= 96800 B, got ${coreGzSize}`);
+  resetCardShades();
   Store.wipe();
 });
 

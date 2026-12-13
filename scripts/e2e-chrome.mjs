@@ -249,6 +249,45 @@ try {
   }
   const instFont = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=instant-note-body]")).fontFamily');
   assert.ok(instFont.includes('Atkinson Hyperlegible Next') && !instFont.includes('Pixel'), `Instant Note textarea must use clear note font, got: ${instFont}`);
+  // Gate AP: Verify 300px narrow Instant Note containment, single-row glyph ruler (<=36px at 320px) & WindowShade
+  const padNarrowCheck = await cdp.evalJs(`(() => {
+    const pad = document.querySelector('[data-testid="instant-note-pad"]');
+    if (!pad) return null;
+    const origW = pad.style.width;
+    pad.style.width = '300px';
+    const pr = pad.getBoundingClientRect();
+    const sels = [
+      'instant-note-close-btn', 'instant-note-title', 'instant-note-shade-btn',
+      'instant-note-popout-btn', 'instant-note-history-btn', 'instant-note-ruler-toggle',
+      'instant-note-promote-btn', 'fmt-preview-toggle', 'instant-note-statusbar'
+    ];
+    const items = sels.map((s) => pad.querySelector('[data-testid="' + s + '"]')).filter(Boolean);
+    for (const b of pad.querySelectorAll('.note-fmtbar button')) items.push(b);
+    const grip = pad.querySelector('.instant-pad__resize');
+    if (grip) items.push(grip);
+    const clipped = [];
+    for (const node of items) {
+      const r = node.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.left < pr.left - 1 || r.right > pr.right + 1 || r.bottom > pr.bottom + 1) {
+        clipped.push({ id: node.getAttribute('data-testid') || node.className, r, pr });
+      }
+    }
+    pad.style.width = '320px';
+    const fmtH = pad.querySelector('[data-testid="note-fmt-toolbar"]')?.getBoundingClientRect()?.height || 0;
+    pad.style.width = origW;
+    return { clipped, fmtH };
+  })()`);
+  assert.ok(padNarrowCheck && padNarrowCheck.clipped.length === 0, `300px Instant Note pad overflowed: ${JSON.stringify(padNarrowCheck?.clipped)}`);
+  assert.ok(padNarrowCheck.fmtH > 0 && padNarrowCheck.fmtH <= 36, `320px .note-fmtbar must fit on one row <=36px, got ${padNarrowCheck.fmtH}px`);
+
+  // Test WindowShade collapse & restore on Instant Note
+  const preShadeH = await cdp.evalJs('document.querySelector("[data-testid=instant-note-pad]")?.getBoundingClientRect()?.height || 0');
+  await cdp.evalJs('document.querySelector("[data-testid=instant-note-shade-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=instant-note-pad]")?.getBoundingClientRect()?.height || 999) <= 44'));
+  await cdp.evalJs('document.querySelector("[data-testid=instant-note-shade-btn]")?.click()');
+  await waitFor(() => cdp.evalJs(`(document.querySelector("[data-testid=instant-note-pad]")?.getBoundingClientRect()?.height || 0) >= ${Math.max(200, Math.round(preShadeH - 10))}`));
+
   await cdp.evalJs(`(() => {
     const tInp = document.querySelector('[data-testid="instant-note-title"]');
     const bInp = document.querySelector('[data-testid="instant-note-body"]');

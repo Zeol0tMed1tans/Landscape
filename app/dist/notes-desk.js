@@ -2510,6 +2510,7 @@ const { computeAdaptiveSchedule } = __req("planner/scheduler.ts");
 const { previewRatings, scheduleFsrsReview } = __req("fsrs/fsrs.ts");
 const { buildCopilotContext } = __req("copilot/context-graph.ts");
 const REQUEST_TIMEOUT_MS = 8e3;
+const isStop = (err) => err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
 function rankNotesLocal(query, docs, limit = 25) {
 const qLow = String(query || "").trim().toLowerCase();
 if (!qLow) return [];
@@ -2528,16 +2529,19 @@ hits.push({ id: d.id, score, snippet: body.slice(0, 120).replace(/\s+/g, " ").tr
 hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 return hits.slice(0, Math.max(1, limit));
 }
-function createComputeClient() {
+function createComputeClient(opts) {
 let worker = null;
 let workerActive = false;
 let nextId = 1;
+const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts?.timeoutMs) : REQUEST_TIMEOUT_MS;
 const pending =  new Map();
-const rejectAll = (reason) => {
+const rejectAll = (reason, isTimeout) => {
 for (const [, job] of pending.entries()) {
 clearTimeout(job.timer);
 job.cleanupAbort();
-job.reject(new Error(reason));
+const err = new Error(reason);
+if (isTimeout) err.name = "TimeoutError";
+job.reject(err);
 }
 pending.clear();
 };
@@ -2612,11 +2616,18 @@ if (!job) return;
 pending.delete(id);
 job.cleanupAbort();
 try {
-w.postMessage({ id, cancel: true });
+w.terminate();
 } catch (_) {
 }
-reject(new Error(`Compute worker timeout on ${op}`));
-}, REQUEST_TIMEOUT_MS);
+if (worker === w) {
+worker = null;
+workerActive = false;
+}
+const tErr = new Error(`Timeout: ${op}`);
+tErr.name = "TimeoutError";
+job.reject(tErr);
+rejectAll(`Timeout: ${op}`, true);
+}, timeoutMs);
 pending.set(id, {
 resolve,
 reject,
@@ -2635,69 +2646,24 @@ reject(err instanceof Error ? err : new Error("Failed to post message to compute
 }
 });
 };
+const run = async (op, payload, fb, signal) => {
+try {
+return await callWorker(op, payload, signal);
+} catch (err) {
+if (isStop(err)) throw err;
+return fb();
+}
+};
 return {
-async casEval(expr, signal) {
-try {
-return await callWorker("cas.eval", { expr }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return evaluateCasExpression(expr);
-}
-},
-async casBatch(exprs, signal) {
-try {
-return await callWorker("cas.batch", { exprs }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return exprs.map((ex) => evaluateCasExpression(ex));
-}
-},
-async notesSearch(query, docs, limit = 25, signal) {
-try {
-return await callWorker("notes.search", { query, docs, limit }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return rankNotesLocal(query, docs, limit);
-}
-},
-async timetableParse(text, opts = {}, signal) {
-return callWorker("timetable.parse", { text, opts }, signal);
-},
-async gpaSweep(state, targetGpa, signal) {
-return callWorker("gpa.sweep", { state, targetGpa }, signal);
-},
-async planSchedule(input, signal) {
-try {
-return await callWorker("planner.schedule", input, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return computeAdaptiveSchedule(input);
-}
-},
-async fsrsPreview(card, todayKey, examDaysLeft = null, signal) {
-try {
-return await callWorker("fsrs.preview", { card, todayKey, examDaysLeft }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return previewRatings(card, todayKey, examDaysLeft);
-}
-},
-async fsrsReview(card, rating, todayKey, examDaysLeft = null, signal) {
-try {
-return await callWorker("fsrs.review", { card, rating, todayKey, examDaysLeft }, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return scheduleFsrsReview(card, rating, todayKey, examDaysLeft);
-}
-},
-async copilotContext(req, signal) {
-try {
-return await callWorker("copilot.context", req, signal);
-} catch (err) {
-if (err instanceof Error && err.name === "AbortError") throw err;
-return buildCopilotContext(req);
-}
-},
+casEval: (expr, signal) => run("cas.eval", { expr }, () => evaluateCasExpression(expr), signal),
+casBatch: (exprs, signal) => run("cas.batch", { exprs }, () => exprs.map((ex) => evaluateCasExpression(ex)), signal),
+notesSearch: (query, docs, limit = 25, signal) => run("notes.search", { query, docs, limit }, () => rankNotesLocal(query, docs, limit), signal),
+timetableParse: (text, opts2 = {}, signal) => callWorker("timetable.parse", { text, opts: opts2 }, signal),
+gpaSweep: (state, targetGpa, signal) => callWorker("gpa.sweep", { state, targetGpa }, signal),
+planSchedule: (input, signal) => run("planner.schedule", input, () => computeAdaptiveSchedule(input), signal),
+fsrsPreview: (card, todayKey, examDaysLeft = null, signal) => run("fsrs.preview", { card, todayKey, examDaysLeft }, () => previewRatings(card, todayKey, examDaysLeft), signal),
+fsrsReview: (card, rating, todayKey, examDaysLeft = null, signal) => run("fsrs.review", { card, rating, todayKey, examDaysLeft }, () => scheduleFsrsReview(card, rating, todayKey, examDaysLeft), signal),
+copilotContext: (req, signal) => run("copilot.context", req, () => buildCopilotContext(req), signal),
 isWorkerActive() {
 return workerActive;
 },
@@ -2733,7 +2699,8 @@ note_dirty: 'Unpreserved',
 note_saved_badge: 'Preserved',
 note_tags_ph: 'Tags (comma separated)',
 note_write: 'Write',
-note_preview: 'Read Preview',
+note_preview: 'Read',
+notes_starred: 'Starred',
 note_conflict_msg: 'Linked Instant Note has newer edits.',
 note_load_instant: 'Load Instant Note',
 note_keep_official: 'Keep Preserved Copy',
@@ -2743,6 +2710,10 @@ instant_autosaved: 'Auto-saved',
 instant_history: 'History',
 instant_history_empty: 'No instant notes yet.',
 instant_save_official: 'Preserve Memory',
+instant_preserve_short: 'Preserve',
+instant_shade_tip: 'WindowShade (collapse / expand)',
+instant_ruler_tip: 'Toggle Formatting Ruler',
+instant_at_hint: '@ tools',
 instant_max5_warn: 'Maximum 5 hovering Instant Notes open.',
 instant_parked_msg: '{n} Instant Note(s) safely parked · auto-saved',
 instant_restore: 'Restore',
@@ -2759,16 +2730,21 @@ note_dirty: '未留存',
 note_saved_badge: '已留存',
 note_tags_ph: '标签（逗号分隔）',
 note_write: '编辑',
-note_preview: '阅读预览',
+note_preview: '预览',
+notes_starred: '星标',
 note_conflict_msg: '关联的随手记存在较新修改。',
 note_load_instant: '载入随手记内容',
 note_keep_official: '保留已留存版本',
 instant_btn_tip: '随手悬浮记（自动保存）',
 instant_title_ph: '随手记标题…',
 instant_autosaved: '自动保存',
-instant_history: '历史记录',
+instant_history: '历史',
 instant_history_empty: '暂无随手记历史。',
 instant_save_official: '留存为记忆',
+instant_preserve_short: '留存',
+instant_shade_tip: '卷起 / 展开窗口',
+instant_ruler_tip: '显示 / 隐藏格式标尺',
+instant_at_hint: '@ 工具',
 instant_max5_warn: '最多同时悬浮打开 5 张随手记。',
 instant_parked_msg: '已安全暂存 {n} 张随手记 · 自动保存',
 instant_restore: '召回显示',
@@ -4486,13 +4462,13 @@ const TOOLBAR_ACTIONS = [
 { id: 'bold', label: 'B', title: 'Bold (Ctrl/⌘+B)' },
 { id: 'italic', label: 'I', title: 'Italic (Ctrl/⌘+I)' },
 { id: 'strike', label: 'S', title: 'Strikethrough' },
-{ id: 'heading', label: 'H2', title: 'Heading' },
-{ id: 'ul', label: '• List', title: 'Bullet List' },
-{ id: 'ol', label: '1. List', title: 'Numbered List' },
+{ id: 'heading', label: 'H2', title: 'Heading', sepBefore: true },
+{ id: 'ul', label: '•', title: 'Bullet List' },
+{ id: 'ol', label: '1.', title: 'Numbered List' },
 { id: 'check', label: '[ ]', title: 'Checklist' },
-{ id: 'quote', 'label': '> Quote', title: 'Blockquote' },
-{ id: 'code', label: '</>', title: 'Code' },
-{ id: 'link', label: 'Link', title: 'Link' }
+{ id: 'quote', label: '>', title: 'Blockquote', sepBefore: true },
+{ id: 'code', label: '<>', title: 'Code' },
+{ id: 'link', label: '↗', title: 'Link' }
 ];
 function dispatchInputEvent(textarea) {
 try {
@@ -4584,19 +4560,21 @@ const rec = store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id ===
 isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
 label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
 if (rec && store?.patch) {
+const recId = rec.id;
 onClick = (btn) => {
+const curRec = store.get?.(col, recId) || store.all?.(col)?.find((r) => r && !r._del && r.id === recId);
+if (!curRec) return;
 if (chip.kind === 'HW') {
-const nextStatus = rec.status === 'done' ? 'todo' : 'done';
-store.patch('homework', rec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
-rec.status = nextStatus;
+const nextStatus = curRec.status === 'done' ? 'todo' : 'done';
+store.patch('homework', curRec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
 isDone = nextStatus === 'done';
 } else {
-const nextDone = !rec.done;
-store.patch('todos', rec.id, { done: nextDone });
-rec.done = nextDone;
+const nextDone = !curRec.done;
+store.patch('todos', curRec.id, { done: nextDone });
 isDone = nextDone;
 }
 store.flush?.();
+globalThis.SYNC?.now?.();
 btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
 btn.classList?.toggle?.('is-done', isDone);
 };
@@ -4714,7 +4692,7 @@ return btn;
 function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
 const doc = globalThis.document;
 const textNode = (s) => (doc?.createTextNode ? doc.createTextNode(s) : s);
-const inlineRe = /(\*\*(?!\s)(.+?)(?<!\s)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
+const inlineRe = /(\*\*([^\s*](?:(?:[^*\n]|\*(?!\*))*?[^\s*])?)\*\*|\*([^\s*](?:[^*\n]*?[^\s*])?)\*|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)|@\[(?:HW|Task|Note|Subject|Exam|Book|Reading|Mistake|Card|Alarm|Focus|Illuminate):\s*([^\]]+)\])/g;
 let lastIdx = 0;
 let match;
 while ((match = inlineRe.exec(lineText)) !== null) {
@@ -4838,7 +4816,11 @@ i++;
 function createFormattingToolbar(opts = {}) {
 const { el, clear, isZh, textarea, previewEl, onTogglePreview, storeRef } = opts;
 let previewMode = false;
-const fmtBtns = TOOLBAR_ACTIONS.map((act) => el('button', {
+const groupChildren = [];
+const fmtBtns = [];
+for (const act of TOOLBAR_ACTIONS) {
+if (act.sepBefore) groupChildren.push(el('span', { className: 'note-fmtbar__sep', 'aria-hidden': 'true' }));
+const btn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost note-fmtbar__btn',
 'data-fmt': act.id,
@@ -4849,11 +4831,15 @@ onClick: () => {
 if (previewMode) setPreviewMode(false);
 applyMarkdownFormat(textarea, act.id);
 }
-}));
+});
+fmtBtns.push(btn);
+groupChildren.push(btn);
+}
 const modeBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft note-fmtbar__mode',
 'data-testid': 'fmt-preview-toggle',
+title: isZh?.() ? '阅读预览 / 编辑' : 'Read Preview / Write',
 text: nt('note_preview', isZh?.())
 });
 const setPreviewMode = (next) => {
@@ -4884,7 +4870,7 @@ applyMarkdownFormat(textarea, 'italic');
 });
 }
 const barEl = el('div', { className: 'note-fmtbar', 'data-testid': 'note-fmt-toolbar' },
-el('div', { className: 'note-fmtbar__group' }, ...fmtBtns),
+el('div', { className: 'note-fmtbar__group' }, ...groupChildren),
 modeBtn
 );
 return {
@@ -5397,6 +5383,9 @@ rec.y = clampNum(Number(rec.y) || 72, 8, Math.max(8, vh - 60));
 function bringToFront(rec) {
 topZ += 1;
 rec.z = topZ;
+for (const [id, elNode] of padEls.entries()) {
+elNode.classList?.toggle?.('is-front', id === rec.id);
+}
 const node = padEls.get(rec.id);
 if (node) node.style.zIndex = String(topZ);
 }
@@ -5586,14 +5575,23 @@ if (histOpen) buildHistoryDrawer(rec, drawerEl, () => { histOpen = false; drawer
 });
 const saveOfficialBtn = el('button', {
 type: 'button',
-className: 'btn btn--xs btn--primary',
+className: 'btn btn--xs btn--primary mac-menubar__preserve',
 'data-testid': 'instant-note-promote-btn',
-text: nt('instant_save_official', isZh?.()),
+title: nt('instant_save_official', isZh?.()),
+text: nt('instant_preserve_short', isZh?.()),
 onClick: () => promoteToOfficial(rec.id)
+});
+const rulerBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'instant-note-ruler-toggle',
+title: nt('instant_ruler_tip', isZh?.()),
+'aria-pressed': String(!rec.hideRuler),
+text: 'Aa'
 });
 const popoutInstantBtn = el('button', {
 type: 'button',
-className: 'btn btn--xs btn--ghost',
+className: 'mac-winbox mac-winbox--zoom',
 'data-testid': 'instant-note-popout-btn',
 title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
 'aria-label': isZh?.() ? '在新窗口打开' : 'Open in New Window',
@@ -5608,20 +5606,34 @@ globalThis.open?.(`?window=note&noteId=${encodeURIComponent(String(nid))}`, `lan
 }
 }
 }, createPixelIcon ? createPixelIcon('popout', 10) : null);
+const shadeBtn = el('button', {
+type: 'button',
+className: 'mac-winbox mac-winbox--shade',
+'data-testid': 'instant-note-shade-btn',
+'aria-pressed': String(Boolean(rec.shaded)),
+title: nt('instant_shade_tip', isZh?.()),
+'aria-label': nt('instant_shade_tip', isZh?.()),
+text: rec.shaded ? '▭' : '⊟'
+});
 const closeBtn = el('button', {
 type: 'button',
-className: 'iconbtn instant-pad__close',
+className: 'mac-winbox mac-winbox--close',
 'data-testid': 'instant-note-close-btn',
+title: t?.('close') || 'Close',
 'aria-label': t?.('close') || 'Close',
+text: '×',
 onClick: () => closePad(rec.id)
-}, icon ? icon('close', 16) : '×');
-const head = el('div', { className: 'instant-pad__head', 'data-testid': 'instant-note-drag-handle' },
-titleInp,
-el('span', { className: 'cmdk__meta instant-pad__badge', text: nt('instant_autosaved', isZh?.()) }),
-histBtn,
-popoutInstantBtn,
-saveOfficialBtn,
-closeBtn
+});
+const titleCap = el('div', { className: 'mac-titlebar__capsule' }, titleInp);
+const rightBoxes = el('div', { className: 'mac-titlebar__right' }, shadeBtn, popoutInstantBtn);
+const head = el('div', { className: 'instant-pad__head mac-titlebar', 'data-testid': 'instant-note-drag-handle' },
+closeBtn,
+titleCap,
+rightBoxes
+);
+const menuBar = el('div', { className: 'mac-menubar', 'data-testid': 'instant-note-menubar' },
+el('div', { className: 'mac-menubar__left' }, histBtn, rulerBtn),
+saveOfficialBtn
 );
 head.addEventListener('pointerdown', (e) => {
 if (e.button && e.button !== 0) return;
@@ -5658,9 +5670,22 @@ className: 'textarea instant-pad__editor',
 placeholder: isZh?.() ? '随时记录灵感（实时自动保存）…' : 'Jot anything — always auto-saved…'
 });
 textarea.value = rec.body || '';
+const statusLeft = el('span', { className: 'mac-statusbar__txt' });
+const statusRight = el('span', { className: 'mac-statusbar__hint', text: nt('instant_at_hint', isZh?.()) });
+const statusBar = el('div', { className: 'mac-statusbar', 'data-testid': 'instant-note-statusbar' },
+statusLeft,
+statusRight
+);
+const updateStatusBar = () => {
+const charCount = String(textarea.value || '').replace(/\s+/g, '').length;
+const savedLbl = nt('instant_autosaved', isZh?.());
+statusLeft.textContent = `${savedLbl} · ${charCount}c`;
+};
+updateStatusBar();
 textarea.addEventListener('input', () => {
 rec.body = textarea.value;
 rec.updated = Date.now();
+updateStatusBar();
 markDirty(rec.id);
 scheduleFlush();
 });
@@ -5677,10 +5702,11 @@ storeRef,
 textarea,
 previewEl,
 onTogglePreview: (pv) => {
-editorWrap.hidden = Boolean(pv);
+editorWrap.hidden = Boolean(pv) || Boolean(rec.shaded);
 if (pv) atAssistant?.hide?.();
 }
 });
+toolbar.el.hidden = Boolean(rec.hideRuler);
 atAssistant = attachNoteAtAssistant({
 textarea,
 editorWrap,
@@ -5726,7 +5752,7 @@ const { vw, vh } = viewportBounds();
 rec.w = clampNum(origW + ((Number(ev.clientX) || 0) - startX), 300, Math.min(640, vw - 16));
 rec.h = clampNum(origH + ((Number(ev.clientY) || 0) - startY), 240, Math.min(560, vh - 32));
 pad.style.width = `${Math.round(rec.w)}px`;
-pad.style.height = `${Math.round(rec.h)}px`;
+if (!rec.shaded) pad.style.height = `${Math.round(rec.h)}px`;
 };
 const stopResize = () => {
 globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
@@ -5741,12 +5767,50 @@ globalThis.document?.addEventListener('pointermove', onMove);
 globalThis.document?.addEventListener('pointerup', stopResize);
 globalThis.document?.addEventListener('pointercancel', stopResize);
 });
+const applyShadeState = () => {
+const sh = Boolean(rec.shaded);
+pad.classList?.toggle?.('is-shaded', sh);
+pad.style.height = sh ? 'auto' : `${Math.round(rec.h)}px`;
+shadeBtn.setAttribute('aria-pressed', String(sh));
+shadeBtn.textContent = sh ? '▭' : '⊟';
+menuBar.hidden = sh;
+drawerEl.hidden = sh || !histOpen;
+toolbar.el.hidden = sh || Boolean(rec.hideRuler);
+const pv = toolbar.isPreview();
+editorWrap.hidden = sh || pv;
+previewEl.hidden = sh || !pv;
+statusBar.hidden = sh;
+resizeGrip.hidden = sh;
+};
+const toggleShade = () => {
+rec.shaded = !rec.shaded;
+applyShadeState();
+rec.updated = Date.now();
+markDirty(rec.id);
+flushAll();
+};
+shadeBtn.addEventListener('click', toggleShade);
+head.addEventListener('dblclick', (e) => {
+if (e.target && (e.target.closest?.('button, input') || e.target === titleInp)) return;
+toggleShade();
+});
+rulerBtn.addEventListener('click', () => {
+rec.hideRuler = !rec.hideRuler;
+rulerBtn.setAttribute('aria-pressed', String(!rec.hideRuler));
+toolbar.el.hidden = Boolean(rec.shaded) || Boolean(rec.hideRuler);
+rec.updated = Date.now();
+markDirty(rec.id);
+flushAll();
+});
 pad.appendChild(head);
+pad.appendChild(menuBar);
 pad.appendChild(drawerEl);
 pad.appendChild(toolbar.el);
 pad.appendChild(editorWrap);
 pad.appendChild(previewEl);
+pad.appendChild(statusBar);
 pad.appendChild(resizeGrip);
+applyShadeState();
 return pad;
 }
 function renderParkedPill(layer, openCount) {
@@ -5784,8 +5848,17 @@ if (parked) {
 renderParkedPill(layer, active.length);
 return;
 }
+let frontId = '';
+let maxZ = -Infinity;
+for (const rec of active) {
+if ((rec.z || 0) >= maxZ) {
+maxZ = rec.z || 0;
+frontId = rec.id;
+}
+}
 for (const rec of active) {
 const node = createPadElement(rec);
+if (rec.id === frontId) node.classList?.add?.('is-front');
 padEls.set(rec.id, node);
 layer.appendChild(node);
 }
@@ -6185,7 +6258,7 @@ type: 'button',
 className: `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`,
 'data-testid': 'note-desk-star',
 'aria-pressed': String(starred),
-text: `★ ${t?.('notes_starred') || 'Starred'}`
+text: `★ ${nt('notes_starred', isZh?.())}`
 });
 const subjSel = el('select', { className: 'select', 'data-testid': 'note-desk-subject' },
 el('option', { value: '', text: t?.('unfiled') || 'General' }),
@@ -6448,16 +6521,17 @@ const msg = isZh?.()
 showToast?.(msg, res.total > 0 ? 'ok' : 'info');
 }
 });
-const topBar = el('div', { className: 'note-desk__top row row--between row--wrap' },
-el('div', { className: 'note-desk__left row' }, closeBtn, titleInp, statusBadge),
-el('div', { className: 'note-desk__right row' }, starBtn, syncCardsBtn, popoutBtn, delBtn, saveBtn)
+const topBar = el('div', { className: 'note-desk__top mac-titlebar is-front' },
+closeBtn,
+el('div', { className: 'mac-titlebar__capsule note-desk__title-cap' }, titleInp),
+el('div', { className: 'note-desk__right row' }, starBtn, popoutBtn, saveBtn)
 );
 const metaBar = el('div', { className: 'note-desk__meta row row--between row--wrap' },
 el('div', { className: 'row row--wrap note-desk__meta-fields' },
 el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('subject_label') || 'Subject' }), subjSel),
 el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('omni_tags_label') || 'Tags' }), tagsInp)
 ),
-charsEl
+el('div', { className: 'row row--wrap', style: { gap: '6px' } }, syncCardsBtn, delBtn, statusBadge, charsEl)
 );
 const mainArea = el('div', { className: 'note-desk__main stack' },
 conflictBox,

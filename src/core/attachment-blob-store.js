@@ -11,11 +11,17 @@ const BLOB_STORE = 'blobs';
 
 const memoryBlobs = new Map();
 let dbPromise = null;
+let openedIdbRef = null;
 
 function openBlobDb() {
   const idb = globalThis.indexedDB;
-  if (!idb || typeof idb.open !== 'function') return Promise.resolve(null);
-  if (dbPromise) return dbPromise;
+  if (!idb || typeof idb.open !== 'function') {
+    dbPromise = null;
+    openedIdbRef = null;
+    return Promise.resolve(null);
+  }
+  if (dbPromise && openedIdbRef === idb) return dbPromise;
+  openedIdbRef = idb;
   dbPromise = new Promise((resolve) => {
     try {
       const req = idb.open(ATTACHMENT_BLOB_DB, 1);
@@ -67,20 +73,26 @@ export async function putAttachmentBlob(id, blob, meta = {}) {
     size: Number(meta.size ?? blob.size) || 0,
     updatedAt: Date.now()
   };
-  memoryBlobs.set(rec.id, rec);
   const db = await openBlobDb();
-  if (!db) return true;
+  if (!db) {
+    memoryBlobs.set(rec.id, rec);
+    return true;
+  }
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(BLOB_STORE, 'readwrite');
       tx.objectStore(BLOB_STORE).put(rec);
       tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(true);
-      tx.onabort = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch (_) {
-      resolve(true);
+      resolve(false);
     }
   });
+}
+
+export function getMemoryAttachmentBlobCount() {
+  return memoryBlobs.size;
 }
 
 /**

@@ -145,6 +145,9 @@ export function createInstantNotesManager(runtime = {}) {
   function bringToFront(rec) {
     topZ += 1;
     rec.z = topZ;
+    for (const [id, elNode] of padEls.entries()) {
+      elNode.classList?.toggle?.('is-front', id === rec.id);
+    }
     const node = padEls.get(rec.id);
     if (node) node.style.zIndex = String(topZ);
   }
@@ -350,15 +353,25 @@ export function createInstantNotesManager(runtime = {}) {
 
     const saveOfficialBtn = el('button', {
       type: 'button',
-      className: 'btn btn--xs btn--primary',
+      className: 'btn btn--xs btn--primary mac-menubar__preserve',
       'data-testid': 'instant-note-promote-btn',
-      text: nt('instant_save_official', isZh?.()),
+      title: nt('instant_save_official', isZh?.()),
+      text: nt('instant_preserve_short', isZh?.()),
       onClick: () => promoteToOfficial(rec.id)
+    });
+
+    const rulerBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--ghost',
+      'data-testid': 'instant-note-ruler-toggle',
+      title: nt('instant_ruler_tip', isZh?.()),
+      'aria-pressed': String(!rec.hideRuler),
+      text: 'Aa'
     });
 
     const popoutInstantBtn = el('button', {
       type: 'button',
-      className: 'btn btn--xs btn--ghost',
+      className: 'mac-winbox mac-winbox--zoom',
       'data-testid': 'instant-note-popout-btn',
       title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
       'aria-label': isZh?.() ? '在新窗口打开' : 'Open in New Window',
@@ -374,21 +387,37 @@ export function createInstantNotesManager(runtime = {}) {
       }
     }, createPixelIcon ? createPixelIcon('popout', 10) : null);
 
+    const shadeBtn = el('button', {
+      type: 'button',
+      className: 'mac-winbox mac-winbox--shade',
+      'data-testid': 'instant-note-shade-btn',
+      'aria-pressed': String(Boolean(rec.shaded)),
+      title: nt('instant_shade_tip', isZh?.()),
+      'aria-label': nt('instant_shade_tip', isZh?.()),
+      text: rec.shaded ? '▭' : '⊟'
+    });
+
     const closeBtn = el('button', {
       type: 'button',
-      className: 'iconbtn instant-pad__close',
+      className: 'mac-winbox mac-winbox--close',
       'data-testid': 'instant-note-close-btn',
+      title: t?.('close') || 'Close',
       'aria-label': t?.('close') || 'Close',
+      text: '×',
       onClick: () => closePad(rec.id)
-    }, icon ? icon('close', 16) : '×');
+    });
 
-    const head = el('div', { className: 'instant-pad__head', 'data-testid': 'instant-note-drag-handle' },
-      titleInp,
-      el('span', { className: 'cmdk__meta instant-pad__badge', text: nt('instant_autosaved', isZh?.()) }),
-      histBtn,
-      popoutInstantBtn,
-      saveOfficialBtn,
-      closeBtn
+    const titleCap = el('div', { className: 'mac-titlebar__capsule' }, titleInp);
+    const rightBoxes = el('div', { className: 'mac-titlebar__right' }, shadeBtn, popoutInstantBtn);
+    const head = el('div', { className: 'instant-pad__head mac-titlebar', 'data-testid': 'instant-note-drag-handle' },
+      closeBtn,
+      titleCap,
+      rightBoxes
+    );
+
+    const menuBar = el('div', { className: 'mac-menubar', 'data-testid': 'instant-note-menubar' },
+      el('div', { className: 'mac-menubar__left' }, histBtn, rulerBtn),
+      saveOfficialBtn
     );
 
     // Dragging by header with iframe protection
@@ -429,9 +458,24 @@ export function createInstantNotesManager(runtime = {}) {
       placeholder: isZh?.() ? '随时记录灵感（实时自动保存）…' : 'Jot anything — always auto-saved…'
     });
     textarea.value = rec.body || '';
+
+    const statusLeft = el('span', { className: 'mac-statusbar__txt' });
+    const statusRight = el('span', { className: 'mac-statusbar__hint', text: nt('instant_at_hint', isZh?.()) });
+    const statusBar = el('div', { className: 'mac-statusbar', 'data-testid': 'instant-note-statusbar' },
+      statusLeft,
+      statusRight
+    );
+    const updateStatusBar = () => {
+      const charCount = String(textarea.value || '').replace(/\s+/g, '').length;
+      const savedLbl = nt('instant_autosaved', isZh?.());
+      statusLeft.textContent = `${savedLbl} · ${charCount}c`;
+    };
+    updateStatusBar();
+
     textarea.addEventListener('input', () => {
       rec.body = textarea.value;
       rec.updated = Date.now();
+      updateStatusBar();
       markDirty(rec.id);
       scheduleFlush();
     });
@@ -450,10 +494,11 @@ export function createInstantNotesManager(runtime = {}) {
       textarea,
       previewEl,
       onTogglePreview: (pv) => {
-        editorWrap.hidden = Boolean(pv);
+        editorWrap.hidden = Boolean(pv) || Boolean(rec.shaded);
         if (pv) atAssistant?.hide?.();
       }
     });
+    toolbar.el.hidden = Boolean(rec.hideRuler);
     atAssistant = attachNoteAtAssistant({
       textarea,
       editorWrap,
@@ -501,7 +546,7 @@ export function createInstantNotesManager(runtime = {}) {
         rec.w = clampNum(origW + ((Number(ev.clientX) || 0) - startX), 300, Math.min(640, vw - 16));
         rec.h = clampNum(origH + ((Number(ev.clientY) || 0) - startY), 240, Math.min(560, vh - 32));
         pad.style.width = `${Math.round(rec.w)}px`;
-        pad.style.height = `${Math.round(rec.h)}px`;
+        if (!rec.shaded) pad.style.height = `${Math.round(rec.h)}px`;
       };
       const stopResize = () => {
         globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
@@ -517,12 +562,54 @@ export function createInstantNotesManager(runtime = {}) {
       globalThis.document?.addEventListener('pointercancel', stopResize);
     });
 
+    const applyShadeState = () => {
+      const sh = Boolean(rec.shaded);
+      pad.classList?.toggle?.('is-shaded', sh);
+      pad.style.height = sh ? 'auto' : `${Math.round(rec.h)}px`;
+      shadeBtn.setAttribute('aria-pressed', String(sh));
+      shadeBtn.textContent = sh ? '▭' : '⊟';
+      menuBar.hidden = sh;
+      drawerEl.hidden = sh || !histOpen;
+      toolbar.el.hidden = sh || Boolean(rec.hideRuler);
+      const pv = toolbar.isPreview();
+      editorWrap.hidden = sh || pv;
+      previewEl.hidden = sh || !pv;
+      statusBar.hidden = sh;
+      resizeGrip.hidden = sh;
+    };
+
+    const toggleShade = () => {
+      rec.shaded = !rec.shaded;
+      applyShadeState();
+      rec.updated = Date.now();
+      markDirty(rec.id);
+      flushAll();
+    };
+
+    shadeBtn.addEventListener('click', toggleShade);
+    head.addEventListener('dblclick', (e) => {
+      if (e.target && (e.target.closest?.('button, input') || e.target === titleInp)) return;
+      toggleShade();
+    });
+
+    rulerBtn.addEventListener('click', () => {
+      rec.hideRuler = !rec.hideRuler;
+      rulerBtn.setAttribute('aria-pressed', String(!rec.hideRuler));
+      toolbar.el.hidden = Boolean(rec.shaded) || Boolean(rec.hideRuler);
+      rec.updated = Date.now();
+      markDirty(rec.id);
+      flushAll();
+    });
+
     pad.appendChild(head);
+    pad.appendChild(menuBar);
     pad.appendChild(drawerEl);
     pad.appendChild(toolbar.el);
     pad.appendChild(editorWrap);
     pad.appendChild(previewEl);
+    pad.appendChild(statusBar);
     pad.appendChild(resizeGrip);
+    applyShadeState();
     return pad;
   }
 
@@ -562,8 +649,17 @@ export function createInstantNotesManager(runtime = {}) {
       renderParkedPill(layer, active.length);
       return;
     }
+    let frontId = '';
+    let maxZ = -Infinity;
+    for (const rec of active) {
+      if ((rec.z || 0) >= maxZ) {
+        maxZ = rec.z || 0;
+        frontId = rec.id;
+      }
+    }
     for (const rec of active) {
       const node = createPadElement(rec);
+      if (rec.id === frontId) node.classList?.add?.('is-front');
       padEls.set(rec.id, node);
       layer.appendChild(node);
     }

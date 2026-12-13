@@ -212,7 +212,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       className: `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`,
       'data-testid': 'note-desk-star',
       'aria-pressed': String(starred),
-      text: `★ ${t?.('notes_starred') || 'Starred'}`
+      text: `★ ${nt('notes_starred', isZh?.())}`
     });
 
     const subjSel = el('select', { className: 'select', 'data-testid': 'note-desk-subject' },
@@ -496,9 +496,10 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       }
     });
 
-    const topBar = el('div', { className: 'note-desk__top row row--between row--wrap' },
-      el('div', { className: 'note-desk__left row' }, closeBtn, titleInp, statusBadge),
-      el('div', { className: 'note-desk__right row' }, starBtn, syncCardsBtn, popoutBtn, delBtn, saveBtn)
+    const topBar = el('div', { className: 'note-desk__top mac-titlebar is-front' },
+      closeBtn,
+      el('div', { className: 'mac-titlebar__capsule note-desk__title-cap' }, titleInp),
+      el('div', { className: 'note-desk__right row' }, starBtn, popoutBtn, saveBtn)
     );
 
     const metaBar = el('div', { className: 'note-desk__meta row row--between row--wrap' },
@@ -506,7 +507,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
         el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('subject_label') || 'Subject' }), subjSel),
         el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('omni_tags_label') || 'Tags' }), tagsInp)
       ),
-      charsEl
+      el('div', { className: 'row row--wrap', style: { gap: '6px' } }, syncCardsBtn, delBtn, statusBadge, charsEl)
     );
 
     const mainArea = el('div', { className: 'note-desk__main stack' },
