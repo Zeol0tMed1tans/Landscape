@@ -412,6 +412,7 @@ ol.note-md__list {
   flex-direction: column;
   gap: 2px;
   padding: 5px;
+  font-family: var(--font-sans);
   background: var(--px-panel, var(--surface));
   border: 2px solid var(--accent);
   box-shadow: 4px 4px 0 var(--px-drop, #000);
@@ -431,7 +432,7 @@ ol.note-md__list {
   background: transparent;
   border: 1px solid transparent;
   color: var(--text);
-  font-family: var(--font-note);
+  font-family: var(--font-sans);
   font-size: 13px;
   cursor: pointer;
 }
@@ -443,7 +444,7 @@ ol.note-md__list {
 }
 
 .note-at__badge {
-  font-family: var(--font-note-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   padding: 1px 5px;
   background: var(--px-panel-2, var(--surface-2));
@@ -477,7 +478,7 @@ ol.note-md__list {
 }
 
 .note-at-cat {
-  font-family: var(--font-note-mono);
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
   color: var(--text-faint, #8b909a);
@@ -489,7 +490,7 @@ ol.note-md__list {
   min-height: 24px;
   padding: 2px 8px;
   font-size: 11px;
-  font-family: var(--font-note-mono);
+  font-family: var(--font-mono);
   border: 1px solid var(--accent);
 }
 
@@ -499,6 +500,7 @@ ol.note-md__list {
 
 .note-at-empty {
   padding: 6px 8px;
+  font-family: var(--font-sans);
 }
 
 .note-md__ref {

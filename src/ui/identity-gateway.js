@@ -6,6 +6,7 @@
  * black shadow silhouette with a crisp pale-gold 1px rim & bobbing pixel "?".
  */
 import { el } from './dom.js';
+import { isZh } from '../core/i18n.js';
 import { getStore } from '../core/env.js';
 
 const LS_ID_DONE = 'sp.v10.identity_done';
@@ -168,13 +169,15 @@ export function openIdentityGateway(opts = {}) {
   idState.canvasEl = perchCanvas;
   drawPerchCharacter(perchCanvas);
 
+  const zh = isZh();
+
   const nameInp = el('input', {
     type: 'text',
     className: 'input',
     autofocus: true,
     'data-testid': 'identity-name-input',
-    placeholder: 'Alex / 小明…',
-    'aria-label': 'What should we call you?'
+    placeholder: zh ? '例如：小明…' : 'e.g. Alex…',
+    'aria-label': zh ? '账册署名' : 'What should we call you?'
   });
   idState.inputEl = nameInp;
 
@@ -218,22 +221,22 @@ export function openIdentityGateway(opts = {}) {
     'data-testid': 'identity-gateway'
   },
   perchCanvas,
-  el('div', { className: 'identity-gw__title', text: 'What name shall the ledger keep?' }),
-  el('div', { className: 'identity-gw__sub', text: '账册将如何署名？（亦可随时令吾名被遗忘）' }),
+  el('div', { className: 'identity-gw__title', text: zh ? '账册将如何署名？' : 'What name shall the ledger keep?' }),
+  el('div', { className: 'identity-gw__sub', text: zh ? '亦可随时于设置中更改或任吾名被遗忘。' : 'You can change or forget your name anytime in Settings.' }),
   nameInp,
   el('div', 'row row--between',
     el('button', {
       type: 'button',
       className: 'btn btn--xs btn--ghost',
       'data-testid': 'identity-skip-btn',
-      text: 'Ask Not Now / 暂不作答',
+      text: zh ? '暂不作答' : 'Ask Not Now',
       onClick: skip
     }),
     el('button', {
       type: 'button',
       className: 'btn btn--sm btn--primary',
       'data-testid': 'identity-submit-btn',
-      text: 'Inscribe Name / 铭记此名 →',
+      text: zh ? '铭记此名 →' : 'Inscribe Name →',
       onClick: commit
     })
   ),
@@ -241,7 +244,15 @@ export function openIdentityGateway(opts = {}) {
     type: 'button',
     className: 'btn btn--xs btn--ghost',
     'data-testid': 'identity-forget-name-btn',
-    text: 'Prefer not to say · Let my name be forgotten / 不愿具名 · 任吾名被遗忘',
+    style: {
+      whiteSpace: 'normal',
+      height: 'auto',
+      minHeight: '32px',
+      lineHeight: '1.35',
+      padding: '6px 10px',
+      width: '100%'
+    },
+    text: zh ? '不愿具名 · 任吾名被遗忘' : 'Prefer not to say · Let my name be forgotten',
     onClick: forgetName
   }));
 

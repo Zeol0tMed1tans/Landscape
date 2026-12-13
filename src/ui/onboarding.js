@@ -643,33 +643,36 @@ export function startOnboarding(opts = {}) {
     opts.navigate?.('timetable');
     renderOnboardingCard();
   };
-  const launchLangOrQuest = () => {
-    if (!opts.skipLang) {
-      openLanguageGateway({
-        onSelected: () => {
+  const launchIdentityOrQuest = () => {
+    if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
+      openIdentityGateway({
+        onDone: () => {
           opts.refresh?.();
           startQuest();
         },
         onSkip: () => {
-          markOnboarded();
-          destroyOnboarding();
+          opts.refresh?.();
+          startQuest();
         }
       });
       return;
     }
     startQuest();
   };
-  if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
-    openIdentityGateway({
-      onDone: () => {
+  if (!opts.skipLang) {
+    openLanguageGateway({
+      onSelected: () => {
         opts.refresh?.();
-        launchLangOrQuest();
+        launchIdentityOrQuest();
       },
-      onSkip: launchLangOrQuest
+      onSkip: () => {
+        markOnboarded();
+        destroyOnboarding();
+      }
     });
     return;
   }
-  launchLangOrQuest();
+  launchIdentityOrQuest();
 }
 
 /**

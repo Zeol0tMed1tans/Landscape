@@ -201,19 +201,35 @@ try {
     assert.equal(devUnfrozen, true, 'Unrestricted Dev build must keep Store and App unfrozen');
   }
 
-  // Walk through Step -1 Identity Gateway -> Step 0 Language Gateway -> Skip Quest -> #home Launchpad
-  const hasIdGw = await cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))');
-  if (hasIdGw) {
-    await cdp.evalJs(`(() => {
-      const inp = document.querySelector('[data-testid="identity-name-input"]');
-      if (inp) inp.value = 'Sam';
-      document.querySelector('[data-testid="identity-submit-btn"]')?.click();
-    })()`);
-    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=lang-opt-en]"))'));
-    await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.click()');
-    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=onboarding-skip]"))'));
-    await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
-  }
+  // Walk through Step 0 Language Gateway -> hover/leave English flag -> Step 1 Identity Gateway -> Skip Quest -> #home Launchpad
+  const hasLangGw = await cdp.evalJs('Boolean(document.querySelector("[data-testid=lang-gateway]"))');
+  assert.equal(hasLangGw, true, 'Fresh boot must show Language Gateway BEFORE Identity Gateway');
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))'), false, 'Identity Gateway must wait until Language is chosen');
+  await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }))');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=lang-en-stage]")?.hidden === false'));
+  await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }))');
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=lang-en-stage]")?.hidden === true'));
+  await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))'));
+  const idBounds = await cdp.evalJs(`(() => {
+    const card = document.querySelector('.identity-gw').getBoundingClientRect();
+    const btn = document.querySelector('[data-testid="identity-forget-name-btn"]');
+    const br = btn.getBoundingClientRect();
+    return {
+      leftOk: br.left >= card.left - 1,
+      rightOk: br.right <= card.right + 1,
+      bottomOk: br.bottom <= card.bottom + 1,
+      overflowX: btn.scrollWidth > btn.clientWidth + 2
+    };
+  })()`);
+  assert.equal(idBounds.leftOk && idBounds.rightOk && idBounds.bottomOk && !idBounds.overflowX, true, `Identity forget-name button overflowed card: ${JSON.stringify(idBounds)}`);
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="identity-name-input"]');
+    if (inp) inp.value = 'Sam';
+    document.querySelector('[data-testid="identity-submit-btn"]')?.click();
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=onboarding-skip]"))'));
+  await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
 
   // Navigate to #home Claude/Notion Launchpad & verify greeting + lazy chunks + Offline Micro-NLU + Instant Notes
   await cdp.evalJs('location.hash = "#home"');
@@ -521,8 +537,8 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table"))'));
   assert.equal(await cdp.evalJs('document.body.textContent.includes("tt_err_rolled_back")'), false);
 
-  // 3c. Notes Fast List -> Full-Window Official Editor -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font
-  await cdp.evalJs('localStorage.setItem("sp_notes_mode", "list"); location.hash = "#notes";');
+  // 3c. Notes defaults to Fast List -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font
+  await cdp.evalJs('localStorage.removeItem("sp_notes_mode"); location.hash = "#notes";');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fast-notes-list] .note-card"))'), 8000);
   await cdp.evalJs('document.querySelector("[data-testid=fast-notes-list] .note-card")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]") && document.querySelector("[data-testid=instant-notes-parked-pill]"))'), 8000);
@@ -535,6 +551,8 @@ try {
     body.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-at-popup]")?.hidden === false && document.querySelector("[data-testid=note-at-popup] mark.note-at__hl")?.textContent === "C"'));
+  const atRowFont = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=note-at-popup] .note-at-row")).fontFamily');
+  assert.ok(atRowFont.includes('Pixelify Sans') && !atRowFont.startsWith('"Atkinson'), `@ note menu must use Pixel UI font, got: ${atRowFont}`);
   await cdp.evalJs('document.querySelector("[data-testid=note-at-item-calculator]")?.click()');
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-body]")?.value === "@calculator: "'));
   await cdp.evalJs(`(() => {
@@ -676,14 +694,14 @@ try {
 
   // 3e. Settings + Privacy Charter + Pixel ZH font verification + Pixel Christmas Style Switching + Seasonal Toggle
   await cdp.evalJs('location.hash = "#settings"');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=philosophy-manifesto-card]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
   const privOrderOk = await cdp.evalJs(`(() => {
     const ph = document.querySelector('[data-testid="philosophy-manifesto-card"]');
     const p = document.querySelector('[data-testid="settings-privacy-card"]');
     const a = document.querySelector('[data-testid="settings-about-card"]');
-    return Boolean(ph && p && a && p.nextElementSibling === a && ph.querySelectorAll('.kv-row').length === 6 && p.textContent.includes('SECTION 1'));
+    return Boolean(!ph && p && a && p.nextElementSibling === a && p.textContent.includes('SECTION 1'));
   })()`);
-  assert.equal(privOrderOk, true, 'Settings Philosophy manifesto + Privacy Charter card order failed');
+  assert.equal(privOrderOk, true, 'Settings must omit Philosophy manifesto and place Privacy Charter directly above About card');
 
   await cdp.evalJs(`Array.from(document.querySelectorAll('[data-testid="settings-score-veil-seg"] .seg__btn')).find((b) => b.textContent.trim() === 'Veiled')?.click()`);
   await waitFor(() => cdp.evalJs('document.documentElement.getAttribute("data-score-veil") === "1"'));

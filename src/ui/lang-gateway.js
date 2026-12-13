@@ -26,94 +26,217 @@ const gwState = {
   enCanvas: null,
   enTimerId: 0,
   enPreviewRunning: false,
+  choosingEn: false,
   enTick: 0,
   confirmTimerId: 0
 };
 
-function drawChineseDragonFrame(canvas) {
+function px(ctx, x, y, w, h, c) {
+  ctx.fillStyle = c;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+function drawXiangyun(ctx, x, y, scale, flip = 1) {
+  const s = Math.max(1, scale);
+  const c1 = 'rgba(255, 244, 214, 0.52)';
+  const c2 = 'rgba(246, 196, 69, 0.42)';
+  px(ctx, x - 7 * s * flip, y, 14 * s, 2 * s, c1);
+  px(ctx, x - 5 * s * flip, y - 2 * s, 9 * s, 2 * s, c1);
+  px(ctx, x - 2 * s * flip, y - 4 * s, 5 * s, 2 * s, c2);
+  px(ctx, x + 4 * s * flip, y - 3 * s, 3 * s, 3 * s, c1);
+  px(ctx, x - 8 * s * flip, y - 1 * s, 3 * s, 2 * s, c2);
+}
+
+function drawLimb(ctx, sx, sy, front, phase, stride) {
+  const swing = Math.round(Math.sin(phase) * (front ? 4 : 3));
+  const lift = Math.round(Math.cos(phase) * 2);
+  const kx = sx + (front ? 3 : -3) + swing;
+  const ky = sy + 6 + lift;
+  const fx = kx + (front ? 5 : 2);
+  const fy = ky + 5;
+  const ink = '#26070d';
+  const red = '#b91c1c';
+  const hi = '#f25c3b';
+  const gold = '#f6c445';
+  const ivory = '#fff7d6';
+
+  // Upper haunch -> knee
+  px(ctx, sx - 2, sy + 1, 5, 5, ink);
+  px(ctx, sx - 1, sy + 2, 3, 3, red);
+  px(ctx, sx, sy + 2, 2, 2, hi);
+  // Forearm -> claw wrist
+  px(ctx, Math.min(sx, kx) - 1, Math.min(sy + 4, ky), Math.abs(kx - sx) + 4, 4, ink);
+  px(ctx, Math.min(sx, kx), Math.min(sy + 4, ky) + 1, Math.abs(kx - sx) + 2, 2, red);
+  px(ctx, kx - 1, ky, Math.abs(fx - kx) + 3, fy - ky + 2, ink);
+  px(ctx, kx, ky + 1, Math.abs(fx - kx) + 1, fy - ky, gold);
+  // 4 splayed ivory claws
+  const dir = stride >= 0 ? 1 : -1;
+  px(ctx, fx - 1, fy, 5, 2, gold);
+  px(ctx, fx + 3 * dir, fy - 1, 2, 1, ivory);
+  px(ctx, fx + 4 * dir, fy + 1, 2, 1, ivory);
+  px(ctx, fx + 2 * dir, fy + 2, 2, 1, ivory);
+  px(ctx, fx - 2 * dir, fy + 2, 2, 1, ivory);
+}
+
+export function drawChineseDragonFrame(canvas) {
   const ctx = canvas.getContext?.('2d');
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
-  const W = 320;
-  const H = 180;
+  const W = canvas.width || 480;
+  const H = canvas.height || 220;
   ctx.clearRect(0, 0, W, H);
 
   const t = gwState.dragonTick;
   const hx = gwState.dragonX;
-  const baseY = 76 + Math.round(Math.sin(t * 0.45) * 14);
+  const waveY = (phaseOffset) => 108
+    + Math.sin(t * 0.44 - phaseOffset) * 20
+    + Math.sin(t * 0.22 - phaseOffset * 0.5) * 6;
+  const headY = Math.round(waveY(0));
 
-  // Subtle trailing stepped pixel clouds behind flight path
-  for (let c = 0; c < 4; c++) {
-    const cx = Math.round(hx - 24 - c * 28);
-    const cy = Math.round(baseY + Math.sin((t - c) * 0.45) * 14 + (c % 2 === 0 ? -12 : 12));
-    if (cx > -20 && cx < W + 10) {
-      ctx.fillStyle = 'rgba(255, 240, 210, 0.42)';
-      ctx.fillRect(cx, cy, 12, 4);
-      ctx.fillRect(cx + 3, cy - 2, 6, 2);
-    }
+  // Layered scrolled Xiangyun auspicious clouds drifting behind & under dragon
+  for (let c = 0; c < 5; c++) {
+    const cx = Math.round(hx - 18 - c * 38);
+    const cy = Math.round(waveY(c * 0.72) + (c % 2 === 0 ? -24 : 24));
+    if (cx > -24 && cx < W + 24) drawXiangyun(ctx, cx, cy, c % 2 === 0 ? 2 : 1, c % 2 === 0 ? 1 : -1);
   }
 
-  // Articulated 15-segment undulating crimson & imperial gold Dragon body
-  const segCount = 15;
+  // Sweeping serpentine 34-segment body with dual-harmonic coil, tapered tail & flame plume
+  const segCount = 34;
   for (let i = segCount; i >= 1; i--) {
-    const sx = Math.round(hx - i * 8);
-    const sy = Math.round(baseY + Math.sin((t - i * 0.55) * 0.55) * 15);
-    if (sx < -14 || sx > W + 12) continue;
-    const rad = i > 11 ? 3 : i > 6 ? 5 : 6;
-    // Crimson scales + gold belly + spiky golden dorsal fin
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(sx - 1, sy - 1, rad + 2, rad + 2);
-    ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#b91c1c';
-    ctx.fillRect(sx, sy, rad, rad);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(sx, sy + rad - 2, rad, 2); // golden belly
-    if (i % 2 === 1) {
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(sx + 1, sy - 3, 2, 2); // dorsal spine
+    const phase = i * 0.24;
+    const sx = Math.round(hx - i * 4.4);
+    const sy = Math.round(waveY(phase));
+    const syPrev = Math.round(waveY(Math.max(0, (i - 1) * 0.24)));
+    const slope = syPrev - sy;
+    if (sx < -24 || sx > W + 24) continue;
+
+    // Taper from muscular neck/torso down to whip tail
+    const rad = i > 28 ? 2 : i > 22 ? 4 : i > 14 ? 6 : i > 4 ? 7 : 6;
+
+    // Back-side legs at segments 8 and 20
+    if (i === 8 || i === 20) {
+      drawLimb(ctx, sx, sy, i === 8, t * 0.65 + (i === 20 ? Math.PI : 0), 1);
     }
-    // Dragon claws at segments 4 and 10
-    if (i === 4 || i === 10) {
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(sx + 1, sy + rad + 1, 2, 3);
-      ctx.fillRect(sx + 3, sy + rad + 3, 2, 1);
-    }
-    // Gold ember sparks trailing tail
+
+    // Fiery 3-ribbon tail plume + floating sparks at tip
     if (i === segCount) {
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(sx - 5, sy + ((t % 2) ? -1 : 2), 3, 2);
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(sx - 9, sy + 1, 2, 2);
+      for (let f = 1; f <= 11; f++) {
+        const fx = sx - f * 2;
+        const fy1 = sy + Math.round(Math.sin(t * 0.8 + f * 0.5) * 3) - 3;
+        const fy2 = sy + Math.round(Math.cos(t * 0.7 + f * 0.4) * 3) + 2;
+        px(ctx, fx, fy1, 3, 2, f < 5 ? '#d62828' : '#f6c445');
+        px(ctx, fx - 1, fy2, 3, 2, f < 6 ? '#f25c3b' : '#fff1a8');
+      }
+      px(ctx, sx - 25, sy + ((t % 2) ? -4 : 3), 2, 2, '#2dd4bf');
+      px(ctx, sx - 29, sy + ((t % 2) ? 2 : -2), 2, 2, '#fff1a8');
+    }
+
+    // Deep outline ring
+    px(ctx, sx - rad - 1, sy - rad - 1, rad * 2 + 2, rad * 2 + 2, '#26070d');
+    // Shadowed lower wine flank
+    px(ctx, sx - rad, sy - rad, rad * 2, rad * 2, '#7c111b');
+    // Imperial vermilion main body + scale banding
+    px(ctx, sx - rad, sy - rad, rad * 2, Math.max(2, rad * 2 - 2), i % 2 === 0 ? '#d62828' : '#b91c1c');
+    // Cinnabar upper-crest highlight
+    px(ctx, sx - rad + 1, sy - rad, Math.max(2, rad * 2 - 2), Math.max(1, Math.floor(rad * 0.7)), '#f25c3b');
+    // Segmented pale-gold belly plates along underside (rotated gently with slope)
+    const bellyY = sy + Math.max(1, rad - 3);
+    px(ctx, sx - rad + 1, bellyY, Math.max(2, rad * 2 - 2), 2, '#f6c445');
+    px(ctx, sx - Math.max(1, rad - 2), bellyY + 1, Math.max(2, rad * 2 - 4), 1, '#fff1a8');
+    if (i % 3 === 0 && rad >= 4) {
+      px(ctx, sx - 1, bellyY, 1, 2, '#b86814'); // ventral plate seam
+      px(ctx, sx, sy - 1, 2, 2, '#991b1b'); // scale diamond shadow
+    }
+
+    // Scalloped dorsal ridge spines (gold -> jade accent near shoulders)
+    if (i % 2 === 1 && i < 31) {
+      const spineH = rad >= 6 ? 4 : 3;
+      const spineTilt = slope > 1 ? -1 : slope < -1 ? 1 : 0;
+      px(ctx, sx - 2, sy - rad - spineH, 3, spineH, '#26070d');
+      px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 2, spineH - 1, i <= 7 ? '#2dd4bf' : '#f6c445');
+      px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 1, 1, '#fff1a8');
+    }
+
+    // Shoulder / hip flame tufts above limbs
+    if (i === 7 || i === 19) {
+      px(ctx, sx - 4, sy - rad - 3, 5, 2, '#f25c3b');
+      px(ctx, sx - 6, sy - rad - 4, 3, 2, '#f6c445');
     }
   }
 
-  // Dragon Head (antler horns, whiskers, glowing gold eye, flame pearl!)
-  if (hx > -18 && hx < W + 18) {
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(hx - 2, baseY - 3, 14, 11);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(hx - 1, baseY - 2, 12, 9);
-    // Golden antlers / horns
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(hx - 1, baseY - 7, 2, 5);
-    ctx.fillRect(hx + 2, baseY - 8, 2, 6);
-    ctx.fillRect(hx + 3, baseY - 9, 2, 2);
-    // Snout & fangs
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(hx + 8, baseY, 6, 4);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(hx + 10, baseY + 4, 1, 2);
-    // Eye
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(hx + 5, baseY, 2, 2);
-    // Whisker tendrils
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(hx + 12, baseY - 2 + (t % 2), 5, 1);
-    ctx.fillRect(hx + 12, baseY + 5 - (t % 2), 4, 1);
-    // Floating Golden Dragon Pearl slightly ahead of snout
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(hx + 20, baseY - 1, 4, 4);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(hx + 21, baseY, 2, 2);
+  // Sculpted Imperial Eastern Dragon Head (facing right, roaring toward Celestial Pearl)
+  if (hx > -40 && hx < W + 40) {
+    const x0 = Math.round(hx - 6);
+    const y0 = Math.round(headY - 12);
+
+    // Swept-back branching golden stag antlers (two forks)
+    px(ctx, x0 + 2, y0 - 9, 3, 10, '#26070d');
+    px(ctx, x0 + 3, y0 - 8, 2, 9, '#b86814');
+    px(ctx, x0 + 3, y0 - 9, 2, 4, '#f6c445');
+    px(ctx, x0 - 3, y0 - 11, 7, 2, '#f6c445');
+    px(ctx, x0 - 4, y0 - 13, 3, 3, '#fff1a8');
+    px(ctx, x0 - 1, y0 - 7, 4, 2, '#f6c445');
+    px(ctx, x0 + 7, y0 - 10, 2, 8, '#f6c445');
+    px(ctx, x0 + 5, y0 - 12, 3, 2, '#fff1a8');
+
+    // Back cheek mane & jade ear crest
+    px(ctx, x0 - 4, y0 - 1, 8, 15, '#26070d');
+    px(ctx, x0 - 5, y0 + 1, 4, 4, '#2dd4bf');
+    px(ctx, x0 - 6, y0 + 2, 3, 2, '#0f766e');
+    px(ctx, x0 - 3, y0, 7, 13, '#d62828');
+    px(ctx, x0 - 4, y0 + 6, 4, 6, '#f6c445');
+    px(ctx, x0 - 6, y0 + 9, 3, 4, '#f25c3b');
+
+    // Skull outline & crimson upper cranium
+    px(ctx, x0 + 2, y0 - 1, 18, 11, '#26070d');
+    px(ctx, x0 + 3, y0, 15, 9, '#d62828');
+    px(ctx, x0 + 5, y0, 11, 3, '#f25c3b');
+    // Fierce golden brow ridge over luminous jade-gold eye
+    px(ctx, x0 + 8, y0 + 1, 7, 2, '#f6c445');
+    px(ctx, x0 + 9, y0 + 1, 3, 1, '#fff1a8');
+    px(ctx, x0 + 10, y0 + 3, 4, 3, '#26070d');
+    px(ctx, x0 + 11, y0 + 3, 2, 2, '#2dd4bf');
+    px(ctx, x0 + 12, y0 + 3, 1, 1, '#fff7d6');
+
+    // Upturned flared nose ridge & nostrils
+    px(ctx, x0 + 17, y0 + 1, 8, 7, '#26070d');
+    px(ctx, x0 + 18, y0 + 2, 6, 5, '#f25c3b');
+    px(ctx, x0 + 21, y0, 3, 3, '#f6c445');
+    px(ctx, x0 + 22, y0 + 2, 2, 1, '#26070d');
+
+    // Open roaring jaw, dark gullet, crimson tongue & razor ivory fangs
+    px(ctx, x0 + 10, y0 + 8, 12, 5, '#26070d');
+    px(ctx, x0 + 12, y0 + 9, 7, 3, '#7c111b'); // open mouth interior
+    px(ctx, x0 + 13, y0 + 10, 5, 2, '#ef4444'); // tongue
+    // Upper + lower fangs
+    px(ctx, x0 + 16, y0 + 7, 2, 3, '#fff7d6');
+    px(ctx, x0 + 21, y0 + 7, 2, 3, '#fff7d6');
+    px(ctx, x0 + 17, y0 + 11, 1, 2, '#fff7d6');
+    // Lower jawbone + royal gold chin beard
+    px(ctx, x0 + 9, y0 + 12, 13, 4, '#26070d');
+    px(ctx, x0 + 10, y0 + 13, 11, 2, '#b91c1c');
+    px(ctx, x0 + 7, y0 + 14, 7, 3, '#f6c445');
+    px(ctx, x0 + 4, y0 + 16, 5, 3, '#fff1a8');
+
+    // Long flowing golden dragon whiskers (sinusoidal pixel arcs)
+    for (let w = 0; w < 14; w++) {
+      const wx = x0 + 22 + w;
+      const wyTop = y0 + 3 + Math.round(Math.sin(t * 0.7 + w * 0.45) * 2.5 - w * 0.25);
+      const wyBot = y0 + 11 + Math.round(Math.cos(t * 0.65 + w * 0.4) * 2 + w * 0.2);
+      px(ctx, wx, wyTop, 2, 1, w < 5 ? '#f6c445' : '#fff1a8');
+      if (w < 11) px(ctx, x0 + 19 - w * 0.3 + w, wyBot, 2, 1, '#f6c445');
+    }
+
+    // Floating Flaming Celestial Pearl (火珠) leading the dragon
+    const px0 = x0 + 40;
+    const py0 = y0 + 5 + Math.round(Math.sin(t * 0.55) * 3);
+    px(ctx, px0 - 3, py0 - 3, 9, 9, 'rgba(242, 92, 59, 0.35)');
+    px(ctx, px0 - 1, py0 - 1, 5, 5, '#26070d');
+    px(ctx, px0, py0, 4, 4, '#f97316');
+    px(ctx, px0 + 1, py0 + 1, 2, 2, '#fff7d6');
+    px(ctx, px0 + 1, py0 - 4 - (t % 2), 2, 2, '#f6c445');
+    px(ctx, px0 - 4, py0 + 1, 2, 1, '#f6c445');
+    px(ctx, px0 + 6, py0 + 1, 2, 1, '#2dd4bf');
   }
 }
 
@@ -221,21 +344,21 @@ export function triggerDragonFlight() {
   if (!gwState.dragonCanvas || !gwState.dragonCanvas.isConnected) {
     const cv = el('canvas', {
       className: 'lang-dragon-canvas',
-      width: 320,
-      height: 180,
+      width: 480,
+      height: 220,
       'data-testid': 'lang-dragon-canvas',
       'aria-hidden': 'true'
     });
     gwState.dragonCanvas = cv;
     globalThis.document?.body?.appendChild?.(cv);
   }
-  gwState.dragonX = -32;
+  gwState.dragonX = -48;
   gwState.dragonTick = 0;
   drawChineseDragonFrame(gwState.dragonCanvas);
 
   const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   if (reduced) {
-    gwState.dragonX = 160;
+    gwState.dragonX = 240;
     drawChineseDragonFrame(gwState.dragonCanvas);
     return;
   }
@@ -248,10 +371,10 @@ export function triggerDragonFlight() {
       return;
     }
     gwState.dragonTick++;
-    gwState.dragonX += 9;
+    gwState.dragonX += 11;
     drawChineseDragonFrame(gwState.dragonCanvas);
-    // Clean up cleanly once the tail exits past the far right border (x > 460)
-    if (gwState.dragonX > 460) {
+    // Clean up cleanly once the tail exits past the far right border (x > 660)
+    if (gwState.dragonX > 660) {
       clearInterval(gwState.dragonTimerId);
       gwState.dragonTimerId = 0;
       gwState.dragonRunning = false;
@@ -259,6 +382,16 @@ export function triggerDragonFlight() {
       gwState.dragonCanvas = null;
     }
   }, DRAGON_TICK_MS);
+}
+
+function stopEnglishStage(force = false) {
+  if (gwState.choosingEn && !force) return;
+  if (gwState.enTimerId) {
+    clearInterval(gwState.enTimerId);
+    gwState.enTimerId = 0;
+  }
+  gwState.enPreviewRunning = false;
+  if (gwState.enStageEl) gwState.enStageEl.hidden = true;
 }
 
 function startEnglishStage() {
@@ -288,6 +421,7 @@ export function destroyLanguageGateway() {
   if (gwState.confirmTimerId) { clearTimeout(gwState.confirmTimerId); gwState.confirmTimerId = 0; }
   gwState.dragonRunning = false;
   gwState.enPreviewRunning = false;
+  gwState.choosingEn = false;
   gwState.open = false;
   gwState.dragonCanvas?.remove?.();
   gwState.dragonCanvas = null;
@@ -332,6 +466,7 @@ export function openLanguageGateway(opts = {}) {
     try { store?.setSettings?.({ lang: code }); } catch (_) {}
     setLang(code);
     if (code === 'en' && !opts.instant) {
+      gwState.choosingEn = true;
       startEnglishStage();
       gwState.confirmTimerId = setTimeout(() => {
         destroyLanguageGateway();
@@ -348,7 +483,9 @@ export function openLanguageGateway(opts = {}) {
     className: 'btn btn--sm lang-opt',
     'data-testid': 'lang-opt-en',
     onMouseenter: startEnglishStage,
+    onMouseleave: () => stopEnglishStage(),
     onFocus: startEnglishStage,
+    onBlur: () => stopEnglishStage(),
     onClick: () => choose('en')
   }, createPixelIcon('hourglass', 10), el('span', { text: 'English' }));
 
@@ -356,8 +493,8 @@ export function openLanguageGateway(opts = {}) {
     type: 'button',
     className: 'btn btn--sm lang-opt',
     'data-testid': 'lang-opt-zh',
-    onMouseenter: triggerDragonFlight,
-    onFocus: triggerDragonFlight,
+    onMouseenter: () => { stopEnglishStage(); triggerDragonFlight(); },
+    onFocus: () => { stopEnglishStage(); triggerDragonFlight(); },
     onClick: () => choose('zh')
   }, createPixelIcon('flame', 10), el('span', { text: '中文' }));
 

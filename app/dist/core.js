@@ -9138,7 +9138,7 @@ if (saved === 'list' || saved === 'galaxy') return saved;
 try {
 if (globalThis.matchMedia?.('(max-width: 760px)').matches) return 'list';
 } catch (_) {}
-return 'galaxy';
+return 'list';
 }
 function setNotesModePref(mode) {
 const next = mode === 'list' ? 'list' : 'galaxy';

@@ -7902,82 +7902,6 @@ Object.defineProperty(__exp, "parseIcsCalendar", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "unescapeIcsText", { enumerable: true, get: () => unescapeIcsText });
 Object.defineProperty(__exp, "unfoldIcsLines", { enumerable: true, get: () => unfoldIcsLines });
 });
-__def("ui/philosophy-charter.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { isZh } = __req("core/i18n.js");
-const LENSES = [
-{
-id: 'memory',
-enTitle: 'I · Sovereignty Over Memory & Oblivion',
-zhTitle: '一 · 记忆与遗忘之主权',
-enBody: 'Institutions preserve every stumble against you and decide your hours for you. Dignity returns when you command both halves: Preserve what deserves to endure, and say Let It Be Forgotten to drafts, old failures, traces, or even your own name.',
-zhBody: '制度往往替你记住每一次失误，却替你决定每一小时。真正的尊严在于同时握有两半权柄：郑重留存值得经久之物，亦能对旧稿、过失、痕迹乃至自己的姓名说一声“任其遗忘”。'
-},
-{
-id: 'interiority',
-enTitle: 'II · Unredeemed Honesty & Silence',
-zhTitle: '二 · 无需粉饰的幽暗与缄默',
-enBody: 'Tiredness, resentment, and institutional pressure do not need forced positivity slogans. Landscape offers quiet winter darkness, Silence when scores cut too sharply, and The Unspoken where unshared words can rest or turn to ash.',
-zhBody: '疲惫、怨怼与制度重压从不需要虚伪的安慰口号。Landscape 只留下一片安静的冬夜：当分数刺痛时可令数字缄默；无人诉说的话语，可安放于未言之页，直至化雪消散。'
-},
-{
-id: 'decision',
-enTitle: 'III · Existence as Quiet Decision',
-zhTitle: '三 · 以抉择取代训令',
-enBody: 'Nothing in your ledger is an unquestionable command. Every unresolved burden asks for a free human Decision: carry into tonight, defer to tomorrow, or let it be forgotten without lecture or guilt.',
-zhBody: '账册里没有任何一条是不容置疑的训令。每一项未决之重，都在等待一次清醒的人类抉择：纳入今夜、延至明日，或令其归于遗忘——没有说教，也无负罪。'
-},
-{
-id: 'poiesis',
-enTitle: 'IV · Compounding Craft (Trace → Fragment → Sonnet → Opus)',
-zhTitle: '四 · 聚痕成册（微痕 → 残章 → 十四行 → 典册）',
-enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Trace to Fragment, Sonnet, and bound Opus — shaping The Hollow you keep against time.',
-zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题印记，皆自微痕而残章、而十四行、而典册，在寂谷之中筑起不被时间抹平的器物。'
-},
-{
-id: 'foresight',
-enTitle: 'V · Predicted Long-Horizon Execution',
-zhTitle: '五 · 远期推演胜于今日恐慌',
-enBody: 'Myopic 24-hour panic strips away judgment. By projecting 7, 14, and 30-day execution horizons, velocity drift, and memory decay across upcoming exams, foresight restores calm structural choice weeks ahead.',
-zhBody: '二十四小时的短视恐慌会剥夺判断力。通过推演七日、十四日与三十日的负荷碰撞、个人速率漂移与遗忘曲线，你在危机未至之前便已重掌先手。'
-},
-{
-id: 'winter',
-enTitle: 'VI · Midwinter Stillness',
-zhTitle: '六 · 冬至静夜',
-enBody: 'Even winter festivity here speaks softly: slow snow burying old footsteps, silver pine, a hooded solstice lantern, and quiet hours where nothing more is owed.',
-zhBody: '此处的冬日节令亦从不喧哗：细雪静静掩埋旧迹，寒松深翠，冬至灯火微明，漫长冬夜里再无他债相逼。'
-}
-];
-function renderPhilosophyCard() {
-const zh = isZh();
-return el('div', {
-className: 'card card--quiet',
-'data-testid': 'philosophy-manifesto-card'
-},
-el('div', 'card__head',
-el('div', 'card__title',
-createPixelIcon('preserve', 10),
-el('span', { text: zh ? '记忆、遗忘与抉择之册 · 六重观照' : 'The Folio of Memory & Decision · Six Lenses' })
-),
-el('span', { className: 'chip opus-pill', text: zh ? '常驻宪章' : 'CHARTER' })
-),
-el('div', 'card__body stack',
-...LENSES.map((lens) => el('div', {
-className: 'kv-row',
-style: { alignItems: 'flex-start', flexDirection: 'column', gap: '4px' }
-},
-el('strong', { text: zh ? lens.zhTitle : lens.enTitle }),
-el('p', {
-className: 'cmdk__meta',
-style: { margin: 0, lineHeight: '1.5', fontFamily: 'var(--font-note, var(--font-sans))' },
-text: zh ? lens.zhBody : lens.enBody
-})))
-));
-}
-Object.defineProperty(__exp, "renderPhilosophyCard", { enumerable: true, get: () => renderPhilosophyCard });
-});
 __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
@@ -7992,7 +7916,6 @@ const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
 const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
-const { renderPhilosophyCard } = __req("ui/philosophy-charter.js");
 const { st: stTr } = __req("features/study/study-i18n.js");
 function openSubjectsManager(onDone) {
 const store = getStore();
@@ -8618,11 +8541,6 @@ onClick: () => { clearCrashSeals(); onGlobalRefresh?.(); }
 )
 ));
 const studyChunk = getChunk('study');
-if (studyChunk?.renderPhilosophyCard) {
-root.appendChild(studyChunk.renderPhilosophyCard());
-} else {
-root.appendChild(renderPhilosophyCard());
-}
 if (studyChunk?.renderPrivacyCard) {
 root.appendChild(studyChunk.renderPrivacyCard());
 } else {
@@ -11909,78 +11827,169 @@ enStageEl: null,
 enCanvas: null,
 enTimerId: 0,
 enPreviewRunning: false,
+choosingEn: false,
 enTick: 0,
 confirmTimerId: 0
 };
+function px(ctx, x, y, w, h, c) {
+ctx.fillStyle = c;
+ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+function drawXiangyun(ctx, x, y, scale, flip = 1) {
+const s = Math.max(1, scale);
+const c1 = 'rgba(255, 244, 214, 0.52)';
+const c2 = 'rgba(246, 196, 69, 0.42)';
+px(ctx, x - 7 * s * flip, y, 14 * s, 2 * s, c1);
+px(ctx, x - 5 * s * flip, y - 2 * s, 9 * s, 2 * s, c1);
+px(ctx, x - 2 * s * flip, y - 4 * s, 5 * s, 2 * s, c2);
+px(ctx, x + 4 * s * flip, y - 3 * s, 3 * s, 3 * s, c1);
+px(ctx, x - 8 * s * flip, y - 1 * s, 3 * s, 2 * s, c2);
+}
+function drawLimb(ctx, sx, sy, front, phase, stride) {
+const swing = Math.round(Math.sin(phase) * (front ? 4 : 3));
+const lift = Math.round(Math.cos(phase) * 2);
+const kx = sx + (front ? 3 : -3) + swing;
+const ky = sy + 6 + lift;
+const fx = kx + (front ? 5 : 2);
+const fy = ky + 5;
+const ink = '#26070d';
+const red = '#b91c1c';
+const hi = '#f25c3b';
+const gold = '#f6c445';
+const ivory = '#fff7d6';
+px(ctx, sx - 2, sy + 1, 5, 5, ink);
+px(ctx, sx - 1, sy + 2, 3, 3, red);
+px(ctx, sx, sy + 2, 2, 2, hi);
+px(ctx, Math.min(sx, kx) - 1, Math.min(sy + 4, ky), Math.abs(kx - sx) + 4, 4, ink);
+px(ctx, Math.min(sx, kx), Math.min(sy + 4, ky) + 1, Math.abs(kx - sx) + 2, 2, red);
+px(ctx, kx - 1, ky, Math.abs(fx - kx) + 3, fy - ky + 2, ink);
+px(ctx, kx, ky + 1, Math.abs(fx - kx) + 1, fy - ky, gold);
+const dir = stride >= 0 ? 1 : -1;
+px(ctx, fx - 1, fy, 5, 2, gold);
+px(ctx, fx + 3 * dir, fy - 1, 2, 1, ivory);
+px(ctx, fx + 4 * dir, fy + 1, 2, 1, ivory);
+px(ctx, fx + 2 * dir, fy + 2, 2, 1, ivory);
+px(ctx, fx - 2 * dir, fy + 2, 2, 1, ivory);
+}
 function drawChineseDragonFrame(canvas) {
 const ctx = canvas.getContext?.('2d');
 if (!ctx) return;
 ctx.imageSmoothingEnabled = false;
-const W = 320;
-const H = 180;
+const W = canvas.width || 480;
+const H = canvas.height || 220;
 ctx.clearRect(0, 0, W, H);
 const t = gwState.dragonTick;
 const hx = gwState.dragonX;
-const baseY = 76 + Math.round(Math.sin(t * 0.45) * 14);
-for (let c = 0; c < 4; c++) {
-const cx = Math.round(hx - 24 - c * 28);
-const cy = Math.round(baseY + Math.sin((t - c) * 0.45) * 14 + (c % 2 === 0 ? -12 : 12));
-if (cx > -20 && cx < W + 10) {
-ctx.fillStyle = 'rgba(255, 240, 210, 0.42)';
-ctx.fillRect(cx, cy, 12, 4);
-ctx.fillRect(cx + 3, cy - 2, 6, 2);
+const waveY = (phaseOffset) => 108
++ Math.sin(t * 0.44 - phaseOffset) * 20
++ Math.sin(t * 0.22 - phaseOffset * 0.5) * 6;
+const headY = Math.round(waveY(0));
+for (let c = 0; c < 5; c++) {
+const cx = Math.round(hx - 18 - c * 38);
+const cy = Math.round(waveY(c * 0.72) + (c % 2 === 0 ? -24 : 24));
+if (cx > -24 && cx < W + 24) drawXiangyun(ctx, cx, cy, c % 2 === 0 ? 2 : 1, c % 2 === 0 ? 1 : -1);
 }
-}
-const segCount = 15;
+const segCount = 34;
 for (let i = segCount; i >= 1; i--) {
-const sx = Math.round(hx - i * 8);
-const sy = Math.round(baseY + Math.sin((t - i * 0.55) * 0.55) * 15);
-if (sx < -14 || sx > W + 12) continue;
-const rad = i > 11 ? 3 : i > 6 ? 5 : 6;
-ctx.fillStyle = '#7f1d1d';
-ctx.fillRect(sx - 1, sy - 1, rad + 2, rad + 2);
-ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#b91c1c';
-ctx.fillRect(sx, sy, rad, rad);
-ctx.fillStyle = '#fbbf24';
-ctx.fillRect(sx, sy + rad - 2, rad, 2);
-if (i % 2 === 1) {
-ctx.fillStyle = '#fde047';
-ctx.fillRect(sx + 1, sy - 3, 2, 2);
-}
-if (i === 4 || i === 10) {
-ctx.fillStyle = '#fde047';
-ctx.fillRect(sx + 1, sy + rad + 1, 2, 3);
-ctx.fillRect(sx + 3, sy + rad + 3, 2, 1);
+const phase = i * 0.24;
+const sx = Math.round(hx - i * 4.4);
+const sy = Math.round(waveY(phase));
+const syPrev = Math.round(waveY(Math.max(0, (i - 1) * 0.24)));
+const slope = syPrev - sy;
+if (sx < -24 || sx > W + 24) continue;
+const rad = i > 28 ? 2 : i > 22 ? 4 : i > 14 ? 6 : i > 4 ? 7 : 6;
+if (i === 8 || i === 20) {
+drawLimb(ctx, sx, sy, i === 8, t * 0.65 + (i === 20 ? Math.PI : 0), 1);
 }
 if (i === segCount) {
-ctx.fillStyle = '#fde047';
-ctx.fillRect(sx - 5, sy + ((t % 2) ? -1 : 2), 3, 2);
-ctx.fillStyle = '#f97316';
-ctx.fillRect(sx - 9, sy + 1, 2, 2);
+for (let f = 1; f <= 11; f++) {
+const fx = sx - f * 2;
+const fy1 = sy + Math.round(Math.sin(t * 0.8 + f * 0.5) * 3) - 3;
+const fy2 = sy + Math.round(Math.cos(t * 0.7 + f * 0.4) * 3) + 2;
+px(ctx, fx, fy1, 3, 2, f < 5 ? '#d62828' : '#f6c445');
+px(ctx, fx - 1, fy2, 3, 2, f < 6 ? '#f25c3b' : '#fff1a8');
+}
+px(ctx, sx - 25, sy + ((t % 2) ? -4 : 3), 2, 2, '#2dd4bf');
+px(ctx, sx - 29, sy + ((t % 2) ? 2 : -2), 2, 2, '#fff1a8');
+}
+px(ctx, sx - rad - 1, sy - rad - 1, rad * 2 + 2, rad * 2 + 2, '#26070d');
+px(ctx, sx - rad, sy - rad, rad * 2, rad * 2, '#7c111b');
+px(ctx, sx - rad, sy - rad, rad * 2, Math.max(2, rad * 2 - 2), i % 2 === 0 ? '#d62828' : '#b91c1c');
+px(ctx, sx - rad + 1, sy - rad, Math.max(2, rad * 2 - 2), Math.max(1, Math.floor(rad * 0.7)), '#f25c3b');
+const bellyY = sy + Math.max(1, rad - 3);
+px(ctx, sx - rad + 1, bellyY, Math.max(2, rad * 2 - 2), 2, '#f6c445');
+px(ctx, sx - Math.max(1, rad - 2), bellyY + 1, Math.max(2, rad * 2 - 4), 1, '#fff1a8');
+if (i % 3 === 0 && rad >= 4) {
+px(ctx, sx - 1, bellyY, 1, 2, '#b86814');
+px(ctx, sx, sy - 1, 2, 2, '#991b1b');
+}
+if (i % 2 === 1 && i < 31) {
+const spineH = rad >= 6 ? 4 : 3;
+const spineTilt = slope > 1 ? -1 : slope < -1 ? 1 : 0;
+px(ctx, sx - 2, sy - rad - spineH, 3, spineH, '#26070d');
+px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 2, spineH - 1, i <= 7 ? '#2dd4bf' : '#f6c445');
+px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 1, 1, '#fff1a8');
+}
+if (i === 7 || i === 19) {
+px(ctx, sx - 4, sy - rad - 3, 5, 2, '#f25c3b');
+px(ctx, sx - 6, sy - rad - 4, 3, 2, '#f6c445');
 }
 }
-if (hx > -18 && hx < W + 18) {
-ctx.fillStyle = '#7f1d1d';
-ctx.fillRect(hx - 2, baseY - 3, 14, 11);
-ctx.fillStyle = '#dc2626';
-ctx.fillRect(hx - 1, baseY - 2, 12, 9);
-ctx.fillStyle = '#facc15';
-ctx.fillRect(hx - 1, baseY - 7, 2, 5);
-ctx.fillRect(hx + 2, baseY - 8, 2, 6);
-ctx.fillRect(hx + 3, baseY - 9, 2, 2);
-ctx.fillStyle = '#facc15';
-ctx.fillRect(hx + 8, baseY, 6, 4);
-ctx.fillStyle = '#ffffff';
-ctx.fillRect(hx + 10, baseY + 4, 1, 2);
-ctx.fillStyle = '#fef08a';
-ctx.fillRect(hx + 5, baseY, 2, 2);
-ctx.fillStyle = '#fde047';
-ctx.fillRect(hx + 12, baseY - 2 + (t % 2), 5, 1);
-ctx.fillRect(hx + 12, baseY + 5 - (t % 2), 4, 1);
-ctx.fillStyle = '#f97316';
-ctx.fillRect(hx + 20, baseY - 1, 4, 4);
-ctx.fillStyle = '#fef08a';
-ctx.fillRect(hx + 21, baseY, 2, 2);
+if (hx > -40 && hx < W + 40) {
+const x0 = Math.round(hx - 6);
+const y0 = Math.round(headY - 12);
+px(ctx, x0 + 2, y0 - 9, 3, 10, '#26070d');
+px(ctx, x0 + 3, y0 - 8, 2, 9, '#b86814');
+px(ctx, x0 + 3, y0 - 9, 2, 4, '#f6c445');
+px(ctx, x0 - 3, y0 - 11, 7, 2, '#f6c445');
+px(ctx, x0 - 4, y0 - 13, 3, 3, '#fff1a8');
+px(ctx, x0 - 1, y0 - 7, 4, 2, '#f6c445');
+px(ctx, x0 + 7, y0 - 10, 2, 8, '#f6c445');
+px(ctx, x0 + 5, y0 - 12, 3, 2, '#fff1a8');
+px(ctx, x0 - 4, y0 - 1, 8, 15, '#26070d');
+px(ctx, x0 - 5, y0 + 1, 4, 4, '#2dd4bf');
+px(ctx, x0 - 6, y0 + 2, 3, 2, '#0f766e');
+px(ctx, x0 - 3, y0, 7, 13, '#d62828');
+px(ctx, x0 - 4, y0 + 6, 4, 6, '#f6c445');
+px(ctx, x0 - 6, y0 + 9, 3, 4, '#f25c3b');
+px(ctx, x0 + 2, y0 - 1, 18, 11, '#26070d');
+px(ctx, x0 + 3, y0, 15, 9, '#d62828');
+px(ctx, x0 + 5, y0, 11, 3, '#f25c3b');
+px(ctx, x0 + 8, y0 + 1, 7, 2, '#f6c445');
+px(ctx, x0 + 9, y0 + 1, 3, 1, '#fff1a8');
+px(ctx, x0 + 10, y0 + 3, 4, 3, '#26070d');
+px(ctx, x0 + 11, y0 + 3, 2, 2, '#2dd4bf');
+px(ctx, x0 + 12, y0 + 3, 1, 1, '#fff7d6');
+px(ctx, x0 + 17, y0 + 1, 8, 7, '#26070d');
+px(ctx, x0 + 18, y0 + 2, 6, 5, '#f25c3b');
+px(ctx, x0 + 21, y0, 3, 3, '#f6c445');
+px(ctx, x0 + 22, y0 + 2, 2, 1, '#26070d');
+px(ctx, x0 + 10, y0 + 8, 12, 5, '#26070d');
+px(ctx, x0 + 12, y0 + 9, 7, 3, '#7c111b');
+px(ctx, x0 + 13, y0 + 10, 5, 2, '#ef4444');
+px(ctx, x0 + 16, y0 + 7, 2, 3, '#fff7d6');
+px(ctx, x0 + 21, y0 + 7, 2, 3, '#fff7d6');
+px(ctx, x0 + 17, y0 + 11, 1, 2, '#fff7d6');
+px(ctx, x0 + 9, y0 + 12, 13, 4, '#26070d');
+px(ctx, x0 + 10, y0 + 13, 11, 2, '#b91c1c');
+px(ctx, x0 + 7, y0 + 14, 7, 3, '#f6c445');
+px(ctx, x0 + 4, y0 + 16, 5, 3, '#fff1a8');
+for (let w = 0; w < 14; w++) {
+const wx = x0 + 22 + w;
+const wyTop = y0 + 3 + Math.round(Math.sin(t * 0.7 + w * 0.45) * 2.5 - w * 0.25);
+const wyBot = y0 + 11 + Math.round(Math.cos(t * 0.65 + w * 0.4) * 2 + w * 0.2);
+px(ctx, wx, wyTop, 2, 1, w < 5 ? '#f6c445' : '#fff1a8');
+if (w < 11) px(ctx, x0 + 19 - w * 0.3 + w, wyBot, 2, 1, '#f6c445');
+}
+const px0 = x0 + 40;
+const py0 = y0 + 5 + Math.round(Math.sin(t * 0.55) * 3);
+px(ctx, px0 - 3, py0 - 3, 9, 9, 'rgba(242, 92, 59, 0.35)');
+px(ctx, px0 - 1, py0 - 1, 5, 5, '#26070d');
+px(ctx, px0, py0, 4, 4, '#f97316');
+px(ctx, px0 + 1, py0 + 1, 2, 2, '#fff7d6');
+px(ctx, px0 + 1, py0 - 4 - (t % 2), 2, 2, '#f6c445');
+px(ctx, px0 - 4, py0 + 1, 2, 1, '#f6c445');
+px(ctx, px0 + 6, py0 + 1, 2, 1, '#2dd4bf');
 }
 }
 function drawEnglishStageFrame(canvas) {
@@ -12068,20 +12077,20 @@ gwState.dragonTimerId = 0;
 if (!gwState.dragonCanvas || !gwState.dragonCanvas.isConnected) {
 const cv = el('canvas', {
 className: 'lang-dragon-canvas',
-width: 320,
-height: 180,
+width: 480,
+height: 220,
 'data-testid': 'lang-dragon-canvas',
 'aria-hidden': 'true'
 });
 gwState.dragonCanvas = cv;
 globalThis.document?.body?.appendChild?.(cv);
 }
-gwState.dragonX = -32;
+gwState.dragonX = -48;
 gwState.dragonTick = 0;
 drawChineseDragonFrame(gwState.dragonCanvas);
 const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 if (reduced) {
-gwState.dragonX = 160;
+gwState.dragonX = 240;
 drawChineseDragonFrame(gwState.dragonCanvas);
 return;
 }
@@ -12094,9 +12103,9 @@ gwState.dragonRunning = false;
 return;
 }
 gwState.dragonTick++;
-gwState.dragonX += 9;
+gwState.dragonX += 11;
 drawChineseDragonFrame(gwState.dragonCanvas);
-if (gwState.dragonX > 460) {
+if (gwState.dragonX > 660) {
 clearInterval(gwState.dragonTimerId);
 gwState.dragonTimerId = 0;
 gwState.dragonRunning = false;
@@ -12104,6 +12113,15 @@ gwState.dragonCanvas?.remove?.();
 gwState.dragonCanvas = null;
 }
 }, DRAGON_TICK_MS);
+}
+function stopEnglishStage(force = false) {
+if (gwState.choosingEn && !force) return;
+if (gwState.enTimerId) {
+clearInterval(gwState.enTimerId);
+gwState.enTimerId = 0;
+}
+gwState.enPreviewRunning = false;
+if (gwState.enStageEl) gwState.enStageEl.hidden = true;
 }
 function startEnglishStage() {
 if (gwState.enStageEl) gwState.enStageEl.hidden = false;
@@ -12131,6 +12149,7 @@ if (gwState.enTimerId) { clearInterval(gwState.enTimerId); gwState.enTimerId = 0
 if (gwState.confirmTimerId) { clearTimeout(gwState.confirmTimerId); gwState.confirmTimerId = 0; }
 gwState.dragonRunning = false;
 gwState.enPreviewRunning = false;
+gwState.choosingEn = false;
 gwState.open = false;
 gwState.dragonCanvas?.remove?.();
 gwState.dragonCanvas = null;
@@ -12166,6 +12185,7 @@ const store = getStore();
 try { store?.setSettings?.({ lang: code }); } catch (_) {}
 setLang(code);
 if (code === 'en' && !opts.instant) {
+gwState.choosingEn = true;
 startEnglishStage();
 gwState.confirmTimerId = setTimeout(() => {
 destroyLanguageGateway();
@@ -12181,15 +12201,17 @@ type: 'button',
 className: 'btn btn--sm lang-opt',
 'data-testid': 'lang-opt-en',
 onMouseenter: startEnglishStage,
+onMouseleave: () => stopEnglishStage(),
 onFocus: startEnglishStage,
+onBlur: () => stopEnglishStage(),
 onClick: () => choose('en')
 }, createPixelIcon('hourglass', 10), el('span', { text: 'English' }));
 const btnZh = el('button', {
 type: 'button',
 className: 'btn btn--sm lang-opt',
 'data-testid': 'lang-opt-zh',
-onMouseenter: triggerDragonFlight,
-onFocus: triggerDragonFlight,
+onMouseenter: () => { stopEnglishStage(); triggerDragonFlight(); },
+onFocus: () => { stopEnglishStage(); triggerDragonFlight(); },
 onClick: () => choose('zh')
 }, createPixelIcon('flame', 10), el('span', { text: '中文' }));
 const hintEl = el('div', {
@@ -12223,6 +12245,7 @@ gwState.cardEl = card;
 globalThis.document?.body?.appendChild?.(card);
 return card;
 }
+Object.defineProperty(__exp, "drawChineseDragonFrame", { enumerable: true, get: () => drawChineseDragonFrame });
 Object.defineProperty(__exp, "triggerDragonFlight", { enumerable: true, get: () => triggerDragonFlight });
 Object.defineProperty(__exp, "destroyLanguageGateway", { enumerable: true, get: () => destroyLanguageGateway });
 Object.defineProperty(__exp, "getLanguageGatewayState", { enumerable: true, get: () => getLanguageGatewayState });
@@ -12230,6 +12253,7 @@ Object.defineProperty(__exp, "openLanguageGateway", { enumerable: true, get: () 
 });
 __def("ui/identity-gateway.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
+const { isZh } = __req("core/i18n.js");
 const { getStore } = __req("core/env.js");
 const LS_ID_DONE = 'sp.v10.identity_done';
 const MORPH_MS = 450;
@@ -12367,13 +12391,14 @@ className: 'identity-perch',
 });
 idState.canvasEl = perchCanvas;
 drawPerchCharacter(perchCanvas);
+const zh = isZh();
 const nameInp = el('input', {
 type: 'text',
 className: 'input',
 autofocus: true,
 'data-testid': 'identity-name-input',
-placeholder: 'Alex / 小明…',
-'aria-label': 'What should we call you?'
+placeholder: zh ? '例如：小明…' : 'e.g. Alex…',
+'aria-label': zh ? '账册署名' : 'What should we call you?'
 });
 idState.inputEl = nameInp;
 const commit = () => {
@@ -12412,22 +12437,22 @@ role: 'dialog',
 'data-testid': 'identity-gateway'
 },
 perchCanvas,
-el('div', { className: 'identity-gw__title', text: 'What name shall the ledger keep?' }),
-el('div', { className: 'identity-gw__sub', text: '账册将如何署名？（亦可随时令吾名被遗忘）' }),
+el('div', { className: 'identity-gw__title', text: zh ? '账册将如何署名？' : 'What name shall the ledger keep?' }),
+el('div', { className: 'identity-gw__sub', text: zh ? '亦可随时于设置中更改或任吾名被遗忘。' : 'You can change or forget your name anytime in Settings.' }),
 nameInp,
 el('div', 'row row--between',
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 'data-testid': 'identity-skip-btn',
-text: 'Ask Not Now / 暂不作答',
+text: zh ? '暂不作答' : 'Ask Not Now',
 onClick: skip
 }),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
 'data-testid': 'identity-submit-btn',
-text: 'Inscribe Name / 铭记此名 →',
+text: zh ? '铭记此名 →' : 'Inscribe Name →',
 onClick: commit
 })
 ),
@@ -12435,7 +12460,15 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 'data-testid': 'identity-forget-name-btn',
-text: 'Prefer not to say · Let my name be forgotten / 不愿具名 · 任吾名被遗忘',
+style: {
+whiteSpace: 'normal',
+height: 'auto',
+minHeight: '32px',
+lineHeight: '1.35',
+padding: '6px 10px',
+width: '100%'
+},
+text: zh ? '不愿具名 · 任吾名被遗忘' : 'Prefer not to say · Let my name be forgotten',
 onClick: forgetName
 }));
 const backdrop = el('div', { className: 'modal-backdrop' }, card);
@@ -13015,12 +13048,27 @@ obState.step = 0;
 opts.navigate?.('timetable');
 renderOnboardingCard();
 };
-const launchLangOrQuest = () => {
+const launchIdentityOrQuest = () => {
+if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
+openIdentityGateway({
+onDone: () => {
+opts.refresh?.();
+startQuest();
+},
+onSkip: () => {
+opts.refresh?.();
+startQuest();
+}
+});
+return;
+}
+startQuest();
+};
 if (!opts.skipLang) {
 openLanguageGateway({
 onSelected: () => {
 opts.refresh?.();
-startQuest();
+launchIdentityOrQuest();
 },
 onSkip: () => {
 markOnboarded();
@@ -13029,19 +13077,7 @@ destroyOnboarding();
 });
 return;
 }
-startQuest();
-};
-if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
-openIdentityGateway({
-onDone: () => {
-opts.refresh?.();
-launchLangOrQuest();
-},
-onSkip: launchLangOrQuest
-});
-return;
-}
-launchLangOrQuest();
+launchIdentityOrQuest();
 }
 function maybeLaunchOnboarding(opts = {}) {
 if (!shouldAutoLaunchOnboarding(opts.store)) return false;
@@ -13383,6 +13419,82 @@ el('span', { className: 'chip mono', text: `${zh ? '当前状态' : 'Current Mod
 );
 }
 Object.defineProperty(__exp, "renderPrivacyCard", { enumerable: true, get: () => renderPrivacyCard });
+});
+__def("ui/philosophy-charter.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { isZh } = __req("core/i18n.js");
+const LENSES = [
+{
+id: 'memory',
+enTitle: 'I · Sovereignty Over Memory & Oblivion',
+zhTitle: '一 · 记忆与遗忘之主权',
+enBody: 'Institutions preserve every stumble against you and decide your hours for you. Dignity returns when you command both halves: Preserve what deserves to endure, and say Let It Be Forgotten to drafts, old failures, traces, or even your own name.',
+zhBody: '制度往往替你记住每一次失误，却替你决定每一小时。真正的尊严在于同时握有两半权柄：郑重留存值得经久之物，亦能对旧稿、过失、痕迹乃至自己的姓名说一声“任其遗忘”。'
+},
+{
+id: 'interiority',
+enTitle: 'II · Unredeemed Honesty & Silence',
+zhTitle: '二 · 无需粉饰的幽暗与缄默',
+enBody: 'Tiredness, resentment, and institutional pressure do not need forced positivity slogans. Landscape offers quiet winter darkness, Silence when scores cut too sharply, and The Unspoken where unshared words can rest or turn to ash.',
+zhBody: '疲惫、怨怼与制度重压从不需要虚伪的安慰口号。Landscape 只留下一片安静的冬夜：当分数刺痛时可令数字缄默；无人诉说的话语，可安放于未言之页，直至化雪消散。'
+},
+{
+id: 'decision',
+enTitle: 'III · Existence as Quiet Decision',
+zhTitle: '三 · 以抉择取代训令',
+enBody: 'Nothing in your ledger is an unquestionable command. Every unresolved burden asks for a free human Decision: carry into tonight, defer to tomorrow, or let it be forgotten without lecture or guilt.',
+zhBody: '账册里没有任何一条是不容置疑的训令。每一项未决之重，都在等待一次清醒的人类抉择：纳入今夜、延至明日，或令其归于遗忘——没有说教，也无负罪。'
+},
+{
+id: 'poiesis',
+enTitle: 'IV · Compounding Craft (Trace → Fragment → Sonnet → Opus)',
+zhTitle: '四 · 聚痕成册（微痕 → 残章 → 十四行 → 典册）',
+enBody: 'Study is not disappearing down an endless conveyor belt. What you choose to Preserve gathers tangibly from Trace to Fragment, Sonnet, and bound Opus — shaping The Hollow you keep against time.',
+zhBody: '治学并非在传送带上消失殆尽。凡你选择留存的笔记、回响与错题印记，皆自微痕而残章、而十四行、而典册，在寂谷之中筑起不被时间抹平的器物。'
+},
+{
+id: 'foresight',
+enTitle: 'V · Predicted Long-Horizon Execution',
+zhTitle: '五 · 远期推演胜于今日恐慌',
+enBody: 'Myopic 24-hour panic strips away judgment. By projecting 7, 14, and 30-day execution horizons, velocity drift, and memory decay across upcoming exams, foresight restores calm structural choice weeks ahead.',
+zhBody: '二十四小时的短视恐慌会剥夺判断力。通过推演七日、十四日与三十日的负荷碰撞、个人速率漂移与遗忘曲线，你在危机未至之前便已重掌先手。'
+},
+{
+id: 'winter',
+enTitle: 'VI · Midwinter Stillness',
+zhTitle: '六 · 冬至静夜',
+enBody: 'Even winter festivity here speaks softly: slow snow burying old footsteps, silver pine, a hooded solstice lantern, and quiet hours where nothing more is owed.',
+zhBody: '此处的冬日节令亦从不喧哗：细雪静静掩埋旧迹，寒松深翠，冬至灯火微明，漫长冬夜里再无他债相逼。'
+}
+];
+function renderPhilosophyCard() {
+const zh = isZh();
+return el('div', {
+className: 'card card--quiet',
+'data-testid': 'philosophy-manifesto-card'
+},
+el('div', 'card__head',
+el('div', 'card__title',
+createPixelIcon('preserve', 10),
+el('span', { text: zh ? '记忆、遗忘与抉择之册 · 六重观照' : 'The Folio of Memory & Decision · Six Lenses' })
+),
+el('span', { className: 'chip opus-pill', text: zh ? '常驻宪章' : 'CHARTER' })
+),
+el('div', 'card__body stack',
+...LENSES.map((lens) => el('div', {
+className: 'kv-row',
+style: { alignItems: 'flex-start', flexDirection: 'column', gap: '4px' }
+},
+el('strong', { text: zh ? lens.zhTitle : lens.enTitle }),
+el('p', {
+className: 'cmdk__meta',
+style: { margin: 0, lineHeight: '1.5', fontFamily: 'var(--font-note, var(--font-sans))' },
+text: zh ? lens.zhBody : lens.enBody
+})))
+));
+}
+Object.defineProperty(__exp, "renderPhilosophyCard", { enumerable: true, get: () => renderPhilosophyCard });
 });
 __def("ui/npc-perch.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");

@@ -76,7 +76,7 @@ import { executeAtCommand, extractAtPrediction, filterAtCandidates as kernelFilt
 import { NOTES_DESK } from '../src/notes-desk-entry.js';
 import { renderPhilosophyCard } from '../src/ui/philosophy-charter.js';
 import { ATELIER_INSTRUMENTS, OPUS_STAGES, compileSubjectBroadsheet, computeCourseOpuses, renderAtelierTopSection } from '../src/features/study/atelier-builder.js';
-import { addUnspokenPage, forgetUnspokenPage, getUnspokenPages, renderFastNotesList } from '../src/features/notes/notes-view.js';
+import { addUnspokenPage, forgetUnspokenPage, getNotesModePref, getUnspokenPages, renderFastNotesList } from '../src/features/notes/notes-view.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1590,6 +1590,10 @@ test('Gate H: Language Gateway renders En/Zh options, subtle hint line, low-FPS 
   btnEn.dispatchEvent({ type: 'mouseenter', target: btnEn });
   assert.equal(enStage.hidden, false, 'Hovering English must reveal London Tower stage');
   assert.equal(getLanguageGatewayState().enPreviewRunning, true, 'English stage animation must start');
+
+  btnEn.dispatchEvent({ type: 'mouseleave', target: btnEn });
+  assert.equal(enStage.hidden, true, 'Unhovering English must hide London Tower stage');
+  assert.equal(getLanguageGatewayState().enPreviewRunning, false, 'Unhovering English must stop stage animation');
 
   btnEn.click();
   assert.equal(chosen, 'en', 'Clicking English must select EN cleanly');
@@ -3702,16 +3706,18 @@ test('Gate AH: Identity Oblivion, 6-Lens Philosophy Charter, Obsidian, Silence &
   const philEl = setHost.querySelector('[data-testid="philosophy-manifesto-card"]');
   const privEl = setHost.querySelector('[data-testid="settings-privacy-card"]');
   const aboutEl = setHost.querySelector('[data-testid="settings-about-card"]');
-  assert.ok(philEl && privEl && aboutEl, 'Settings must contain Philosophy, Privacy, and About cards');
+  assert.equal(philEl, null, 'Settings must not mount removed Philosophy Charter card');
+  assert.ok(privEl && aboutEl, 'Settings must contain Privacy and About cards');
   assert.equal(kids.indexOf(privEl), kids.length - 2, 'Privacy Charter must remain second-to-last card');
   assert.equal(kids.indexOf(aboutEl), kids.length - 1, 'About Kairios must remain last card');
-  assert.ok(kids.indexOf(philEl) < kids.indexOf(privEl), 'Philosophy manifesto must appear above Privacy Charter');
   void res;
 });
 
-// Gate AI: The Unspoken Privacy Isolation, Permanent Oblivion & @illuminate Plot/Echo
-test('Gate AI: The Unspoken stays isolated from @refs, dissolves completely & @illuminate works', () => {
+// Gate AI: The Unspoken Privacy Isolation, Permanent Oblivion, Fast-List Default & @illuminate Plot/Echo
+test('Gate AI: The Unspoken stays isolated from @refs, dissolves completely, Memories defaults to list & @illuminate works', () => {
   Store.wipe();
+  localStorage.removeItem('sp_notes_mode');
+  assert.equal(getNotesModePref(), 'list', 'Memories must default to Fast List mode when unset');
   const s = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
   const pubNote = Store.add('folio_note', { title: 'Optics Summary', body: 'Snell law', subjectId: `ps_${s.id}` });
   const privPage = addUnspokenPage({ title: 'Unspoken Midnight Grief', body: 'Too heavy to carry into grades' }, Store);

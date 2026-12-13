@@ -16,7 +16,7 @@ export function getNotesModePref() {
   try {
     if (globalThis.matchMedia?.('(max-width: 760px)').matches) return 'list';
   } catch (_) {}
-  return 'galaxy';
+  return 'list';
 }
 
 export function setNotesModePref(mode) {

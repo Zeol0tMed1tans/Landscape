@@ -17,7 +17,6 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
-import { renderPhilosophyCard } from '../../ui/philosophy-charter.js';
 import { st as stTr } from '../study/study-i18n.js';
 
 export function openSubjectsManager(onDone) {
@@ -673,14 +672,7 @@ export function renderSettingsView(onGlobalRefresh) {
   ));
 
   const studyChunk = getChunk('study');
-  // 4. The Folio of Memory & Decision (strictly above Privacy Charter!)
-  if (studyChunk?.renderPhilosophyCard) {
-    root.appendChild(studyChunk.renderPhilosophyCard());
-  } else {
-    root.appendChild(renderPhilosophyCard());
-  }
-
-  // 5. Data & Privacy Act Charter (strictly children[length - 2]) + 6. About Big K at very bottom (children[length - 1])
+  // 4. Data & Privacy Act Charter (strictly children[length - 2]) + 5. About Big K at very bottom (children[length - 1])
   if (studyChunk?.renderPrivacyCard) {
     root.appendChild(studyChunk.renderPrivacyCard());
   } else {
