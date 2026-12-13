@@ -1,14 +1,4 @@
-/* Landscape — sync engine
- *
- * Local writes are never blocked by the network. Each edit is stamped with a
- * monotonic revision and queued; a background flusher uploads the queue and a
- * puller merges remote revisions in. Merge is last-write-wins on `_rev`, which
- * is a Lamport clock, so no clock skew between devices can lose an edit.
- *
- * Two transports are supported and share the same merge logic:
- *   cloud  — the WorkBuddy managed backend
- *   relay  — a self-hosted HTTP/SSE relay addressed by a sync code
- */
+/* Landscape sync engine: Lamport _rev outbox/puller with E2EE and relay transport. */
 import { Store } from './store.js';
 import { U } from './util.js';
 import {
@@ -61,7 +51,8 @@ const global = globalThis;
   var esStop = null;       // closes the live EventSource subscription
   var backoff = 0;
   var busySince = 0;
-  var lastNetAt = 0;       // last time a sync request started or settled
+  var lastNetAt = 0;
+  var activeDeadlineMs = 20000;
   var pushFails = 0;       // consecutive failed uploads
   var pushRetryAt = 0;     // background uploads wait until this time
   var listeners = [];
@@ -208,11 +199,13 @@ const global = globalThis;
         var devLabel = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
         var outRowsPromise = keys ? Promise.all(rows.map(function (rw) { return encryptRow(keys, rw); })) : Promise.resolve(rows);
         return outRowsPromise.then(function (wireRows) {
+          var bodyStr = JSON.stringify({ code: tok, device: devLabel, rows: wireRows });
+          var pushMs = Math.max(15000, Math.min(180000, 15000 + Math.ceil(bodyStr.length / 262144) * 1000));
           return timedFetch(relayTransport.base() + '/api/sync/push', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: tok, device: devLabel, rows: wireRows })
-          });
+            body: bodyStr
+          }, pushMs);
         });
       }).then(function (r) {
         if (!r.ok) {
@@ -235,7 +228,7 @@ const global = globalThis;
         var tok = keys ? keys.roomAuthCode : relayTransport.token();
         if (!tok) throw new Error('missing room token');
         var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(tok) + '&since=' + since + '&limit=500';
-        return timedFetch(url).then(function (r) {
+        return timedFetch(url, {}, 60000).then(function (r) {
           if (!r.ok) throw new Error('pull failed ' + r.status);
           return r.json();
         });
@@ -256,16 +249,11 @@ const global = globalThis;
     }
   };
 
-  /* Every sync request gets a deadline.
-     cycle() refuses to start while a previous cycle is "busy", and busy was
-     only cleared when the fetch settled. One request that never settled — a
-     flaky network, a half-open socket, a proxy that keeps the connection —
-     therefore stopped sync for the rest of the session, with no error shown.
-     Aborting after a few seconds turns that into an ordinary retry. */
   function timedFetch(url, opts, ms) {
     opts = opts || {};
     var ctl = global.AbortController ? new global.AbortController() : null;
     var timer = null;
+    activeDeadlineMs = Math.max(20000, (ms || 15000) + 5000);
     if (ctl) {
       opts.signal = ctl.signal;
       timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms || 15000);
@@ -378,8 +366,16 @@ const global = globalThis;
     if (!dirty.length) { refreshPending(); return Promise.resolve(); }
 
     var rows = dirty.map(toRow);
-    var chunks = [];
-    for (var i = 0; i < rows.length; i += BATCH) chunks.push(rows.slice(i, i + BATCH));
+    var chunks = [], cur = [], curBytes = 0, MAX_CHUNK_BYTES = 4 * 1024 * 1024;
+    for (var i = 0; i < rows.length; i++) {
+      var est = JSON.stringify(rows[i]).length;
+      if (cur.length && (cur.length >= BATCH || curBytes + est > MAX_CHUNK_BYTES)) {
+        chunks.push(cur); cur = []; curBytes = 0;
+      }
+      cur.push(rows[i]); curBytes += est;
+      if (est > MAX_CHUNK_BYTES) { chunks.push(cur); cur = []; curBytes = 0; }
+    }
+    if (cur.length) chunks.push(cur);
 
     var dirtyByKey = {};
     dirty.forEach(function (d) {
@@ -627,12 +623,7 @@ const global = globalThis;
           relayTransport.base() === SYNC.KNOWN_RELAYS[1]) {
         recoverRelay(SYNC.KNOWN_RELAYS[0]);
       }
-      /* Belt and braces: if a cycle somehow never finished, free the lock
-         rather than staying silent for the rest of the session. */
-      /* Measured from the last request activity, not the start of the round:
-         a long paginated recovery is busy, not stuck. Every request aborts
-         after 15 s, so 20 s of silence means nothing is in flight. */
-      if (busy && busySince && Date.now() - Math.max(busySince, lastNetAt) > 20000) {
+      if (busy && busySince && Date.now() - Math.max(busySince, lastNetAt) > activeDeadlineMs) {
         busy = false;
         /* A request that never settles (no AbortController in an old WebView)
            would also hold every later upload behind it. Start a new queue. */
@@ -733,10 +724,7 @@ const global = globalThis;
     }
     refreshPending();
 
-    /* Ten quick cycles at launch.
-       A device that was closed, asleep or offline should catch up the moment
-       it opens, not after its first scheduled poll — and not only if a change
-       event happened to fire. */
+    /* Catch up immediately on open. */
     function launchBurst() {
       var left = 2;
       var t = setInterval(function () {
@@ -746,10 +734,6 @@ const global = globalThis;
       }, 2500);
     }
 
-    /* Anything still dirty a second later is pushed anyway.
-       The change event covers ordinary edits, but a missed event — an import,
-       a restore, a mutation from a tool — used to sit on the device until the
-       next unrelated change. This sweeper closes that hole. */
     var sweepTimer = null;
     function startSweeper() {
       if (sweepTimer) return;
@@ -762,10 +746,7 @@ const global = globalThis;
 
     if (cfg) { launchBurst(); startSweeper(); }
 
-    /* Boot sends the real outbox and pulls remote changes. Older builds could
-       leave clean, never-uploaded rows behind, so the first patched launch does
-       ONE pull-first reconciliation. It never bumps old revisions and is marked
-       complete only after the full merge succeeds. */
+    /* One-time pull-first reconciliation for legacy rooms. */
     if (cfg && cfg.mode === 'relay' && activeCode()) {
       var reconcileKey = 'landscape.reconcile.pullFirst.v1.' + activeCode();
       var reconciled = false;
@@ -877,43 +858,12 @@ const global = globalThis;
   SYNC.pending = function () { refreshPending(); return state.pending; };
 
   /* ---- auth ---- */
-  SYNC.signInWithPassword = function (email, password) {
-    var t = transport();
-    if (!t || !t.signInPassword) return Promise.reject(new Error('Sync is not configured'));
-    return t.signInPassword(email, password).then(function () {
-      Store.setMeta({ email: email, syncEnabled: true });
-      emit();
-      return cycle('signin');
-    });
-  };
-
-  SYNC.sendCode = function (email) {
-    var t = transport();
-    if (!t || !t.sendOtp) return Promise.reject(new Error('Sync is not configured'));
-    return t.sendOtp(email);
-  };
-
-  SYNC.signInWithCode = function (email, pending, token, password) {
-    var t = transport();
-    if (!t || !t.verifyOtp) return Promise.reject(new Error('Sync is not configured'));
-    return t.verifyOtp(email, pending.verificationId, pending.isExistingUser, token, password).then(function () {
-      Store.setMeta({ email: email, syncEnabled: true });
-      emit();
-      return cycle('signin');
-    });
-  };
-
-  SYNC.resetPassword = function (email) {
-    var t = transport();
-    if (!t || !t.resetPassword) return Promise.reject(new Error('Sync is not configured'));
-    return t.resetPassword(email);
-  };
-
-  SYNC.changePassword = function (o, n) {
-    var t = transport();
-    if (!t || !t.changePassword) return Promise.reject(new Error('Sync is not configured'));
-    return t.changePassword(o, n);
-  };
+  function noCloud() { return Promise.reject(new Error('Sync is not configured')); }
+  SYNC.signInWithPassword = noCloud;
+  SYNC.sendCode = noCloud;
+  SYNC.signInWithCode = noCloud;
+  SYNC.resetPassword = noCloud;
+  SYNC.changePassword = noCloud;
 
   SYNC.signInRelay = function (url, code) {
     SYNC.configureRelay(url, code);
@@ -955,10 +905,7 @@ const global = globalThis;
   /* ---------------------------------------------------------------- */
   var LS_PAIR = 'sp.pair.v1';
 
-  /* A short, human-readable shared secret. Both devices must use the same one
-     to land in the same relay room.
-     Format: xxxx-xxxx-xxxx, every x a random lower-case letter. No product
-     name, no digits that can be confused with letters. 26^12 combinations. */
+  /* Shared secret pairing code (E2EE B32 / xxxx-xxxx-xxxx). */
   SYNC.newPairCode = function () {
     return generateE2eeSecret();
   };
@@ -1072,20 +1019,6 @@ const global = globalThis;
   SYNC.removeDevice = function (deviceId) { return relayDeviceOp('remove', deviceId); };
   SYNC.renameDevice = function (deviceId, name) { return relayDeviceOp('rename', deviceId, name); };
 
-  /* Canonical relay addresses, tried in order when this page's own origin does
-     not answer.
-   *
-   * The app is normally served BY its relay, so the same-origin probe below is
-   * all that is ever needed. But the page can also be running from a cached copy
-   * or from an address that has since moved — and a same-origin-only lookup then
-   * reports "no sync server" while the relay is alive and perfectly reachable.
-   * That is exactly what a stale install produces, so fall back instead of
-   * giving up.
-   *
-   * Keep the first entry in step with desktop/app/main.js (DEFAULT_URL) and
-   * mobile/.../MainActivity.java (APP_URL). */
-  /* Standalone deployments discover the same-origin relay automatically via
-     `/api/sync/health`; leave pre-configured external fallbacks empty. */
   SYNC.KNOWN_RELAYS = [];
 
   /* Ask one address whether it is our relay.
@@ -1304,18 +1237,7 @@ const global = globalThis;
   }
   SYNC.subscribeRelay = subscribeRelay;
 
-  /* Accept ?pair=CODE (used by the packaged .exe / .apk so they pair with no
-     typing at all) and ?relay=URL for a self-hosted relay. The parameters are
-     removed from the address bar immediately.
-
-     A link must never re-pair a device on its own: pairing uploads every
-     local record to that room, so a crafted link could copy a student's data
-     to someone else's room or server. The app passes `options.confirm(info)`,
-     which shows the code and host and resolves to true only when the user
-     agrees. Without that callback nothing is paired (the safe default).
-     `relay` is accepted only when it is one of KNOWN_RELAYS (https) or this
-     page's own origin; any other relay makes the whole link be ignored.
-     A link for the pairing this device already has is a no-op. */
+  /* Pair link handling (?pair=CODE&relay=URL) with explicit user confirm. */
   function trustedRelayOrigin(raw) {
     var u;
     try { u = new URL(String(raw || ''), global.location.href); } catch (e) { return ''; }

@@ -3379,6 +3379,7 @@ var esStop = null;
 var backoff = 0;
 var busySince = 0;
 var lastNetAt = 0;
+var activeDeadlineMs = 20000;
 var pushFails = 0;
 var pushRetryAt = 0;
 var listeners = [];
@@ -3516,11 +3517,13 @@ var tok = keys ? keys.roomAuthCode : relayTransport.token();
 var devLabel = keys ? keys.blindedDeviceTag : Store.meta().deviceName;
 var outRowsPromise = keys ? Promise.all(rows.map(function (rw) { return encryptRow(keys, rw); })) : Promise.resolve(rows);
 return outRowsPromise.then(function (wireRows) {
+var bodyStr = JSON.stringify({ code: tok, device: devLabel, rows: wireRows });
+var pushMs = Math.max(15000, Math.min(180000, 15000 + Math.ceil(bodyStr.length / 262144) * 1000));
 return timedFetch(relayTransport.base() + '/api/sync/push', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: tok, device: devLabel, rows: wireRows })
-});
+body: bodyStr
+}, pushMs);
 });
 }).then(function (r) {
 if (!r.ok) {
@@ -3543,7 +3546,7 @@ return ensureKeys().then(function (keys) {
 var tok = keys ? keys.roomAuthCode : relayTransport.token();
 if (!tok) throw new Error('missing room token');
 var url = relayTransport.base() + '/api/sync/pull?code=' + encodeURIComponent(tok) + '&since=' + since + '&limit=500';
-return timedFetch(url).then(function (r) {
+return timedFetch(url, {}, 60000).then(function (r) {
 if (!r.ok) throw new Error('pull failed ' + r.status);
 return r.json();
 });
@@ -3567,6 +3570,7 @@ function timedFetch(url, opts, ms) {
 opts = opts || {};
 var ctl = global.AbortController ? new global.AbortController() : null;
 var timer = null;
+activeDeadlineMs = Math.max(20000, (ms || 15000) + 5000);
 if (ctl) {
 opts.signal = ctl.signal;
 timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms || 15000);
@@ -3665,8 +3669,16 @@ if (!state.online) { refreshPending(); return Promise.resolve(); }
 var dirty = Store.dirty();
 if (!dirty.length) { refreshPending(); return Promise.resolve(); }
 var rows = dirty.map(toRow);
-var chunks = [];
-for (var i = 0; i < rows.length; i += BATCH) chunks.push(rows.slice(i, i + BATCH));
+var chunks = [], cur = [], curBytes = 0, MAX_CHUNK_BYTES = 4 * 1024 * 1024;
+for (var i = 0; i < rows.length; i++) {
+var est = JSON.stringify(rows[i]).length;
+if (cur.length && (cur.length >= BATCH || curBytes + est > MAX_CHUNK_BYTES)) {
+chunks.push(cur); cur = []; curBytes = 0;
+}
+cur.push(rows[i]); curBytes += est;
+if (est > MAX_CHUNK_BYTES) { chunks.push(cur); cur = []; curBytes = 0; }
+}
+if (cur.length) chunks.push(cur);
 var dirtyByKey = {};
 dirty.forEach(function (d) {
 var k = d.collection + '\u0000' + d.id;
@@ -3892,7 +3904,7 @@ if (cfg && cfg.mode === 'relay' && SYNC.KNOWN_RELAYS &&
 relayTransport.base() === SYNC.KNOWN_RELAYS[1]) {
 recoverRelay(SYNC.KNOWN_RELAYS[0]);
 }
-if (busy && busySince && Date.now() - Math.max(busySince, lastNetAt) > 20000) {
+if (busy && busySince && Date.now() - Math.max(busySince, lastNetAt) > activeDeadlineMs) {
 busy = false;
 uploadChain = Promise.resolve();
 state.phase = 'error';
@@ -4085,39 +4097,12 @@ SYNC.decryptFile = function (buf) {
 return ensureKeys().then(function (k) { return k ? decryptFileBuffer(k, buf) : null; });
 };
 SYNC.pending = function () { refreshPending(); return state.pending; };
-SYNC.signInWithPassword = function (email, password) {
-var t = transport();
-if (!t || !t.signInPassword) return Promise.reject(new Error('Sync is not configured'));
-return t.signInPassword(email, password).then(function () {
-Store.setMeta({ email: email, syncEnabled: true });
-emit();
-return cycle('signin');
-});
-};
-SYNC.sendCode = function (email) {
-var t = transport();
-if (!t || !t.sendOtp) return Promise.reject(new Error('Sync is not configured'));
-return t.sendOtp(email);
-};
-SYNC.signInWithCode = function (email, pending, token, password) {
-var t = transport();
-if (!t || !t.verifyOtp) return Promise.reject(new Error('Sync is not configured'));
-return t.verifyOtp(email, pending.verificationId, pending.isExistingUser, token, password).then(function () {
-Store.setMeta({ email: email, syncEnabled: true });
-emit();
-return cycle('signin');
-});
-};
-SYNC.resetPassword = function (email) {
-var t = transport();
-if (!t || !t.resetPassword) return Promise.reject(new Error('Sync is not configured'));
-return t.resetPassword(email);
-};
-SYNC.changePassword = function (o, n) {
-var t = transport();
-if (!t || !t.changePassword) return Promise.reject(new Error('Sync is not configured'));
-return t.changePassword(o, n);
-};
+function noCloud() { return Promise.reject(new Error('Sync is not configured')); }
+SYNC.signInWithPassword = noCloud;
+SYNC.sendCode = noCloud;
+SYNC.signInWithCode = noCloud;
+SYNC.resetPassword = noCloud;
+SYNC.changePassword = noCloud;
 SYNC.signInRelay = function (url, code) {
 SYNC.configureRelay(url, code);
 return relayTransport.signIn(code).then(function () {
@@ -6087,11 +6072,11 @@ function formatHash(view, sub = '') {
 return sub ? `#${view}/${encodeURIComponent(sub)}` : `#${view}`;
 }
 const VIEW_COLLECTIONS = {
-home: new Set(['homework', 'todos', 'events', 'folio_note', 'subjects', 'settings']),
-today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'settings']),
-tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'settings']),
+home: new Set(['homework', 'todos', 'events', 'folio_note', 'plans', 'subjects', 'settings']),
+today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'folio_note', 'settings']),
+tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'folio_note', 'settings']),
 timetable: new Set(['timetable', 'periods', 'subjects', 'settings']),
-notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'subjects', 'settings']),
+notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'homework', 'todos', 'subjects', 'settings']),
 valley: new Set(['homework', 'todos', 'timetable', 'periods', 'subjects', 'studySessions', 'folio_note', 'folio_subject', 'settings']),
 study: new Set(['homework', 'studySessions', 'flashcards', 'vocab', 'mistakes', 'essays', 'habits', 'countdowns', 'attendance', 'reading', 'subjects', 'periods', 'timetable', 'settings']),
 settings: new Set(['subjects', 'settings'])
@@ -6807,32 +6792,40 @@ return store.unifiedTasks(filter);
 }
 return [];
 }
+function invalidateAdaptivePlans(storeOverride, triggerSync = true) {
+const store = storeOverride || getStore();
+if (store?.all && store?.remove) {
+for (const p of store.all('plans') || []) {
+if (p && !p._del && p.autoAdaptive) store.remove('plans', p.id);
+}
+}
+if (triggerSync) getSync()?.now?.();
+}
 function setTaskDone(task, done, deps = {}) {
 const store = deps.store || getStore();
-const col = task.kind === 'todo' ? 'todos' : 'homework';
-if (col === 'todos') {
-const prevDone = !!task.raw?.done;
-const prevCompletedAt = task.raw?.completedAt || '';
-store.patch('todos', task.id, {
-done: !!done,
-completedAt: done ? new Date().toISOString() : ''
-});
-return () => store.patch('todos', task.id, { done: prevDone, completedAt: prevCompletedAt });
-}
-const prevStatus = task.raw?.status || 'todo';
-const prevCompletedAt = task.raw?.completedAt || '';
-store.patch('homework', task.id, {
-status: done ? 'done' : 'todo',
-completedAt: done ? new Date().toISOString() : ''
-});
-return () => store.patch('homework', task.id, { status: prevStatus, completedAt: prevCompletedAt });
+const isTodo = task.kind === 'todo';
+const col = isTodo ? 'todos' : 'homework';
+const key = isTodo ? 'done' : 'status';
+const prev = isTodo ? !!task.raw?.done : (task.raw?.status || 'todo');
+const prevAt = task.raw?.completedAt || '';
+const next = isTodo ? !!done : (done ? 'done' : 'todo');
+store.patch(col, task.id, { [key]: next, completedAt: done ? new Date().toISOString() : '' });
+invalidateAdaptivePlans(store);
+return () => {
+store.patch(col, task.id, { [key]: prev, completedAt: prevAt });
+invalidateAdaptivePlans(store);
+};
 }
 function deferTask(task, targetDay, deps = {}) {
 const store = deps.store || getStore();
 const col = task.kind === 'todo' ? 'todos' : 'homework';
 const prevDue = task.raw?.dueDate || '';
 store.patch(col, task.id, { dueDate: targetDay });
-return () => store.patch(col, task.id, { dueDate: prevDue });
+invalidateAdaptivePlans(store);
+return () => {
+store.patch(col, task.id, { dueDate: prevDue });
+invalidateAdaptivePlans(store);
+};
 }
 function adjustTaskEstimate(task, deltaMins, deps = {}) {
 const store = deps.store || getStore();
@@ -6846,13 +6839,13 @@ const delta = Math.round(Number(deltaMins) || 0);
 if (!delta) return null;
 const next = Math.max(5, Math.min(720, baseEst + delta));
 store.patch(col, task.id, { estMinutes: next });
-getSync()?.now?.();
+invalidateAdaptivePlans(store);
 return {
 prev: rawPrev ?? null,
 next,
 undo: () => {
 store.patch(col, task.id, { estMinutes: rawPrev ?? baseEst });
-getSync()?.now?.();
+invalidateAdaptivePlans(store);
 }
 };
 }
@@ -6871,10 +6864,12 @@ prevDue: t.raw?.dueDate || ''
 previous.forEach((item) => {
 store.patch(item.col, item.id, { dueDate: targetDay });
 });
+invalidateAdaptivePlans(store);
 return {
 count: previous.length,
 undo: () => {
 previous.forEach((item) => store.patch(item.col, item.id, { dueDate: item.prevDue }));
+invalidateAdaptivePlans(store);
 }
 };
 }
@@ -6886,8 +6881,9 @@ if (!title) return null;
 const subjectId = overrides.subjectId !== undefined ? overrides.subjectId : (parsed.subjectId || '');
 const dueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
 const rawPri = overrides.priority || (kind === 'homework' ? parsed.hwPriority : parsed.priority) || 'normal';
+let created;
 if (kind === 'todo') {
-return store.add('todos', {
+created = store.add('todos', {
 title,
 subjectId,
 dueDate,
@@ -6896,8 +6892,8 @@ estMinutes: overrides.estMinutes || parsed.estMinutes || 20,
 done: false,
 createdAt: new Date().toISOString()
 });
-}
-return store.add('homework', {
+} else {
+created = store.add('homework', {
 title,
 desc: '',
 subjectId,
@@ -6913,6 +6909,9 @@ subtasks: [],
 status: 'todo',
 createdAt: new Date().toISOString()
 });
+}
+if (created) invalidateAdaptivePlans(store);
+return created;
 }
 function parseCustomCapDuration(raw) {
 const s = String(raw || '').trim().toLowerCase();
@@ -6974,6 +6973,7 @@ topQueue: orderedQueue.slice(0, 3)
 };
 }
 Object.defineProperty(__exp, "getUnifiedTasks", { enumerable: true, get: () => getUnifiedTasks });
+Object.defineProperty(__exp, "invalidateAdaptivePlans", { enumerable: true, get: () => invalidateAdaptivePlans });
 Object.defineProperty(__exp, "setTaskDone", { enumerable: true, get: () => setTaskDone });
 Object.defineProperty(__exp, "deferTask", { enumerable: true, get: () => deferTask });
 Object.defineProperty(__exp, "adjustTaskEstimate", { enumerable: true, get: () => adjustTaskEstimate });

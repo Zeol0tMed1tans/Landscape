@@ -27,7 +27,7 @@
     ],
     "security": {
       "dangerousDisableAssetCspModification": ["style-src", "script-src"],
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' http: https: ws: wss:"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self' blob:; media-src 'self' data: blob:; connect-src 'self' http: https: ws: wss:"
     }
   },
   "bundle": {

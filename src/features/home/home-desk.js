@@ -12,7 +12,8 @@ import { catLabel } from '../../core/parser.js';
 import { getUnifiedTasks, setTaskDone } from '../../core/tasks.js';
 import { startFocusTask } from '../../ui/focus-dock.js';
 import { showToast } from '../../ui/toast.js';
-import { playSuccessChime } from '../../core/audio.js';
+import { playSuccessChime, playUiTick } from '../../core/audio.js';
+import { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } from '../../core/attachments.js';
 import { createTaskTimeAddControls } from '../tasks/task-ui.js';
 
 function makeSubjectDot(store, subjectId) {
@@ -69,6 +70,72 @@ function formatDueBadgeText(store, u, today, dueDate, zh) {
   if (diff === 0) return t('today');
   if (diff === 1) return t('tomorrow');
   return u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
+}
+
+function makeHomeAttachmentBar(hw, store, zh, redraw) {
+  const col = hw.kind === 'todo' ? 'todos' : 'homework';
+  const live = store.get?.(col, hw.id);
+  const atts = Array.isArray(live?.attachments) ? live.attachments : (Array.isArray(hw.raw?.attachments) ? hw.raw.attachments : []);
+
+  const attInp = el('input', {
+    type: 'file',
+    multiple: true,
+    hidden: true,
+    'data-testid': 'home-hw-attach-input',
+    onChange: async () => {
+      let addedCount = 0;
+      let lastName = '';
+      for (const f of Array.from(attInp.files || [])) {
+        try {
+          const item = await readFileAsAttachment(f);
+          attachFileToTask({ id: hw.id, kind: hw.kind, title: hw.title, subjectId: hw.subjectId }, item, store);
+          addedCount++;
+          lastName = item.name;
+        } catch (_) {
+          showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
+        }
+      }
+      attInp.value = '';
+      if (addedCount > 0) {
+        playUiTick();
+        showToast(zh ? `已添加附件: ${lastName}` : `Attached: ${lastName}`, 'ok');
+        redraw();
+      }
+    }
+  });
+
+  const attachBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost',
+    'data-testid': 'home-hw-attach-btn',
+    'data-task-id': hw.id,
+    style: { maxWidth: '100%' },
+    text: zh ? '+ 附件' : '+ Attach',
+    onClick: () => attInp.click()
+  });
+
+  const showBtns = atts.map((att) => {
+    const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 11)}…` : (att.name || 'File');
+    const label = atts.length === 1
+      ? (zh ? '查看文件' : 'Show File')
+      : (zh ? `查看: ${shortName}` : `Show: ${shortName}`);
+    return el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--soft',
+      'data-testid': 'home-hw-show-file-btn',
+      'data-att-id': att.id,
+      style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' },
+      title: `${att.name || 'File'} (${formatFileSize(att.size)})`,
+      text: label,
+      onClick: () => openAttachment(att, store)
+    });
+  });
+
+  return el('div', {
+    className: 'row row--wrap',
+    'data-testid': 'home-hw-att-bar',
+    style: { gap: '4px', minWidth: 0, width: '100%' }
+  }, attInp, attachBtn, ...showBtns);
 }
 
 /**
@@ -144,7 +211,8 @@ export function renderHomeDesk(container, ctx = {}) {
             )
           )
         ),
-        makeFocusBtn(hw, zh)
+        makeFocusBtn(hw, zh),
+        makeHomeAttachmentBar(hw, store, zh, redraw)
       ));
     }
   }
@@ -177,7 +245,8 @@ export function renderHomeDesk(container, ctx = {}) {
         el('div', { className: 'row row--wrap', style: { justifyContent: 'flex-end', gap: '4px', maxWidth: '100%' } },
           createTaskTimeAddControls(hw, redraw),
           makeFocusBtn(hw, zh, 'home-start-focus-btn')
-        )
+        ),
+        makeHomeAttachmentBar(hw, store, zh, redraw)
       ));
     }
   }

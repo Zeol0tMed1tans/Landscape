@@ -19,6 +19,16 @@ export function getUnifiedTasks(filter = {}, deps = {}) {
   return [];
 }
 
+export function invalidateAdaptivePlans(storeOverride, triggerSync = true) {
+  const store = storeOverride || getStore();
+  if (store?.all && store?.remove) {
+    for (const p of store.all('plans') || []) {
+      if (p && !p._del && p.autoAdaptive) store.remove('plans', p.id);
+    }
+  }
+  if (triggerSync) getSync()?.now?.();
+}
+
 /**
  * Toggle task completion and return an undo callback.
  * @param {any} task
@@ -28,23 +38,18 @@ export function getUnifiedTasks(filter = {}, deps = {}) {
  */
 export function setTaskDone(task, done, deps = {}) {
   const store = deps.store || getStore();
-  const col = task.kind === 'todo' ? 'todos' : 'homework';
-  if (col === 'todos') {
-    const prevDone = !!task.raw?.done;
-    const prevCompletedAt = task.raw?.completedAt || '';
-    store.patch('todos', task.id, {
-      done: !!done,
-      completedAt: done ? new Date().toISOString() : ''
-    });
-    return () => store.patch('todos', task.id, { done: prevDone, completedAt: prevCompletedAt });
-  }
-  const prevStatus = task.raw?.status || 'todo';
-  const prevCompletedAt = task.raw?.completedAt || '';
-  store.patch('homework', task.id, {
-    status: done ? 'done' : 'todo',
-    completedAt: done ? new Date().toISOString() : ''
-  });
-  return () => store.patch('homework', task.id, { status: prevStatus, completedAt: prevCompletedAt });
+  const isTodo = task.kind === 'todo';
+  const col = isTodo ? 'todos' : 'homework';
+  const key = isTodo ? 'done' : 'status';
+  const prev = isTodo ? !!task.raw?.done : (task.raw?.status || 'todo');
+  const prevAt = task.raw?.completedAt || '';
+  const next = isTodo ? !!done : (done ? 'done' : 'todo');
+  store.patch(col, task.id, { [key]: next, completedAt: done ? new Date().toISOString() : '' });
+  invalidateAdaptivePlans(store);
+  return () => {
+    store.patch(col, task.id, { [key]: prev, completedAt: prevAt });
+    invalidateAdaptivePlans(store);
+  };
 }
 
 /**
@@ -58,7 +63,11 @@ export function deferTask(task, targetDay, deps = {}) {
   const col = task.kind === 'todo' ? 'todos' : 'homework';
   const prevDue = task.raw?.dueDate || '';
   store.patch(col, task.id, { dueDate: targetDay });
-  return () => store.patch(col, task.id, { dueDate: prevDue });
+  invalidateAdaptivePlans(store);
+  return () => {
+    store.patch(col, task.id, { dueDate: prevDue });
+    invalidateAdaptivePlans(store);
+  };
 }
 
 /**
@@ -79,13 +88,13 @@ export function adjustTaskEstimate(task, deltaMins, deps = {}) {
   if (!delta) return null;
   const next = Math.max(5, Math.min(720, baseEst + delta));
   store.patch(col, task.id, { estMinutes: next });
-  getSync()?.now?.();
+  invalidateAdaptivePlans(store);
   return {
     prev: rawPrev ?? null,
     next,
     undo: () => {
       store.patch(col, task.id, { estMinutes: rawPrev ?? baseEst });
-      getSync()?.now?.();
+      invalidateAdaptivePlans(store);
     }
   };
 }
@@ -110,10 +119,12 @@ export function rescheduleOverdue(targetDay, deps = {}) {
   previous.forEach((item) => {
     store.patch(item.col, item.id, { dueDate: targetDay });
   });
+  invalidateAdaptivePlans(store);
   return {
     count: previous.length,
     undo: () => {
       previous.forEach((item) => store.patch(item.col, item.id, { dueDate: item.prevDue }));
+      invalidateAdaptivePlans(store);
     }
   };
 }
@@ -135,8 +146,9 @@ export function createTaskFromParsed(parsed, kind, overrides = {}, deps = {}) {
   const dueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
   const rawPri = overrides.priority || (kind === 'homework' ? parsed.hwPriority : parsed.priority) || 'normal';
 
+  let created;
   if (kind === 'todo') {
-    return store.add('todos', {
+    created = store.add('todos', {
       title,
       subjectId,
       dueDate,
@@ -145,24 +157,26 @@ export function createTaskFromParsed(parsed, kind, overrides = {}, deps = {}) {
       done: false,
       createdAt: new Date().toISOString()
     });
+  } else {
+    created = store.add('homework', {
+      title,
+      desc: '',
+      subjectId,
+      category: overrides.category || parsed.category || 'homework',
+      assignedDate: u.today(),
+      dueDate,
+      dueTime: '',
+      priority: normalizePriority(rawPri, 'homework'),
+      tags: [],
+      labels: [],
+      estMinutes: overrides.estMinutes || parsed.estMinutes || store.settings().defaultEstimate || 30,
+      subtasks: [],
+      status: 'todo',
+      createdAt: new Date().toISOString()
+    });
   }
-
-  return store.add('homework', {
-    title,
-    desc: '',
-    subjectId,
-    category: overrides.category || parsed.category || 'homework',
-    assignedDate: u.today(),
-    dueDate,
-    dueTime: '',
-    priority: normalizePriority(rawPri, 'homework'),
-    tags: [],
-    labels: [],
-    estMinutes: overrides.estMinutes || parsed.estMinutes || store.settings().defaultEstimate || 30,
-    subtasks: [],
-    status: 'todo',
-    createdAt: new Date().toISOString()
-  });
+  if (created) invalidateAdaptivePlans(store);
+  return created;
 }
 
 export function parseCustomCapDuration(raw) {

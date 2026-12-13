@@ -447,15 +447,18 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       type: 'button',
       className: 'btn btn--xs btn--soft',
       'data-testid': 'note-desk-popout',
-      hidden: !currentExisting,
+      title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
       onClick: () => {
-        if (isDirty() && !doSave()) return;
+        if (!currentExisting && !titleInp.value.trim() && !bodyArea.value.trim()) {
+          titleInp.value = isZh?.() ? '未命名笔记' : 'Untitled Note';
+        }
+        if ((!currentExisting || isDirty()) && !doSave()) return;
         const nid = currentExisting?.id || activeNoteId;
         if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) {
           destroySession(true);
         }
       }
-    }, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: t?.('note_popout') || 'Pop Out' })) : null;
+    }, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: isZh?.() ? '新窗口' : 'New Window' })) : null;
 
     const delBtn = el('button', {
       type: 'button',
@@ -568,12 +571,15 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
 
     const inv = globalThis.__TAURI_INTERNALS__?.invoke;
     if (typeof inv === 'function') {
-      inv('open_note_window', { noteId: String(noteId), title: cleanTitle }).catch(() => {
-        openOfficialEditor({ noteId });
+      Promise.resolve(storeRef?.flushDriverNow?.()).finally(() => {
+        inv('open_note_window', { noteId: String(noteId), title: cleanTitle }).catch(() => {
+          openOfficialEditor({ noteId });
+        });
       });
       return true;
     }
 
+    try { Promise.resolve(storeRef?.flushDriverNow?.()).catch(() => {}); } catch (_) {}
     const url = `?window=note&noteId=${encodeURIComponent(String(noteId))}`;
     try {
       const popup = globalThis.open?.(url, `landscape_note_${String(noteId)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');

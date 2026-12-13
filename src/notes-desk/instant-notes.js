@@ -7,6 +7,7 @@
 import { createFormattingToolbar } from './markdown-dom.js';
 import { attachNoteAtAssistant } from './note-at-menu.js';
 import { nt } from './notes-i18n.js';
+import { getChunk } from '../core/chunks.js';
 
 export const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 export const MAX_INSTANT_NOTES = 5;
@@ -355,6 +356,24 @@ export function createInstantNotesManager(runtime = {}) {
       onClick: () => promoteToOfficial(rec.id)
     });
 
+    const popoutInstantBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--ghost',
+      'data-testid': 'instant-note-popout-btn',
+      title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
+      'aria-label': isZh?.() ? '在新窗口打开' : 'Open in New Window',
+      onClick: () => {
+        const nid = promoteToOfficial(rec.id);
+        if (!nid) return;
+        const opener = globalThis.__LANDSCAPE_NOTES_DESK__?.openNoteWindow || getChunk('notes')?.openNoteWindow;
+        if (opener) {
+          opener(nid, titleInp.value.trim() || rec.title);
+        } else {
+          globalThis.open?.(`?window=note&noteId=${encodeURIComponent(String(nid))}`, `landscape_note_${String(nid)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
+        }
+      }
+    }, createPixelIcon ? createPixelIcon('popout', 10) : null);
+
     const closeBtn = el('button', {
       type: 'button',
       className: 'iconbtn instant-pad__close',
@@ -367,6 +386,7 @@ export function createInstantNotesManager(runtime = {}) {
       titleInp,
       el('span', { className: 'cmdk__meta instant-pad__badge', text: nt('instant_autosaved', isZh?.()) }),
       histBtn,
+      popoutInstantBtn,
       saveOfficialBtn,
       closeBtn
     );

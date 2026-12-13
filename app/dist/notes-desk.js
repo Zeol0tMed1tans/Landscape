@@ -5276,6 +5276,7 @@ __def("notes-desk/instant-notes.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
 const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
 const { nt } = __req("notes-desk/notes-i18n.js");
+const { getChunk } = __req("core/chunks.js");
 const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 const MAX_INSTANT_NOTES = 5;
 function clampNum(v, minV, maxV) {
@@ -5590,6 +5591,23 @@ className: 'btn btn--xs btn--primary',
 text: nt('instant_save_official', isZh?.()),
 onClick: () => promoteToOfficial(rec.id)
 });
+const popoutInstantBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'instant-note-popout-btn',
+title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
+'aria-label': isZh?.() ? '在新窗口打开' : 'Open in New Window',
+onClick: () => {
+const nid = promoteToOfficial(rec.id);
+if (!nid) return;
+const opener = globalThis.__LANDSCAPE_NOTES_DESK__?.openNoteWindow || getChunk('notes')?.openNoteWindow;
+if (opener) {
+opener(nid, titleInp.value.trim() || rec.title);
+} else {
+globalThis.open?.(`?window=note&noteId=${encodeURIComponent(String(nid))}`, `landscape_note_${String(nid)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
+}
+}
+}, createPixelIcon ? createPixelIcon('popout', 10) : null);
 const closeBtn = el('button', {
 type: 'button',
 className: 'iconbtn instant-pad__close',
@@ -5601,6 +5619,7 @@ const head = el('div', { className: 'instant-pad__head', 'data-testid': 'instant
 titleInp,
 el('span', { className: 'cmdk__meta instant-pad__badge', text: nt('instant_autosaved', isZh?.()) }),
 histBtn,
+popoutInstantBtn,
 saveOfficialBtn,
 closeBtn
 );
@@ -6366,15 +6385,18 @@ const popoutBtn = !standalone ? el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'note-desk-popout',
-hidden: !currentExisting,
+title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
 onClick: () => {
-if (isDirty() && !doSave()) return;
+if (!currentExisting && !titleInp.value.trim() && !bodyArea.value.trim()) {
+titleInp.value = isZh?.() ? '未命名笔记' : 'Untitled Note';
+}
+if ((!currentExisting || isDirty()) && !doSave()) return;
 const nid = currentExisting?.id || activeNoteId;
 if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) {
 destroySession(true);
 }
 }
-}, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: t?.('note_popout') || 'Pop Out' })) : null;
+}, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: isZh?.() ? '新窗口' : 'New Window' })) : null;
 const delBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--danger',
@@ -6474,11 +6496,14 @@ storeRef?.flush?.();
 const cleanTitle = String(title || storeRef?.get?.('folio_note', noteId)?.title || 'Note').slice(0, 80);
 const inv = globalThis.__TAURI_INTERNALS__?.invoke;
 if (typeof inv === 'function') {
+Promise.resolve(storeRef?.flushDriverNow?.()).finally(() => {
 inv('open_note_window', { noteId: String(noteId), title: cleanTitle }).catch(() => {
 openOfficialEditor({ noteId });
 });
+});
 return true;
 }
+try { Promise.resolve(storeRef?.flushDriverNow?.()).catch(() => {}); } catch (_) {}
 const url = `?window=note&noteId=${encodeURIComponent(String(noteId))}`;
 try {
 const popup = globalThis.open?.(url, `landscape_note_${String(noteId)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');

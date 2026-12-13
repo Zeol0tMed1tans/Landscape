@@ -13,7 +13,7 @@ import { computeHollowMaterials, computeValleyState, formatValleyStatus, getVall
 import { getFocusState } from '../../ui/focus-dock.js';
 import { destroyStudyValley, renderStudyValleyStrip } from '../../ui/study-valley.js';
 import { showToast } from '../../ui/toast.js';
-import { downloadAttachment, formatFileSize, getAllBurdenAttachments } from '../../core/attachments.js';
+import { downloadAttachment, formatFileSize, getAllBurdenAttachments, openAttachment } from '../../core/attachments.js';
 
 const HOLLOW_ARCHETYPES = [
   { id: 'observatory', en: 'Observatory', zh: '观星台' },
@@ -204,10 +204,17 @@ export function renderValleyView(ctx = {}) {
         el('div', 'row',
           el('button', {
             type: 'button',
+            className: 'btn btn--xs btn--primary',
+            'data-testid': 'valley-file-show',
+            text: zh ? '查看文件' : 'Show File',
+            onClick: () => openAttachment(item.att, store)
+          }),
+          el('button', {
+            type: 'button',
             className: 'btn btn--xs btn--soft',
             'data-testid': 'valley-file-download',
             text: zh ? '下载' : 'Download',
-            onClick: () => downloadAttachment(item.att)
+            onClick: () => downloadAttachment(item.att, store)
           })
         )
       ));

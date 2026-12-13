@@ -54,11 +54,11 @@ export function formatHash(view, sub = '') {
 }
 
 const VIEW_COLLECTIONS = {
-  home: new Set(['homework', 'todos', 'events', 'folio_note', 'subjects', 'settings']),
-  today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'settings']),
-  tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'settings']),
+  home: new Set(['homework', 'todos', 'events', 'folio_note', 'plans', 'subjects', 'settings']),
+  today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'folio_note', 'settings']),
+  tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'folio_note', 'settings']),
   timetable: new Set(['timetable', 'periods', 'subjects', 'settings']),
-  notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'subjects', 'settings']),
+  notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'homework', 'todos', 'subjects', 'settings']),
   valley: new Set(['homework', 'todos', 'timetable', 'periods', 'subjects', 'studySessions', 'folio_note', 'folio_subject', 'settings']),
   study: new Set(['homework', 'studySessions', 'flashcards', 'vocab', 'mistakes', 'essays', 'habits', 'countdowns', 'attendance', 'reading', 'subjects', 'periods', 'timetable', 'settings']),
   settings: new Set(['subjects', 'settings'])

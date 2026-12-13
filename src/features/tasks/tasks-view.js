@@ -52,7 +52,7 @@ export function renderTasksView(ctx = {}) {
   const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
   const modeSlot = el('div', 'stack');
 
-  const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+  const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
   const listWrap = el('div', 'tasklist');
 
   const drawList = () => {

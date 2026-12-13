@@ -15,6 +15,7 @@ import { startFocusTask } from '../../ui/focus-dock.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { bindPreviewDragToList, mountModularTagShelf } from '../../ui/tag-drag.js';
 import { playSuccessChime, playUiTick } from '../../core/audio.js';
+import { openAttachment } from '../../core/attachments.js';
 
 const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
 
@@ -387,10 +388,16 @@ export function renderTaskRow(task, opts = {}) {
     metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
   }
   if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
-    metaParts.push(el('span', {
+    metaParts.push(el('button', {
+      type: 'button',
       className: 'chip',
       'data-testid': 'task-att-chip',
-      text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`
+      title: isZh() ? '查看文件' : 'Show File',
+      text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`,
+      onClick: (e) => {
+        e.stopPropagation();
+        openAttachment(task.raw.attachments[0], store);
+      }
     }));
   }
   if (task.hwPriority === 'ui' && !task.done) {

@@ -553,6 +553,32 @@ try {
     return { ok: true };
   })()`);
   assert.equal(homeDeskLayoutOk.ok, true, `Home below-Omnibar desk layout issue: ${homeDeskLayoutOk.reason || 'unknown'}`);
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-attach-btn]"))'), true, 'Home HW desk must expose + Attach button');
+  await cdp.evalJs(`(() => {
+    const inp = document.querySelector('[data-testid="home-below-omnibar"] [data-testid="home-hw-attach-input"]');
+    const dt = new DataTransfer();
+    dt.items.add(new File(['Landscape HW Sheet 1'], 'sheet1.txt', { type: 'text/plain' }));
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-show-file-btn]"))'));
+  const homeAttLayoutOk = await cdp.evalJs(`(() => {
+    for (const card of document.querySelectorAll('[data-testid="home-below-omnibar"] .card')) {
+      const cr = card.getBoundingClientRect();
+      for (const btn of card.querySelectorAll('button')) {
+        const st = getComputedStyle(btn);
+        const br = btn.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.right > cr.right + 1 || br.left < cr.left - 1) return false;
+      }
+    }
+    return true;
+  })()`);
+  assert.equal(homeAttLayoutOk, true, 'Home HW desk Attach and Show File buttons must stay inside card borders');
+  await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=home-hw-show-file-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=attachment-viewer-modal]") && (document.querySelector("[data-testid=att-preview-text]")?.textContent || "").includes("Landscape HW Sheet 1"))'));
+  await cdp.evalJs('document.querySelector(".dlg__foot .btn--primary")?.click()');
+  await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=attachment-viewer-modal]")'));
   await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-btn]")?.click()');
   await waitFor(() => cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-form]")).display !== "none"'));
   await cdp.evalJs('location.hash = "#tasks"');
@@ -568,6 +594,17 @@ try {
 
   await cdp.evalJs('location.hash = "#today"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-top-card]"))'));
+  assert.equal(await cdp.evalJs('document.querySelector("[data-testid=top3-title]")?.textContent'), 'Three Decisions', 'Decisions header must read Three Decisions when 3 tasks exist');
+  await cdp.evalJs(`(() => {
+    const t = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dk = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
+    window.Store.add('plans', { id: 'e2e_ghost_plan', dayKey: dk, taskId: 'deleted_ghost_id', taskKind: 'homework', title: 'wddwdwdw', startTime: '07:00', endTime: '07:30', startMin: 420, minutes: 30, autoAdaptive: true });
+  })()`);
+  await cdp.evalJs('location.hash = "#tasks"');
+  await cdp.evalJs('location.hash = "#today"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-adaptive-plan]"))'));
+  assert.equal(await cdp.evalJs('(document.querySelector("[data-testid=today-adaptive-plan]")?.textContent || "").includes("wddwdwdw")'), false, 'Predicted Hours must purge deleted ghost plans');
   await checkMacLayout('Desktop 1280x800', 1280);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 960, height: 680, deviceScaleFactor: 2, mobile: false
@@ -585,9 +622,9 @@ try {
     width: 1280, height: 800, deviceScaleFactor: 1, mobile: false
   });
 
-  // Check completion toggle
+  // Check completion toggle -> drops from 3 open tasks to 2 -> Decisions header updates to Two Decisions
   await cdp.evalJs('document.querySelector(".taskrow__check")?.click()');
-  await new Promise((r) => setTimeout(r, 100));
+  await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=top3-title]")?.textContent === "Two Decisions"'));
 
   // 3a-2. Overdue Normal-Priority Reminder -> Topbar Red Notification Badge -> Apple-Style Notification Center -> Clear All
   await cdp.evalJs(`(() => {
@@ -645,11 +682,12 @@ try {
   assert.ok(valleyScrollOk.tbTop >= -1 && valleyScrollOk.sbTop >= -1, `Topbar/sidebar shifted off-screen after switching from scrolled Hours to Hollow: ${JSON.stringify(valleyScrollOk)}`);
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
-  // 3c. Notes defaults to Fast List -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font
+  // 3c. Notes defaults to Fast List -> New Window button -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Detached Note Window -> Village Framing
   await cdp.evalJs('localStorage.removeItem("sp_notes_mode"); location.hash = "#notes";');
-  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fast-notes-list] .note-card"))'), 8000);
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fast-notes-list] .note-card") && document.querySelector("[data-testid=note-card-popout]"))'), 8000);
   await cdp.evalJs('document.querySelector("[data-testid=fast-notes-list] .note-card")?.click()');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=official-note-desk]") && document.querySelector("[data-testid=instant-notes-parked-pill]"))'), 8000);
+  assert.equal(await cdp.evalJs('Boolean(document.querySelector("[data-testid=note-desk-popout]") && !document.querySelector("[data-testid=note-desk-popout]").hidden)'), true, 'Official Note Desk must show Open in New Window button');
   const deskFont = await cdp.evalJs('({ title: getComputedStyle(document.querySelector("[data-testid=note-desk-title]")).fontFamily, body: getComputedStyle(document.querySelector("[data-testid=note-desk-body]")).fontFamily })');
   assert.ok(deskFont.body.includes('Atkinson Hyperlegible Next') && !deskFont.body.includes('Pixel'), `Official Note body must use clear note font: ${deskFont.body}`);
   await cdp.evalJs(`(() => {
@@ -722,6 +760,20 @@ try {
   await cdp.evalJs('document.querySelector("[data-testid=note-guard-save]")?.click()');
   await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=official-note-desk]") && Boolean(document.querySelector("[data-testid=instant-note-pad]"))'), 8000);
   await cdp.evalJs('document.querySelector("[data-testid=instant-note-close-btn]")?.click()');
+
+  // Verify standalone detached Note window (?window=note&noteId=...) mounts cleanly
+  const firstNoteId = await cdp.evalJs('(window.Store?.all("folio_note") || []).find((n) => n && !n._del && !n.unspoken)?.id || "fn_e2e_fallback"');
+  const noteWinTarget = await (await fetch(`${devOrigin}/json/new?${encodeURIComponent(`${baseUrl}/?window=note&noteId=${encodeURIComponent(firstNoteId)}`)}`, { method: 'PUT' })).json();
+  assert.ok(noteWinTarget?.webSocketDebuggerUrl, 'Failed to open ?window=note CDP target');
+  const noteWinCdp = new CdpClient(noteWinTarget.webSocketDebuggerUrl);
+  await noteWinCdp.connect();
+  await noteWinCdp.send('Runtime.enable');
+  noteWinCdp.on('Runtime.exceptionThrown', (p) => {
+    pageErrors.push(`note-win: ${p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'exception'}`);
+  });
+  await waitFor(() => noteWinCdp.evalJs('Boolean(window.__spBooted && document.documentElement.getAttribute("data-window-mode") === "note" && document.querySelector("[data-testid=official-note-desk]"))'), 8000);
+  noteWinCdp.close();
+  await fetch(`${devOrigin}/json/close/${noteWinTarget.id}`, { method: 'PUT' }).catch(() => {});
 
   // Notes Village Framing Check (must fit cleanly beside topbar/sidebar without occlusion + clear #nvEditor font)
   await cdp.evalJs('document.getElementById("notes-mode-btn")?.click()');

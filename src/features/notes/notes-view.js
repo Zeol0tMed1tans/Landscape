@@ -14,7 +14,7 @@ import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 import { getNotesModePref, setNotesModePref } from './notes-shell.js';
-import { downloadAttachment, formatFileSize } from '../../core/attachments.js';
+import { downloadAttachment, formatFileSize, openAttachment } from '../../core/attachments.js';
 
 export { getNotesModePref, setNotesModePref };
 
@@ -201,17 +201,22 @@ export function renderFastNotesList(onToggleGalaxy) {
 
       const popBtn = el('button', {
         type: 'button',
-        className: 'iconbtn',
+        className: 'btn btn--xs btn--ghost',
         'data-testid': 'note-card-popout',
-        'aria-label': t('note_popout'),
-        title: t('note_popout'),
+        'aria-label': isZh() ? '在新窗口打开' : 'Open in New Window',
+        title: isZh() ? '在新窗口打开' : 'Open in New Window',
         onClick: (e) => {
           e.stopPropagation();
+          const loaded = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
+          if (loaded?.openNoteWindow) {
+            loaded.openNoteWindow(n.id, n.title);
+            return;
+          }
           ensureNotesDeskLoaded().then((ok) => {
-            if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
+            if (ok) (getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__)?.openNoteWindow?.(n.id, n.title);
           });
         }
-      }, createPixelIcon('popout', 10));
+      }, createPixelIcon('popout', 10), el('span', { text: isZh() ? '新窗口' : 'New Window' }));
 
       listSlot.appendChild(el('div', {
         className: 'note-card',
@@ -228,8 +233,18 @@ export function renderFastNotesList(onToggleGalaxy) {
         el('div', 'row', popBtn, starBtn)
       ),
       excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
-      n.attachment?.dataUrl ? el('div', 'row row--wrap',
+      n.attachment?.id ? el('div', 'row row--wrap',
         el('span', { className: 'chip mono', text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--primary',
+          'data-testid': 'note-attachment-show',
+          text: isZh() ? '查看文件' : 'Show File',
+          onClick: (e) => {
+            e.stopPropagation();
+            openAttachment(n.attachment, store);
+          }
+        }),
         el('button', {
           type: 'button',
           className: 'btn btn--xs btn--soft',
@@ -237,7 +252,7 @@ export function renderFastNotesList(onToggleGalaxy) {
           text: isZh() ? '下载附件' : 'Download',
           onClick: (e) => {
             e.stopPropagation();
-            downloadAttachment(n.attachment);
+            downloadAttachment(n.attachment, store);
           }
         })
       ) : null,

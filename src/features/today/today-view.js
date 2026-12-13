@@ -8,7 +8,7 @@ import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { st } from '../study/study-i18n.js';
-import { getStore, getU } from '../../core/env.js';
+import { getStore, getSync, getU } from '../../core/env.js';
 import { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } from '../../core/tasks.js';
 import { getSilencePref, setSilencePref } from '../../core/theme.js';
 import { resolveEffortHorizon } from '../../core/usage-log.js';
@@ -233,9 +233,59 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
 
 function buildAdaptivePlanCard(today, store, u, onRefresh) {
   const zh = isZh();
-  const savedPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
-  const previewOut = savedPlans.length
-    ? { blocks: savedPlans, todayBlocks: savedPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
+  const openTasks = getUnifiedTasks({ includeDone: false }, { store });
+  const openByKey = new Map();
+  for (const tk of openTasks) {
+    openByKey.set(`${tk.kind}:${tk.id}`, tk);
+    openByKey.set(tk.id, tk);
+  }
+  const allTodayPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
+  const validPlans = [];
+  const orphanPlans = [];
+  for (const p of allTodayPlans) {
+    const live = p.taskId ? (openByKey.get(`${p.taskKind || 'homework'}:${p.taskId}`) || openByKey.get(p.taskId)) : null;
+    if (live) {
+      validPlans.push({
+        ...p,
+        title: live.title || p.title,
+        subjectId: live.subjectId ?? p.subjectId ?? ''
+      });
+    } else {
+      orphanPlans.push(p);
+    }
+  }
+  let purgedOrphans = false;
+  for (const p of orphanPlans) {
+    if (p.autoAdaptive) {
+      store.remove('plans', p.id);
+      purgedOrphans = true;
+    }
+  }
+  if (purgedOrphans) getSync()?.now?.();
+
+  const plannedMinsByKey = new Map();
+  for (const p of validPlans) {
+    const key = `${p.taskKind || 'homework'}:${p.taskId}`;
+    plannedMinsByKey.set(key, (plannedMinsByKey.get(key) || 0) + (Number(p.minutes) || 0));
+  }
+  let plansFresh = validPlans.length > 0 && orphanPlans.length === 0;
+  if (plansFresh) {
+    for (const tk of openTasks) {
+      if (!tk.dueDate || tk.dueDate <= today) {
+        if (!plannedMinsByKey.has(`${tk.kind}:${tk.id}`)) { plansFresh = false; break; }
+      }
+    }
+  }
+  if (plansFresh) {
+    for (const [key, pm] of plannedMinsByKey.entries()) {
+      const tk = openByKey.get(key);
+      const est = Number(tk?.estMinutes) || 25;
+      if (Math.abs(pm - est) >= 5) { plansFresh = false; break; }
+    }
+  }
+
+  const previewOut = plansFresh
+    ? { blocks: validPlans, todayBlocks: validPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
     : computeAdaptiveSchedule(buildScheduleInputFromStore(store, u));
 
   const todayBlocks = (previewOut.todayBlocks || []).slice(0, 8);
@@ -318,7 +368,7 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
     : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待决时序，点击「重决时序」推演今日。' : 'No hours queued today — select Redecide Hours to project.' })];
 
   const metaChips = el('div', 'row row--wrap',
-    savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
+    plansFresh ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
     previewOut.overloadMins > 0
       ? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
       : null
@@ -376,7 +426,7 @@ export function renderTodayView(ctx) {
     ),
     topBody
   );
-  const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+  const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
 
   const rerender = () => {
     clear(root);
@@ -385,11 +435,18 @@ export function renderTodayView(ctx) {
 
   function buildContent() {
     const horizon = resolveEffortHorizon(new Date());
-    topTitleEl.textContent = horizon === 'today' ? st('top3_title_today') : st('top3_title');
     const budget = computeEffortBudget(today, undefined, { store, u });
     const frag = document.createDocumentFragment();
     const silenceOn = getSilencePref();
     const zh = isZh();
+    const qn = budget.topQueue.length;
+    topTitleEl.textContent = qn === 0
+      ? (zh ? '今日抉择' : 'Decisions')
+      : qn === 1
+        ? (zh ? '一项抉择' : 'One Decision')
+        : qn === 2
+          ? (zh ? '两项抉择' : 'Two Decisions')
+          : (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
 
     // Top-right Silence Sanctuary Trigger
     frag.appendChild(el('div', 'row row--between',

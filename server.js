@@ -923,7 +923,7 @@ function serveStatic(req, res, pathname) {
 /* ------------------------------------------------------------------ */
 /* Body reading                                                        */
 /* ------------------------------------------------------------------ */
-var MAX_BODY = 12 * 1024 * 1024;   // 12 MB — a full backup push fits easily
+var MAX_BODY = 128 * 1024 * 1024; // 128 MB — accommodates large synced attachments
 
 function readBody(req) {
   return new Promise(function (resolve, reject) {

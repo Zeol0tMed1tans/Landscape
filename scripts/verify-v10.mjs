@@ -10,7 +10,7 @@ import { DICT, t } from '../src/core/i18n.js';
 import { st } from '../src/features/study/study-i18n.js';
 import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
-import { attachFileToTask, getAllBurdenAttachments, removeAttachmentFromTask } from '../src/core/attachments.js';
+import { MAX_ATTACHMENT_BYTES, attachFileToTask, getAllBurdenAttachments, openAttachment, removeAttachmentFromTask, resolveAttachmentDataUrl } from '../src/core/attachments.js';
 import { drawGenderFigureCanvas, openUserProfileModal } from '../src/ui/user-profile.js';
 import { renderHomeDesk } from '../src/features/home/home-desk.js';
 import { renderTimetableView } from '../src/features/timetable/timetable-view.js';
@@ -86,7 +86,7 @@ import { executeAtCommand, extractAtPrediction, filterAtCandidates as kernelFilt
 import { NOTES_DESK } from '../src/notes-desk-entry.js';
 import { renderPhilosophyCard } from '../src/ui/philosophy-charter.js';
 import { ATELIER_INSTRUMENTS, OPUS_STAGES, compileSubjectBroadsheet, computeCourseOpuses, renderAtelierTopSection } from '../src/features/study/atelier-builder.js';
-import { addUnspokenPage, forgetUnspokenPage, getNotesModePref, getUnspokenPages, renderFastNotesList } from '../src/features/notes/notes-view.js';
+import { addUnspokenPage, forgetUnspokenPage, getNotesModePref, getUnspokenPages, renderFastNotesList, resetNotesFilterState } from '../src/features/notes/notes-view.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -3998,15 +3998,40 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   assert.ok(att && Store.get('folio_note', att.noteId)?.subjectId === `ps_${phy.id}`, 'Attachment must mirror into subject-scoped folio_note');
   assert.equal(getAllBurdenAttachments(Store, phy.id).length, 1);
 
+  assert.equal(MAX_ATTACHMENT_BYTES, Infinity, 'Attachment limit must be removed (Infinity)');
+  const largeAtt = attachFileToTask(
+    { id: hw.id, kind: 'homework', title: hw.title, subjectId: phy.id },
+    { id: 'att_al_large', name: 'lecture_notes.txt', mime: 'text/plain', size: 10 * 1024 * 1024, dataUrl: 'data:text/plain;base64,SGVsbG8gTGFuZHNjYXBlIQ==', addedAt: Date.now() },
+    Store
+  );
+  assert.ok(largeAtt && Store.get('folio_note', largeAtt.noteId)?.attachment?.dataUrl === '', 'Large >4MB mirror must omit duplicate dataUrl on folio_note');
+  assert.equal(resolveAttachmentDataUrl(Store.get('folio_note', largeAtt.noteId)?.attachment, Store), 'data:text/plain;base64,SGVsbG8gTGFuZHNjYXBlIQ==', 'resolveAttachmentDataUrl must recover full payload from task record');
+
   const vTree = renderValleyView({});
   const vFiles = vTree.querySelector('[data-testid="valley-subject-files"]');
   assert.ok(vFiles && vFiles.textContent.includes('em_notes.pdf') && vFiles.textContent.includes('Physics'), 'Valley must display synced burden files grouped by subject');
+  assert.ok(vFiles.querySelector('[data-testid="valley-file-show"]'), 'Valley files list must expose Show File button');
 
   const deskHost = mockDoc.createElement('div');
   renderHomeDesk(deskHost, {});
   assert.ok(deskHost.querySelector('[data-testid="home-hw-dues"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must display HW dues below Omnibar');
   assert.ok(deskHost.querySelector('[data-testid="home-start-focus-btn"]'), 'Home desk must allow starting Focus on homework');
   assert.ok(deskHost.querySelector('[data-testid="home-important"]')?.textContent.includes('Electromagnetism Problems'), 'Home desk must highlight important/urgent items');
+  assert.ok(deskHost.querySelector('[data-testid="home-hw-attach-btn"]'), 'Home HW desk must expose + Attach button');
+  const homeShowFileBtn = deskHost.querySelector('[data-testid="home-hw-show-file-btn"]');
+  assert.ok(homeShowFileBtn, 'Home HW desk must expose Show File button for attached files');
+  homeShowFileBtn.click();
+  assert.ok(mockDoc.querySelector('[data-testid="attachment-viewer-modal"]'), 'Clicking Show File on HW desk must open attachment viewer modal');
+  closeAllDialogs();
+
+  assert.equal(openAttachment({ id: 'att_txt_1', name: 'readme.txt', mime: 'text/plain', size: 12, dataUrl: 'data:text/plain;base64,VGVzdCBGaWxl' }, Store), true);
+  assert.ok(mockDoc.querySelector('[data-testid="att-preview-text"]')?.textContent.includes('Test File'), 'openAttachment must preview text files inline');
+  closeAllDialogs();
+
+  assert.equal(openAttachment({ id: 'att_img_1', name: 'diagram.png', mime: 'image/png', size: 68, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }, Store), true);
+  assert.ok(mockDoc.querySelector('[data-testid="att-preview-img"]'), 'openAttachment must preview image files inline');
+  closeAllDialogs();
+  assert.equal(removeAttachmentFromTask({ id: hw.id, kind: 'homework' }, largeAtt.id, Store), true);
 
   // Verify +10m / +20m / custom time-add sits strictly left of Focus and syncs workload
   const beforeBudget = computeEffortBudget(today, undefined, { store: Store, u: U }).openMins;
@@ -4044,7 +4069,44 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   assert.equal(syncCardEl?.id, 'settings-sync-card', 'Settings Sync card must expose id="settings-sync-card"');
   assert.ok(syncCardEl?._scrolledIntoView, 'Navigating to Settings with sub="sync" must scroll Sync & Backup card into view');
 
-  assert.equal(removeAttachmentFromTask({ id: hw.id, kind: 'homework' }, att.id, Store), true);
+  // Decisions dynamic title (1 -> One Decision, 2 -> Two Decisions, 3 -> Three Decisions) + Predicted Hours ghost pruning
+  const todayTree1 = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  assert.equal(todayTree1.querySelector('[data-testid="top3-title"]')?.textContent, 'One Decision');
+  Store.add('homework', { id: 'hw_al_2', title: 'Effefe Exercise', subjectId: phy.id, dueDate: today, estMinutes: 25, status: 'todo' });
+  Store.add('plans', { id: 'pl_ghost', dayKey: today, taskId: 'deleted_ghost_wddwdwdw', taskKind: 'homework', title: 'wddwdwdw', startTime: '07:00', endTime: '07:30', startMin: 420, minutes: 30, autoAdaptive: true });
+  const todayTree2 = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  assert.equal(todayTree2.querySelector('[data-testid="top3-title"]')?.textContent, 'Two Decisions');
+  const planText2 = todayTree2.querySelector('[data-testid="today-adaptive-plan"]')?.textContent || '';
+  assert.equal(planText2.includes('wddwdwdw'), false, 'Predicted Hours must purge deleted ghost task blocks');
+  assert.equal(Store.get('plans', 'pl_ghost'), null, 'Deleted-task autoAdaptive ghost plan must be removed from Store');
+  Store.add('homework', { id: 'hw_al_3', title: 'Third Task', subjectId: math.id, dueDate: today, estMinutes: 20, status: 'todo' });
+  const todayTree3 = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  assert.equal(todayTree3.querySelector('[data-testid="top3-title"]')?.textContent, 'Three Decisions');
+
+  // Deleted owner task must suppress ghost attachments; cross-view refresh must include notes<-homework & today<-folio_note
+  assert.equal(shouldRefreshView('notes', ['homework']), true);
+  assert.equal(shouldRefreshView('today', ['folio_note']), true);
+  const att2 = attachFileToTask(
+    { id: hw.id, kind: 'homework', title: hw.title, subjectId: phy.id },
+    { id: 'att_al_ghost', name: 'ghost.txt', mime: 'text/plain', size: 10, dataUrl: 'data:text/plain;base64,aGk=', addedAt: Date.now() },
+    Store
+  );
+  Store.remove('homework', hw.id);
+  assert.equal(getAllBurdenAttachments(Store, phy.id).some((x) => x.att.id === att2.id), false, 'Attachments of deleted homework must not remain active in getAllBurdenAttachments');
+
+  // Notes New Window entrypoints (Fast List card + Official Note Desk even for unsaved/new notes)
+  resetNotesFilterState();
+  const noteRec = Store.add('folio_note', { id: 'fn_al_pop', title: 'Popout Check', body: 'Window body', subjectId: `ps_${phy.id}`, created: Date.now(), updated: Date.now() });
+  const fastNotesTree = renderFastNotesList(() => {});
+  const cardPopBtn = fastNotesTree.querySelector('[data-testid="note-card-popout"]');
+  assert.ok(cardPopBtn && cardPopBtn.textContent.includes('New Window'), 'Fast Notes card must display New Window button');
+  const notesDesk = getChunk('notes');
+  const newSession = notesDesk.openOfficialEditor({ allowEmpty: true });
+  const deskPopBtn = mockDoc.querySelector('[data-testid="note-desk-popout"]');
+  assert.ok(deskPopBtn && deskPopBtn.hidden === false, 'Official Note Desk must show Open in New Window button even for new notes');
+  newSession?.destroy?.(true);
+  Store.remove('folio_note', noteRec.id);
+
   assert.equal(getAllBurdenAttachments(Store, phy.id).length, 0);
 
   resetAlarmRuntime();

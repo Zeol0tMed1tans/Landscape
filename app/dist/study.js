@@ -9679,6 +9679,391 @@ return root;
 }
 Object.defineProperty(__exp, "renderStudyFeature", { enumerable: true, get: () => renderStudyFeature });
 });
+__def("core/attachments.js", function(__req, __exp) {
+const { getStore, getSync, getU } = __req("core/env.js");
+const { isZh, t } = __req("core/i18n.js");
+const { el } = __req("ui/dom.js");
+const { openDialog } = __req("ui/dialog.js");
+const { showToast } = __req("ui/toast.js");
+const MAX_ATTACHMENT_BYTES = Infinity;
+let activeViewerBlobUrl = '';
+function formatFileSize(bytes) {
+const n = Number(bytes) || 0;
+if (n < 1024) return `${n} B`;
+if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+function readFileAsAttachment(file) {
+return new Promise((resolve, reject) => {
+if (!file) return reject(new Error('no_file'));
+const reader = new FileReader();
+reader.onerror = () => reject(new Error('read_failed'));
+reader.onload = () => {
+const u = getU();
+const id = u?.uid ? u.uid('att') : `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+resolve({
+id,
+name: String(file.name || 'file').slice(0, 140),
+mime: String(file.type || 'application/octet-stream').slice(0, 120),
+size: Number(file.size) || 0,
+dataUrl: String(reader.result || ''),
+addedAt: Date.now()
+});
+};
+reader.readAsDataURL(file);
+});
+}
+function noteIdForAtt(att) {
+return att?.noteId || `fn_att_${att?.id || ''}`;
+}
+function syncAttachmentNote(taskSpec, att, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !att?.id) return null;
+const noteId = noteIdForAtt(att);
+att.noteId = noteId;
+const existing = store.get?.('folio_note', noteId);
+const subId = taskSpec?.subjectId ? (String(taskSpec.subjectId).startsWith('ps_') ? taskSpec.subjectId : `ps_${taskSpec.subjectId}`) : '';
+const now = Date.now();
+const payload = {
+...(existing && !existing._del ? existing : {}),
+id: noteId,
+_del: false,
+title: `[${att.name}] ${taskSpec?.title || 'Burden'}`,
+body: `Attached to ${taskSpec?.title || 'burden'} (${formatFileSize(att.size)})`,
+subjectId: subId,
+tags: ['attachment', 'burden'],
+starred: Boolean(existing?.starred),
+attachment: {
+id: att.id,
+name: att.name,
+mime: att.mime || '',
+size: Number(att.size) || 0,
+dataUrl: (Number(att.size) || 0) <= 4 * 1024 * 1024 ? (att.dataUrl || '') : '',
+taskId: taskSpec?.id || '',
+taskKind: taskSpec?.kind || 'homework',
+taskTitle: taskSpec?.title || '',
+subjectId: taskSpec?.subjectId || ''
+},
+created: existing?.created || now,
+updated: now
+};
+store.put('folio_note', payload);
+return payload;
+}
+function attachFileToTask(taskSpec, att, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !taskSpec?.id || !att?.id) return null;
+const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
+const cur = store.get?.(col, taskSpec.id);
+if (!cur || cur._del) return null;
+const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
+const stamped = { ...att, noteId: noteIdForAtt(att) };
+list.push(stamped);
+store.patch(col, taskSpec.id, { attachments: list });
+syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
+store.flush?.();
+getSync()?.now?.();
+return stamped;
+}
+function removeAttachmentFromTask(taskSpec, attId, storeOverride) {
+const store = storeOverride || getStore();
+if (!store || !taskSpec?.id || !attId) return false;
+const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
+const cur = store.get?.(col, taskSpec.id);
+const existingAtt = cur?.attachments?.find?.((x) => x && x.id === attId);
+if (cur && Array.isArray(cur.attachments)) {
+store.patch(col, taskSpec.id, { attachments: cur.attachments.filter((x) => x && x.id !== attId) });
+}
+const nId = existingAtt?.noteId || `fn_att_${attId}`;
+if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
+store.flush?.();
+getSync()?.now?.();
+return true;
+}
+function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachments, storeOverride) {
+const store = storeOverride || getStore();
+if (!store) return;
+const keepIds = new Set((nextAttachments || []).map((a) => a.id));
+for (const prev of (prevAttachments || [])) {
+if (prev?.id && !keepIds.has(prev.id)) {
+const nId = prev.noteId || `fn_att_${prev.id}`;
+if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
+}
+}
+for (const att of (nextAttachments || [])) {
+syncAttachmentNote(taskSpec, att, store);
+}
+store.flush?.();
+getSync()?.now?.();
+}
+function getAllBurdenAttachments(storeOverride, subjectFilterId = '') {
+const store = storeOverride || getStore();
+if (!store) return [];
+const cleanFilter = String(subjectFilterId || '').replace(/^ps_/, '');
+const out = [];
+const seenIds = new Set();
+for (const col of ['homework', 'todos']) {
+const kind = col === 'todos' ? 'todo' : 'homework';
+for (const rec of (store.all?.(col) || [])) {
+if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
+const subId = String(rec.subjectId || '').replace(/^ps_/, '');
+if (cleanFilter && subId !== cleanFilter) continue;
+for (const att of rec.attachments) {
+if (!att?.id || seenIds.has(att.id)) continue;
+seenIds.add(att.id);
+out.push({
+att,
+taskId: rec.id,
+taskKind: kind,
+taskTitle: rec.title || '',
+subjectId: subId
+});
+}
+}
+}
+for (const n of (store.all?.('folio_note') || [])) {
+if (!n || n._del || !n.attachment?.id || seenIds.has(n.attachment.id)) continue;
+const ownerId = n.attachment.taskId;
+if (ownerId) {
+const ownerCol = n.attachment.taskKind === 'todo' ? 'todos' : 'homework';
+const owner = store.get?.(ownerCol, ownerId);
+if (!owner || owner._del) continue;
+}
+const subId = String(n.attachment.subjectId || n.subjectId || '').replace(/^ps_/, '');
+if (cleanFilter && subId !== cleanFilter) continue;
+seenIds.add(n.attachment.id);
+out.push({
+att: { ...n.attachment, noteId: n.id },
+taskId: n.attachment.taskId || '',
+taskKind: n.attachment.taskKind || 'homework',
+taskTitle: n.attachment.taskTitle || n.title || '',
+subjectId: subId
+});
+}
+out.sort((a, b) => (Number(b.att?.addedAt) || 0) - (Number(a.att?.addedAt) || 0));
+return out;
+}
+function resolveAttachmentDataUrl(att, storeOverride) {
+if (att?.dataUrl) return String(att.dataUrl);
+const store = storeOverride || getStore();
+if (!store || !att?.id) return '';
+if (att.taskId) {
+const col = att.taskKind === 'todo' ? 'todos' : 'homework';
+const rec = store.get?.(col, att.taskId);
+const hit = rec && !rec._del && Array.isArray(rec.attachments)
+? rec.attachments.find((x) => x && x.id === att.id && x.dataUrl)
+: null;
+if (hit?.dataUrl) return String(hit.dataUrl);
+}
+for (const col of ['homework', 'todos']) {
+for (const rec of (store.all?.(col) || [])) {
+if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
+const hit = rec.attachments.find((x) => x && x.id === att.id && x.dataUrl);
+if (hit?.dataUrl) return String(hit.dataUrl);
+}
+}
+return '';
+}
+function inferAttachmentMime(att, dataUrl) {
+const m = String(att?.mime || '').trim().toLowerCase();
+if (m && m !== 'application/octet-stream') return m;
+const hdr = String(dataUrl || '').match(/^data:([^;,]+)/i);
+if (hdr?.[1] && hdr[1].toLowerCase() !== 'application/octet-stream') return hdr[1].toLowerCase();
+const ext = String(att?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+const map = {
+png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', pdf: 'application/pdf',
+txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+js: 'text/javascript', ts: 'text/typescript', py: 'text/x-python',
+html: 'text/html', css: 'text/css', tex: 'text/plain', xml: 'application/xml', log: 'text/plain',
+mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg',
+mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime'
+};
+return map[ext] || m || 'application/octet-stream';
+}
+function decodeBase64Bytes(b64) {
+if (typeof globalThis.atob !== 'function') return null;
+const bin = globalThis.atob(b64);
+const bytes = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+return bytes;
+}
+function dataUrlToBlob(dataUrl, fallbackMime) {
+try {
+const comma = dataUrl.indexOf(',');
+if (comma < 0) return null;
+const meta = dataUrl.slice(5, comma);
+const payload = dataUrl.slice(comma + 1);
+const mime = (meta.split(';')[0] || fallbackMime || 'application/octet-stream').trim();
+if (/;base64$/i.test(meta)) {
+const bytes = decodeBase64Bytes(payload);
+return bytes && typeof Blob === 'function' ? new Blob([bytes], { type: mime }) : null;
+}
+return typeof Blob === 'function' ? new Blob([decodeURIComponent(payload)], { type: mime }) : null;
+} catch (_) {
+return null;
+}
+}
+function dataUrlToBlobUrl(dataUrl, fallbackMime) {
+try {
+if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+const blob = dataUrlToBlob(dataUrl, fallbackMime);
+return blob ? URL.createObjectURL(blob) : '';
+} catch (_) {
+return '';
+}
+}
+function decodeTextPreview(dataUrl) {
+try {
+const comma = dataUrl.indexOf(',');
+if (comma < 0) return '';
+const meta = dataUrl.slice(5, comma);
+const payload = dataUrl.slice(comma + 1);
+let txt = '';
+if (/;base64$/i.test(meta)) {
+const bytes = decodeBase64Bytes(payload);
+if (bytes) {
+const cap = Math.min(bytes.length, 262144);
+txt = typeof TextDecoder === 'function'
+? new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, cap))
+: Array.from(bytes.subarray(0, cap), (b) => String.fromCharCode(b)).join('');
+if (bytes.length > cap) txt += '\n\n… (preview truncated at 256 KB)';
+}
+} else {
+txt = decodeURIComponent(payload).slice(0, 262144);
+}
+return txt;
+} catch (_) {
+return '';
+}
+}
+function revokeViewerBlob() {
+if (!activeViewerBlobUrl) return;
+try { URL.revokeObjectURL?.(activeViewerBlobUrl); } catch (_) {}
+activeViewerBlobUrl = '';
+}
+function downloadAttachment(att, storeOverride) {
+const doc = globalThis.document;
+const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
+if (!doc || !dataUrl) return false;
+const blobUrl = dataUrlToBlobUrl(dataUrl, inferAttachmentMime(att, dataUrl));
+const href = blobUrl || dataUrl;
+try {
+const a = doc.createElement('a');
+a.href = href;
+a.download = att.name || 'attachment';
+doc.body?.appendChild?.(a);
+a.click();
+a.remove?.();
+if (blobUrl) setTimeout(() => { try { URL.revokeObjectURL?.(blobUrl); } catch (_) {} }, 15000);
+return true;
+} catch (_) {
+if (blobUrl) { try { URL.revokeObjectURL?.(blobUrl); } catch (_2) {} }
+return false;
+}
+}
+function openAttachment(att, storeOverride) {
+const zh = isZh();
+const dataUrl = resolveAttachmentDataUrl(att, storeOverride);
+if (!dataUrl) {
+showToast(zh ? '找不到该文件内容。' : 'Attachment data is unavailable.', 'warn');
+return false;
+}
+const mime = inferAttachmentMime(att, dataUrl);
+revokeViewerBlob();
+const blobUrl = dataUrlToBlobUrl(dataUrl, mime);
+if (blobUrl) activeViewerBlobUrl = blobUrl;
+const openHref = blobUrl || dataUrl;
+const isTextExt = /\.(txt|md|csv|json|js|ts|py|html|css|tex|xml|log)$/i.test(String(att?.name || ''));
+let previewEl;
+if (mime.startsWith('image/')) {
+previewEl = el('img', {
+src: openHref,
+alt: att?.name || 'Image',
+'data-testid': 'att-preview-img',
+style: { maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain', display: 'block', margin: '0 auto', border: '1px solid var(--px-edge)' }
+});
+} else if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || isTextExt) {
+previewEl = el('pre', {
+className: 'mono',
+'data-testid': 'att-preview-text',
+text: decodeTextPreview(dataUrl),
+style: {
+maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+padding: '10px', margin: 0, border: '1px solid var(--px-edge)', background: 'var(--px-panel-2)', fontSize: '12px'
+}
+});
+} else if (mime === 'application/pdf') {
+previewEl = el('iframe', {
+src: openHref,
+title: att?.name || 'PDF',
+'data-testid': 'att-preview-pdf',
+style: { width: '100%', height: '62vh', border: '1px solid var(--px-edge)', background: '#fff' }
+});
+} else if (mime.startsWith('audio/')) {
+previewEl = el('audio', { controls: true, src: openHref, 'data-testid': 'att-preview-audio', style: { width: '100%' } });
+} else if (mime.startsWith('video/')) {
+previewEl = el('video', { controls: true, src: openHref, 'data-testid': 'att-preview-video', style: { width: '100%', maxHeight: '62vh' } });
+} else {
+previewEl = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'att-preview-fallback' },
+el('strong', { text: att?.name || (zh ? '文件附件' : 'Attached File') }),
+el('span', {
+className: 'cmdk__meta',
+text: zh ? '此文件类型暂不支持内嵌预览，可点击下方在新标签页打开或下载查看。' : 'Inline preview is unavailable for this format. Use Open in New Tab or Download below.'
+})
+);
+}
+const body = el('div', { className: 'stack', 'data-testid': 'attachment-viewer-modal' },
+el('div', { className: 'row row--between row--wrap', style: { gap: '6px' } },
+el('div', 'row row--wrap',
+el('span', { className: 'chip mono', text: formatFileSize(att?.size || 0) }),
+el('span', { className: 'chip', text: mime }),
+att?.taskTitle ? el('span', { className: 'cmdk__meta', text: att.taskTitle }) : null
+)
+),
+previewEl
+);
+openDialog({
+title: att?.name || (zh ? '查看文件' : 'Show File'),
+body,
+size: 'lg',
+actions: [
+{
+label: zh ? '新标签页打开' : 'Open in New Tab',
+onClick: () => {
+globalThis.open?.(openHref, '_blank', 'noopener,noreferrer');
+return false;
+}
+},
+{
+label: zh ? '下载' : 'Download',
+onClick: () => {
+downloadAttachment(att, storeOverride);
+return false;
+}
+},
+{
+label: t('close'),
+kind: 'primary',
+onClick: () => { revokeViewerBlob(); }
+}
+]
+});
+return true;
+}
+Object.defineProperty(__exp, "formatFileSize", { enumerable: true, get: () => formatFileSize });
+Object.defineProperty(__exp, "readFileAsAttachment", { enumerable: true, get: () => readFileAsAttachment });
+Object.defineProperty(__exp, "syncAttachmentNote", { enumerable: true, get: () => syncAttachmentNote });
+Object.defineProperty(__exp, "attachFileToTask", { enumerable: true, get: () => attachFileToTask });
+Object.defineProperty(__exp, "removeAttachmentFromTask", { enumerable: true, get: () => removeAttachmentFromTask });
+Object.defineProperty(__exp, "syncTaskAttachmentsMeta", { enumerable: true, get: () => syncTaskAttachmentsMeta });
+Object.defineProperty(__exp, "getAllBurdenAttachments", { enumerable: true, get: () => getAllBurdenAttachments });
+Object.defineProperty(__exp, "resolveAttachmentDataUrl", { enumerable: true, get: () => resolveAttachmentDataUrl });
+Object.defineProperty(__exp, "downloadAttachment", { enumerable: true, get: () => downloadAttachment });
+Object.defineProperty(__exp, "openAttachment", { enumerable: true, get: () => openAttachment });
+Object.defineProperty(__exp, "MAX_ATTACHMENT_BYTES", { enumerable: true, get: () => MAX_ATTACHMENT_BYTES });
+});
 __def("features/tasks/task-ui.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
@@ -9694,6 +10079,7 @@ const { startFocusTask } = __req("ui/focus-dock.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
 const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { openAttachment } = __req("core/attachments.js");
 const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
 function priLabel(p) {
 return t(`pri_${p}`) || p;
@@ -10021,10 +10407,16 @@ if (task.estMinutes) {
 metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
 }
 if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
-metaParts.push(el('span', {
+metaParts.push(el('button', {
+type: 'button',
 className: 'chip',
 'data-testid': 'task-att-chip',
-text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`
+title: isZh() ? '查看文件' : 'Show File',
+text: isZh() ? `${task.raw.attachments.length} 附件` : `${task.raw.attachments.length} file${task.raw.attachments.length > 1 ? 's' : ''}`,
+onClick: (e) => {
+e.stopPropagation();
+openAttachment(task.raw.attachments[0], store);
+}
 }));
 }
 if (task.hwPriority === 'ui' && !task.done) {
@@ -10110,7 +10502,7 @@ const { clear, el, patchKeyedList } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
-const { getStore, getU } = __req("core/env.js");
+const { getStore, getSync, getU } = __req("core/env.js");
 const { computeEffortBudget, formatCapLabel, getUnifiedTasks, parseCustomCapDuration, rescheduleOverdue, setTaskDone } = __req("core/tasks.js");
 const { getSilencePref, setSilencePref } = __req("core/theme.js");
 const { resolveEffortHorizon } = __req("core/usage-log.js");
@@ -10319,9 +10711,57 @@ el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid
 }
 function buildAdaptivePlanCard(today, store, u, onRefresh) {
 const zh = isZh();
-const savedPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
-const previewOut = savedPlans.length
-? { blocks: savedPlans, todayBlocks: savedPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
+const openTasks = getUnifiedTasks({ includeDone: false }, { store });
+const openByKey = new Map();
+for (const tk of openTasks) {
+openByKey.set(`${tk.kind}:${tk.id}`, tk);
+openByKey.set(tk.id, tk);
+}
+const allTodayPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
+const validPlans = [];
+const orphanPlans = [];
+for (const p of allTodayPlans) {
+const live = p.taskId ? (openByKey.get(`${p.taskKind || 'homework'}:${p.taskId}`) || openByKey.get(p.taskId)) : null;
+if (live) {
+validPlans.push({
+...p,
+title: live.title || p.title,
+subjectId: live.subjectId ?? p.subjectId ?? ''
+});
+} else {
+orphanPlans.push(p);
+}
+}
+let purgedOrphans = false;
+for (const p of orphanPlans) {
+if (p.autoAdaptive) {
+store.remove('plans', p.id);
+purgedOrphans = true;
+}
+}
+if (purgedOrphans) getSync()?.now?.();
+const plannedMinsByKey = new Map();
+for (const p of validPlans) {
+const key = `${p.taskKind || 'homework'}:${p.taskId}`;
+plannedMinsByKey.set(key, (plannedMinsByKey.get(key) || 0) + (Number(p.minutes) || 0));
+}
+let plansFresh = validPlans.length > 0 && orphanPlans.length === 0;
+if (plansFresh) {
+for (const tk of openTasks) {
+if (!tk.dueDate || tk.dueDate <= today) {
+if (!plannedMinsByKey.has(`${tk.kind}:${tk.id}`)) { plansFresh = false; break; }
+}
+}
+}
+if (plansFresh) {
+for (const [key, pm] of plannedMinsByKey.entries()) {
+const tk = openByKey.get(key);
+const est = Number(tk?.estMinutes) || 25;
+if (Math.abs(pm - est) >= 5) { plansFresh = false; break; }
+}
+}
+const previewOut = plansFresh
+? { blocks: validPlans, todayBlocks: validPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
 : computeAdaptiveSchedule(buildScheduleInputFromStore(store, u));
 const todayBlocks = (previewOut.todayBlocks || []).slice(0, 8);
 const reflowBtn = el('button', {
@@ -10401,7 +10841,7 @@ estMinutes: b.minutes || 25
 ))
 : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待决时序，点击「重决时序」推演今日。' : 'No hours queued today — select Redecide Hours to project.' })];
 const metaChips = el('div', 'row row--wrap',
-savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
+plansFresh ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
 previewOut.overloadMins > 0
 ? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
 : null
@@ -10451,18 +10891,25 @@ seeAllBtn
 ),
 topBody
 );
-const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
 const rerender = () => {
 clear(root);
 root.appendChild(buildContent());
 };
 function buildContent() {
 const horizon = resolveEffortHorizon(new Date());
-topTitleEl.textContent = horizon === 'today' ? st('top3_title_today') : st('top3_title');
 const budget = computeEffortBudget(today, undefined, { store, u });
 const frag = document.createDocumentFragment();
 const silenceOn = getSilencePref();
 const zh = isZh();
+const qn = budget.topQueue.length;
+topTitleEl.textContent = qn === 0
+? (zh ? '今日抉择' : 'Decisions')
+: qn === 1
+? (zh ? '一项抉择' : 'One Decision')
+: qn === 2
+? (zh ? '两项抉择' : 'Two Decisions')
+: (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
 frag.appendChild(el('div', 'row row--between',
 el('span', { className: 'cmdk__meta', text: zh ? '抉择，而非训令。' : 'Decision over obedience.' }),
 el('button', {
@@ -10714,7 +11161,7 @@ const u = getU();
 const root = el('div', 'stack');
 const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
 const modeSlot = el('div', 'stack');
-const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.priority || ''}|${tk.estMinutes || 0}`;
+const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
 const listWrap = el('div', 'tasklist');
 const drawList = () => {
 const today = u.today();
@@ -11867,182 +12314,6 @@ Object.defineProperty(__exp, "getActiveValleySeason", { enumerable: true, get: (
 Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
 Object.defineProperty(__exp, "getValleySeasonPref", { enumerable: true, get: () => getValleySeasonPref });
 });
-__def("core/attachments.js", function(__req, __exp) {
-const { getStore, getSync, getU } = __req("core/env.js");
-const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
-function formatFileSize(bytes) {
-const n = Number(bytes) || 0;
-if (n < 1024) return `${n} B`;
-if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-return `${(n / (1024 * 1024)).toFixed(2)} MB`;
-}
-function readFileAsAttachment(file) {
-return new Promise((resolve, reject) => {
-if (!file) return reject(new Error('no_file'));
-if (file.size > MAX_ATTACHMENT_BYTES) return reject(new Error('file_too_large'));
-const reader = new FileReader();
-reader.onerror = () => reject(new Error('read_failed'));
-reader.onload = () => {
-const u = getU();
-const id = u?.uid ? u.uid('att') : `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-resolve({
-id,
-name: String(file.name || 'file').slice(0, 140),
-mime: String(file.type || 'application/octet-stream').slice(0, 120),
-size: Number(file.size) || 0,
-dataUrl: String(reader.result || ''),
-addedAt: Date.now()
-});
-};
-reader.readAsDataURL(file);
-});
-}
-function noteIdForAtt(att) {
-return att?.noteId || `fn_att_${att?.id || ''}`;
-}
-function syncAttachmentNote(taskSpec, att, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !att?.id) return null;
-const noteId = noteIdForAtt(att);
-att.noteId = noteId;
-const existing = store.get?.('folio_note', noteId);
-const subId = taskSpec?.subjectId ? (String(taskSpec.subjectId).startsWith('ps_') ? taskSpec.subjectId : `ps_${taskSpec.subjectId}`) : '';
-const now = Date.now();
-const payload = {
-...(existing && !existing._del ? existing : {}),
-id: noteId,
-_del: false,
-title: `[${att.name}] ${taskSpec?.title || 'Burden'}`,
-body: `Attached to ${taskSpec?.title || 'burden'} (${formatFileSize(att.size)})`,
-subjectId: subId,
-tags: ['attachment', 'burden'],
-starred: Boolean(existing?.starred),
-attachment: {
-id: att.id,
-name: att.name,
-mime: att.mime || '',
-size: Number(att.size) || 0,
-dataUrl: att.dataUrl || '',
-taskId: taskSpec?.id || '',
-taskKind: taskSpec?.kind || 'homework',
-taskTitle: taskSpec?.title || '',
-subjectId: taskSpec?.subjectId || ''
-},
-created: existing?.created || now,
-updated: now
-};
-store.put('folio_note', payload);
-return payload;
-}
-function attachFileToTask(taskSpec, att, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !taskSpec?.id || !att?.id) return null;
-const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
-const cur = store.get?.(col, taskSpec.id);
-if (!cur || cur._del) return null;
-const list = Array.isArray(cur.attachments) ? cur.attachments.filter((x) => x && x.id !== att.id) : [];
-const stamped = { ...att, noteId: noteIdForAtt(att) };
-list.push(stamped);
-store.patch(col, taskSpec.id, { attachments: list });
-syncAttachmentNote({ id: taskSpec.id, kind: taskSpec.kind || 'homework', title: cur.title || taskSpec.title || '', subjectId: cur.subjectId ?? taskSpec.subjectId ?? '' }, stamped, store);
-getSync()?.now?.();
-return stamped;
-}
-function removeAttachmentFromTask(taskSpec, attId, storeOverride) {
-const store = storeOverride || getStore();
-if (!store || !taskSpec?.id || !attId) return false;
-const col = taskSpec.kind === 'todo' ? 'todos' : 'homework';
-const cur = store.get?.(col, taskSpec.id);
-const existingAtt = cur?.attachments?.find?.((x) => x && x.id === attId);
-if (cur && Array.isArray(cur.attachments)) {
-store.patch(col, taskSpec.id, { attachments: cur.attachments.filter((x) => x && x.id !== attId) });
-}
-const nId = existingAtt?.noteId || `fn_att_${attId}`;
-if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
-getSync()?.now?.();
-return true;
-}
-function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachments, storeOverride) {
-const store = storeOverride || getStore();
-if (!store) return;
-const keepIds = new Set((nextAttachments || []).map((a) => a.id));
-for (const prev of (prevAttachments || [])) {
-if (prev?.id && !keepIds.has(prev.id)) {
-const nId = prev.noteId || `fn_att_${prev.id}`;
-if (store.get?.('folio_note', nId)) store.remove('folio_note', nId);
-}
-}
-for (const att of (nextAttachments || [])) {
-syncAttachmentNote(taskSpec, att, store);
-}
-getSync()?.now?.();
-}
-function getAllBurdenAttachments(storeOverride, subjectFilterId = '') {
-const store = storeOverride || getStore();
-if (!store) return [];
-const cleanFilter = String(subjectFilterId || '').replace(/^ps_/, '');
-const out = [];
-const seenIds = new Set();
-for (const col of ['homework', 'todos']) {
-const kind = col === 'todos' ? 'todo' : 'homework';
-for (const rec of (store.all?.(col) || [])) {
-if (!rec || rec._del || !Array.isArray(rec.attachments)) continue;
-const subId = String(rec.subjectId || '').replace(/^ps_/, '');
-if (cleanFilter && subId !== cleanFilter) continue;
-for (const att of rec.attachments) {
-if (!att?.id || seenIds.has(att.id)) continue;
-seenIds.add(att.id);
-out.push({
-att,
-taskId: rec.id,
-taskKind: kind,
-taskTitle: rec.title || '',
-subjectId: subId
-});
-}
-}
-}
-for (const n of (store.all?.('folio_note') || [])) {
-if (!n || n._del || !n.attachment?.id || seenIds.has(n.attachment.id)) continue;
-const subId = String(n.attachment.subjectId || n.subjectId || '').replace(/^ps_/, '');
-if (cleanFilter && subId !== cleanFilter) continue;
-seenIds.add(n.attachment.id);
-out.push({
-att: { ...n.attachment, noteId: n.id },
-taskId: n.attachment.taskId || '',
-taskKind: n.attachment.taskKind || 'homework',
-taskTitle: n.attachment.taskTitle || n.title || '',
-subjectId: subId
-});
-}
-out.sort((a, b) => (Number(b.att?.addedAt) || 0) - (Number(a.att?.addedAt) || 0));
-return out;
-}
-function downloadAttachment(att) {
-const doc = globalThis.document;
-if (!doc || !att?.dataUrl) return false;
-try {
-const a = doc.createElement('a');
-a.href = att.dataUrl;
-a.download = att.name || 'attachment';
-doc.body?.appendChild?.(a);
-a.click();
-a.remove?.();
-return true;
-} catch (_) {
-return false;
-}
-}
-Object.defineProperty(__exp, "formatFileSize", { enumerable: true, get: () => formatFileSize });
-Object.defineProperty(__exp, "readFileAsAttachment", { enumerable: true, get: () => readFileAsAttachment });
-Object.defineProperty(__exp, "syncAttachmentNote", { enumerable: true, get: () => syncAttachmentNote });
-Object.defineProperty(__exp, "attachFileToTask", { enumerable: true, get: () => attachFileToTask });
-Object.defineProperty(__exp, "removeAttachmentFromTask", { enumerable: true, get: () => removeAttachmentFromTask });
-Object.defineProperty(__exp, "syncTaskAttachmentsMeta", { enumerable: true, get: () => syncTaskAttachmentsMeta });
-Object.defineProperty(__exp, "getAllBurdenAttachments", { enumerable: true, get: () => getAllBurdenAttachments });
-Object.defineProperty(__exp, "downloadAttachment", { enumerable: true, get: () => downloadAttachment });
-Object.defineProperty(__exp, "MAX_ATTACHMENT_BYTES", { enumerable: true, get: () => MAX_ATTACHMENT_BYTES });
-});
 __def("features/valley/valley-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
@@ -12053,7 +12324,7 @@ const { computeHollowMaterials, computeValleyState, formatValleyStatus, getValle
 const { getFocusState } = __req("ui/focus-dock.js");
 const { destroyStudyValley, renderStudyValleyStrip } = __req("ui/study-valley.js");
 const { showToast } = __req("ui/toast.js");
-const { downloadAttachment, formatFileSize, getAllBurdenAttachments } = __req("core/attachments.js");
+const { downloadAttachment, formatFileSize, getAllBurdenAttachments, openAttachment } = __req("core/attachments.js");
 const HOLLOW_ARCHETYPES = [
 { id: 'observatory', en: 'Observatory', zh: '观星台' },
 { id: 'greenhouse', en: 'Winter Greenhouse', zh: '冬日温室' },
@@ -12229,10 +12500,17 @@ el('span', { className: 'cmdk__meta mono', text: `${item.taskTitle || 'Burden'} 
 el('div', 'row',
 el('button', {
 type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'valley-file-show',
+text: zh ? '查看文件' : 'Show File',
+onClick: () => openAttachment(item.att, store)
+}),
+el('button', {
+type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'valley-file-download',
 text: zh ? '下载' : 'Download',
-onClick: () => downloadAttachment(item.att)
+onClick: () => downloadAttachment(item.att, store)
 })
 )
 ));
@@ -12260,7 +12538,8 @@ const { catLabel } = __req("core/parser.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { showToast } = __req("ui/toast.js");
-const { playSuccessChime } = __req("core/audio.js");
+const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } = __req("core/attachments.js");
 const { createTaskTimeAddControls } = __req("features/tasks/task-ui.js");
 function makeSubjectDot(store, subjectId) {
 if (!subjectId) return null;
@@ -12313,6 +12592,67 @@ if (diff < 0) return zh ? `逾期 ${-diff}天` : `${-diff}d overdue`;
 if (diff === 0) return t('today');
 if (diff === 1) return t('tomorrow');
 return u.formatDateShort ? u.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
+}
+function makeHomeAttachmentBar(hw, store, zh, redraw) {
+const col = hw.kind === 'todo' ? 'todos' : 'homework';
+const live = store.get?.(col, hw.id);
+const atts = Array.isArray(live?.attachments) ? live.attachments : (Array.isArray(hw.raw?.attachments) ? hw.raw.attachments : []);
+const attInp = el('input', {
+type: 'file',
+multiple: true,
+hidden: true,
+'data-testid': 'home-hw-attach-input',
+onChange: async () => {
+let addedCount = 0;
+let lastName = '';
+for (const f of Array.from(attInp.files || [])) {
+try {
+const item = await readFileAsAttachment(f);
+attachFileToTask({ id: hw.id, kind: hw.kind, title: hw.title, subjectId: hw.subjectId }, item, store);
+addedCount++;
+lastName = item.name;
+} catch (_) {
+showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
+}
+}
+attInp.value = '';
+if (addedCount > 0) {
+playUiTick();
+showToast(zh ? `已添加附件: ${lastName}` : `Attached: ${lastName}`, 'ok');
+redraw();
+}
+}
+});
+const attachBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-hw-attach-btn',
+'data-task-id': hw.id,
+style: { maxWidth: '100%' },
+text: zh ? '+ 附件' : '+ Attach',
+onClick: () => attInp.click()
+});
+const showBtns = atts.map((att) => {
+const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 11)}…` : (att.name || 'File');
+const label = atts.length === 1
+? (zh ? '查看文件' : 'Show File')
+: (zh ? `查看: ${shortName}` : `Show: ${shortName}`);
+return el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'home-hw-show-file-btn',
+'data-att-id': att.id,
+style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' },
+title: `${att.name || 'File'} (${formatFileSize(att.size)})`,
+text: label,
+onClick: () => openAttachment(att, store)
+});
+});
+return el('div', {
+className: 'row row--wrap',
+'data-testid': 'home-hw-att-bar',
+style: { gap: '4px', minWidth: 0, width: '100%' }
+}, attInp, attachBtn, ...showBtns);
 }
 function renderHomeDesk(container, ctx = {}) {
 if (!container) return;
@@ -12376,7 +12716,8 @@ text: formatDueBadgeText(store, u, today, hw.dueDate, zh)
 )
 )
 ),
-makeFocusBtn(hw, zh)
+makeFocusBtn(hw, zh),
+makeHomeAttachmentBar(hw, store, zh, redraw)
 ));
 }
 }
@@ -12407,7 +12748,8 @@ hw.estMinutes ? el('span', { className: 'mono cmdk__meta', text: `${hw.estMinute
 el('div', { className: 'row row--wrap', style: { justifyContent: 'flex-end', gap: '4px', maxWidth: '100%' } },
 createTaskTimeAddControls(hw, redraw),
 makeFocusBtn(hw, zh, 'home-start-focus-btn')
-)
+),
+makeHomeAttachmentBar(hw, store, zh, redraw)
 ));
 }
 }
@@ -17012,7 +17354,7 @@ const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
 const { mountNpcPerchLazy, mountSeasonalTraceLazy } = __req("ui/ambient-bridge.js");
 const { getNotesModePref, setNotesModePref } = __req("features/notes/notes-shell.js");
-const { downloadAttachment, formatFileSize } = __req("core/attachments.js");
+const { downloadAttachment, formatFileSize, openAttachment } = __req("core/attachments.js");
 
 let filterQ = '';
 let filterSubject = 'all';
@@ -17180,17 +17522,22 @@ drawCards();
 }, icon(n.starred ? 'starFilled' : 'star', 16));
 const popBtn = el('button', {
 type: 'button',
-className: 'iconbtn',
+className: 'btn btn--xs btn--ghost',
 'data-testid': 'note-card-popout',
-'aria-label': t('note_popout'),
-title: t('note_popout'),
+'aria-label': isZh() ? '在新窗口打开' : 'Open in New Window',
+title: isZh() ? '在新窗口打开' : 'Open in New Window',
 onClick: (e) => {
 e.stopPropagation();
+const loaded = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
+if (loaded?.openNoteWindow) {
+loaded.openNoteWindow(n.id, n.title);
+return;
+}
 ensureNotesDeskLoaded().then((ok) => {
-if (ok) getChunk('notes')?.openNoteWindow?.(n.id, n.title);
+if (ok) (getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__)?.openNoteWindow?.(n.id, n.title);
 });
 }
-}, createPixelIcon('popout', 10));
+}, createPixelIcon('popout', 10), el('span', { text: isZh() ? '新窗口' : 'New Window' }));
 listSlot.appendChild(el('div', {
 className: 'note-card',
 role: 'button',
@@ -17206,8 +17553,18 @@ el('strong', { className: 'truncate', text: n.title || 'Untitled' })
 el('div', 'row', popBtn, starBtn)
 ),
 excerpt ? el('div', { className: 'cmdk__meta note-card__excerpt', text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt }) : null,
-n.attachment?.dataUrl ? el('div', 'row row--wrap',
+n.attachment?.id ? el('div', 'row row--wrap',
 el('span', { className: 'chip mono', text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'note-attachment-show',
+text: isZh() ? '查看文件' : 'Show File',
+onClick: (e) => {
+e.stopPropagation();
+openAttachment(n.attachment, store);
+}
+}),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
@@ -17215,7 +17572,7 @@ className: 'btn btn--xs btn--soft',
 text: isZh() ? '下载附件' : 'Download',
 onClick: (e) => {
 e.stopPropagation();
-downloadAttachment(n.attachment);
+downloadAttachment(n.attachment, store);
 }
 })
 ) : null,
@@ -17518,11 +17875,12 @@ __def("features/tasks/task-editor.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
-const { getStore, getU } = __req("core/env.js");
+const { getStore, getSync, getU } = __req("core/env.js");
+const { invalidateAdaptivePlans } = __req("core/tasks.js");
 const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
 const { showToast } = __req("ui/toast.js");
 const { openDialog } = __req("ui/dialog.js");
-const { downloadAttachment, formatFileSize, readFileAsAttachment, syncTaskAttachmentsMeta } = __req("core/attachments.js");
+const { downloadAttachment, formatFileSize, openAttachment, readFileAsAttachment, syncTaskAttachmentsMeta } = __req("core/attachments.js");
 function priLabel(p) {
 return t(`pri_${p}`) || p;
 }
@@ -17585,8 +17943,19 @@ attListEl.appendChild(el('span', { className: 'chip', 'data-testid': 'task-edito
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
+'data-testid': 'task-editor-show-file',
+title: zh ? '查看文件' : 'Show File',
 style: { border: 0, padding: '0 4px', height: 'auto', minHeight: 0 },
 text: `${att.name} (${formatFileSize(att.size)})`,
+onClick: () => openAttachment(att)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': zh ? '下载' : 'Download',
+title: zh ? '下载' : 'Download',
+style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
+text: '↓',
 onClick: () => downloadAttachment(att)
 }),
 el('button', {
@@ -17614,13 +17983,8 @@ for (const f of Array.from(attInp.files || [])) {
 try {
 const item = await readFileAsAttachment(f);
 attachments.push(item);
-} catch (err) {
-showToast(
-err?.message === 'file_too_large'
-? (zh ? '单个附件上限 2MB。' : 'Attachments must be <= 2 MB.')
-: (zh ? '无法读取该文件。' : 'Could not read attachment.'),
-'warn'
-);
+} catch (_) {
+showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
 }
 }
 attInp.value = '';
@@ -17695,12 +18059,16 @@ const col = kind === 'todo' ? 'todos' : 'homework';
 const copy = { ...raw };
 store.remove(col, existingTask.id);
 syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: raw.title || '', subjectId: raw.subjectId || '' }, prevAttachments, [], store);
+invalidateAdaptivePlans(store);
+getSync()?.now?.();
 onSaved?.();
 showToast(t('toast_deleted'), 'ok', {
 label: t('undo'),
 onClick: () => {
 store.add(col, copy);
 syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: copy.title || '', subjectId: copy.subjectId || '' }, [], prevAttachments, store);
+invalidateAdaptivePlans(store);
+getSync()?.now?.();
 onSaved?.();
 }
 });
@@ -17762,6 +18130,8 @@ attachments,
 store
 );
 }
+invalidateAdaptivePlans(store);
+getSync()?.now?.();
 showToast(t('toast_saved'), 'ok');
 onSaved?.();
 return true;

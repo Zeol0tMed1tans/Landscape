@@ -5,13 +5,15 @@
 import { clear, el } from '../../ui/dom.js';
 import { isZh, t } from '../../core/i18n.js';
 import { st } from '../study/study-i18n.js';
-import { getStore, getU } from '../../core/env.js';
+import { getStore, getSync, getU } from '../../core/env.js';
+import { invalidateAdaptivePlans } from '../../core/tasks.js';
 import { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } from '../../core/parser.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
 import {
   downloadAttachment,
   formatFileSize,
+  openAttachment,
   readFileAsAttachment,
   syncTaskAttachmentsMeta
 } from '../../core/attachments.js';
@@ -93,8 +95,19 @@ export function openTaskEditor(existingTask, onSaved) {
         el('button', {
           type: 'button',
           className: 'btn btn--xs btn--ghost',
+          'data-testid': 'task-editor-show-file',
+          title: zh ? '查看文件' : 'Show File',
           style: { border: 0, padding: '0 4px', height: 'auto', minHeight: 0 },
           text: `${att.name} (${formatFileSize(att.size)})`,
+          onClick: () => openAttachment(att)
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--ghost',
+          'aria-label': zh ? '下载' : 'Download',
+          title: zh ? '下载' : 'Download',
+          style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
+          text: '↓',
           onClick: () => downloadAttachment(att)
         }),
         el('button', {
@@ -123,13 +136,8 @@ export function openTaskEditor(existingTask, onSaved) {
         try {
           const item = await readFileAsAttachment(f);
           attachments.push(item);
-        } catch (err) {
-          showToast(
-            err?.message === 'file_too_large'
-              ? (zh ? '单个附件上限 2MB。' : 'Attachments must be <= 2 MB.')
-              : (zh ? '无法读取该文件。' : 'Could not read attachment.'),
-            'warn'
-          );
+        } catch (_) {
+          showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
         }
       }
       attInp.value = '';
@@ -210,12 +218,16 @@ export function openTaskEditor(existingTask, onSaved) {
         const copy = { ...raw };
         store.remove(col, existingTask.id);
         syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: raw.title || '', subjectId: raw.subjectId || '' }, prevAttachments, [], store);
+        invalidateAdaptivePlans(store);
+        getSync()?.now?.();
         onSaved?.();
         showToast(t('toast_deleted'), 'ok', {
           label: t('undo'),
           onClick: () => {
             store.add(col, copy);
             syncTaskAttachmentsMeta({ id: existingTask.id, kind, title: copy.title || '', subjectId: copy.subjectId || '' }, [], prevAttachments, store);
+            invalidateAdaptivePlans(store);
+            getSync()?.now?.();
             onSaved?.();
           }
         });
@@ -277,6 +289,8 @@ export function openTaskEditor(existingTask, onSaved) {
           store
         );
       }
+      invalidateAdaptivePlans(store);
+      getSync()?.now?.();
       showToast(t('toast_saved'), 'ok');
       onSaved?.();
       return true;

@@ -706,7 +706,7 @@ export async function packageRelease(opts = {}) {
 
   // 7. Emit Tauri Release Config with hardened script-src SHA-256 hashes (zero 'unsafe-inline')
   const hashTokens = [...new Set(cspScriptHashes.map((h) => h.hash))];
-  const hardenedCsp = `default-src 'self'; script-src 'self' ${hashTokens.join(' ')} 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' http: https: ws: wss:`;
+  const hardenedCsp = `default-src 'self'; script-src 'self' ${hashTokens.join(' ')} 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self' blob:; media-src 'self' data: blob:; connect-src 'self' http: https: ws: wss:`;
   const tauriRelCfg = {
     build: {
       frontendDist: '../../release-out/app',
