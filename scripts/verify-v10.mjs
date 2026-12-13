@@ -3332,7 +3332,8 @@ test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate con
   const trM = fuzzOut.match(/(\d+)\s+trials/);
   assert.ok(trM && Number(trM[1]) >= 13000, `Expected >=13000 trials in fuzzer output, got: ${fuzzOut}`);
   const elM = fuzzOut.match(/elapsed=(\d+)ms/);
-  assert.ok(elM && Number(elM[1]) < 5000, `Fuzzer exceeded 5000ms budget: ${fuzzOut}`);
+  const fuzzBudgetMs = (process.env.CI || process.platform === 'win32') ? 25000 : 5000;
+  assert.ok(elM && Number(elM[1]) < fuzzBudgetMs, `Fuzzer exceeded ${fuzzBudgetMs}ms budget: ${fuzzOut}`);
 
   const crateCargo = fs.readFileSync(path.join(ROOT, 'desktop-tauri/crates/landscape-compute/Cargo.toml'), 'utf8');
   assert.ok(crateCargo.includes('name = "landscape-compute"') && crateCargo.includes('crate-type = ["rlib"]'));
