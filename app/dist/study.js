@@ -8347,7 +8347,7 @@ size: 'md',
 actions: [{ label: t('done'), kind: 'primary', onClick: () => onDone?.() }]
 });
 }
-function renderSettingsView(onGlobalRefresh) {
+function renderSettingsView(onGlobalRefresh, ctx = {}) {
 const store = getStore();
 const s = store.settings();
 const root = el('div', 'stack');
@@ -8711,7 +8711,7 @@ onGlobalRefresh?.();
 )
 )
 : null;
-root.appendChild(el('div', 'card',
+const syncCard = el('div', { id: 'settings-sync-card', className: 'card', 'data-testid': 'settings-sync-card' },
 el('div', 'card__head',
 el('div', 'card__title', el('span', { text: t('set_sync') })),
 el('div', 'row row--wrap',
@@ -8917,7 +8917,8 @@ onClick: () => { clearCrashSeals(); onGlobalRefresh?.(); }
 );
 })()
 )
-));
+);
+root.appendChild(syncCard);
 const studyChunk = getChunk('study');
 if (studyChunk?.renderPrivacyCard) {
 root.appendChild(studyChunk.renderPrivacyCard());
@@ -8938,6 +8939,23 @@ ensureStudyLoaded().then((ok) => {
 const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
 if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
 });
+}
+if (ctx?.sub === 'sync') {
+syncCard.style.borderColor = 'var(--accent)';
+const scrollToSync = () => {
+try {
+syncCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+} catch (_) {
+syncCard.scrollIntoView?.();
+}
+};
+if (typeof requestAnimationFrame === 'function') {
+requestAnimationFrame(() => requestAnimationFrame(() => {
+if (syncCard.isConnected !== false) scrollToSync();
+}));
+} else {
+scrollToSync();
+}
 }
 return root;
 }
@@ -9879,16 +9897,6 @@ placeholder: zh ? '分钟' : 'min',
 'aria-label': zh ? '自定义增加分钟数' : 'Custom minutes to add',
 style: { width: '54px', minHeight: '24px', height: '24px', padding: '1px 4px', fontSize: '11px' }
 });
-const submitCustom = () => {
-const mins = Math.round(Number(custInp.value));
-if (!isFinite(mins) || mins < 1 || mins > 360) {
-custInp.focus?.();
-return;
-}
-custWrap.hidden = true;
-custInp.value = '';
-applyDelta(mins);
-};
 const custWrap = el('div', {
 className: 'row',
 'data-testid': 'task-add-custom-form',
@@ -9903,12 +9911,26 @@ text: '✓',
 style: { minHeight: '24px', height: '24px', padding: '0 6px' },
 onClick: (e) => { e.stopPropagation(); submitCustom(); }
 }));
-custWrap.hidden = true;
+const setCustOpen = (open) => {
+custWrap.hidden = !open;
+custWrap.style.display = open ? 'inline-flex' : 'none';
+};
+const submitCustom = () => {
+const mins = Math.round(Number(custInp.value));
+if (!isFinite(mins) || mins < 1 || mins > 360) {
+custInp.focus?.();
+return;
+}
+setCustOpen(false);
+custInp.value = '';
+applyDelta(mins);
+};
+setCustOpen(false);
 custInp.addEventListener('click', (e) => e.stopPropagation());
 custInp.addEventListener('keydown', (e) => {
 e.stopPropagation();
 if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
-else if (e.key === 'Escape') { custWrap.hidden = true; }
+else if (e.key === 'Escape') { setCustOpen(false); }
 });
 const mkAdd = (mins, tid) => el('button', {
 type: 'button',
@@ -9927,7 +9949,7 @@ title: zh ? '自定义增加时间' : 'Custom time add',
 style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
 onClick: (e) => {
 e.stopPropagation();
-custWrap.hidden = !custWrap.hidden;
+setCustOpen(custWrap.hidden);
 if (!custWrap.hidden) custInp.focus?.();
 }
 });
@@ -12320,12 +12342,13 @@ for (const ev of (store.eventsFor?.(dayK) || [])) {
 dueEvents.push({ ev, dayK });
 }
 }
-const duesCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-hw-dues' },
-el('div', 'row row--between',
-el('strong', { text: zh ? '作业截止提醒' : 'HW Dues' }),
+const duesCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-hw-dues', style: { minWidth: 0, overflow: 'hidden' } },
+el('div', { className: 'row row--between row--wrap', style: { gap: '6px', minWidth: 0 } },
+el('strong', { text: zh ? '作业截止' : 'HW Dues' }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
+style: { maxWidth: '100%' },
 text: zh ? `全部 (${hwOpen.length})` : `All (${hwOpen.length})`,
 onClick: () => ctx.navigate?.('tasks')
 })
@@ -12336,10 +12359,10 @@ duesCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '暂无未
 } else {
 for (const hw of hwOpen.slice(0, 5)) {
 const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
-duesCard.appendChild(el('div', 'kv-row',
-el('div', 'row',
+duesCard.appendChild(el('div', { className: 'kv-row', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+el('div', { className: 'row', style: { minWidth: 0, flex: '1 1 120px' } },
 makeDoneCheck(hw, store, redraw),
-el('div', { className: 'stack', style: { gap: '2px', minWidth: 0 } },
+el('div', { className: 'stack', style: { gap: '2px', minWidth: 0, flex: '1 1 100px' } },
 el('strong', { className: 'truncate', text: hw.title }),
 el('div', 'row row--wrap',
 makeSubjectDot(store, hw.subjectId),
@@ -12357,13 +12380,14 @@ makeFocusBtn(hw, zh)
 ));
 }
 }
-const hwFocusCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-hw-focus' },
-el('div', 'row row--between',
-el('strong', { text: zh ? '作业与专注' : 'Homework · Start Focus' }),
+const hwFocusCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-hw-focus', style: { minWidth: 0, overflow: 'hidden' } },
+el('div', { className: 'row row--between row--wrap', style: { gap: '6px', minWidth: 0 } },
+el('strong', { text: zh ? '作业专注' : 'HW Focus' }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
-text: zh ? '进入任务 →' : 'Open Burdens →',
+style: { maxWidth: '100%' },
+text: zh ? '任务 →' : 'Burdens →',
 onClick: () => ctx.navigate?.('tasks')
 })
 )
@@ -12372,28 +12396,29 @@ if (!hwOpen.length) {
 hwFocusCard.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '添加作业后即可在此一键开始专注。' : 'Add homework above to launch Focus from here.' }));
 } else {
 for (const hw of hwOpen.slice(0, 5)) {
-hwFocusCard.appendChild(el('div', 'kv-row',
-el('div', { className: 'stack', style: { gap: '2px', minWidth: 0 } },
+hwFocusCard.appendChild(el('div', { className: 'kv-row', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+el('div', { className: 'stack', style: { gap: '2px', minWidth: 0, flex: '1 1 120px' } },
 el('strong', { className: 'truncate', text: hw.title }),
 el('div', 'row row--wrap',
 makeSubjectDot(store, hw.subjectId),
 hw.estMinutes ? el('span', { className: 'mono cmdk__meta', text: `${hw.estMinutes}m` }) : null
 )
 ),
-el('div', { className: 'row row--wrap', style: { justifyContent: 'flex-end' } },
+el('div', { className: 'row row--wrap', style: { justifyContent: 'flex-end', gap: '4px', maxWidth: '100%' } },
 createTaskTimeAddControls(hw, redraw),
 makeFocusBtn(hw, zh, 'home-start-focus-btn')
 )
 ));
 }
 }
-const impCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-important' },
-el('div', 'row row--between',
-el('strong', { text: zh ? '重要事项' : 'Important Stuff' }),
+const impCard = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'home-important', style: { minWidth: 0, overflow: 'hidden' } },
+el('div', { className: 'row row--between row--wrap', style: { gap: '6px', minWidth: 0 } },
+el('strong', { text: zh ? '重要事项' : 'Important' }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
-text: zh ? '今日决断 →' : 'Decisions →',
+style: { maxWidth: '100%' },
+text: zh ? '决断 →' : 'Decisions →',
 onClick: () => ctx.navigate?.('today')
 })
 )
@@ -12405,10 +12430,10 @@ for (const tk of importantItems.slice(0, 4)) {
 const catTag = tk.kind === 'homework' && (tk.raw?.category === 'exam' || tk.raw?.category === 'test')
 ? catLabel(tk.raw.category, zh)
 : (tk.hwPriority === 'ui' ? t('pri_ui') : (tk.dueDate && tk.dueDate < today ? t('overdue') : t('pri_i')));
-impCard.appendChild(el('div', 'kv-row',
-el('div', 'row',
+impCard.appendChild(el('div', { className: 'kv-row', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+el('div', { className: 'row', style: { minWidth: 0, flex: '1 1 120px' } },
 makeDoneCheck(tk, store, redraw),
-el('div', { className: 'stack', style: { gap: '2px', minWidth: 0 } },
+el('div', { className: 'stack', style: { gap: '2px', minWidth: 0, flex: '1 1 100px' } },
 el('strong', { className: 'truncate', text: tk.title }),
 el('div', 'row row--wrap',
 el('span', { className: 'chip chip--danger', text: catTag }),
@@ -12421,8 +12446,8 @@ makeFocusBtn(tk, zh)
 ));
 }
 for (const { ev, dayK } of dueEvents.slice(0, 2)) {
-impCard.appendChild(el('div', 'kv-row',
-el('div', { className: 'stack', style: { gap: '2px', minWidth: 0 } },
+impCard.appendChild(el('div', { className: 'kv-row', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
+el('div', { className: 'stack', style: { gap: '2px', minWidth: 0, flex: '1 1 120px' } },
 el('strong', { className: 'truncate', text: ev.title || 'Event' }),
 el('span', { className: 'cmdk__meta mono', text: `${dayK === today ? t('today') : t('tomorrow')}${ev.time ? ` · ${ev.time}` : ''}` })
 ),
@@ -12600,13 +12625,27 @@ value: /^#[0-9a-f]{6}$/i.test(curCol) ? curCol : '#3b82f6',
 style: { width: '30px', height: '24px', padding: '1px', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
 });
 pick.addEventListener('change', () => setColor(pick.value));
-listEl.appendChild(el('div', 'kv-row',
-el('div', 'row',
-el('span', { className: 'taskrow__dot', style: { background: curCol } }),
-el('strong', { text: store.subjectName(s.id) }),
-el('span', { className: 'mono cmdk__meta', text: curCol })
+listEl.appendChild(el('div', {
+className: 'kv-row',
+'data-testid': 'tt-color-row',
+style: { flexDirection: 'column', alignItems: 'stretch', gap: '6px' }
+},
+el('div', {
+className: 'row row--between',
+'data-testid': 'tt-color-row-head',
+style: { width: '100%', minWidth: 0, gap: '8px' }
+},
+el('div', { className: 'row', style: { minWidth: 0, gap: '6px' } },
+el('span', { className: 'taskrow__dot', style: { background: curCol, flexShrink: '0' } }),
+el('strong', { text: store.subjectName(s.id), style: { overflowWrap: 'anywhere' } })
 ),
-el('div', 'row row--wrap',
+el('span', { className: 'mono cmdk__meta', text: curCol, style: { flexShrink: '0' } })
+),
+el('div', {
+className: 'row row--wrap',
+'data-testid': 'tt-color-row-swatches',
+style: { width: '100%', gap: '6px' }
+},
 ...SUBJECT_COLOR_PRESETS.map((hex) => el('button', {
 type: 'button',
 'data-testid': 'tt-color-swatch',
@@ -12624,8 +12663,7 @@ cursor: 'pointer'
 onClick: () => setColor(hex)
 })),
 pick
-)
-));
+)));
 }
 };
 draw();
@@ -17379,7 +17417,8 @@ const shortcuts = [
 [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
 [st('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
 [t('alarm_title'), st('alarm_cmd_meta'), () => openAlarmPanelLazy()],
-[t('nav_settings'), t('set_sync'), () => navigate('settings')]
+[t('nav_settings'), t('set_sync'), () => navigate('settings')],
+[t('set_sync'), t('nav_settings'), () => navigate('settings', 'sync')]
 ];
 for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });
 for (const h of store.all('homework')) {

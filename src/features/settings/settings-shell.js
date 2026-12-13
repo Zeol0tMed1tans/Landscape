@@ -4,7 +4,7 @@
 import { renderStudySlot, withStudy } from '../../core/loader.js';
 
 export function renderSettingsShellView(onGlobalRefresh, ctx = {}) {
-  return renderStudySlot((s) => s.renderSettings?.(onGlobalRefresh), ctx, 'Settings');
+  return renderStudySlot((s) => s.renderSettings?.(onGlobalRefresh, ctx), ctx, 'Settings');
 }
 
 export function openSubjectsManagerLazy(onDone) {

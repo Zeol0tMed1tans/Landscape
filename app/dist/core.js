@@ -9517,7 +9517,7 @@ el('button', {
 type: 'button',
 className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
 dataset: { view: 'settings' },
-onClick: () => navigate('settings')
+onClick: () => navigate('settings', 'sync')
 }, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
 ));
 if (seasonalOn) {
@@ -9576,7 +9576,7 @@ id: 'sync-btn',
 className: `iconbtn${qWarn ? ' is-armed' : ''}`,
 'aria-label': t('set_sync'),
 title: qWarn ? 'Sync Paused (Safe Desync)' : (syncSt.code ? (syncSt.e2ee ? 'Synced (E2EE)' : 'Synced') : t('set_sync')),
-onClick: () => navigate('settings')
+onClick: () => navigate('settings', 'sync')
 }, icon('cloud', 16));
 const themeBtn = el('button', {
 type: 'button',
@@ -9635,6 +9635,14 @@ function renderCurrentView(keepScroll) {
 const root = document.getElementById('view-root');
 if (!root) return;
 const sc = keepScroll ? (root.scrollTop || 0) : 0;
+const winY = keepScroll ? (globalThis.scrollY || document.documentElement?.scrollTop || 0) : 0;
+const resetTop = () => {
+root.scrollTop = 0;
+if (document.documentElement) document.documentElement.scrollTop = 0;
+if (document.body) document.body.scrollTop = 0;
+globalThis.scrollTo?.(0, 0);
+};
+if (!keepScroll) resetTop();
 if (activeScope) activeScope.dispose();
 activeScope = new ViewScope();
 const notesMode = route.view === 'notes' ? getNotesModePref() : '';
@@ -9682,7 +9690,7 @@ timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(), c),
 notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
 valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
 study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
-settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell()), c)
+settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell(), c), c)
 };
 viewEl = (map[route.view] || renderHomeView)(ctx);
 } catch (err) {
@@ -9706,7 +9714,12 @@ showToast(t('toast_saved'), 'ok');
 }
 inner.appendChild(viewEl);
 root.appendChild(inner);
+if (keepScroll) {
 if (sc > 0) root.scrollTop = sc;
+if (winY > 0) globalThis.scrollTo?.(0, winY);
+} else {
+resetTop();
+}
 }
 function syncBadge() {
 const b = document.querySelector('#sidebar .navitem[data-view="tasks"]');

@@ -252,16 +252,6 @@ export function createTaskTimeAddControls(task, onMutate) {
     'aria-label': zh ? '自定义增加分钟数' : 'Custom minutes to add',
     style: { width: '54px', minHeight: '24px', height: '24px', padding: '1px 4px', fontSize: '11px' }
   });
-  const submitCustom = () => {
-    const mins = Math.round(Number(custInp.value));
-    if (!isFinite(mins) || mins < 1 || mins > 360) {
-      custInp.focus?.();
-      return;
-    }
-    custWrap.hidden = true;
-    custInp.value = '';
-    applyDelta(mins);
-  };
   const custWrap = el('div', {
     className: 'row',
     'data-testid': 'task-add-custom-form',
@@ -276,12 +266,26 @@ export function createTaskTimeAddControls(task, onMutate) {
     style: { minHeight: '24px', height: '24px', padding: '0 6px' },
     onClick: (e) => { e.stopPropagation(); submitCustom(); }
   }));
-  custWrap.hidden = true;
+  const setCustOpen = (open) => {
+    custWrap.hidden = !open;
+    custWrap.style.display = open ? 'inline-flex' : 'none';
+  };
+  const submitCustom = () => {
+    const mins = Math.round(Number(custInp.value));
+    if (!isFinite(mins) || mins < 1 || mins > 360) {
+      custInp.focus?.();
+      return;
+    }
+    setCustOpen(false);
+    custInp.value = '';
+    applyDelta(mins);
+  };
+  setCustOpen(false);
   custInp.addEventListener('click', (e) => e.stopPropagation());
   custInp.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
-    else if (e.key === 'Escape') { custWrap.hidden = true; }
+    else if (e.key === 'Escape') { setCustOpen(false); }
   });
 
   const mkAdd = (mins, tid) => el('button', {
@@ -302,7 +306,7 @@ export function createTaskTimeAddControls(task, onMutate) {
     style: { minHeight: '24px', height: '24px', padding: '0 5px', fontSize: '11px' },
     onClick: (e) => {
       e.stopPropagation();
-      custWrap.hidden = !custWrap.hidden;
+      setCustOpen(custWrap.hidden);
       if (!custWrap.hidden) custInp.focus?.();
     }
   });

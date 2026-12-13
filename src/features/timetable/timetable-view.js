@@ -167,32 +167,45 @@ function openSubjectColorsDialog(onSaved) {
       });
       pick.addEventListener('change', () => setColor(pick.value));
 
-      listEl.appendChild(el('div', 'kv-row',
-        el('div', 'row',
-          el('span', { className: 'taskrow__dot', style: { background: curCol } }),
-          el('strong', { text: store.subjectName(s.id) }),
-          el('span', { className: 'mono cmdk__meta', text: curCol })
-        ),
-        el('div', 'row row--wrap',
-          ...SUBJECT_COLOR_PRESETS.map((hex) => el('button', {
-            type: 'button',
-            'data-testid': 'tt-color-swatch',
-            'data-subject-id': s.id,
-            'data-color': hex,
-            'aria-label': `${store.subjectName(s.id)} ${hex}`,
-            style: {
-              width: '16px',
-              height: '16px',
-              padding: '0',
-              border: curCol.toLowerCase() === hex ? '2px solid var(--text)' : '1px solid var(--px-drop,#000)',
-              background: hex,
-              cursor: 'pointer'
-            },
-            onClick: () => setColor(hex)
-          })),
-          pick
-        )
-      ));
+      listEl.appendChild(el('div', {
+        className: 'kv-row',
+        'data-testid': 'tt-color-row',
+        style: { flexDirection: 'column', alignItems: 'stretch', gap: '6px' }
+      },
+      el('div', {
+        className: 'row row--between',
+        'data-testid': 'tt-color-row-head',
+        style: { width: '100%', minWidth: 0, gap: '8px' }
+      },
+      el('div', { className: 'row', style: { minWidth: 0, gap: '6px' } },
+        el('span', { className: 'taskrow__dot', style: { background: curCol, flexShrink: '0' } }),
+        el('strong', { text: store.subjectName(s.id), style: { overflowWrap: 'anywhere' } })
+      ),
+      el('span', { className: 'mono cmdk__meta', text: curCol, style: { flexShrink: '0' } })
+      ),
+      el('div', {
+        className: 'row row--wrap',
+        'data-testid': 'tt-color-row-swatches',
+        style: { width: '100%', gap: '6px' }
+      },
+      ...SUBJECT_COLOR_PRESETS.map((hex) => el('button', {
+        type: 'button',
+        'data-testid': 'tt-color-swatch',
+        'data-subject-id': s.id,
+        'data-color': hex,
+        'aria-label': `${store.subjectName(s.id)} ${hex}`,
+        style: {
+          width: '16px',
+          height: '16px',
+          padding: '0',
+          border: curCol.toLowerCase() === hex ? '2px solid var(--text)' : '1px solid var(--px-drop,#000)',
+          background: hex,
+          cursor: 'pointer'
+        },
+        onClick: () => setColor(hex)
+      })),
+      pick
+      )));
     }
   };
   draw();

@@ -162,6 +162,7 @@ class MockNode {
     this._text = String(v ?? '');
   }
   get offsetParent() { return this.parentNode ? this.parentNode : this; }
+  scrollIntoView(opts) { this._scrolledIntoView = opts || true; }
   setAttribute(k, v) {
     if (k === 'id') this.id = String(v);
     if (k === 'class') this.className = String(v);
@@ -3912,6 +3913,12 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   const colBtn = ttRoot.querySelector('[data-testid="tt-colors-btn"]');
   assert.ok(colBtn, 'Timetable must show Subject Colors customization button');
   colBtn.click();
+  const ttColorRows = mockDoc.querySelectorAll('[data-testid="tt-color-row"]');
+  assert.ok(ttColorRows.length >= 2, 'Subject Colors dialog must render one row per active subject');
+  for (const r of ttColorRows) {
+    assert.equal(r.style.flexDirection, 'column', 'Subject Color row must enforce consistent 2-line column layout');
+    assert.ok(r.querySelector('[data-testid="tt-color-row-head"]') && r.querySelector('[data-testid="tt-color-row-swatches"]'), 'Subject Color row must split name/hex and swatches onto separate lines');
+  }
   const colIn = mockDoc.querySelector('[data-testid="tt-subject-color-input"]');
   assert.ok(colIn, 'Subject Colors dialog must expose color picker input');
   colIn.value = '#ef4444';
@@ -4009,16 +4016,33 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   const timeGrpIdx = actionsWrap.children.findIndex((c) => c.getAttribute?.('data-testid') === 'task-time-add-group');
   const focusBtnIdx = actionsWrap.children.findIndex((c) => c.getAttribute?.('data-testid') === 'task-focus-btn');
   assert.ok(timeGrpIdx >= 0 && focusBtnIdx > timeGrpIdx, 'Time-add buttons (+10m/+20m/custom) must be placed left of Focus button');
+  const custForm = rowEl.querySelector('[data-testid="task-add-custom-form"]');
+  const custBtn = rowEl.querySelector('[data-testid="task-add-custom-btn"]');
+  const custIn = rowEl.querySelector('[data-testid="task-add-custom-input"]');
+  assert.equal(custForm.hidden, true, 'Custom time-add form must start hidden');
+  assert.equal(custForm.style.display, 'none', 'Custom time-add form must start with display:none');
+  custBtn?.click();
+  assert.equal(custForm.hidden, false, 'Custom time-add button must reveal form');
+  assert.equal(custForm.style.display, 'inline-flex', 'Custom time-add form must use inline-flex when opened');
+  custIn.dispatchEvent({ type: 'keydown', key: 'Escape', stopPropagation() {}, preventDefault() {} });
+  assert.equal(custForm.hidden, true, 'Escape must close custom time-add form');
+  assert.equal(custForm.style.display, 'none', 'Escape must restore display:none on custom time-add form');
   rowEl.querySelector('[data-testid="task-add-10m"]')?.click();
   assert.equal(Store.get('homework', hw.id).estMinutes, 40, '+10m must increment estMinutes to 40');
   assert.equal(computeEffortBudget(today, undefined, { store: Store, u: U }).openMins, beforeBudget + 10, 'Adding time on task bar must sync directly to Today workload budget');
   rowEl.querySelector('[data-testid="task-add-20m"]')?.click();
   assert.equal(Store.get('homework', hw.id).estMinutes, 60);
-  const custIn = rowEl.querySelector('[data-testid="task-add-custom-input"]');
+  custBtn?.click();
   custIn.value = '15';
   rowEl.querySelector('[data-testid="task-add-custom-apply"]')?.click();
+  assert.equal(custForm.hidden, true, 'Submitting custom time-add must re-hide form');
   assert.equal(Store.get('homework', hw.id).estMinutes, 75, 'Custom time-add must add exact entered minutes');
   assert.equal(computeEffortBudget(today, undefined, { store: Store, u: U }).openMins, beforeBudget + 45);
+
+  const settingsSyncRoot = renderSettingsView(() => {}, { sub: 'sync' });
+  const syncCardEl = settingsSyncRoot.querySelector('[data-testid="settings-sync-card"]');
+  assert.equal(syncCardEl?.id, 'settings-sync-card', 'Settings Sync card must expose id="settings-sync-card"');
+  assert.ok(syncCardEl?._scrolledIntoView, 'Navigating to Settings with sub="sync" must scroll Sync & Backup card into view');
 
   assert.equal(removeAttachmentFromTask({ id: hw.id, kind: 'homework' }, att.id, Store), true);
   assert.equal(getAllBurdenAttachments(Store, phy.id).length, 0);

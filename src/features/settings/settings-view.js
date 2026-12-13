@@ -89,7 +89,7 @@ export function openSubjectsManager(onDone) {
   });
 }
 
-export function renderSettingsView(onGlobalRefresh) {
+export function renderSettingsView(onGlobalRefresh, ctx = {}) {
   const store = getStore();
   const s = store.settings();
   const root = el('div', 'stack');
@@ -477,7 +477,7 @@ export function renderSettingsView(onGlobalRefresh) {
     )
     : null;
 
-  root.appendChild(el('div', 'card',
+  const syncCard = el('div', { id: 'settings-sync-card', className: 'card', 'data-testid': 'settings-sync-card' },
     el('div', 'card__head',
       el('div', 'card__title', el('span', { text: t('set_sync') })),
       el('div', 'row row--wrap',
@@ -683,7 +683,8 @@ export function renderSettingsView(onGlobalRefresh) {
         );
       })()
     )
-  ));
+  );
+  root.appendChild(syncCard);
 
   const studyChunk = getChunk('study');
   // 4. Data & Privacy Act Charter (strictly children[length - 2]) + 5. About Big K at very bottom (children[length - 1])
@@ -707,6 +708,24 @@ export function renderSettingsView(onGlobalRefresh) {
       const card = ok ? getChunk('study')?.renderKairiosAboutCard?.() : null;
       if (card && aboutSlot.parentNode) aboutSlot.parentNode.replaceChild(card, aboutSlot);
     });
+  }
+
+  if (ctx?.sub === 'sync') {
+    syncCard.style.borderColor = 'var(--accent)';
+    const scrollToSync = () => {
+      try {
+        syncCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      } catch (_) {
+        syncCard.scrollIntoView?.();
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (syncCard.isConnected !== false) scrollToSync();
+      }));
+    } else {
+      scrollToSync();
+    }
   }
 
   return root;

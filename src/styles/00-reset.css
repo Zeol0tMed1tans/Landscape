@@ -8,6 +8,8 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    background: var(--px-bg, var(--bg));
+    overscroll-behavior: none;
   }
 
   body {

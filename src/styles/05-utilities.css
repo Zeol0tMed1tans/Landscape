@@ -46,6 +46,8 @@
     gap: 12px;
   }
 
+  [hidden]{display:none}
+
   @media print {
     .sidebar,
     .topbar,

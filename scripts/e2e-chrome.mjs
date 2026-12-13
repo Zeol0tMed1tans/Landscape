@@ -532,6 +532,29 @@ try {
 
   await cdp.evalJs('location.hash = "#home"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=home-below-omnibar]") && document.querySelector("[data-testid=home-hw-dues]") && document.querySelector("[data-testid=home-important]"))'), 8000);
+  const homeDeskLayoutOk = await cdp.evalJs(`(() => {
+    const desk = document.querySelector('[data-testid="home-below-omnibar"]');
+    if (!desk) return { ok: false, reason: 'missing desk' };
+    for (const card of desk.querySelectorAll('.card')) {
+      const cr = card.getBoundingClientRect();
+      for (const btn of card.querySelectorAll('button')) {
+        const st = getComputedStyle(btn);
+        const br = btn.getBoundingClientRect();
+        if (st.display === 'none' || br.width === 0) continue;
+        if (br.right > cr.right + 1 || br.left < cr.left - 1) {
+          return { ok: false, reason: 'overflow button ' + btn.textContent + ' br=' + br.right + ' cr=' + cr.right };
+        }
+      }
+    }
+    const cust = desk.querySelector('[data-testid="task-add-custom-form"]');
+    if (cust && getComputedStyle(cust).display !== 'none') {
+      return { ok: false, reason: 'custom form visible by default' };
+    }
+    return { ok: true };
+  })()`);
+  assert.equal(homeDeskLayoutOk.ok, true, `Home below-Omnibar desk layout issue: ${homeDeskLayoutOk.reason || 'unknown'}`);
+  await cdp.evalJs('document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=home-below-omnibar] [data-testid=task-add-custom-form]")).display !== "none"'));
   await cdp.evalJs('location.hash = "#tasks"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".taskrow [data-testid=task-time-add-group]") && document.querySelector(".taskrow [data-testid=task-focus-btn]"))'));
   const timeBeforeFocus = await cdp.evalJs(`(() => {
@@ -583,10 +606,44 @@ try {
   await cdp.evalJs('document.querySelector("[data-testid=notif-center-btn]")?.click()');
   await cdp.evalJs('document.querySelector("[data-testid=alarm-ignore-btn]")?.click(); document.querySelector("[data-testid=alarm-stop-btn]")?.click();');
 
-  // 3b. Timetable view + Customizable Subject Colors button
+  // 3b. Timetable view + Customizable Subject Colors button (consistent 2-line rows for short & long names)
+  await cdp.evalJs(`(() => {
+    if (!window.Store.activeSubjects().some((s) => s.name === 'Math')) {
+      window.Store.addSubject({ name: 'Math', code: 'Math', color: '#2563eb' });
+    }
+    if (!window.Store.activeSubjects().some((s) => s.name.includes('English Literature'))) {
+      window.Store.addSubject({ name: 'English Literature & Composition (HL)', code: 'Eng', color: '#e11d48' });
+    }
+  })()`);
   await cdp.evalJs('location.hash = "#timetable"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".tt-table") && document.querySelector("[data-testid=tt-colors-btn]"))'));
   assert.equal(await cdp.evalJs('document.body.textContent.includes("tt_err_rolled_back")'), false);
+  await cdp.evalJs('document.querySelector("[data-testid=tt-colors-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('document.querySelectorAll("[data-testid=tt-color-row]").length >= 1'));
+  const ttColorRowsOk = await cdp.evalJs(`(() => {
+    const rows = Array.from(document.querySelectorAll('[data-testid="tt-color-row"]'));
+    return rows.length >= 1 && rows.every((row) => {
+      const h = row.querySelector('[data-testid="tt-color-row-head"]')?.getBoundingClientRect();
+      const s = row.querySelector('[data-testid="tt-color-row-swatches"]')?.getBoundingClientRect();
+      return Boolean(h && s && s.top >= h.bottom - 1);
+    });
+  })()`);
+  assert.equal(ttColorRowsOk, true, 'Timetable Subject Colors rows must use consistent 2-line layout (head above swatches)');
+  await cdp.evalJs('document.querySelector(".dlg__foot .btn--primary")?.click()');
+  await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=tt-color-row]")'));
+
+  // Regression: scrolling Hours (#timetable) to bottom then opening The Hollow (#valley) must reset window scroll to 0
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: 1, mobile: false });
+  await new Promise((r) => setTimeout(r, 80));
+  const scrolledY = await cdp.evalJs('(() => { window.scrollTo(0, document.documentElement.scrollHeight); return window.scrollY || document.documentElement.scrollTop || 0; })()');
+  assert.ok(scrolledY > 50, `Expected Hours (#timetable) to scroll at 1280x420, got scrollY=${scrolledY}`);
+  await cdp.evalJs('document.querySelector(".navitem[data-view=valley]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=valley-view]"))'));
+  const valleyScrollOk = await cdp.evalJs('({ y: window.scrollY || 0, dt: document.documentElement.scrollTop || 0, tbTop: document.getElementById("topbar")?.getBoundingClientRect().top ?? -99, sbTop: document.getElementById("sidebar")?.getBoundingClientRect().top ?? -99 })');
+  assert.equal(valleyScrollOk.y, 0, `Valley view window.scrollY must reset to 0 after scrolling Hours (got ${JSON.stringify(valleyScrollOk)})`);
+  assert.equal(valleyScrollOk.dt, 0, 'Valley view documentElement.scrollTop must reset to 0');
+  assert.ok(valleyScrollOk.tbTop >= -1 && valleyScrollOk.sbTop >= -1, `Topbar/sidebar shifted off-screen after switching from scrolled Hours to Hollow: ${JSON.stringify(valleyScrollOk)}`);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
   // 3c. Notes defaults to Fast List -> Full-Window Official Editor -> @ Pixel Font -> Parked Pill -> 3-Choice Guard -> Village Framing & #nvEditor font
   await cdp.evalJs('localStorage.removeItem("sp_notes_mode"); location.hash = "#notes";');
@@ -743,7 +800,12 @@ try {
   })()`);
   await waitFor(() => cdp.evalJs('document.querySelectorAll(".math-frac").length > 0'), 8000);
 
-  // 3e. Settings + Privacy Charter + Pixel ZH font verification + Pixel Christmas Style Switching + Seasonal Toggle
+  // 3e. Topbar Sync button deep-links #settings/sync & scrolls Sync card into view + Settings + Privacy Charter + Pixel ZH font verification + Pixel Christmas Style Switching + Seasonal Toggle
+  await cdp.evalJs('location.hash = "#home"');
+  await waitFor(() => cdp.evalJs('Boolean(document.getElementById("sync-btn"))'));
+  await cdp.evalJs('document.getElementById("sync-btn")?.click()');
+  await waitFor(() => cdp.evalJs('location.hash === "#settings/sync" && Boolean(document.querySelector("[data-testid=settings-sync-card]"))'));
+  await waitFor(() => cdp.evalJs('(() => { const vr = document.getElementById("view-root"); const sc = document.querySelector("[data-testid=settings-sync-card]"); if (!vr || !sc) return false; const r = sc.getBoundingClientRect(); return (window.scrollY || document.documentElement.scrollTop || vr.scrollTop) > 0 && r.top >= -4 && r.top < window.innerHeight; })()'), 4000);
   await cdp.evalJs('location.hash = "#settings"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=pixel-style-seg]") && document.querySelector("[data-testid=settings-privacy-card]"))'));
   const privOrderOk = await cdp.evalJs(`(() => {
