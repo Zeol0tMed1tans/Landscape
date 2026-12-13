@@ -6,6 +6,7 @@
 import { createFormattingToolbar } from './markdown-dom.js';
 import { attachNoteAtAssistant } from './note-at-menu.js';
 import { nt } from './notes-i18n.js';
+import { syncExtractedCardsToStore } from '../fsrs/note-extractor.ts';
 
 function broadcastNotesEvent(payload) {
   try {
@@ -475,9 +476,33 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       onClick: () => { doSave(); }
     });
 
+    const syncCardsBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--soft',
+      'data-testid': 'note-extract-cards-btn',
+      text: isZh?.() ? '提取闪卡' : 'Sync Flashcards',
+      onClick: () => {
+        if (!currentExisting && !doSave()) return;
+        const nid = currentExisting?.id || activeNoteId;
+        const todayKey = runtime.getU?.()?.today?.() || new Date().toISOString().slice(0, 10);
+        const res = syncExtractedCardsToStore(storeRef, [{
+          id: nid,
+          title: titleInp.value.trim(),
+          body: bodyArea.value,
+          subjectId: subjSel.value || ''
+        }], todayKey);
+        storeRef?.flush?.();
+        syncRef?.now?.();
+        const msg = isZh?.()
+          ? `闪卡同步：新增 ${res.created}，更新 ${res.updated}`
+          : `Synced flashcards: ${res.created} added, ${res.updated} updated`;
+        showToast?.(msg, res.total > 0 ? 'ok' : 'info');
+      }
+    });
+
     const topBar = el('div', { className: 'note-desk__top row row--between row--wrap' },
       el('div', { className: 'note-desk__left row' }, closeBtn, titleInp, statusBadge),
-      el('div', { className: 'note-desk__right row' }, starBtn, popoutBtn, delBtn, saveBtn)
+      el('div', { className: 'note-desk__right row' }, starBtn, syncCardsBtn, popoutBtn, delBtn, saveBtn)
     );
 
     const metaBar = el('div', { className: 'note-desk__meta row row--between row--wrap' },

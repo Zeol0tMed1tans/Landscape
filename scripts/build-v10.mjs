@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-12.268-landscape';
-export const SW_VERSION = 'ls-v10110-pixel-20261212268';
+export const BUILD = '2026-12-12.269-landscape';
+export const SW_VERSION = 'ls-v10110-pixel-20261212269';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -524,7 +524,7 @@ function buildBundles() {
   const coreModules = resolveGraph(coreEntry);
   for (const m of coreModules) {
     const rel = path.relative(SRC, m).replace(/\\/g, '/');
-    assert.equal(rel.startsWith('cas/') || rel === 'core/compute-client.ts', false, `Core bundle must exclude lazy module: ${rel}`);
+    assert.equal(/^(?:cas|planner|fsrs|copilot|ics)\//.test(rel) || rel === 'core/compute-client.ts', false, `Core bundle must exclude lazy module: ${rel}`);
   }
   const coreSet = new Set(coreModules);
   const coreChunks = coreModules.map(transformModule);

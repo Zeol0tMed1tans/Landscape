@@ -2673,9 +2673,719 @@ Object.defineProperty(__exp, "extractTeacher", { enumerable: true, get: () => ex
 Object.defineProperty(__exp, "parsePages", { enumerable: true, get: () => parsePages });
 Object.defineProperty(__exp, "parseText", { enumerable: true, get: () => parseText });
 });
+__def("planner/scheduler.ts", function(__req, __exp) {
+function clamp(v, lo, hi) {
+return Math.max(lo, Math.min(hi, v));
+}
+function pad2(n) {
+const s = Math.floor(Math.max(0, n));
+return s < 10 ? `0${s}` : String(s);
+}
+function formatMinutesAsHm(mins) {
+const m = clamp(Math.round(mins), 0, 1440);
+const hh = Math.floor(m / 60);
+const mm = m % 60;
+return `${pad2(hh)}:${pad2(mm)}`;
+}
+function parseHmToMinutes(hm, fallback) {
+const m = String(hm || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+if (!m) return fallback;
+const hh = Number(m[1]);
+const mm = Number(m[2]);
+if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 24 || mm < 0 || mm > 59) return fallback;
+return clamp(hh * 60 + mm, 0, 1440);
+}
+function addDayKey(dayKey, deltaDays) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+const y = dt.getUTCFullYear();
+const mo = pad2(dt.getUTCMonth() + 1);
+const d = pad2(dt.getUTCDate());
+return `${y}-${mo}-${d}`;
+}
+function diffDaysKeys(fromKey, toKey) {
+const a = String(fromKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const b = String(toKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!a || !b) return null;
+const msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+const msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+return Math.round((msB - msA) / 864e5);
+}
+function computeSubjectVelocities(sessions, tasks) {
+const ratioSum =  new Map();
+const ratioCount =  new Map();
+for (const t of tasks) {
+const sid = String(t?.subjectId || "").trim();
+const est = Number(t?.estMinutes || 0);
+const act = Number(t?.actualMinutes || 0);
+if (!sid || !t?.done || !(est > 0) || !(act > 0)) continue;
+const r = clamp(act / est, 0.4, 2.5);
+ratioSum.set(sid, (ratioSum.get(sid) || 0) + r);
+ratioCount.set(sid, (ratioCount.get(sid) || 0) + 1);
+}
+const completedBySubj =  new Map();
+const sessionMinsBySubj =  new Map();
+for (const s of sessions) {
+const sid = String(s?.subjectId || "").trim();
+const m = Number(s?.minutes || 0);
+if (!sid || !(m > 0)) continue;
+sessionMinsBySubj.set(sid, (sessionMinsBySubj.get(sid) || 0) + m);
+}
+for (const t of tasks) {
+const sid = String(t?.subjectId || "").trim();
+const est = Number(t?.estMinutes || 0);
+if (!sid || !t?.done || !(est > 0) || Number(t?.actualMinutes || 0) > 0) continue;
+completedBySubj.set(sid, (completedBySubj.get(sid) || 0) + est);
+}
+for (const [sid, sessMins] of sessionMinsBySubj.entries()) {
+if (ratioCount.has(sid)) continue;
+const estSum = completedBySubj.get(sid) || 0;
+if (estSum >= 20 && sessMins >= 15) {
+const r = clamp(sessMins / estSum, 0.5, 2);
+ratioSum.set(sid, r * 2);
+ratioCount.set(sid, 2);
+}
+}
+const out = {};
+const priorWeight = 3;
+for (const [sid, sum] of ratioSum.entries()) {
+const n = ratioCount.get(sid) || 0;
+const smooth = (priorWeight * 1 + sum) / (priorWeight + n);
+out[sid] = Number(clamp(smooth, 0.75, 1.6).toFixed(2));
+}
+return out;
+}
+function subtractBusy(baseStart, baseEnd, busyList) {
+let free = baseEnd > baseStart ? [{ start: baseStart, end: baseEnd }] : [];
+for (const b of busyList) {
+if (b.end <= b.start) continue;
+const next = [];
+for (const f of free) {
+if (b.end <= f.start || b.start >= f.end) {
+next.push(f);
+} else {
+if (b.start > f.start) next.push({ start: f.start, end: b.start });
+if (b.end < f.end) next.push({ start: b.end, end: f.end });
+}
+}
+free = next;
+}
+return free.filter((w) => w.end - w.start >= 20);
+}
+function minExamDays(subjectId, countdowns, todayKey) {
+let best = null;
+for (const c of countdowns) {
+const cSub = String(c?.subjectId || "").trim();
+if (cSub && subjectId && cSub !== subjectId) continue;
+const dd = diffDaysKeys(todayKey, String(c?.date || ""));
+if (dd === null || dd < 0 || dd > 14) continue;
+if (best === null || dd < best) best = dd;
+}
+return best;
+}
+function priorityScore(p, urgencyRank) {
+const low = String(p || "").toLowerCase();
+if (low === "urgent" || low === "high" || low === "!!" || urgencyRank === 3) return 40;
+if (low === "med" || low === "medium" || low === "!" || low === "soon" || urgencyRank === 2) return 20;
+return 5;
+}
+function computeAdaptiveSchedule(input) {
+const todayKey = String(input?.todayKey || "2026-12-12");
+const nowMinutes = clamp(Math.round(Number(input?.nowMinutes || 0)), 0, 1440);
+const horizonDays = clamp(Math.round(Number(input?.horizonDays || 7)), 1, 14);
+const dailyCapMins = clamp(Math.round(Number(input?.dailyCapMins || 240)), 30, 720);
+const sleepCutoff = parseHmToMinutes(input?.sleepCutoff, 22 * 60 + 30);
+const morningFloor = parseHmToMinutes(input?.morningFloor, 7 * 60);
+const sessions = Array.isArray(input?.studySessions) ? input.studySessions : [];
+const tasks = Array.isArray(input?.tasks) ? input.tasks : [];
+const countdowns = Array.isArray(input?.countdowns) ? input.countdowns : [];
+const events = Array.isArray(input?.events) ? input.events : [];
+const lessonsByDay = input?.lessonsByDay || {};
+const velocities = computeSubjectVelocities(sessions, tasks);
+const completedTodayMins = sessions.filter((s) => s && s.date === todayKey && Number(s.minutes || 0) > 0).reduce((acc, s) => acc + Math.round(Number(s.minutes || 0)), 0);
+const remainingTodayCap = Math.max(0, dailyCapMins - completedTodayMins);
+const dayKeys = [];
+const dayWindows =  new Map();
+const dayCapLeft =  new Map();
+for (let d = 0; d < horizonDays; d++) {
+const dk = addDayKey(todayKey, d);
+dayKeys.push(dk);
+const floorStart = d === 0 ? Math.max(morningFloor, nowMinutes) : morningFloor;
+const capLeft = d === 0 ? remainingTodayCap : dailyCapMins;
+dayCapLeft.set(dk, capLeft);
+const busy = [];
+for (const l of lessonsByDay[dk] || []) {
+const s = clamp(Math.round(Number(l.startMin)), 0, 1440);
+const e = clamp(Math.round(Number(l.endMin)), 0, 1440);
+if (e > s) busy.push({ start: s, end: e });
+}
+for (const ev of events) {
+if (!ev || ev.date !== dk) continue;
+if (!ev.time && !ev.endTime) continue;
+const s = parseHmToMinutes(ev.time, -1);
+if (s < 0) continue;
+const e = ev.endTime ? parseHmToMinutes(ev.endTime, s + 60) : clamp(s + Math.max(15, Number(ev.durationMins || 60)), s, 1440);
+if (e > s) busy.push({ start: s, end: e });
+}
+dayWindows.set(dk, capLeft >= 20 ? subtractBusy(floorStart, sleepCutoff, busy) : []);
+}
+const openTasks = tasks.filter((t) => t && !t.done && String(t.title || "").trim()).map((t) => {
+const sid = String(t.subjectId || "").trim();
+const dd = t.dueDate ? diffDaysKeys(todayKey, t.dueDate) : null;
+const examDays = minExamDays(sid, countdowns, todayKey);
+let score = priorityScore(t.priority, t.urgencyRank);
+if (dd !== null) {
+if (dd < 0) score += 55 + Math.min(30, Math.abs(dd) * 3);
+else if (dd <= 1) score += 45;
+else if (dd <= 3) score += 28;
+else if (dd <= 7) score += 14;
+}
+if (examDays !== null) {
+score += Math.round(35 * clamp((14 - examDays) / 14, 0.1, 1));
+}
+const rawMins = clamp(Math.round(Number(t.estMinutes || 30)), 10, 480);
+const vel = sid && velocities[sid] ? velocities[sid] : 1;
+const calibratedMins = clamp(Math.round(rawMins * vel), 15, 600);
+return {
+task: t,
+sid,
+score,
+dueDate: String(t.dueDate || "9999-12-31"),
+calibratedMins
+};
+}).sort((a, b) => b.score - a.score || a.dueDate.localeCompare(b.dueDate) || String(a.task.id).localeCompare(String(b.task.id)));
+const blocks = [];
+let overloadMins = 0;
+let seq = 1;
+for (const item of openTasks) {
+let rem = item.calibratedMins;
+const chunks = [];
+while (rem > 0) {
+if (rem <= 45) {
+chunks.push(Math.max(15, rem));
+rem = 0;
+} else {
+const take = rem - 35 >= 20 ? 35 : 40;
+chunks.push(take);
+rem -= take;
+}
+}
+let partIdx = 0;
+for (const chunkMin of chunks) {
+let placed = false;
+for (const dk of dayKeys) {
+const cap = dayCapLeft.get(dk) || 0;
+if (cap < Math.min(20, chunkMin)) continue;
+const wins = dayWindows.get(dk) || [];
+for (let i = 0; i < wins.length; i++) {
+const w = wins[i];
+const avail = Math.min(w.end - w.start, cap);
+if (avail < chunkMin) continue;
+const startMin = w.start;
+const endMin = startMin + chunkMin;
+const restStart = endMin + 5;
+if (restStart < w.end && w.end - restStart >= 20) {
+wins[i] = { start: restStart, end: w.end };
+} else {
+wins.splice(i, 1);
+}
+dayCapLeft.set(dk, Math.max(0, cap - chunkMin));
+blocks.push({
+id: `pb_${seq++}`,
+taskId: String(item.task.id),
+taskKind: item.task.kind === "todo" ? "todo" : "homework",
+title: String(item.task.title),
+subjectId: item.sid,
+dayKey: dk,
+startMin,
+endMin,
+startTime: formatMinutesAsHm(startMin),
+endTime: formatMinutesAsHm(endMin),
+minutes: chunkMin,
+calibratedMins: item.calibratedMins,
+partLabel: chunks.length > 1 ? `${partIdx + 1}/${chunks.length}` : void 0
+});
+placed = true;
+break;
+}
+if (placed) break;
+}
+if (!placed) overloadMins += chunkMin;
+partIdx++;
+}
+}
+const todayBlocks = blocks.filter((b) => b.dayKey === todayKey);
+const suggestions = [];
+if (overloadMins > 0) {
+suggestions.push(`Overload of ${overloadMins}m exceeds ${horizonDays}-day capacity \u2014 defer low-priority tasks or raise daily cap.`);
+}
+const slowSubjects = Object.entries(velocities).filter(([, v]) => v >= 1.25).map(([k]) => k);
+if (slowSubjects.length > 0) {
+suggestions.push(`Calibrated extra focus buffer for ${slowSubjects.join(", ")}.`);
+}
+return {
+velocities,
+blocks,
+todayBlocks,
+overloadMins,
+suggestions,
+remainingTodayCap
+};
+}
+function buildScheduleInputFromStore(store, u, nowDate =  new Date()) {
+const todayKey = u?.today?.() || "2026-12-12";
+const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+const cfg = store?.settings?.() || {};
+const horizonDays = 7;
+const lessonsByDay = {};
+for (let d = 0; d < horizonDays; d++) {
+const dk = u?.addDays ? u.addDays(todayKey, d) : addDayKey(todayKey, d);
+const rawLessons = typeof store?.lessonsFor === "function" ? store.lessonsFor(dk) : [];
+const list = [];
+for (const ls of rawLessons) {
+if (!ls) continue;
+const startMin = parseHmToMinutes(String(ls.start || ls.time || ""), -1);
+const endMin = parseHmToMinutes(String(ls.end || ""), -1);
+if (startMin >= 0 && endMin > startMin) {
+list.push({ startMin, endMin, title: String(ls.subject || ls.title || "") });
+}
+}
+lessonsByDay[dk] = list;
+}
+const tasks = [];
+for (const h of store?.all?.("homework") || []) {
+if (!h || h._del) continue;
+tasks.push({
+id: String(h.id || ""),
+kind: "homework",
+title: String(h.title || ""),
+subjectId: String(h.subjectId || ""),
+dueDate: String(h.dueDate || h.due || ""),
+estMinutes: Number(h.estMinutes || h.duration || 30),
+actualMinutes: Number(h.actualMinutes || 0) || void 0,
+done: Boolean(h.done),
+priority: String(h.priority || "normal")
+});
+}
+for (const td of store?.all?.("todos") || []) {
+if (!td || td._del) continue;
+tasks.push({
+id: String(td.id || ""),
+kind: "todo",
+title: String(td.title || ""),
+subjectId: String(td.subjectId || ""),
+dueDate: String(td.dueDate || td.due || ""),
+estMinutes: Number(td.estMinutes || td.duration || 25),
+actualMinutes: Number(td.actualMinutes || 0) || void 0,
+done: Boolean(td.done),
+priority: String(td.priority || "normal")
+});
+}
+const events = (store?.all?.("events") || []).filter((e) => e && !e._del && e.date).map((e) => ({
+date: String(e.date),
+time: e.time ? String(e.time) : void 0,
+endTime: e.endTime ? String(e.endTime) : void 0,
+durationMins: Number(e.durationMins || 60) || void 0,
+title: e.title ? String(e.title) : void 0
+}));
+const countdowns = (store?.all?.("countdowns") || []).filter((c) => c && !c._del && c.date).map((c) => ({
+date: String(c.date),
+subjectId: c.subjectId ? String(c.subjectId) : void 0,
+title: c.title ? String(c.title) : void 0
+}));
+const studySessions = (store?.all?.("studySessions") || []).filter((s) => s && !s._del).map((s) => ({
+date: s.date ? String(s.date) : void 0,
+subjectId: s.subjectId ? String(s.subjectId) : void 0,
+minutes: Number(s.minutes || s.durationMins || 0) || 0
+}));
+return {
+todayKey,
+nowMinutes,
+horizonDays,
+dailyCapMins: Number(cfg.dailyStudyCapMins || 240),
+sleepCutoff: typeof cfg.sleepCutoff === "string" ? cfg.sleepCutoff : "22:30",
+morningFloor: typeof cfg.morningFloor === "string" ? cfg.morningFloor : "07:00",
+lessonsByDay,
+events,
+countdowns,
+studySessions,
+tasks
+};
+}
+
+Object.defineProperty(__exp, "buildScheduleInputFromStore", { enumerable: true, get: () => buildScheduleInputFromStore });
+Object.defineProperty(__exp, "computeAdaptiveSchedule", { enumerable: true, get: () => computeAdaptiveSchedule });
+Object.defineProperty(__exp, "computeSubjectVelocities", { enumerable: true, get: () => computeSubjectVelocities });
+Object.defineProperty(__exp, "formatMinutesAsHm", { enumerable: true, get: () => formatMinutesAsHm });
+Object.defineProperty(__exp, "parseHmToMinutes", { enumerable: true, get: () => parseHmToMinutes });
+});
+__def("fsrs/fsrs.ts", function(__req, __exp) {
+const FSRS_FACTOR = 19 / 81;
+const FSRS_DECAY = -0.5;
+const FSRS_WEIGHTS = [
+0.40255,
+1.18385,
+3.173,
+15.69105,
+7.1949,
+0.5345,
+1.4604,
+46e-4,
+1.54575,
+0.1192,
+1.01925,
+1.9395,
+0.11,
+0.29605,
+2.2698,
+0.2315,
+2.9898,
+0.51655,
+0.6621
+];
+function clamp(v, lo, hi) {
+if (!Number.isFinite(v)) return lo;
+return Math.max(lo, Math.min(hi, v));
+}
+function pad2(n) {
+const s = Math.floor(Math.max(0, n));
+return s < 10 ? `0${s}` : String(s);
+}
+function addDaysKey(dayKey, delta) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+function diffDaysKey(fromKey, toKey) {
+const a = String(fromKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const b = String(toKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!a || !b) return 0;
+const msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+const msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+return Math.round((msB - msA) / 864e5);
+}
+function migrateLegacyBoxToFsrs(box = 0, todayKey = "2026-12-12") {
+const safeBox = clamp(Math.round(Number(box) || 0), 0, 5);
+const initStabilities = [0.4, 1, 2.5, 6, 14, 30];
+const s = initStabilities[safeBox] ?? 0.4;
+const d = clamp(5 - safeBox * 0.25, 1, 10);
+return {
+s,
+d: Number(d.toFixed(4)),
+reps: safeBox,
+lapses: 0,
+lastReview: todayKey,
+state: safeBox > 0 ? "review" : "new"
+};
+}
+function normalizeFsrsState(card, todayKey) {
+const raw = card?.fsrs;
+if (raw && Number.isFinite(raw.s) && Number.isFinite(raw.d)) {
+return {
+s: clamp(raw.s, 0.1, 36500),
+d: clamp(raw.d, 1, 10),
+reps: Math.max(0, Math.round(Number(raw.reps || 0))),
+lapses: Math.max(0, Math.round(Number(raw.lapses || 0))),
+lastReview: String(raw.lastReview || todayKey),
+state: raw.state === "learning" || raw.state === "review" || raw.state === "relearning" ? raw.state : "new"
+};
+}
+return migrateLegacyBoxToFsrs(Number(card?.box || 0), todayKey);
+}
+function computeRetrievability(elapsedDays, stability) {
+const t = Math.max(0, Number.isFinite(elapsedDays) ? elapsedDays : 0);
+const s = clamp(Number.isFinite(stability) ? stability : 0.4, 0.1, 36500);
+return clamp((1 + FSRS_FACTOR * (t / s)) ** FSRS_DECAY, 0, 1);
+}
+function examDaysForSubject(subjectId, countdowns, todayKey) {
+const sid = String(subjectId || "").replace(/^ps_/, "").trim();
+let best = null;
+for (const c of countdowns || []) {
+if (!c?.date) continue;
+const cSub = String(c.subjectId || "").replace(/^ps_/, "").trim();
+if (cSub && sid && cSub !== sid) continue;
+const dd = diffDaysKey(todayKey, String(c.date));
+if (dd < 0 || dd > 14) continue;
+if (best === null || dd < best) best = dd;
+}
+return best;
+}
+function targetRetentionForExam(examDaysLeft) {
+if (examDaysLeft === null || examDaysLeft === void 0 || !Number.isFinite(examDaysLeft)) return 0.9;
+if (examDaysLeft < 0 || examDaysLeft > 14) return 0.9;
+return Number((0.9 + 0.05 * clamp((14 - examDaysLeft) / 14, 0, 1)).toFixed(4));
+}
+function nextIntervalDays(stability, targetRetention, rating) {
+if (rating === 1) return 0;
+const r = clamp(targetRetention, 0.75, 0.98);
+const raw = stability / FSRS_FACTOR * (r ** (1 / FSRS_DECAY) - 1);
+return Math.max(1, Math.min(3650, Math.round(raw)));
+}
+function initDifficulty(rating) {
+const w4 = FSRS_WEIGHTS[4];
+const w5 = FSRS_WEIGHTS[5];
+return clamp(w4 - Math.exp(w5 * (rating - 1)) + 1, 1, 10);
+}
+function nextDifficulty(d, rating) {
+const w4 = FSRS_WEIGHTS[4];
+const w6 = FSRS_WEIGHTS[6];
+const w7 = FSRS_WEIGHTS[7];
+const deltaD = -w6 * (rating - 3);
+const nextD = d + deltaD * ((10 - d) / 9);
+const d0Easy = initDifficulty(4);
+return clamp(w7 * d0Easy + (1 - w7) * nextD, 1, 10);
+}
+function formatIntervalLabel(days) {
+if (days <= 0) return "<10m";
+if (days === 1) return "1d";
+if (days < 30) return `${days}d`;
+if (days < 365) return `${Math.round(days / 30)}mo`;
+return `${(days / 365).toFixed(1)}y`;
+}
+function rawScheduleSingle(st, rating, todayKey, targetRet) {
+const elapsed = Math.max(0, diffDaysKey(st.lastReview || todayKey, todayKey));
+const r = computeRetrievability(elapsed, st.s);
+let nextS;
+let nextD;
+let nextLapses = st.lapses;
+let nextReps = st.reps + 1;
+let cardState = "review";
+if (st.state === "new" && st.reps === 0) {
+nextS = clamp(FSRS_WEIGHTS[rating - 1] ?? 0.4, 0.1, 36500);
+nextD = initDifficulty(rating);
+if (rating === 1) {
+cardState = "learning";
+nextLapses += 1;
+} else if (rating === 2 || rating === 3) {
+cardState = "review";
+}
+} else {
+nextD = nextDifficulty(st.d, rating);
+if (rating === 1) {
+const w11 = FSRS_WEIGHTS[11];
+const w12 = FSRS_WEIGHTS[12];
+const w13 = FSRS_WEIGHTS[13];
+const w14 = FSRS_WEIGHTS[14];
+const forgetS = w11 * nextD ** -w12 * ((st.s + 1) ** w13 - 1) * Math.exp(w14 * (1 - r));
+nextS = clamp(Math.min(st.s * 0.85, forgetS), 0.1, 36500);
+nextLapses += 1;
+cardState = "relearning";
+} else {
+const w8 = FSRS_WEIGHTS[8];
+const w9 = FSRS_WEIGHTS[9];
+const w10 = FSRS_WEIGHTS[10];
+const w15 = FSRS_WEIGHTS[15];
+const w16 = FSRS_WEIGHTS[16];
+const hardPenalty = rating === 2 ? w15 : 1;
+const easyBonus = rating === 4 ? w16 : 1;
+const recallMult = 1 + Math.exp(w8) * (11 - nextD) * st.s ** -w9 * (Math.exp(w10 * (1 - r)) - 1) * hardPenalty * easyBonus;
+nextS = clamp(st.s * recallMult, 0.1, 36500);
+cardState = "review";
+}
+}
+let intervalDays = nextIntervalDays(nextS, targetRet, rating);
+if (examDaysLeftCap(targetRet) && intervalDays > 14 && targetRet > 0.9) {
+intervalDays = Math.max(1, Math.min(intervalDays, Math.round(14 * (0.96 - (targetRet - 0.9) * 6))));
+}
+return {
+intervalDays,
+nextState: {
+s: Number(nextS.toFixed(4)),
+d: Number(nextD.toFixed(4)),
+reps: nextReps,
+lapses: nextLapses,
+lastReview: todayKey,
+state: cardState
+}
+};
+}
+function examDaysLeftCap(targetRet) {
+return targetRet > 0.9001;
+}
+function previewRatings(card, todayKey, examDaysLeft = null) {
+const st = normalizeFsrsState(card, todayKey);
+const targetRet = targetRetentionForExam(examDaysLeft);
+const raw1 = rawScheduleSingle(st, 1, todayKey, targetRet);
+const raw2 = rawScheduleSingle(st, 2, todayKey, targetRet);
+const raw3 = rawScheduleSingle(st, 3, todayKey, targetRet);
+const raw4 = rawScheduleSingle(st, 4, todayKey, targetRet);
+const i1 = Math.max(0, raw1.intervalDays);
+const i2 = Math.max(i1, Math.max(1, raw2.intervalDays));
+const i3 = Math.max(i2, raw3.intervalDays);
+const i4 = Math.max(i3, raw4.intervalDays);
+const mk = (rating, intervalDays, fsrs) => ({
+rating,
+intervalDays,
+label: formatIntervalLabel(intervalDays),
+nextDue: addDaysKey(todayKey, intervalDays),
+fsrs
+});
+return {
+1: mk(1, i1, raw1.nextState),
+2: mk(2, i2, raw2.nextState),
+3: mk(3, i3, raw3.nextState),
+4: mk(4, i4, raw4.nextState)
+};
+}
+function scheduleFsrsReview(card, rating, todayKey, examDaysLeft = null) {
+const map = previewRatings(card, todayKey, examDaysLeft);
+return map[rating] || map[3];
+}
+
+Object.defineProperty(__exp, "FSRS_DECAY", { enumerable: true, get: () => FSRS_DECAY });
+Object.defineProperty(__exp, "FSRS_FACTOR", { enumerable: true, get: () => FSRS_FACTOR });
+Object.defineProperty(__exp, "FSRS_WEIGHTS", { enumerable: true, get: () => FSRS_WEIGHTS });
+Object.defineProperty(__exp, "addDaysKey", { enumerable: true, get: () => addDaysKey });
+Object.defineProperty(__exp, "computeRetrievability", { enumerable: true, get: () => computeRetrievability });
+Object.defineProperty(__exp, "diffDaysKey", { enumerable: true, get: () => diffDaysKey });
+Object.defineProperty(__exp, "examDaysForSubject", { enumerable: true, get: () => examDaysForSubject });
+Object.defineProperty(__exp, "migrateLegacyBoxToFsrs", { enumerable: true, get: () => migrateLegacyBoxToFsrs });
+Object.defineProperty(__exp, "normalizeFsrsState", { enumerable: true, get: () => normalizeFsrsState });
+Object.defineProperty(__exp, "previewRatings", { enumerable: true, get: () => previewRatings });
+Object.defineProperty(__exp, "scheduleFsrsReview", { enumerable: true, get: () => scheduleFsrsReview });
+Object.defineProperty(__exp, "targetRetentionForExam", { enumerable: true, get: () => targetRetentionForExam });
+});
+__def("copilot/context-graph.ts", function(__req, __exp) {
+function cleanSubj(s) {
+return String(s || "").replace(/^ps_/, "").trim().toLowerCase();
+}
+function tokenizeTerms(s) {
+return [...new Set(
+String(s || "").toLowerCase().split(/[\s,.;:!?/\\()[\]{}"'`@#$%^&*+=<>|~—–-]+/).filter((w) => w.length >= 2)
+)];
+}
+function extractFormulas(body) {
+const formulas = [];
+const seen =  new Set();
+const lines = String(body || "").split(/\r?\n/);
+for (const raw of lines) {
+const ln = raw.trim();
+if (!ln || ln.length > 140) continue;
+const calcM = ln.match(/@calculator:\s*(.+)$/i);
+if (calcM) {
+const item = calcM[1].trim();
+if (item && !seen.has(item)) {
+seen.add(item);
+formulas.push(item);
+}
+continue;
+}
+if (/^[A-Za-z0-9_()\s+\-*/^.=]+=.+$/.test(ln) && (/[+\-*/^]/.test(ln) || /\d/.test(ln))) {
+if (!seen.has(ln)) {
+seen.add(ln);
+formulas.push(ln);
+}
+}
+}
+return formulas.slice(0, 4);
+}
+function buildCopilotContext(req) {
+const title = String(req?.title || "").trim();
+const titleLow = title.toLowerCase();
+const reqSub = cleanSubj(req?.subjectId);
+const taskIdLow = String(req?.taskId || "").trim().toLowerCase();
+const terms = tokenizeTerms(title);
+const notes = Array.isArray(req?.notes) ? req.notes : [];
+const mistakes = Array.isArray(req?.mistakes) ? req.mistakes : [];
+const flashcards = Array.isArray(req?.flashcards) ? req.flashcards : [];
+const todayKey = String(req?.todayKey || "2026-12-12");
+const nDocs = notes.length;
+const df =  new Map();
+for (const t of terms) df.set(t, 0);
+for (const n of notes) {
+const hay = `${n?.title || ""}
+${(n?.tags || []).join(" ")}
+${n?.body || ""}`.toLowerCase();
+for (const t of terms) {
+if (hay.includes(t)) df.set(t, (df.get(t) || 0) + 1);
+}
+}
+const noteHits = [];
+for (const n of notes) {
+if (!n || !n.id) continue;
+const nTitle = String(n.title || "");
+const nBody = String(n.body || "");
+const tLow = nTitle.toLowerCase();
+const bLow = nBody.toLowerCase();
+const tagLow = (n.tags || []).join(" ").toLowerCase();
+let score = 0;
+let firstPos = -1;
+if (titleLow && tLow.includes(titleLow)) score += 5;
+if (titleLow && bLow.includes(titleLow)) score += 2.5;
+for (const term of terms) {
+const docFreq = df.get(term) || 0;
+if (docFreq === 0) continue;
+const idf = Math.log(1 + (nDocs - docFreq + 0.5) / (docFreq + 0.5));
+let tf = 0;
+if (tLow.includes(term)) tf += 2.5;
+if (tagLow.includes(term)) tf += 1.8;
+const idx = bLow.indexOf(term);
+if (idx >= 0) {
+tf += 1;
+if (firstPos < 0 || idx < firstPos) firstPos = idx;
+}
+if (tf > 0) score += idf * (tf * 2.2 / (tf + 1.2));
+}
+const hasWikiLink = Boolean(
+titleLow && (bLow.includes(`[[${titleLow}]]`) || bLow.includes(`@[${titleLow}]`)) || taskIdLow && (bLow.includes(taskIdLow) || bLow.includes(`|${taskIdLow}]`))
+);
+if (hasWikiLink) score += 4;
+const nSub = cleanSubj(n.subjectId);
+if (reqSub && nSub && reqSub === nSub) {
+score += 1.5;
+}
+if (score > 0.2) {
+const start = firstPos > 24 ? firstPos - 20 : 0;
+const snippet = nBody.slice(start, start + 110).replace(/\s+/g, " ").trim();
+noteHits.push({
+id: String(n.id),
+title: nTitle || "Untitled",
+snippet,
+score: Number(score.toFixed(4)),
+formulas: extractFormulas(nBody)
+});
+}
+}
+noteHits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+const matchedMistakes = [];
+for (const m of mistakes) {
+if (!m || !m.id || m.reviewed) continue;
+const mSub = cleanSubj(m.subjectId);
+const hay = `${m.topic || ""} ${m.fix || ""}`.toLowerCase();
+const subMatch = Boolean(reqSub && mSub && reqSub === mSub);
+const kwMatch = terms.some((t) => hay.includes(t));
+if (subMatch || kwMatch) {
+matchedMistakes.push({
+id: String(m.id),
+topic: String(m.topic || ""),
+fix: String(m.fix || "")
+});
+}
+}
+let dueFlashcardsCount = 0;
+for (const f of flashcards) {
+if (!f || f._del) continue;
+if (reqSub && cleanSubj(f.subjectId) !== reqSub) continue;
+const due = String(f.nextReview || f.due || "");
+if (!due || due <= todayKey) dueFlashcardsCount++;
+}
+return {
+notes: noteHits.slice(0, 5),
+mistakes: matchedMistakes.slice(0, 5),
+dueFlashcardsCount
+};
+}
+
+Object.defineProperty(__exp, "buildCopilotContext", { enumerable: true, get: () => buildCopilotContext });
+});
 __def("compute-worker-entry.ts", function(__req, __exp) {
 const { evaluateCasExpression } = __req("cas/index.ts");
 const { parseText } = __req("features/timetable/layout-parser.js");
+const { computeAdaptiveSchedule } = __req("planner/scheduler.ts");
+const { previewRatings, scheduleFsrsReview } = __req("fsrs/fsrs.ts");
+const { buildCopilotContext } = __req("copilot/context-graph.ts");
 const workerSelf = globalThis;
 const cancelledIds =  new Set();
 const SHSID_PERCENT_BANDS = [
@@ -2864,6 +3574,30 @@ workerSelf.postMessage({ id, ok: false, cancelled: true, error: "Cancelled" });
 return;
 }
 workerSelf.postMessage({ id, ok: true, result: swept });
+return;
+}
+if (req.op === "planner.schedule") {
+const p = req.payload || {};
+const planOut = computeAdaptiveSchedule(p);
+workerSelf.postMessage({ id, ok: true, result: planOut });
+return;
+}
+if (req.op === "fsrs.preview") {
+const p = req.payload || {};
+const map = previewRatings(p.card || { front: "", back: "" }, String(p.todayKey || "2026-12-12"), p.examDaysLeft ?? null);
+workerSelf.postMessage({ id, ok: true, result: map });
+return;
+}
+if (req.op === "fsrs.review") {
+const p = req.payload || {};
+const rev = scheduleFsrsReview(p.card || { front: "", back: "" }, p.rating || 3, String(p.todayKey || "2026-12-12"), p.examDaysLeft ?? null);
+workerSelf.postMessage({ id, ok: true, result: rev });
+return;
+}
+if (req.op === "copilot.context") {
+const p = req.payload || {};
+const out = buildCopilotContext(p);
+workerSelf.postMessage({ id, ok: true, result: out });
 return;
 }
 workerSelf.postMessage({ id, ok: false, error: `Unknown op: ${String(req.op)}` });

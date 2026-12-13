@@ -416,7 +416,12 @@ try {
   await cdp.evalJs('document.querySelector(".dlg__foot button")?.click()');
   await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=alarm-panel]")'));
 
-  // 3a. 2nd-Login Quick-Capture Collapsed Behind Show Hint + Quick-Capture -> Persistence -> Focus Dock -> Completion
+  // 3a. 2nd-Login Quick-Capture Collapsed Behind Show Hint + Quick-Capture -> Persistence -> Focus Dock -> Completion + Live Badge
+  await cdp.evalJs('location.hash = "#today"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=today-adaptive-plan]"))'), 8000);
+  await cdp.evalJs('document.querySelector("[data-testid=today-reflow-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".toast"))'), 6000);
+
   await cdp.evalJs('location.hash = "#tasks"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".quickcap input"))'));
   const hintCollapsedOk = await cdp.evalJs('({ hidden: Boolean(document.querySelector("[data-testid=quickcap-formula]")?.hidden), btn: document.querySelector("[data-testid=quickcap-guide-toggle]")?.textContent || "" })');
@@ -545,9 +550,11 @@ try {
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-calc-ghost]")?.textContent === "=54 J"'));
   await cdp.evalJs(`(() => {
     const body = document.querySelector('[data-testid="note-desk-body"]');
-    body.value = '**edited**\\n- bullet item';
+    body.value = '**edited**\\n- bullet item\\nQ: Speed of light?\\nA: 299792458 m/s';
     body.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await cdp.evalJs('document.querySelector("[data-testid=note-extract-cards-btn]")?.click()');
+  await waitFor(() => cdp.evalJs('(window.Store?.all("flashcards") || []).some((c) => !c._del && String(c.front || "").includes("Speed of light"))'), 6000);
   await cdp.evalJs('document.querySelector("[data-testid=fmt-preview-toggle]")?.click()');
   await waitFor(() => cdp.evalJs('document.querySelector("[data-testid=note-desk-preview]")?.hidden === false'));
   const mdListStyle = await cdp.evalJs('getComputedStyle(document.querySelector("[data-testid=note-desk-preview] ul.note-md__list")).listStyleType');
@@ -595,6 +602,14 @@ try {
     document.querySelector('[data-testid="cas-eval-btn"]')?.click();
   })()`);
   await waitFor(() => cdp.evalJs('(document.querySelector("[data-testid=cas-output]")?.textContent || "").includes("6x + 2")'), 8000);
+
+  await cdp.evalJs('location.hash = "#study/focus"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=focus-copilot-drawer]"))'), 8000);
+
+  await cdp.evalJs('location.hash = "#study/recall"');
+  await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=fsrs-rate-1]") && document.querySelector("[data-testid=fsrs-rate-3]"))'), 8000);
+  await cdp.evalJs('document.querySelector("[data-testid=fsrs-rate-3]")?.click()');
+  await new Promise((r) => setTimeout(r, 80));
 
   await cdp.evalJs('location.hash = "#study/records"');
   await waitFor(() => cdp.evalJs('Boolean(document.querySelector(".gpa-slot"))'), 8000);

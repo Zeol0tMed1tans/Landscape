@@ -3999,8 +3999,718 @@ Object.defineProperty(__exp, "simplifyAst", { enumerable: true, get: () => simpl
 Object.defineProperty(__exp, "solveEquation", { enumerable: true, get: () => solveEquation });
 Object.defineProperty(__exp, "tryEvaluateUnits", { enumerable: true, get: () => tryEvaluateUnits });
 });
+__def("planner/scheduler.ts", function(__req, __exp) {
+function clamp(v, lo, hi) {
+return Math.max(lo, Math.min(hi, v));
+}
+function pad2(n) {
+const s = Math.floor(Math.max(0, n));
+return s < 10 ? `0${s}` : String(s);
+}
+function formatMinutesAsHm(mins) {
+const m = clamp(Math.round(mins), 0, 1440);
+const hh = Math.floor(m / 60);
+const mm = m % 60;
+return `${pad2(hh)}:${pad2(mm)}`;
+}
+function parseHmToMinutes(hm, fallback) {
+const m = String(hm || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+if (!m) return fallback;
+const hh = Number(m[1]);
+const mm = Number(m[2]);
+if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 24 || mm < 0 || mm > 59) return fallback;
+return clamp(hh * 60 + mm, 0, 1440);
+}
+function addDayKey(dayKey, deltaDays) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+const y = dt.getUTCFullYear();
+const mo = pad2(dt.getUTCMonth() + 1);
+const d = pad2(dt.getUTCDate());
+return `${y}-${mo}-${d}`;
+}
+function diffDaysKeys(fromKey, toKey) {
+const a = String(fromKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const b = String(toKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!a || !b) return null;
+const msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+const msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+return Math.round((msB - msA) / 864e5);
+}
+function computeSubjectVelocities(sessions, tasks) {
+const ratioSum =  new Map();
+const ratioCount =  new Map();
+for (const t of tasks) {
+const sid = String(t?.subjectId || "").trim();
+const est = Number(t?.estMinutes || 0);
+const act = Number(t?.actualMinutes || 0);
+if (!sid || !t?.done || !(est > 0) || !(act > 0)) continue;
+const r = clamp(act / est, 0.4, 2.5);
+ratioSum.set(sid, (ratioSum.get(sid) || 0) + r);
+ratioCount.set(sid, (ratioCount.get(sid) || 0) + 1);
+}
+const completedBySubj =  new Map();
+const sessionMinsBySubj =  new Map();
+for (const s of sessions) {
+const sid = String(s?.subjectId || "").trim();
+const m = Number(s?.minutes || 0);
+if (!sid || !(m > 0)) continue;
+sessionMinsBySubj.set(sid, (sessionMinsBySubj.get(sid) || 0) + m);
+}
+for (const t of tasks) {
+const sid = String(t?.subjectId || "").trim();
+const est = Number(t?.estMinutes || 0);
+if (!sid || !t?.done || !(est > 0) || Number(t?.actualMinutes || 0) > 0) continue;
+completedBySubj.set(sid, (completedBySubj.get(sid) || 0) + est);
+}
+for (const [sid, sessMins] of sessionMinsBySubj.entries()) {
+if (ratioCount.has(sid)) continue;
+const estSum = completedBySubj.get(sid) || 0;
+if (estSum >= 20 && sessMins >= 15) {
+const r = clamp(sessMins / estSum, 0.5, 2);
+ratioSum.set(sid, r * 2);
+ratioCount.set(sid, 2);
+}
+}
+const out = {};
+const priorWeight = 3;
+for (const [sid, sum] of ratioSum.entries()) {
+const n = ratioCount.get(sid) || 0;
+const smooth = (priorWeight * 1 + sum) / (priorWeight + n);
+out[sid] = Number(clamp(smooth, 0.75, 1.6).toFixed(2));
+}
+return out;
+}
+function subtractBusy(baseStart, baseEnd, busyList) {
+let free = baseEnd > baseStart ? [{ start: baseStart, end: baseEnd }] : [];
+for (const b of busyList) {
+if (b.end <= b.start) continue;
+const next = [];
+for (const f of free) {
+if (b.end <= f.start || b.start >= f.end) {
+next.push(f);
+} else {
+if (b.start > f.start) next.push({ start: f.start, end: b.start });
+if (b.end < f.end) next.push({ start: b.end, end: f.end });
+}
+}
+free = next;
+}
+return free.filter((w) => w.end - w.start >= 20);
+}
+function minExamDays(subjectId, countdowns, todayKey) {
+let best = null;
+for (const c of countdowns) {
+const cSub = String(c?.subjectId || "").trim();
+if (cSub && subjectId && cSub !== subjectId) continue;
+const dd = diffDaysKeys(todayKey, String(c?.date || ""));
+if (dd === null || dd < 0 || dd > 14) continue;
+if (best === null || dd < best) best = dd;
+}
+return best;
+}
+function priorityScore(p, urgencyRank) {
+const low = String(p || "").toLowerCase();
+if (low === "urgent" || low === "high" || low === "!!" || urgencyRank === 3) return 40;
+if (low === "med" || low === "medium" || low === "!" || low === "soon" || urgencyRank === 2) return 20;
+return 5;
+}
+function computeAdaptiveSchedule(input) {
+const todayKey = String(input?.todayKey || "2026-12-12");
+const nowMinutes = clamp(Math.round(Number(input?.nowMinutes || 0)), 0, 1440);
+const horizonDays = clamp(Math.round(Number(input?.horizonDays || 7)), 1, 14);
+const dailyCapMins = clamp(Math.round(Number(input?.dailyCapMins || 240)), 30, 720);
+const sleepCutoff = parseHmToMinutes(input?.sleepCutoff, 22 * 60 + 30);
+const morningFloor = parseHmToMinutes(input?.morningFloor, 7 * 60);
+const sessions = Array.isArray(input?.studySessions) ? input.studySessions : [];
+const tasks = Array.isArray(input?.tasks) ? input.tasks : [];
+const countdowns = Array.isArray(input?.countdowns) ? input.countdowns : [];
+const events = Array.isArray(input?.events) ? input.events : [];
+const lessonsByDay = input?.lessonsByDay || {};
+const velocities = computeSubjectVelocities(sessions, tasks);
+const completedTodayMins = sessions.filter((s) => s && s.date === todayKey && Number(s.minutes || 0) > 0).reduce((acc, s) => acc + Math.round(Number(s.minutes || 0)), 0);
+const remainingTodayCap = Math.max(0, dailyCapMins - completedTodayMins);
+const dayKeys = [];
+const dayWindows =  new Map();
+const dayCapLeft =  new Map();
+for (let d = 0; d < horizonDays; d++) {
+const dk = addDayKey(todayKey, d);
+dayKeys.push(dk);
+const floorStart = d === 0 ? Math.max(morningFloor, nowMinutes) : morningFloor;
+const capLeft = d === 0 ? remainingTodayCap : dailyCapMins;
+dayCapLeft.set(dk, capLeft);
+const busy = [];
+for (const l of lessonsByDay[dk] || []) {
+const s = clamp(Math.round(Number(l.startMin)), 0, 1440);
+const e = clamp(Math.round(Number(l.endMin)), 0, 1440);
+if (e > s) busy.push({ start: s, end: e });
+}
+for (const ev of events) {
+if (!ev || ev.date !== dk) continue;
+if (!ev.time && !ev.endTime) continue;
+const s = parseHmToMinutes(ev.time, -1);
+if (s < 0) continue;
+const e = ev.endTime ? parseHmToMinutes(ev.endTime, s + 60) : clamp(s + Math.max(15, Number(ev.durationMins || 60)), s, 1440);
+if (e > s) busy.push({ start: s, end: e });
+}
+dayWindows.set(dk, capLeft >= 20 ? subtractBusy(floorStart, sleepCutoff, busy) : []);
+}
+const openTasks = tasks.filter((t) => t && !t.done && String(t.title || "").trim()).map((t) => {
+const sid = String(t.subjectId || "").trim();
+const dd = t.dueDate ? diffDaysKeys(todayKey, t.dueDate) : null;
+const examDays = minExamDays(sid, countdowns, todayKey);
+let score = priorityScore(t.priority, t.urgencyRank);
+if (dd !== null) {
+if (dd < 0) score += 55 + Math.min(30, Math.abs(dd) * 3);
+else if (dd <= 1) score += 45;
+else if (dd <= 3) score += 28;
+else if (dd <= 7) score += 14;
+}
+if (examDays !== null) {
+score += Math.round(35 * clamp((14 - examDays) / 14, 0.1, 1));
+}
+const rawMins = clamp(Math.round(Number(t.estMinutes || 30)), 10, 480);
+const vel = sid && velocities[sid] ? velocities[sid] : 1;
+const calibratedMins = clamp(Math.round(rawMins * vel), 15, 600);
+return {
+task: t,
+sid,
+score,
+dueDate: String(t.dueDate || "9999-12-31"),
+calibratedMins
+};
+}).sort((a, b) => b.score - a.score || a.dueDate.localeCompare(b.dueDate) || String(a.task.id).localeCompare(String(b.task.id)));
+const blocks = [];
+let overloadMins = 0;
+let seq = 1;
+for (const item of openTasks) {
+let rem = item.calibratedMins;
+const chunks = [];
+while (rem > 0) {
+if (rem <= 45) {
+chunks.push(Math.max(15, rem));
+rem = 0;
+} else {
+const take = rem - 35 >= 20 ? 35 : 40;
+chunks.push(take);
+rem -= take;
+}
+}
+let partIdx = 0;
+for (const chunkMin of chunks) {
+let placed = false;
+for (const dk of dayKeys) {
+const cap = dayCapLeft.get(dk) || 0;
+if (cap < Math.min(20, chunkMin)) continue;
+const wins = dayWindows.get(dk) || [];
+for (let i = 0; i < wins.length; i++) {
+const w = wins[i];
+const avail = Math.min(w.end - w.start, cap);
+if (avail < chunkMin) continue;
+const startMin = w.start;
+const endMin = startMin + chunkMin;
+const restStart = endMin + 5;
+if (restStart < w.end && w.end - restStart >= 20) {
+wins[i] = { start: restStart, end: w.end };
+} else {
+wins.splice(i, 1);
+}
+dayCapLeft.set(dk, Math.max(0, cap - chunkMin));
+blocks.push({
+id: `pb_${seq++}`,
+taskId: String(item.task.id),
+taskKind: item.task.kind === "todo" ? "todo" : "homework",
+title: String(item.task.title),
+subjectId: item.sid,
+dayKey: dk,
+startMin,
+endMin,
+startTime: formatMinutesAsHm(startMin),
+endTime: formatMinutesAsHm(endMin),
+minutes: chunkMin,
+calibratedMins: item.calibratedMins,
+partLabel: chunks.length > 1 ? `${partIdx + 1}/${chunks.length}` : void 0
+});
+placed = true;
+break;
+}
+if (placed) break;
+}
+if (!placed) overloadMins += chunkMin;
+partIdx++;
+}
+}
+const todayBlocks = blocks.filter((b) => b.dayKey === todayKey);
+const suggestions = [];
+if (overloadMins > 0) {
+suggestions.push(`Overload of ${overloadMins}m exceeds ${horizonDays}-day capacity \u2014 defer low-priority tasks or raise daily cap.`);
+}
+const slowSubjects = Object.entries(velocities).filter(([, v]) => v >= 1.25).map(([k]) => k);
+if (slowSubjects.length > 0) {
+suggestions.push(`Calibrated extra focus buffer for ${slowSubjects.join(", ")}.`);
+}
+return {
+velocities,
+blocks,
+todayBlocks,
+overloadMins,
+suggestions,
+remainingTodayCap
+};
+}
+function buildScheduleInputFromStore(store, u, nowDate =  new Date()) {
+const todayKey = u?.today?.() || "2026-12-12";
+const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+const cfg = store?.settings?.() || {};
+const horizonDays = 7;
+const lessonsByDay = {};
+for (let d = 0; d < horizonDays; d++) {
+const dk = u?.addDays ? u.addDays(todayKey, d) : addDayKey(todayKey, d);
+const rawLessons = typeof store?.lessonsFor === "function" ? store.lessonsFor(dk) : [];
+const list = [];
+for (const ls of rawLessons) {
+if (!ls) continue;
+const startMin = parseHmToMinutes(String(ls.start || ls.time || ""), -1);
+const endMin = parseHmToMinutes(String(ls.end || ""), -1);
+if (startMin >= 0 && endMin > startMin) {
+list.push({ startMin, endMin, title: String(ls.subject || ls.title || "") });
+}
+}
+lessonsByDay[dk] = list;
+}
+const tasks = [];
+for (const h of store?.all?.("homework") || []) {
+if (!h || h._del) continue;
+tasks.push({
+id: String(h.id || ""),
+kind: "homework",
+title: String(h.title || ""),
+subjectId: String(h.subjectId || ""),
+dueDate: String(h.dueDate || h.due || ""),
+estMinutes: Number(h.estMinutes || h.duration || 30),
+actualMinutes: Number(h.actualMinutes || 0) || void 0,
+done: Boolean(h.done),
+priority: String(h.priority || "normal")
+});
+}
+for (const td of store?.all?.("todos") || []) {
+if (!td || td._del) continue;
+tasks.push({
+id: String(td.id || ""),
+kind: "todo",
+title: String(td.title || ""),
+subjectId: String(td.subjectId || ""),
+dueDate: String(td.dueDate || td.due || ""),
+estMinutes: Number(td.estMinutes || td.duration || 25),
+actualMinutes: Number(td.actualMinutes || 0) || void 0,
+done: Boolean(td.done),
+priority: String(td.priority || "normal")
+});
+}
+const events = (store?.all?.("events") || []).filter((e) => e && !e._del && e.date).map((e) => ({
+date: String(e.date),
+time: e.time ? String(e.time) : void 0,
+endTime: e.endTime ? String(e.endTime) : void 0,
+durationMins: Number(e.durationMins || 60) || void 0,
+title: e.title ? String(e.title) : void 0
+}));
+const countdowns = (store?.all?.("countdowns") || []).filter((c) => c && !c._del && c.date).map((c) => ({
+date: String(c.date),
+subjectId: c.subjectId ? String(c.subjectId) : void 0,
+title: c.title ? String(c.title) : void 0
+}));
+const studySessions = (store?.all?.("studySessions") || []).filter((s) => s && !s._del).map((s) => ({
+date: s.date ? String(s.date) : void 0,
+subjectId: s.subjectId ? String(s.subjectId) : void 0,
+minutes: Number(s.minutes || s.durationMins || 0) || 0
+}));
+return {
+todayKey,
+nowMinutes,
+horizonDays,
+dailyCapMins: Number(cfg.dailyStudyCapMins || 240),
+sleepCutoff: typeof cfg.sleepCutoff === "string" ? cfg.sleepCutoff : "22:30",
+morningFloor: typeof cfg.morningFloor === "string" ? cfg.morningFloor : "07:00",
+lessonsByDay,
+events,
+countdowns,
+studySessions,
+tasks
+};
+}
+
+Object.defineProperty(__exp, "buildScheduleInputFromStore", { enumerable: true, get: () => buildScheduleInputFromStore });
+Object.defineProperty(__exp, "computeAdaptiveSchedule", { enumerable: true, get: () => computeAdaptiveSchedule });
+Object.defineProperty(__exp, "computeSubjectVelocities", { enumerable: true, get: () => computeSubjectVelocities });
+Object.defineProperty(__exp, "formatMinutesAsHm", { enumerable: true, get: () => formatMinutesAsHm });
+Object.defineProperty(__exp, "parseHmToMinutes", { enumerable: true, get: () => parseHmToMinutes });
+});
+__def("fsrs/fsrs.ts", function(__req, __exp) {
+const FSRS_FACTOR = 19 / 81;
+const FSRS_DECAY = -0.5;
+const FSRS_WEIGHTS = [
+0.40255,
+1.18385,
+3.173,
+15.69105,
+7.1949,
+0.5345,
+1.4604,
+46e-4,
+1.54575,
+0.1192,
+1.01925,
+1.9395,
+0.11,
+0.29605,
+2.2698,
+0.2315,
+2.9898,
+0.51655,
+0.6621
+];
+function clamp(v, lo, hi) {
+if (!Number.isFinite(v)) return lo;
+return Math.max(lo, Math.min(hi, v));
+}
+function pad2(n) {
+const s = Math.floor(Math.max(0, n));
+return s < 10 ? `0${s}` : String(s);
+}
+function addDaysKey(dayKey, delta) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+function diffDaysKey(fromKey, toKey) {
+const a = String(fromKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const b = String(toKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!a || !b) return 0;
+const msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+const msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+return Math.round((msB - msA) / 864e5);
+}
+function migrateLegacyBoxToFsrs(box = 0, todayKey = "2026-12-12") {
+const safeBox = clamp(Math.round(Number(box) || 0), 0, 5);
+const initStabilities = [0.4, 1, 2.5, 6, 14, 30];
+const s = initStabilities[safeBox] ?? 0.4;
+const d = clamp(5 - safeBox * 0.25, 1, 10);
+return {
+s,
+d: Number(d.toFixed(4)),
+reps: safeBox,
+lapses: 0,
+lastReview: todayKey,
+state: safeBox > 0 ? "review" : "new"
+};
+}
+function normalizeFsrsState(card, todayKey) {
+const raw = card?.fsrs;
+if (raw && Number.isFinite(raw.s) && Number.isFinite(raw.d)) {
+return {
+s: clamp(raw.s, 0.1, 36500),
+d: clamp(raw.d, 1, 10),
+reps: Math.max(0, Math.round(Number(raw.reps || 0))),
+lapses: Math.max(0, Math.round(Number(raw.lapses || 0))),
+lastReview: String(raw.lastReview || todayKey),
+state: raw.state === "learning" || raw.state === "review" || raw.state === "relearning" ? raw.state : "new"
+};
+}
+return migrateLegacyBoxToFsrs(Number(card?.box || 0), todayKey);
+}
+function computeRetrievability(elapsedDays, stability) {
+const t = Math.max(0, Number.isFinite(elapsedDays) ? elapsedDays : 0);
+const s = clamp(Number.isFinite(stability) ? stability : 0.4, 0.1, 36500);
+return clamp((1 + FSRS_FACTOR * (t / s)) ** FSRS_DECAY, 0, 1);
+}
+function examDaysForSubject(subjectId, countdowns, todayKey) {
+const sid = String(subjectId || "").replace(/^ps_/, "").trim();
+let best = null;
+for (const c of countdowns || []) {
+if (!c?.date) continue;
+const cSub = String(c.subjectId || "").replace(/^ps_/, "").trim();
+if (cSub && sid && cSub !== sid) continue;
+const dd = diffDaysKey(todayKey, String(c.date));
+if (dd < 0 || dd > 14) continue;
+if (best === null || dd < best) best = dd;
+}
+return best;
+}
+function targetRetentionForExam(examDaysLeft) {
+if (examDaysLeft === null || examDaysLeft === void 0 || !Number.isFinite(examDaysLeft)) return 0.9;
+if (examDaysLeft < 0 || examDaysLeft > 14) return 0.9;
+return Number((0.9 + 0.05 * clamp((14 - examDaysLeft) / 14, 0, 1)).toFixed(4));
+}
+function nextIntervalDays(stability, targetRetention, rating) {
+if (rating === 1) return 0;
+const r = clamp(targetRetention, 0.75, 0.98);
+const raw = stability / FSRS_FACTOR * (r ** (1 / FSRS_DECAY) - 1);
+return Math.max(1, Math.min(3650, Math.round(raw)));
+}
+function initDifficulty(rating) {
+const w4 = FSRS_WEIGHTS[4];
+const w5 = FSRS_WEIGHTS[5];
+return clamp(w4 - Math.exp(w5 * (rating - 1)) + 1, 1, 10);
+}
+function nextDifficulty(d, rating) {
+const w4 = FSRS_WEIGHTS[4];
+const w6 = FSRS_WEIGHTS[6];
+const w7 = FSRS_WEIGHTS[7];
+const deltaD = -w6 * (rating - 3);
+const nextD = d + deltaD * ((10 - d) / 9);
+const d0Easy = initDifficulty(4);
+return clamp(w7 * d0Easy + (1 - w7) * nextD, 1, 10);
+}
+function formatIntervalLabel(days) {
+if (days <= 0) return "<10m";
+if (days === 1) return "1d";
+if (days < 30) return `${days}d`;
+if (days < 365) return `${Math.round(days / 30)}mo`;
+return `${(days / 365).toFixed(1)}y`;
+}
+function rawScheduleSingle(st, rating, todayKey, targetRet) {
+const elapsed = Math.max(0, diffDaysKey(st.lastReview || todayKey, todayKey));
+const r = computeRetrievability(elapsed, st.s);
+let nextS;
+let nextD;
+let nextLapses = st.lapses;
+let nextReps = st.reps + 1;
+let cardState = "review";
+if (st.state === "new" && st.reps === 0) {
+nextS = clamp(FSRS_WEIGHTS[rating - 1] ?? 0.4, 0.1, 36500);
+nextD = initDifficulty(rating);
+if (rating === 1) {
+cardState = "learning";
+nextLapses += 1;
+} else if (rating === 2 || rating === 3) {
+cardState = "review";
+}
+} else {
+nextD = nextDifficulty(st.d, rating);
+if (rating === 1) {
+const w11 = FSRS_WEIGHTS[11];
+const w12 = FSRS_WEIGHTS[12];
+const w13 = FSRS_WEIGHTS[13];
+const w14 = FSRS_WEIGHTS[14];
+const forgetS = w11 * nextD ** -w12 * ((st.s + 1) ** w13 - 1) * Math.exp(w14 * (1 - r));
+nextS = clamp(Math.min(st.s * 0.85, forgetS), 0.1, 36500);
+nextLapses += 1;
+cardState = "relearning";
+} else {
+const w8 = FSRS_WEIGHTS[8];
+const w9 = FSRS_WEIGHTS[9];
+const w10 = FSRS_WEIGHTS[10];
+const w15 = FSRS_WEIGHTS[15];
+const w16 = FSRS_WEIGHTS[16];
+const hardPenalty = rating === 2 ? w15 : 1;
+const easyBonus = rating === 4 ? w16 : 1;
+const recallMult = 1 + Math.exp(w8) * (11 - nextD) * st.s ** -w9 * (Math.exp(w10 * (1 - r)) - 1) * hardPenalty * easyBonus;
+nextS = clamp(st.s * recallMult, 0.1, 36500);
+cardState = "review";
+}
+}
+let intervalDays = nextIntervalDays(nextS, targetRet, rating);
+if (examDaysLeftCap(targetRet) && intervalDays > 14 && targetRet > 0.9) {
+intervalDays = Math.max(1, Math.min(intervalDays, Math.round(14 * (0.96 - (targetRet - 0.9) * 6))));
+}
+return {
+intervalDays,
+nextState: {
+s: Number(nextS.toFixed(4)),
+d: Number(nextD.toFixed(4)),
+reps: nextReps,
+lapses: nextLapses,
+lastReview: todayKey,
+state: cardState
+}
+};
+}
+function examDaysLeftCap(targetRet) {
+return targetRet > 0.9001;
+}
+function previewRatings(card, todayKey, examDaysLeft = null) {
+const st = normalizeFsrsState(card, todayKey);
+const targetRet = targetRetentionForExam(examDaysLeft);
+const raw1 = rawScheduleSingle(st, 1, todayKey, targetRet);
+const raw2 = rawScheduleSingle(st, 2, todayKey, targetRet);
+const raw3 = rawScheduleSingle(st, 3, todayKey, targetRet);
+const raw4 = rawScheduleSingle(st, 4, todayKey, targetRet);
+const i1 = Math.max(0, raw1.intervalDays);
+const i2 = Math.max(i1, Math.max(1, raw2.intervalDays));
+const i3 = Math.max(i2, raw3.intervalDays);
+const i4 = Math.max(i3, raw4.intervalDays);
+const mk = (rating, intervalDays, fsrs) => ({
+rating,
+intervalDays,
+label: formatIntervalLabel(intervalDays),
+nextDue: addDaysKey(todayKey, intervalDays),
+fsrs
+});
+return {
+1: mk(1, i1, raw1.nextState),
+2: mk(2, i2, raw2.nextState),
+3: mk(3, i3, raw3.nextState),
+4: mk(4, i4, raw4.nextState)
+};
+}
+function scheduleFsrsReview(card, rating, todayKey, examDaysLeft = null) {
+const map = previewRatings(card, todayKey, examDaysLeft);
+return map[rating] || map[3];
+}
+
+Object.defineProperty(__exp, "FSRS_DECAY", { enumerable: true, get: () => FSRS_DECAY });
+Object.defineProperty(__exp, "FSRS_FACTOR", { enumerable: true, get: () => FSRS_FACTOR });
+Object.defineProperty(__exp, "FSRS_WEIGHTS", { enumerable: true, get: () => FSRS_WEIGHTS });
+Object.defineProperty(__exp, "addDaysKey", { enumerable: true, get: () => addDaysKey });
+Object.defineProperty(__exp, "computeRetrievability", { enumerable: true, get: () => computeRetrievability });
+Object.defineProperty(__exp, "diffDaysKey", { enumerable: true, get: () => diffDaysKey });
+Object.defineProperty(__exp, "examDaysForSubject", { enumerable: true, get: () => examDaysForSubject });
+Object.defineProperty(__exp, "migrateLegacyBoxToFsrs", { enumerable: true, get: () => migrateLegacyBoxToFsrs });
+Object.defineProperty(__exp, "normalizeFsrsState", { enumerable: true, get: () => normalizeFsrsState });
+Object.defineProperty(__exp, "previewRatings", { enumerable: true, get: () => previewRatings });
+Object.defineProperty(__exp, "scheduleFsrsReview", { enumerable: true, get: () => scheduleFsrsReview });
+Object.defineProperty(__exp, "targetRetentionForExam", { enumerable: true, get: () => targetRetentionForExam });
+});
+__def("copilot/context-graph.ts", function(__req, __exp) {
+function cleanSubj(s) {
+return String(s || "").replace(/^ps_/, "").trim().toLowerCase();
+}
+function tokenizeTerms(s) {
+return [...new Set(
+String(s || "").toLowerCase().split(/[\s,.;:!?/\\()[\]{}"'`@#$%^&*+=<>|~—–-]+/).filter((w) => w.length >= 2)
+)];
+}
+function extractFormulas(body) {
+const formulas = [];
+const seen =  new Set();
+const lines = String(body || "").split(/\r?\n/);
+for (const raw of lines) {
+const ln = raw.trim();
+if (!ln || ln.length > 140) continue;
+const calcM = ln.match(/@calculator:\s*(.+)$/i);
+if (calcM) {
+const item = calcM[1].trim();
+if (item && !seen.has(item)) {
+seen.add(item);
+formulas.push(item);
+}
+continue;
+}
+if (/^[A-Za-z0-9_()\s+\-*/^.=]+=.+$/.test(ln) && (/[+\-*/^]/.test(ln) || /\d/.test(ln))) {
+if (!seen.has(ln)) {
+seen.add(ln);
+formulas.push(ln);
+}
+}
+}
+return formulas.slice(0, 4);
+}
+function buildCopilotContext(req) {
+const title = String(req?.title || "").trim();
+const titleLow = title.toLowerCase();
+const reqSub = cleanSubj(req?.subjectId);
+const taskIdLow = String(req?.taskId || "").trim().toLowerCase();
+const terms = tokenizeTerms(title);
+const notes = Array.isArray(req?.notes) ? req.notes : [];
+const mistakes = Array.isArray(req?.mistakes) ? req.mistakes : [];
+const flashcards = Array.isArray(req?.flashcards) ? req.flashcards : [];
+const todayKey = String(req?.todayKey || "2026-12-12");
+const nDocs = notes.length;
+const df =  new Map();
+for (const t of terms) df.set(t, 0);
+for (const n of notes) {
+const hay = `${n?.title || ""}
+${(n?.tags || []).join(" ")}
+${n?.body || ""}`.toLowerCase();
+for (const t of terms) {
+if (hay.includes(t)) df.set(t, (df.get(t) || 0) + 1);
+}
+}
+const noteHits = [];
+for (const n of notes) {
+if (!n || !n.id) continue;
+const nTitle = String(n.title || "");
+const nBody = String(n.body || "");
+const tLow = nTitle.toLowerCase();
+const bLow = nBody.toLowerCase();
+const tagLow = (n.tags || []).join(" ").toLowerCase();
+let score = 0;
+let firstPos = -1;
+if (titleLow && tLow.includes(titleLow)) score += 5;
+if (titleLow && bLow.includes(titleLow)) score += 2.5;
+for (const term of terms) {
+const docFreq = df.get(term) || 0;
+if (docFreq === 0) continue;
+const idf = Math.log(1 + (nDocs - docFreq + 0.5) / (docFreq + 0.5));
+let tf = 0;
+if (tLow.includes(term)) tf += 2.5;
+if (tagLow.includes(term)) tf += 1.8;
+const idx = bLow.indexOf(term);
+if (idx >= 0) {
+tf += 1;
+if (firstPos < 0 || idx < firstPos) firstPos = idx;
+}
+if (tf > 0) score += idf * (tf * 2.2 / (tf + 1.2));
+}
+const hasWikiLink = Boolean(
+titleLow && (bLow.includes(`[[${titleLow}]]`) || bLow.includes(`@[${titleLow}]`)) || taskIdLow && (bLow.includes(taskIdLow) || bLow.includes(`|${taskIdLow}]`))
+);
+if (hasWikiLink) score += 4;
+const nSub = cleanSubj(n.subjectId);
+if (reqSub && nSub && reqSub === nSub) {
+score += 1.5;
+}
+if (score > 0.2) {
+const start = firstPos > 24 ? firstPos - 20 : 0;
+const snippet = nBody.slice(start, start + 110).replace(/\s+/g, " ").trim();
+noteHits.push({
+id: String(n.id),
+title: nTitle || "Untitled",
+snippet,
+score: Number(score.toFixed(4)),
+formulas: extractFormulas(nBody)
+});
+}
+}
+noteHits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+const matchedMistakes = [];
+for (const m of mistakes) {
+if (!m || !m.id || m.reviewed) continue;
+const mSub = cleanSubj(m.subjectId);
+const hay = `${m.topic || ""} ${m.fix || ""}`.toLowerCase();
+const subMatch = Boolean(reqSub && mSub && reqSub === mSub);
+const kwMatch = terms.some((t) => hay.includes(t));
+if (subMatch || kwMatch) {
+matchedMistakes.push({
+id: String(m.id),
+topic: String(m.topic || ""),
+fix: String(m.fix || "")
+});
+}
+}
+let dueFlashcardsCount = 0;
+for (const f of flashcards) {
+if (!f || f._del) continue;
+if (reqSub && cleanSubj(f.subjectId) !== reqSub) continue;
+const due = String(f.nextReview || f.due || "");
+if (!due || due <= todayKey) dueFlashcardsCount++;
+}
+return {
+notes: noteHits.slice(0, 5),
+mistakes: matchedMistakes.slice(0, 5),
+dueFlashcardsCount
+};
+}
+
+Object.defineProperty(__exp, "buildCopilotContext", { enumerable: true, get: () => buildCopilotContext });
+});
 __def("core/compute-client.ts", function(__req, __exp) {
 const { evaluateCasExpression } = __req("cas/index.ts");
+const { computeAdaptiveSchedule } = __req("planner/scheduler.ts");
+const { previewRatings, scheduleFsrsReview } = __req("fsrs/fsrs.ts");
+const { buildCopilotContext } = __req("copilot/context-graph.ts");
 const REQUEST_TIMEOUT_MS = 8e3;
 function rankNotesLocal(query, docs, limit = 25) {
 const qLow = String(query || "").trim().toLowerCase();
@@ -4157,6 +4867,38 @@ return callWorker("timetable.parse", { text, opts }, signal);
 },
 async gpaSweep(state, targetGpa, signal) {
 return callWorker("gpa.sweep", { state, targetGpa }, signal);
+},
+async planSchedule(input, signal) {
+try {
+return await callWorker("planner.schedule", input, signal);
+} catch (err) {
+if (err instanceof Error && err.name === "AbortError") throw err;
+return computeAdaptiveSchedule(input);
+}
+},
+async fsrsPreview(card, todayKey, examDaysLeft = null, signal) {
+try {
+return await callWorker("fsrs.preview", { card, todayKey, examDaysLeft }, signal);
+} catch (err) {
+if (err instanceof Error && err.name === "AbortError") throw err;
+return previewRatings(card, todayKey, examDaysLeft);
+}
+},
+async fsrsReview(card, rating, todayKey, examDaysLeft = null, signal) {
+try {
+return await callWorker("fsrs.review", { card, rating, todayKey, examDaysLeft }, signal);
+} catch (err) {
+if (err instanceof Error && err.name === "AbortError") throw err;
+return scheduleFsrsReview(card, rating, todayKey, examDaysLeft);
+}
+},
+async copilotContext(req, signal) {
+try {
+return await callWorker("copilot.context", req, signal);
+} catch (err) {
+if (err instanceof Error && err.name === "AbortError") throw err;
+return buildCopilotContext(req);
+}
 },
 isWorkerActive() {
 return workerActive;
@@ -4881,12 +5623,17 @@ const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { getUnifiedTasks } = __req("core/tasks.js");
-const { completeFocusSession, fmtTimer, getFocusSnapshot, setFocusChangeHandler, startFocusTask, toggleFocusRunning } = __req("ui/focus-dock.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureNotesDeskLoaded } = __req("core/loader.js");
+const { getComputeClient } = __req("core/compute-client.ts");
+const { buildCopilotContext } = __req("copilot/context-graph.ts");
+const { completeFocusSession, fmtTimer, getFocusSnapshot, startFocusTask, subscribeFocusChange, toggleFocusRunning } = __req("ui/focus-dock.js");
 const { showToast } = __req("ui/toast.js");
 let subTab = 'timer';
 let presetMins = 25;
 let withBreath = true;
 let boundTaskIdx = 0;
+let copilotOpen = true;
 let swMs = 0;
 let swRun = false;
 let swStart = 0;
@@ -4922,6 +5669,104 @@ cursor = u.addDays(cursor, -1);
 }
 return count;
 }
+function buildCopilotDrawer(task, store, u, ctx) {
+const zh = isZh();
+const todayKey = u.today();
+const req = {
+taskId: String(task?.id || ''),
+title: String(task?.title || ''),
+subjectId: String(task?.subjectId || ''),
+notes: [
+...(store.all('folio_note') || []).filter((n) => n && !n._del),
+...(store.all('notes') || []).filter((n) => n && !n._del)
+].map((n) => ({
+id: String(n.id),
+title: String(n.title || ''),
+body: String(n.body || ''),
+tags: Array.isArray(n.tags) ? n.tags : [],
+subjectId: String(n.subjectId || '')
+})),
+mistakes: (store.all('mistakes') || []).filter((m) => m && !m._del).map((m) => ({
+id: String(m.id),
+topic: String(m.topic || ''),
+fix: String(m.fix || ''),
+subjectId: String(m.subjectId || ''),
+reviewed: Boolean(m.reviewed)
+})),
+flashcards: (store.all('flashcards') || []).filter((f) => f && !f._del).map((f) => ({
+id: String(f.id),
+subjectId: String(f.subjectId || ''),
+nextReview: f.nextReview ? String(f.nextReview) : '',
+due: f.due ? String(f.due) : ''
+})),
+todayKey
+};
+const wrap = el('div', { className: 'card card--pad stack', 'data-testid': 'focus-copilot-drawer' });
+const bodySlot = el('div', 'stack');
+bodySlot.hidden = !copilotOpen;
+const toggleBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-expanded': String(copilotOpen),
+text: copilotOpen ? (zh ? '收起' : 'Hide') : (zh ? '展开' : 'Show'),
+onClick: () => {
+copilotOpen = !copilotOpen;
+bodySlot.hidden = !copilotOpen;
+toggleBtn.setAttribute('aria-expanded', String(copilotOpen));
+toggleBtn.textContent = copilotOpen ? (zh ? '收起' : 'Hide') : (zh ? '展开' : 'Show');
+}
+});
+const renderHits = (out) => {
+clear(bodySlot);
+if (out.dueFlashcardsCount > 0) {
+bodySlot.appendChild(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: zh ? `相关待复习闪卡 · ${out.dueFlashcardsCount} 张 →` : `Due Recall · ${out.dueFlashcardsCount} cards →`,
+onClick: () => ctx?.navigate?.('study', 'recall')
+}));
+}
+if (out.notes?.length) {
+for (const n of out.notes) {
+bodySlot.appendChild(el('div', 'kv-row',
+el('div', null,
+el('strong', { text: n.title }),
+n.snippet ? el('div', { className: 'cmdk__meta', text: n.snippet }) : null,
+n.formulas?.length ? el('div', { className: 'cmdk__meta mono', text: n.formulas.join(' · ') }) : null
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: zh ? '打开笔记' : 'Open Note',
+onClick: () => {
+ensureNotesDeskLoaded().then(() => {
+getChunk('notes')?.openOfficialEditor?.({ noteId: n.id });
+});
+}
+})
+));
+}
+}
+if (out.mistakes?.length) {
+for (const m of out.mistakes) {
+bodySlot.appendChild(el('div', { className: 'cmdk__meta', text: `⚠ ${m.topic}${m.fix ? ` -> ${m.fix}` : ''}` }));
+}
+}
+if (!out.notes?.length && !out.mistakes?.length && !out.dueFlashcardsCount) {
+bodySlot.appendChild(el('div', { className: 'cmdk__meta', text: zh ? '暂无关联笔记或错题。' : 'No linked notes or mistakes for this task yet.' }));
+}
+};
+renderHits(buildCopilotContext(req));
+getComputeClient().copilotContext(req, ctx?.scope?.signal).then((res) => {
+if (!ctx?.scope?.signal?.aborted && res) renderHits(res);
+}).catch(() => {});
+wrap.appendChild(el('div', 'card__head',
+el('div', 'card__title', el('span', { text: zh ? '学习副驾 · 关联上下文' : 'Study Copilot · Related Context' })),
+toggleBtn
+));
+wrap.appendChild(bodySlot);
+return wrap;
+}
 function renderFocusStudio(ctx) {
 const store = getStore();
 const u = getU();
@@ -4951,14 +5796,15 @@ onClick: () => { completeFocusSession(); draw(); }
 })
 )
 ));
+slot.appendChild(buildCopilotDrawer(snap.task, store, u, ctx));
 } else {
 const taskSel = el('select', 'select',
 el('option', { value: '-1', text: isZh() ? '自由专注（不绑定具体任务）' : 'Free deep-work session' }),
 ...openTasks.map((tk, i) => el('option', { value: String(i), text: tk.title }))
 );
 taskSel.value = openTasks.length && boundTaskIdx >= 0 && boundTaskIdx < openTasks.length ? String(boundTaskIdx) : '-1';
-taskSel.addEventListener('change', () => { boundTaskIdx = Number(taskSel.value); });
-const breathChk = el('input', { type: 'checkbox', checked: withBreath });
+taskSel.addEventListener('change', () => { boundTaskIdx = Number(taskSel.value); draw(); });
+const breathChk = el('input', { type: 'checkbox', className: 'px-check', checked: withBreath });
 breathChk.addEventListener('change', () => { withBreath = breathChk.checked; });
 slot.appendChild(el('div', 'card card--pad focus-hero',
 el('div', { className: 'focus-clock', text: fmtTimer(presetMins * 60) }),
@@ -4987,6 +5833,8 @@ draw();
 }
 }, icon('play', 15), el('span', { text: t('focus_btn') }))
 ));
+const previewTask = boundTaskIdx >= 0 ? openTasks[boundTaskIdx] : null;
+if (previewTask) slot.appendChild(buildCopilotDrawer(previewTask, store, u, ctx));
 }
 return;
 }
@@ -5116,11 +5964,11 @@ onClick: () => { store.remove('habits', hb.id); draw(); }
 }) : [el('div', { className: 'empty', text: t('task_empty') })])
 ));
 };
-setFocusChangeHandler(() => {
+const unsubFocus = subscribeFocusChange(() => {
 if (subTab === 'timer') draw();
 });
 ctx.scope?.onCleanup(() => {
-setFocusChangeHandler(null);
+unsubFocus();
 stopSwTimer();
 });
 const tabs = el('div', { className: 'seg', role: 'tablist' }, ...[
@@ -5882,39 +6730,229 @@ return root;
 }
 Object.defineProperty(__exp, "renderMathLabStudio", { enumerable: true, get: () => renderMathLabStudio });
 });
+__def("fsrs/note-extractor.ts", function(__req, __exp) {
+const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
+function fnv1aHex(input) {
+let hash = 2166136261;
+const s = String(input || "");
+for (let i = 0; i < s.length; i++) {
+hash ^= s.charCodeAt(i);
+hash = Math.imul(hash, 16777619) >>> 0;
+}
+return hash.toString(16).padStart(8, "0");
+}
+function stripFencedCodeBlocks(md) {
+const lines = String(md || "").split(/\r?\n/);
+const out = [];
+let inFence = false;
+for (const ln of lines) {
+if (/^\s*```/.test(ln)) {
+inFence = !inFence;
+continue;
+}
+if (!inFence) out.push(ln);
+}
+return out.join("\n");
+}
+function cleanSubjectId(rawSubj) {
+return String(rawSubj || "").replace(/^ps_/, "").trim();
+}
+function extractCardsFromNote(note) {
+const noteId = String(note?.id || "note");
+const subjectId = cleanSubjectId(note?.subjectId);
+const body = stripFencedCodeBlocks(String(note?.body || ""));
+const lines = body.split(/\r?\n/);
+const out = [];
+const seenKeys =  new Set();
+const pushCard = (kind, frontRaw, backRaw) => {
+const front = frontRaw.trim();
+const back = backRaw.trim();
+if (!front || !back) return;
+const sourceKey = `${noteId}:${fnv1aHex(front)}`;
+if (seenKeys.has(sourceKey)) return;
+seenKeys.add(sourceKey);
+out.push({ kind, sourceKey, noteId, subjectId, front, back });
+};
+for (let i = 0; i < lines.length; i++) {
+const line = lines[i].trim();
+if (!line) continue;
+const qMatch = line.match(/^(?:Q|Question|问)[:：]\s*(.+)$/i);
+if (qMatch) {
+let j = i + 1;
+while (j < lines.length && !lines[j].trim()) j++;
+const nextLine = j < lines.length ? lines[j].trim() : "";
+const aMatch = nextLine.match(/^(?:A|Answer|答)[:：]\s*(.+)$/i);
+if (aMatch) {
+pushCard("qa", qMatch[1], aMatch[1]);
+i = j;
+continue;
+}
+}
+const defIdx = line.indexOf("::");
+if (defIdx > 0) {
+const left = line.slice(0, defIdx).replace(/^[-*•]\s+/, "").trim();
+const right = line.slice(defIdx + 2).trim();
+if (left && right) {
+pushCard("term", left, right);
+continue;
+}
+}
+const clozeMatches = [];
+const frontCloze = line.replace(/^[-*•]\s+/, "").replace(/\{\{([^{}]+)\}\}/g, (_m, inner) => {
+const clean = String(inner || "").trim();
+if (clean) clozeMatches.push(clean);
+return "[...]";
+});
+if (clozeMatches.length > 0 && frontCloze.includes("[...]")) {
+pushCard("cloze", frontCloze, clozeMatches.join(" / "));
+}
+}
+return out;
+}
+function syncExtractedCardsToStore(store, notes, todayKey) {
+const existing = (store.all("flashcards") || []).filter((c) => c && !c._del);
+const bySource =  new Map();
+for (const c of existing) {
+if (typeof c.sourceKey === "string" && c.sourceKey) {
+bySource.set(c.sourceKey, c);
+}
+}
+let created = 0;
+let updated = 0;
+let total = 0;
+for (const note of notes) {
+if (!note || !note.id) continue;
+const cards = extractCardsFromNote(note);
+for (const card of cards) {
+total++;
+const hit = bySource.get(card.sourceKey);
+if (hit && typeof hit.id === "string") {
+if (hit.front !== card.front || hit.back !== card.back || (hit.subjectId || "") !== card.subjectId) {
+store.patch("flashcards", hit.id, {
+front: card.front,
+back: card.back,
+subjectId: card.subjectId,
+noteId: card.noteId
+});
+updated++;
+}
+} else {
+const rec = store.add("flashcards", {
+front: card.front,
+back: card.back,
+subjectId: card.subjectId,
+noteId: card.noteId,
+sourceKey: card.sourceKey,
+nextReview: todayKey,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+});
+if (rec) bySource.set(card.sourceKey, rec);
+created++;
+}
+}
+}
+return { created, updated, total };
+}
+
+Object.defineProperty(__exp, "cleanSubjectId", { enumerable: true, get: () => cleanSubjectId });
+Object.defineProperty(__exp, "extractCardsFromNote", { enumerable: true, get: () => extractCardsFromNote });
+Object.defineProperty(__exp, "fnv1aHex", { enumerable: true, get: () => fnv1aHex });
+Object.defineProperty(__exp, "syncExtractedCardsToStore", { enumerable: true, get: () => syncExtractedCardsToStore });
+});
 __def("features/study/recall-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
+const { getComputeClient } = __req("core/compute-client.ts");
+const { computeRetrievability, diffDaysKey, examDaysForSubject, migrateLegacyBoxToFsrs, normalizeFsrsState, previewRatings } = __req("fsrs/fsrs.ts");
+const { cleanSubjectId, syncExtractedCardsToStore } = __req("fsrs/note-extractor.ts");
 let recallTab = 'cards';
 let cardIdx = 0;
 let cardFlipped = false;
-function renderCardsPane() {
+let subjectFilter = '';
+function renderCardsPane(ctx) {
 const store = getStore();
 const u = getU();
 const root = el('div', 'stack');
+let ratingBusy = false;
+let activeRateFn = null;
+let hasActiveCard = false;
 const draw = () => {
 clear(root);
 const today = u.today();
-const rawCards = store.all('flashcards').filter((c) => c && !c._del);
+const zh = isZh();
+const subjects = (store.all('subjects') || []).filter((s) => s && !s._del);
+const countdowns = (store.all('countdowns') || []).filter((c) => c && !c._del);
+const rawAll = (store.all('flashcards') || []).filter((c) => c && !c._del);
+const rawCards = subjectFilter
+? rawAll.filter((c) => cleanSubjectId(c.subjectId) === subjectFilter)
+: rawAll;
 const dueCards = rawCards.filter((c) => !c.nextReview || c.nextReview <= today);
 const cards = dueCards.concat(rawCards.filter((c) => c.nextReview && c.nextReview > today));
-const frontIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '正面问题…' : 'Front / Prompt…' });
-const backIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '背面答案…' : 'Back / Answer…' });
+const rSum = rawCards.reduce((acc, c) => {
+const st = normalizeFsrsState(c, today);
+const elapsed = Math.max(0, diffDaysKey(st.lastReview || today, today));
+return acc + computeRetrievability(elapsed, st.s);
+}, 0);
+const readinessPct = rawCards.length ? Math.round((rSum / rawCards.length) * 100) : 100;
+const subjSel = el('select', {
+className: 'input',
+'aria-label': zh ? '按学科筛选' : 'Filter by subject',
+onChange: () => {
+subjectFilter = subjSel.value;
+cardIdx = 0;
+cardFlipped = false;
+draw();
+}
+},
+el('option', { value: '', text: zh ? '全部学科' : 'All subjects' }),
+...subjects.map((s) => el('option', { value: cleanSubjectId(s.id), text: s.name || s.id }))
+);
+subjSel.value = subjectFilter;
+const extractBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'recall-extract-notes-btn',
+text: zh ? '从笔记提取' : 'Extract from Notes',
+onClick: () => {
+const folio = (store.all('folio_note') || []).filter((n) => n && !n._del);
+const fast = (store.all('notes') || []).filter((n) => n && !n._del);
+const res = syncExtractedCardsToStore(store, [...folio, ...fast], today);
+showToast(
+zh ? `已从笔记提取：新增 ${res.created}，更新 ${res.updated}` : `Extracted ${res.created} new, ${res.updated} updated cards`,
+res.total > 0 ? 'ok' : 'info'
+);
+draw();
+}
+});
+const frontIn = el('input', { type: 'text', className: 'input', placeholder: zh ? '正面问题…' : 'Front / Prompt…' });
+const backIn = el('input', { type: 'text', className: 'input', placeholder: zh ? '背面答案…' : 'Back / Answer…' });
 root.appendChild(el('div', 'card card--pad stack',
-el('div', 'row row--between',
-el('strong', { text: isZh() ? '闪卡队列' : 'Flashcard Queue' }),
-el('span', { className: 'chip chip--accent mono', text: isZh() ? `到期 ${dueCards.length} / 总 ${rawCards.length}` : `${dueCards.length} due / ${rawCards.length}` })
+el('div', 'row row--between row--wrap',
+el('strong', { text: zh ? 'FSRS v5 记忆队列' : 'FSRS v5 Flashcard Queue' }),
+el('div', 'row row--wrap',
+el('span', { className: 'chip mono', 'data-testid': 'recall-readiness-chip', text: `${zh ? '记忆保持率' : 'Readiness'} ${readinessPct}%` }),
+el('span', { className: 'chip chip--accent mono', text: zh ? `到期 ${dueCards.length} / 总 ${rawCards.length}` : `${dueCards.length} due / ${rawCards.length}` }),
+extractBtn
+)
 ),
-el('div', 'row row--wrap', frontIn, backIn, el('button', {
+el('div', 'row row--wrap', subjSel, frontIn, backIn, el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
 text: t('add'),
 onClick: () => {
 if (!frontIn.value.trim() || !backIn.value.trim()) return;
-store.add('flashcards', { front: frontIn.value.trim(), back: backIn.value.trim(), nextReview: today, box: 1 });
+store.add('flashcards', {
+front: frontIn.value.trim(),
+back: backIn.value.trim(),
+subjectId: subjectFilter || '',
+nextReview: today,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, today)
+});
 showToast(t('toast_saved'), 'ok');
 cardIdx = 0;
 cardFlipped = false;
@@ -5923,12 +6961,41 @@ draw();
 }))
 ));
 if (!cards.length) {
+hasActiveCard = false;
+activeRateFn = null;
 root.appendChild(el('div', 'card empty', el('span', { text: t('task_empty') })));
 return;
 }
+hasActiveCard = true;
 cardIdx = ((cardIdx % cards.length) + cards.length) % cards.length;
 const cur = cards[cardIdx];
 const isDue = !cur.nextReview || cur.nextReview <= today;
+const exDays = examDaysForSubject(cur.subjectId, countdowns, today);
+const previews = previewRatings(cur, today, exDays);
+const rateCard = async (rating) => {
+if (ratingBusy) return;
+ratingBusy = true;
+try {
+const res = await getComputeClient().fsrsReview(cur, rating, today, exDays);
+store.patch('flashcards', cur.id, {
+nextReview: res.nextDue,
+fsrs: res.fsrs,
+box: rating === 1 ? 0 : Math.min(5, (cur.box || 0) + 1)
+});
+cardFlipped = false;
+cardIdx = rating === 1 ? cardIdx + 1 : 0;
+draw();
+} finally {
+ratingBusy = false;
+}
+};
+activeRateFn = rateCard;
+const rateSpecs = [
+[1, zh ? '重来' : 'Again', 'btn--danger'],
+[2, zh ? '困难' : 'Hard', ''],
+[3, zh ? '掌握' : 'Good', 'btn--soft'],
+[4, zh ? '熟练' : 'Easy', 'btn--primary']
+];
 root.appendChild(el('div', {
 className: 'card card--pad focus-hero',
 role: 'button',
@@ -5936,7 +7003,8 @@ tabIndex: 0,
 onClick: () => { cardFlipped = !cardFlipped; draw(); }
 },
 el('div', 'row row--wrap',
-el('span', { className: `chip${isDue ? ' chip--accent' : ''}`, text: `${cardIdx + 1} / ${cards.length} · ${isDue ? (isZh() ? '今日到期' : 'Due') : cur.nextReview} · ${cardFlipped ? (isZh() ? '答案' : 'Answer') : (isZh() ? '点击翻面' : 'Tap to flip')}` }),
+el('span', { className: `chip${isDue ? ' chip--accent' : ''}`, text: `${cardIdx + 1} / ${cards.length} · ${isDue ? (zh ? '今日到期' : 'Due') : cur.nextReview} · ${cardFlipped ? (zh ? '答案' : 'Answer') : (zh ? '点击或按空格翻面' : 'Tap / Space to flip')}` }),
+exDays !== null ? el('span', { className: 'chip chip--accent mono', text: `Exam D-${exDays} · 95%` }) : null,
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
@@ -5981,12 +7049,35 @@ draw();
 })
 ),
 el('div', { className: 'hero-now__title', text: cardFlipped ? cur.back : cur.front }),
-el('div', 'row',
-el('button', { type: 'button', className: 'btn btn--xs', text: isZh() ? '再练 (+0d)' : 'Again', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: today }); cardFlipped = false; cardIdx++; draw(); } }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: isZh() ? '掌握 (+3d)' : 'Good (+3d)', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: u.addDays(today, 3) }); cardFlipped = false; cardIdx = 0; draw(); } }),
-el('button', { type: 'button', className: 'btn btn--xs btn--primary', text: isZh() ? '熟练 (+7d)' : 'Easy (+7d)', onClick: (e) => { e.stopPropagation(); store.patch('flashcards', cur.id, { nextReview: u.addDays(today, 7) }); cardFlipped = false; cardIdx = 0; draw(); } })
-)));
+el('div', 'row row--wrap', ...rateSpecs.map(([r, lbl, cls]) => {
+const pv = previews[r];
+return el('button', {
+type: 'button',
+className: `btn btn--xs${cls ? ` ${cls}` : ''}`,
+'data-testid': `fsrs-rate-${r}`,
+text: `${r}·${lbl} (${pv?.label || ''})`,
+onClick: (e) => {
+e.stopPropagation();
+rateCard(r);
+}
+});
+}))));
 };
+if (typeof globalThis.addEventListener === 'function' && ctx?.scope?.signal) {
+globalThis.addEventListener('keydown', (e) => {
+if (recallTab !== 'cards' || !hasActiveCard) return;
+const ae = document.activeElement;
+if (ae?.matches?.('input, textarea, select, [contenteditable]')) return;
+if (e.key === ' ') {
+e.preventDefault();
+cardFlipped = !cardFlipped;
+draw();
+} else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+e.preventDefault();
+activeRateFn?.(Number(e.key));
+}
+}, { signal: ctx.scope.signal });
+}
 draw();
 return root;
 }
@@ -6046,6 +7137,36 @@ el('div', null, el('strong', { text: m.topic }), el('div', { className: 'cmdk__m
 el('div', 'row',
 el('button', {
 type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'mistake-to-card-btn',
+text: isZh() ? '转为闪卡' : 'To FSRS Card',
+onClick: () => {
+const skey = `mistake:${m.id}`;
+const today = u.today();
+const cards = (store.all('flashcards') || []).filter((c) => c && !c._del);
+const existing = cards.find((c) => c.sourceKey === skey);
+if (existing) {
+store.patch('flashcards', existing.id, {
+front: m.topic,
+back: m.fix || m.topic,
+subjectId: cleanSubjectId(m.subjectId)
+});
+} else {
+store.add('flashcards', {
+front: m.topic,
+back: m.fix || m.topic,
+subjectId: cleanSubjectId(m.subjectId),
+sourceKey: skey,
+nextReview: today,
+box: 0,
+fsrs: migrateLegacyBoxToFsrs(0, today)
+});
+}
+showToast(t('toast_saved'), 'ok');
+}
+}),
+el('button', {
+type: 'button',
 className: `btn btn--xs${m.reviewed ? ' btn--primary' : ''}`,
 text: m.reviewed ? (isZh() ? '已复盘' : 'Reviewed') : (isZh() ? '标为已复盘' : 'Mark reviewed'),
 onClick: () => { store.patch('mistakes', m.id, { reviewed: !m.reviewed }); draw(); }
@@ -6063,12 +7184,12 @@ onClick: () => { store.remove('mistakes', m.id); draw(); }
 draw();
 return root;
 }
-function renderRecallStudio() {
+function renderRecallStudio(ctx) {
 const root = el('div', 'stack');
 const slot = el('div', 'stack');
 const draw = () => {
 clear(slot);
-if (recallTab === 'cards') slot.appendChild(renderCardsPane());
+if (recallTab === 'cards') slot.appendChild(renderCardsPane(ctx));
 else if (recallTab === 'vocab') slot.appendChild(renderVocabPane());
 else slot.appendChild(renderMistakesPane());
 };
@@ -6306,6 +7427,297 @@ return root;
 }
 Object.defineProperty(__exp, "renderWritingStudio", { enumerable: true, get: () => renderWritingStudio });
 });
+__def("ics/ics.ts", function(__req, __exp) {
+const textEnc = typeof TextEncoder === "function" ? new TextEncoder() : null;
+function utf8ByteLen(s) {
+if (textEnc) return textEnc.encode(s).length;
+return unescape(encodeURIComponent(s)).length;
+}
+function foldIcsLine(line) {
+const s = String(line || "").replace(/\r?\n/g, " ");
+if (utf8ByteLen(s) <= 75) return s;
+const chunks = [];
+let cur = "";
+let curBytes = 0;
+let limit = 75;
+for (const ch of s) {
+const chBytes = utf8ByteLen(ch);
+if (curBytes + chBytes > limit && cur.length > 0) {
+chunks.push(cur);
+cur = " " + ch;
+curBytes = 1 + chBytes;
+limit = 75;
+} else {
+cur += ch;
+curBytes += chBytes;
+}
+}
+if (cur.length > 0) chunks.push(cur);
+return chunks.join("\r\n");
+}
+function unfoldIcsLines(raw) {
+const normalized = String(raw || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+const rawLines = normalized.split("\n");
+const out = [];
+for (const ln of rawLines) {
+if ((ln.startsWith(" ") || ln.startsWith("	")) && out.length > 0) {
+out[out.length - 1] += ln.slice(1);
+} else {
+out.push(ln);
+}
+}
+return out;
+}
+function escapeIcsText(raw) {
+return String(raw || "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
+}
+function unescapeIcsText(raw) {
+let out = "";
+const s = String(raw || "");
+for (let i = 0; i < s.length; i++) {
+const c = s[i];
+if (c === "\\" && i + 1 < s.length) {
+const nx = s[++i];
+if (nx === "n" || nx === "N") out += "\n";
+else if (nx === "\\") out += "\\";
+else if (nx === ";") out += ";";
+else if (nx === ",") out += ",";
+else out += nx;
+} else {
+out += c;
+}
+}
+return out;
+}
+function pad2(n) {
+const v = Math.floor(Math.max(0, n));
+return v < 10 ? `0${v}` : String(v);
+}
+function formatIcsDateTime(dayKey, hm) {
+const compactDate = String(dayKey || "2026-12-12").replace(/-/g, "").slice(0, 8);
+const m = String(hm || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+if (!m) return { prop: ";VALUE=DATE", val: compactDate };
+return { prop: "", val: `${compactDate}T${pad2(Number(m[1]))}${pad2(Number(m[2]))}00` };
+}
+function parseIcsDateTime(rawVal) {
+const v = String(rawVal || "").trim();
+const dtM = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/);
+if (!dtM) return null;
+const date = `${dtM[1]}-${dtM[2]}-${dtM[3]}`;
+if (!dtM[4] || !dtM[5]) return { date, allDay: true };
+return { date, time: `${dtM[4]}:${dtM[5]}`, allDay: false };
+}
+function addDaysKey(dayKey, delta) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+function exportLandscapeIcs(store, u, opts = {}) {
+const today = u?.today?.() || "2026-12-12";
+const horizon = Math.max(1, Math.min(28, Number(opts.horizonDays || 7)));
+const lines = [
+"BEGIN:VCALENDAR",
+"VERSION:2.0",
+"PRODID:-//Landscape//Pixel Academic Flow V10//EN",
+"CALSCALE:GREGORIAN",
+"X-WR-CALNAME:Landscape Schedule"
+];
+const pushEvent = (ev) => {
+const dtStart = formatIcsDateTime(ev.dayKey, ev.startTime);
+const dtEnd = ev.endTime ? formatIcsDateTime(ev.dayKey, ev.endTime) : null;
+lines.push("BEGIN:VEVENT");
+lines.push(foldIcsLine(`UID:${ev.uid}`));
+lines.push(foldIcsLine(`SUMMARY:${escapeIcsText(ev.summary)}`));
+lines.push(`DTSTART${dtStart.prop}:${dtStart.val}`);
+if (dtEnd) lines.push(`DTEND${dtEnd.prop}:${dtEnd.val}`);
+if (ev.location) lines.push(foldIcsLine(`LOCATION:${escapeIcsText(ev.location)}`));
+if (ev.description) lines.push(foldIcsLine(`DESCRIPTION:${escapeIcsText(ev.description)}`));
+if (ev.alarmMins && ev.alarmMins > 0 && ev.startTime) {
+lines.push("BEGIN:VALARM");
+lines.push("ACTION:DISPLAY");
+lines.push(`TRIGGER:-PT${Math.round(ev.alarmMins)}M`);
+lines.push(foldIcsLine(`DESCRIPTION:${escapeIcsText(ev.summary)}`));
+lines.push("END:VALARM");
+}
+lines.push("END:VEVENT");
+};
+for (let d = 0; d < horizon; d++) {
+const dk = u?.addDays ? u.addDays(today, d) : addDaysKey(today, d);
+const lessons = typeof store?.lessonsFor === "function" ? store.lessonsFor(dk) : [];
+for (const ls of lessons) {
+if (!ls || !ls.start) continue;
+const pid = String(ls.id || ls.periodId || ls.period || ls.start).replace(/[^A-Za-z0-9_-]/g, "");
+pushEvent({
+uid: `landscape-lesson-${dk}-${pid}@landscape.local`,
+summary: String(ls.subject || ls.title || "Class"),
+dayKey: dk,
+startTime: String(ls.start),
+endTime: ls.end ? String(ls.end) : void 0,
+location: ls.room ? String(ls.room) : void 0,
+description: ls.teacher ? `Teacher: ${String(ls.teacher)}` : void 0,
+alarmMins: 10
+});
+}
+}
+for (const pb of store?.all?.("plans") || []) {
+if (!pb || pb._del || !pb.dayKey || !pb.startTime) continue;
+pushEvent({
+uid: `landscape-plan-${String(pb.id || pb.dayKey + "_" + pb.startTime)}@landscape.local`,
+summary: `Study: ${String(pb.title || "Focus")}`,
+dayKey: String(pb.dayKey),
+startTime: String(pb.startTime),
+endTime: pb.endTime ? String(pb.endTime) : void 0,
+description: `Adaptive Focus Block (${Number(pb.minutes || 30)}m)`,
+alarmMins: 5
+});
+}
+for (const ev of store?.all?.("events") || []) {
+if (!ev || ev._del || !ev.date) continue;
+pushEvent({
+uid: String(ev.icsUid || `landscape-event-${String(ev.id)}@landscape.local`),
+summary: String(ev.title || "Event"),
+dayKey: String(ev.date),
+startTime: ev.time ? String(ev.time) : void 0,
+endTime: ev.endTime ? String(ev.endTime) : void 0,
+location: ev.location ? String(ev.location) : void 0,
+description: ev.notes ? String(ev.notes) : void 0
+});
+}
+for (const hw of store?.all?.("homework") || []) {
+if (!hw || hw._del || hw.done) continue;
+const due = String(hw.dueDate || hw.due || "");
+if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) continue;
+pushEvent({
+uid: `landscape-hw-${String(hw.id)}@landscape.local`,
+summary: `[HW] ${String(hw.title || "")}`,
+dayKey: due,
+description: hw.estMinutes ? `Est ${hw.estMinutes}m` : void 0
+});
+}
+lines.push("END:VCALENDAR");
+return lines.join("\r\n") + "\r\n";
+}
+function parseIcsCalendar(raw) {
+const lines = unfoldIcsLines(raw);
+const events = [];
+let cur = null;
+let inAlarm = false;
+for (const rawLine of lines) {
+const ln = rawLine.trim();
+if (!ln) continue;
+const upper = ln.toUpperCase();
+if (upper === "BEGIN:VEVENT") {
+cur = {};
+inAlarm = false;
+continue;
+}
+if (upper === "END:VEVENT") {
+if (cur && cur.date && cur.summary) {
+events.push({
+uid: String(cur.uid || `ics_${cur.date}_${cur.summary.slice(0, 24)}`),
+summary: String(cur.summary),
+date: String(cur.date),
+time: cur.time,
+endDate: cur.endDate,
+endTime: cur.endTime,
+location: cur.location,
+description: cur.description,
+allDay: cur.allDay
+});
+}
+cur = null;
+inAlarm = false;
+continue;
+}
+if (upper === "BEGIN:VALARM") {
+inAlarm = true;
+continue;
+}
+if (upper === "END:VALARM") {
+inAlarm = false;
+continue;
+}
+if (!cur || inAlarm) continue;
+const colon = ln.indexOf(":");
+if (colon <= 0) continue;
+const keyPart = ln.slice(0, colon);
+const valPart = ln.slice(colon + 1);
+const propName = keyPart.split(";")[0].toUpperCase();
+if (propName === "UID") cur.uid = valPart.trim();
+else if (propName === "SUMMARY") cur.summary = unescapeIcsText(valPart);
+else if (propName === "DESCRIPTION") cur.description = unescapeIcsText(valPart);
+else if (propName === "LOCATION") cur.location = unescapeIcsText(valPart);
+else if (propName === "DTSTART") {
+const parsed = parseIcsDateTime(valPart);
+if (parsed) {
+cur.date = parsed.date;
+if (parsed.time) cur.time = parsed.time;
+cur.allDay = parsed.allDay;
+}
+} else if (propName === "DTEND") {
+const parsed = parseIcsDateTime(valPart);
+if (parsed) {
+cur.endDate = parsed.date;
+if (parsed.time) cur.endTime = parsed.time;
+}
+}
+}
+return events;
+}
+function importIcsTransactional(store, raw) {
+const parsed = parseIcsCalendar(raw);
+const existing = (store.all("events") || []).filter((e) => e && !e._del);
+const byUid =  new Map();
+for (const e of existing) {
+if (typeof e.icsUid === "string" && e.icsUid) byUid.set(e.icsUid, e);
+}
+const addedIds = [];
+const snapshots = [];
+let added = 0;
+let updated = 0;
+for (const ev of parsed) {
+const hit = byUid.get(ev.uid);
+const payload = {
+title: ev.summary,
+date: ev.date,
+time: ev.time || "",
+endTime: ev.endTime || "",
+location: ev.location || "",
+notes: ev.description || "",
+icsUid: ev.uid
+};
+if (hit && typeof hit.id === "string") {
+snapshots.push({ id: hit.id, prev: { ...hit } });
+store.patch?.("events", hit.id, payload);
+updated++;
+} else {
+const rec = store.add?.("events", payload);
+if (rec && typeof rec.id === "string") {
+addedIds.push(rec.id);
+byUid.set(ev.uid, rec);
+}
+added++;
+}
+}
+return {
+added,
+updated,
+undo: () => {
+for (const id of addedIds) store.remove?.("events", id);
+for (const snap of snapshots) store.patch?.("events", snap.id, snap.prev);
+}
+};
+}
+
+Object.defineProperty(__exp, "escapeIcsText", { enumerable: true, get: () => escapeIcsText });
+Object.defineProperty(__exp, "exportLandscapeIcs", { enumerable: true, get: () => exportLandscapeIcs });
+Object.defineProperty(__exp, "foldIcsLine", { enumerable: true, get: () => foldIcsLine });
+Object.defineProperty(__exp, "importIcsTransactional", { enumerable: true, get: () => importIcsTransactional });
+Object.defineProperty(__exp, "parseIcsCalendar", { enumerable: true, get: () => parseIcsCalendar });
+Object.defineProperty(__exp, "unescapeIcsText", { enumerable: true, get: () => unescapeIcsText });
+Object.defineProperty(__exp, "unfoldIcsLines", { enumerable: true, get: () => unfoldIcsLines });
+});
 __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
@@ -6319,6 +7731,7 @@ const { getSoundPref, playUiTick, setSoundPref } = __req("core/audio.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 const { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } = __req("core/crash-seal.js");
+const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
 function openSubjectsManager(onDone) {
 const store = getStore();
 const u = getU();
@@ -6771,6 +8184,45 @@ el('div', 'kv-row',
 el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
 el('div', 'row row--wrap',
 fileInp,
+(() => {
+const icsInp = el('input', {
+type: 'file',
+accept: '.ics,text/calendar',
+hidden: true,
+onChange: async () => {
+const f = icsInp.files?.[0];
+if (!f) return;
+const txt = await f.text();
+icsInp.value = '';
+const res = importIcsTransactional(store, txt);
+onGlobalRefresh?.();
+showToast(isZh() ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', {
+label: t('undo'),
+onClick: () => { res.undo(); onGlobalRefresh?.(); }
+});
+}
+});
+return el('span', 'row row--wrap',
+icsInp,
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'set-export-ics-btn',
+text: isZh() ? '导出 .ics' : 'Export .ics',
+onClick: () => {
+getU().download(`landscape-schedule-${getU().today()}.ics`, exportLandscapeIcs(store, getU()), 'text/calendar');
+showToast(t('toast_saved'), 'ok');
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'set-import-ics-btn',
+text: isZh() ? '导入 .ics' : 'Import .ics',
+onClick: () => icsInp.click()
+})
+);
+})(),
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
@@ -7275,7 +8727,7 @@ let panel;
 if (studioId === 'focus') panel = renderFocusStudio(ctx);
 else if (studioId === 'records') panel = renderRecordsStudio();
 else if (studioId === 'math') panel = renderMathLabStudio();
-else if (studioId === 'recall') panel = renderRecallStudio();
+else if (studioId === 'recall') panel = renderRecallStudio(ctx);
 else if (studioId === 'writing') panel = renderWritingStudio();
 else if (studioId === 'utilities') panel = renderUtilitiesStudio(utilSub);
 else return renderStudyFeature({ ...ctx, sub: '' });
@@ -7635,6 +9087,9 @@ const { getNextUpcomingAlarm } = __req("core/alarms.js");
 const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { flyCapsuleToTarget } = __req("ui/tag-drag.js");
+const { startFocusTask } = __req("ui/focus-dock.js");
+const { getComputeClient } = __req("core/compute-client.ts");
+const { buildScheduleInputFromStore, computeAdaptiveSchedule } = __req("planner/scheduler.ts");
 let selectedDay = '';
 let showMonth = false;
 let monthCursor = '';
@@ -7815,6 +9270,104 @@ el('button', { type: 'button', className: 'btn btn--sm', text: t('forgive_tomorr
 )
 );
 }
+function buildAdaptivePlanCard(today, store, u, onRefresh) {
+const zh = isZh();
+const savedPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
+const previewOut = savedPlans.length
+? { blocks: savedPlans, todayBlocks: savedPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
+: computeAdaptiveSchedule(buildScheduleInputFromStore(store, u));
+const todayBlocks = (previewOut.todayBlocks || []).slice(0, 8);
+const reflowBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'today-reflow-btn',
+text: zh ? '一键重排' : '1-Tap Reflow',
+onClick: async () => {
+reflowBtn.disabled = true;
+try {
+const input = buildScheduleInputFromStore(store, u);
+const out = await getComputeClient().planSchedule(input);
+const prevPlans = (store.all('plans') || []).filter((p) => p && !p._del).map((p) => ({ ...p }));
+const addedIds = [];
+for (const oldP of prevPlans) store.remove('plans', oldP.id);
+for (const blk of out.blocks || []) {
+const added = store.add('plans', { ...blk, autoAdaptive: true });
+if (added?.id) addedIds.push(added.id);
+}
+const scheduledSet = new Set((out.todayBlocks || []).map((b) => `${b.taskKind}:${b.taskId}`));
+const tomorrow = u.addDays(today, 1);
+const shifted = [];
+for (const col of ['homework', 'todos']) {
+const kind = col === 'todos' ? 'todo' : 'homework';
+for (const tk of store.all(col) || []) {
+if (!tk || tk._del || tk.done) continue;
+const due = tk.dueDate || tk.due || '';
+if (due && due < today && !scheduledSet.has(`${kind}:${tk.id}`)) {
+shifted.push({ col, id: tk.id, prevDueDate: tk.dueDate, prevDue: tk.due });
+store.patch(col, tk.id, { dueDate: tomorrow, due: tomorrow });
+}
+}
+}
+store.flush?.();
+onRefresh();
+showToast(
+zh ? `已重排 ${out.todayBlocks.length} 个今日学习时段` : `Reflowed ${out.todayBlocks.length} study blocks`,
+'ok',
+{
+label: t('undo'),
+onClick: () => {
+for (const nid of addedIds) store.remove('plans', nid);
+for (const oldP of prevPlans) {
+const { id: _oldId, ...rest } = oldP;
+store.add('plans', rest);
+}
+for (const sh of shifted) {
+store.patch(sh.col, sh.id, { dueDate: sh.prevDueDate || '', due: sh.prevDue || '' });
+}
+onRefresh();
+}
+}
+);
+} finally {
+reflowBtn.disabled = false;
+}
+}
+});
+const rows = todayBlocks.length
+? todayBlocks.map((b) => el('div', { className: 'kv-row', 'data-testid': 'adaptive-plan-block' },
+el('div', null,
+el('strong', { text: `${b.title}${b.partLabel ? ` (${b.partLabel})` : ''}` }),
+el('div', { className: 'cmdk__meta mono', text: `${b.startTime}–${b.endTime} · ${b.minutes}m` })
+),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: zh ? '▶ 专注' : '▶ Focus',
+onClick: () => startFocusTask({
+id: b.taskId,
+kind: b.taskKind || 'homework',
+title: b.title,
+subjectId: b.subjectId || '',
+estMinutes: b.minutes || 25
+})
+})
+))
+: [el('div', { className: 'cmdk__meta', text: zh ? '暂无待排任务，点击「一键重排」生成自适应计划。' : 'No queued tasks for today — tap 1-Tap Reflow to adapt.' })];
+const metaChips = el('div', 'row row--wrap',
+savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已同步计划' : 'Saved Plan' }) : null,
+previewOut.overloadMins > 0
+? el('span', { className: 'chip chip--danger', text: zh ? `超负荷 ${previewOut.overloadMins}m` : `Overload +${previewOut.overloadMins}m` })
+: null
+);
+return el('div', { className: 'card card--pad stack', 'data-testid': 'today-adaptive-plan' },
+el('div', 'card__head',
+el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '自适应学习计划' : 'Adaptive Study Plan' })),
+el('div', 'row', metaChips, reflowBtn)
+),
+...rows,
+...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+);
+}
 function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
 const study = getChunk('study');
 if (study?.openEventDialog) {
@@ -7877,6 +9430,17 @@ if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added
 if (budget.overdueCount > 0) {
 frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
 }
+const dueCards = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
+if (dueCards.length > 0) {
+frag.appendChild(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'today-due-recall-pill',
+text: isZh() ? `待复习闪卡 · ${dueCards.length} 张 →` : `Due Recall · ${dueCards.length} cards →`,
+onClick: () => ctx.navigate('study', 'recall')
+}));
+}
+frag.appendChild(buildAdaptivePlanCard(today, store, u, rerender));
 const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
 seeAllBtn.textContent = t('see_all_tasks', { n: allOpenCount });
 if (!budget.topQueue.length) {
@@ -9297,6 +10861,7 @@ const { ensureStudyLoaded } = __req("core/loader.js");
 const { openDialog } = __req("ui/dialog.js");
 const { showToast } = __req("ui/toast.js");
 const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
+const { exportLandscapeIcs, importIcsTransactional } = __req("ics/ics.ts");
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 function findLesson(day, periodId, weekView) {
@@ -9469,9 +11034,27 @@ rerender();
 }
 })
 : null;
+const icsInp = el('input', {
+type: 'file',
+accept: '.ics,text/calendar',
+hidden: true,
+onChange: async () => {
+const f = icsInp.files?.[0];
+if (!f) return;
+const txt = await f.text();
+icsInp.value = '';
+const res = importIcsTransactional(store, txt);
+rerender();
+showToast(isZh() ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', {
+label: t('undo'),
+onClick: () => { res.undo(); rerender(); }
+});
+}
+});
 const toolbar = el('div', 'row row--between row--wrap',
 el('div', 'row row--wrap', wkSeg, setActualBtn),
-el('div', 'row',
+el('div', 'row row--wrap',
+icsInp,
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
@@ -9482,6 +11065,23 @@ const imp = getTimetableImport();
 if (imp?.open) imp.open(rerender);
 }
 }, icon('upload', 15), el('span', { text: t('tt_import') })),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'tt-export-ics-btn',
+text: isZh() ? '导出 .ics' : 'Export .ics',
+onClick: () => {
+u.download(`landscape-schedule-${today}.ics`, exportLandscapeIcs(store, u), 'text/calendar');
+showToast(t('toast_saved'), 'ok');
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'tt-import-ics-btn',
+text: isZh() ? '导入 .ics' : 'Import .ics',
+onClick: () => icsInp.click()
+}),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--ghost',

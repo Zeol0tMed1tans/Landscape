@@ -1,4 +1,7 @@
 import { evaluateCasExpression } from '../cas/index.ts';
+import { computeAdaptiveSchedule } from '../planner/scheduler.ts';
+import { previewRatings, scheduleFsrsReview } from '../fsrs/fsrs.ts';
+import { buildCopilotContext } from '../copilot/context-graph.ts';
 
 interface PendingJob {
   readonly resolve: (val: unknown) => void;
@@ -164,6 +167,38 @@ export function createComputeClient(): ComputeClientApi {
     },
     async gpaSweep(state: unknown, targetGpa?: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
       return callWorker<Record<string, unknown>>('gpa.sweep', { state, targetGpa }, signal);
+    },
+    async planSchedule(input: ScheduleInput, signal?: AbortSignal): Promise<ScheduleOutput> {
+      try {
+        return await callWorker<ScheduleOutput>('planner.schedule', input, signal);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err;
+        return computeAdaptiveSchedule(input);
+      }
+    },
+    async fsrsPreview(card: FsrsCard, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsPreviewMap> {
+      try {
+        return await callWorker<FsrsPreviewMap>('fsrs.preview', { card, todayKey, examDaysLeft }, signal);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err;
+        return previewRatings(card, todayKey, examDaysLeft);
+      }
+    },
+    async fsrsReview(card: FsrsCard, rating: FsrsRating, todayKey: string, examDaysLeft: number | null = null, signal?: AbortSignal): Promise<FsrsRatingPreview> {
+      try {
+        return await callWorker<FsrsRatingPreview>('fsrs.review', { card, rating, todayKey, examDaysLeft }, signal);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err;
+        return scheduleFsrsReview(card, rating, todayKey, examDaysLeft);
+      }
+    },
+    async copilotContext(req: CopilotContextRequest, signal?: AbortSignal): Promise<CopilotContextResponse> {
+      try {
+        return await callWorker<CopilotContextResponse>('copilot.context', req, signal);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err;
+        return buildCopilotContext(req);
+      }
     },
     isWorkerActive(): boolean {
       return workerActive;

@@ -15,6 +15,9 @@ import {
   ratMul,
   ratSub
 } from '../src/cas/index.ts';
+import { computeAdaptiveSchedule } from '../src/planner/scheduler.ts';
+import { previewRatings, scheduleFsrsReview } from '../src/fsrs/fsrs.ts';
+import { escapeIcsText, foldIcsLine, parseIcsCalendar } from '../src/ics/ics.ts';
 
 function splitMix32(seed: number): () => number {
   let a = seed >>> 0;
@@ -412,8 +415,117 @@ async function main(): Promise<void> {
     totalTrials++;
   }
 
+  // Suite 5: FSRS v5 Mathematical Invariants (1,000 trials)
+  for (let i = 0; i < 1000; i++) {
+    const box = rng.int(0, 5);
+    const hasFsrs = rng.float() > 0.35;
+    const examDays = rng.float() > 0.5 ? rng.int(0, 14) : null;
+    const card = hasFsrs
+      ? {
+          front: `F${i}`,
+          back: `B${i}`,
+          fsrs: {
+            s: Math.max(0.1, (rng.float() * 40)),
+            d: 1 + rng.float() * 9,
+            reps: rng.int(0, 12),
+            lapses: rng.int(0, 4),
+            lastReview: '2026-12-08',
+            state: 'review' as const
+          }
+        }
+      : { front: `L${i}`, back: `B${i}`, box };
+    try {
+      const pv = previewRatings(card, '2026-12-12', examDays);
+      assert.ok(pv[1].intervalDays <= pv[2].intervalDays && pv[2].intervalDays <= pv[3].intervalDays && pv[3].intervalDays <= pv[4].intervalDays);
+      for (const r of [1, 2, 3, 4] as const) {
+        const res = scheduleFsrsReview(card, r, '2026-12-12', examDays);
+        assert.ok(Number.isFinite(res.fsrs.s) && res.fsrs.s > 0);
+        assert.ok(Number.isFinite(res.fsrs.d) && res.fsrs.d >= 1 && res.fsrs.d <= 10);
+      }
+    } catch (err) {
+      failFuzz(seed, 'fsrs-v5-invariants', { i, box, examDays }, err);
+    }
+    totalTrials++;
+  }
+
+  // Suite 6: Adaptive Scheduler Zero-Overlap & Cap Invariants (500 trials)
+  for (let i = 0; i < 500; i++) {
+    const nowM = rng.int(420, 1140);
+    const cap = rng.int(60, 300);
+    const busyS = rng.int(500, 900);
+    const busyE = busyS + rng.int(30, 90);
+    const tasks = Array.from({ length: rng.int(1, 6) }, (_x, j) => ({
+      id: `tk_${j}`,
+      kind: (j % 2 === 0 ? 'homework' : 'todo') as 'homework' | 'todo',
+      title: `Task ${j}`,
+      subjectId: `sub_${j % 3}`,
+      dueDate: rng.pick(['2026-12-11', '2026-12-12', '2026-12-14']),
+      estMinutes: rng.pick([20, 35, 65, 90]),
+      priority: rng.pick(['low', 'normal', 'high'])
+    }));
+    try {
+      const out = computeAdaptiveSchedule({
+        todayKey: '2026-12-12',
+        nowMinutes: nowM,
+        horizonDays: 7,
+        dailyCapMins: cap,
+        sleepCutoff: '22:30',
+        morningFloor: '07:00',
+        lessonsByDay: { '2026-12-12': [{ startMin: busyS, endMin: busyE, title: 'Class' }] },
+        events: [],
+        countdowns: [{ date: '2026-12-16', subjectId: 'sub_0' }],
+        studySessions: [],
+        tasks
+      });
+      for (const b of out.todayBlocks) {
+        assert.ok(b.startMin >= nowM, `Scheduled before nowMinutes: ${b.startMin} < ${nowM}`);
+        assert.equal(b.startMin < busyE && b.endMin > busyS, false, `Overlap with lesson [${busyS},${busyE}]`);
+        assert.ok(!Number.isNaN(b.minutes) && b.minutes >= 15);
+      }
+      const sumToday = out.todayBlocks.reduce((s, b) => s + b.minutes, 0);
+      assert.ok(sumToday <= cap, `Today cap exceeded: ${sumToday} > ${cap}`);
+    } catch (err) {
+      failFuzz(seed, 'adaptive-scheduler-invariants', { nowM, cap, busyS, busyE }, err);
+    }
+    totalTrials++;
+  }
+
+  // Suite 7: RFC 5545 .ics 75-Octet UTF-8 Folding & Round-Trip (500 trials)
+  for (let i = 0; i < 500; i++) {
+    const rawSummary = `物理测验 ${rng.str(36)}, rev; backslash\\path\nline2`;
+    const rawDesc = `复习重点：${rng.str(64)}, note; end`;
+    const summaryLine = `SUMMARY:${escapeIcsText(rawSummary)}`;
+    const descLine = `DESCRIPTION:${escapeIcsText(rawDesc)}`;
+    try {
+      const foldedSummary = foldIcsLine(summaryLine);
+      const foldedDesc = foldIcsLine(descLine);
+      for (const phys of foldedSummary.split('\r\n').concat(foldedDesc.split('\r\n'))) {
+        const octets = new TextEncoder().encode(phys).length;
+        assert.ok(octets <= 75, `Line exceeded 75 octets: ${octets}`);
+      }
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `UID:fuzz-${i}@landscape.local`,
+        foldedSummary,
+        'DTSTART:20261214T150000',
+        foldedDesc,
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+      const parsed = parseIcsCalendar(ics);
+      assert.equal(parsed.length, 1);
+      assert.equal(parsed[0]!.summary, rawSummary);
+      assert.equal(parsed[0]!.description, rawDesc);
+    } catch (err) {
+      failFuzz(seed, 'ics-rfc5545-roundtrip', { rawSummary }, err);
+    }
+    totalTrials++;
+  }
+
   const elapsedMs = Math.round(performance.now() - t0);
-  console.log(`PASS: fuzz-noema.ts (${totalTrials} trials across 4 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
+  console.log(`PASS: fuzz-noema.ts (${totalTrials} trials across 7 suites, seed=${seed}, elapsed=${elapsedMs}ms)`);
 }
 
 await main();

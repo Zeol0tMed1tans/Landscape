@@ -22,6 +22,7 @@ let lastMouseAt = 0;
 let typeBuf = '';
 let typeResetTimer = 0;
 
+const stopEvt = (e) => { e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); };
 function fireEvt(target, type) {
   if (!target?.dispatchEvent) return;
   target.dispatchEvent(typeof Event === 'function' ? new Event(type, { bubbles: true }) : { type, bubbles: true });
@@ -203,12 +204,10 @@ export function openPixelSelectMenu(sel) {
 function openPickerLazy(inp, kind) {
   closeSelectMenu(false);
   hidePixelTooltip();
-  const fnName = kind === 'time' ? 'openPixelTimePicker' : 'openPixelDatePicker';
-  const fn = getChunk('study')?.[fnName];
-  if (fn) return fn(inp);
-  ensureStudyLoaded().then((ok) => {
-    if (ok && inp.isConnected !== false) getChunk('study')?.[fnName]?.(inp);
-  });
+  const call = (st) => (kind === 'time' ? st?.openPixelTimePicker : st?.openPixelDatePicker)?.(inp);
+  const st = getChunk('study');
+  if (st?.openPixelDatePicker || st?.openPixelTimePicker) return call(st);
+  ensureStudyLoaded().then((ok) => { if (ok && inp.isConnected !== false) call(getChunk('study')); });
 }
 
 export function isPixelPopoverOpen() {
@@ -271,10 +270,10 @@ export function initPixelControls() {
 
   globalThis.addEventListener?.('keydown', (e) => {
     if (menuEl && !menuEl.hidden) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); return closeSelectMenu(true); }
+      if (e.key === 'Escape') { stopEvt(e); return closeSelectMenu(true); }
       if (e.key === 'Tab') return closeSelectMenu(false);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
-        e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+        stopEvt(e);
         const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
         let next = e.key === 'Home' ? 0 : e.key === 'End' ? menuOpts.length - 1 : activeIdx + step;
         for (let k = 0; k < menuOpts.length; k++) {
@@ -285,7 +284,7 @@ export function initPixelControls() {
         return;
       }
       if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+        stopEvt(e);
         return commitSelectOption(activeIdx);
       }
       if (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -299,13 +298,13 @@ export function initPixelControls() {
     }
     const ae = document.activeElement;
     if (isCustomSelect(ae) && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+      stopEvt(e);
       openPixelSelectMenu(ae);
       return;
     }
     const aePick = isCustomPickerInput(ae);
     if (aePick && (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4')) {
-      e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+      stopEvt(e);
       openPickerLazy(ae, aePick);
     }
   }, true);

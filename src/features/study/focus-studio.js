@@ -6,9 +6,13 @@ import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { getUnifiedTasks } from '../../core/tasks.js';
+import { getChunk } from '../../core/chunks.js';
+import { ensureNotesDeskLoaded } from '../../core/loader.js';
+import { getComputeClient } from '../../core/compute-client.ts';
+import { buildCopilotContext } from '../../copilot/context-graph.ts';
 import {
-  completeFocusSession, fmtTimer, getFocusSnapshot, setFocusChangeHandler,
-  startFocusTask, toggleFocusRunning
+  completeFocusSession, fmtTimer, getFocusSnapshot,
+  startFocusTask, subscribeFocusChange, toggleFocusRunning
 } from '../../ui/focus-dock.js';
 import { showToast } from '../../ui/toast.js';
 
@@ -16,6 +20,7 @@ let subTab = 'timer';
 let presetMins = 25;
 let withBreath = true;
 let boundTaskIdx = 0;
+let copilotOpen = true;
 
 // Stopwatch local state
 let swMs = 0;
@@ -57,6 +62,110 @@ function habitStreak(hb, today, u) {
   return count;
 }
 
+function buildCopilotDrawer(task, store, u, ctx) {
+  const zh = isZh();
+  const todayKey = u.today();
+  const req = {
+    taskId: String(task?.id || ''),
+    title: String(task?.title || ''),
+    subjectId: String(task?.subjectId || ''),
+    notes: [
+      ...(store.all('folio_note') || []).filter((n) => n && !n._del),
+      ...(store.all('notes') || []).filter((n) => n && !n._del)
+    ].map((n) => ({
+      id: String(n.id),
+      title: String(n.title || ''),
+      body: String(n.body || ''),
+      tags: Array.isArray(n.tags) ? n.tags : [],
+      subjectId: String(n.subjectId || '')
+    })),
+    mistakes: (store.all('mistakes') || []).filter((m) => m && !m._del).map((m) => ({
+      id: String(m.id),
+      topic: String(m.topic || ''),
+      fix: String(m.fix || ''),
+      subjectId: String(m.subjectId || ''),
+      reviewed: Boolean(m.reviewed)
+    })),
+    flashcards: (store.all('flashcards') || []).filter((f) => f && !f._del).map((f) => ({
+      id: String(f.id),
+      subjectId: String(f.subjectId || ''),
+      nextReview: f.nextReview ? String(f.nextReview) : '',
+      due: f.due ? String(f.due) : ''
+    })),
+    todayKey
+  };
+
+  const wrap = el('div', { className: 'card card--pad stack', 'data-testid': 'focus-copilot-drawer' });
+  const bodySlot = el('div', 'stack');
+  bodySlot.hidden = !copilotOpen;
+
+  const toggleBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--ghost',
+    'aria-expanded': String(copilotOpen),
+    text: copilotOpen ? (zh ? '收起' : 'Hide') : (zh ? '展开' : 'Show'),
+    onClick: () => {
+      copilotOpen = !copilotOpen;
+      bodySlot.hidden = !copilotOpen;
+      toggleBtn.setAttribute('aria-expanded', String(copilotOpen));
+      toggleBtn.textContent = copilotOpen ? (zh ? '收起' : 'Hide') : (zh ? '展开' : 'Show');
+    }
+  });
+
+  const renderHits = (out) => {
+    clear(bodySlot);
+    if (out.dueFlashcardsCount > 0) {
+      bodySlot.appendChild(el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        text: zh ? `相关待复习闪卡 · ${out.dueFlashcardsCount} 张 →` : `Due Recall · ${out.dueFlashcardsCount} cards →`,
+        onClick: () => ctx?.navigate?.('study', 'recall')
+      }));
+    }
+    if (out.notes?.length) {
+      for (const n of out.notes) {
+        bodySlot.appendChild(el('div', 'kv-row',
+          el('div', null,
+            el('strong', { text: n.title }),
+            n.snippet ? el('div', { className: 'cmdk__meta', text: n.snippet }) : null,
+            n.formulas?.length ? el('div', { className: 'cmdk__meta mono', text: n.formulas.join(' · ') }) : null
+          ),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--xs btn--soft',
+            text: zh ? '打开笔记' : 'Open Note',
+            onClick: () => {
+              ensureNotesDeskLoaded().then(() => {
+                getChunk('notes')?.openOfficialEditor?.({ noteId: n.id });
+              });
+            }
+          })
+        ));
+      }
+    }
+    if (out.mistakes?.length) {
+      for (const m of out.mistakes) {
+        bodySlot.appendChild(el('div', { className: 'cmdk__meta', text: `⚠ ${m.topic}${m.fix ? ` -> ${m.fix}` : ''}` }));
+      }
+    }
+    if (!out.notes?.length && !out.mistakes?.length && !out.dueFlashcardsCount) {
+      bodySlot.appendChild(el('div', { className: 'cmdk__meta', text: zh ? '暂无关联笔记或错题。' : 'No linked notes or mistakes for this task yet.' }));
+    }
+  };
+
+  renderHits(buildCopilotContext(req));
+  getComputeClient().copilotContext(req, ctx?.scope?.signal).then((res) => {
+    if (!ctx?.scope?.signal?.aborted && res) renderHits(res);
+  }).catch(() => {});
+
+  wrap.appendChild(el('div', 'card__head',
+    el('div', 'card__title', el('span', { text: zh ? '学习副驾 · 关联上下文' : 'Study Copilot · Related Context' })),
+    toggleBtn
+  ));
+  wrap.appendChild(bodySlot);
+  return wrap;
+}
+
 export function renderFocusStudio(ctx) {
   const store = getStore();
   const u = getU();
@@ -88,15 +197,16 @@ export function renderFocusStudio(ctx) {
             })
           )
         ));
+        slot.appendChild(buildCopilotDrawer(snap.task, store, u, ctx));
       } else {
         const taskSel = el('select', 'select',
           el('option', { value: '-1', text: isZh() ? '自由专注（不绑定具体任务）' : 'Free deep-work session' }),
           ...openTasks.map((tk, i) => el('option', { value: String(i), text: tk.title }))
         );
         taskSel.value = openTasks.length && boundTaskIdx >= 0 && boundTaskIdx < openTasks.length ? String(boundTaskIdx) : '-1';
-        taskSel.addEventListener('change', () => { boundTaskIdx = Number(taskSel.value); });
+        taskSel.addEventListener('change', () => { boundTaskIdx = Number(taskSel.value); draw(); });
 
-        const breathChk = el('input', { type: 'checkbox', checked: withBreath });
+        const breathChk = el('input', { type: 'checkbox', className: 'px-check', checked: withBreath });
         breathChk.addEventListener('change', () => { withBreath = breathChk.checked; });
 
         slot.appendChild(el('div', 'card card--pad focus-hero',
@@ -126,6 +236,8 @@ export function renderFocusStudio(ctx) {
             }
           }, icon('play', 15), el('span', { text: t('focus_btn') }))
         ));
+        const previewTask = boundTaskIdx >= 0 ? openTasks[boundTaskIdx] : null;
+        if (previewTask) slot.appendChild(buildCopilotDrawer(previewTask, store, u, ctx));
       }
       return;
     }
@@ -263,11 +375,11 @@ export function renderFocusStudio(ctx) {
     ));
   };
 
-  setFocusChangeHandler(() => {
+  const unsubFocus = subscribeFocusChange(() => {
     if (subTab === 'timer') draw();
   });
   ctx.scope?.onCleanup(() => {
-    setFocusChangeHandler(null);
+    unsubFocus();
     stopSwTimer();
   });
 

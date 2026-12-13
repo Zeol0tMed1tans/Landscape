@@ -3,8 +3,7 @@
  * Keeps first-run Starter Quest + Step -1 Identity + Step 0 Language Gateways
  * lazily inside dist/study.js so core.js stays strictly below 120KB gz.
  */
-import { ensureStudyLoaded } from '../core/loader.js';
-import { getChunk } from '../core/chunks.js';
+import { withStudy } from '../core/loader.js';
 import { getStore } from '../core/env.js';
 
 const LS_ONBOARDED = 'sp.v10.onboarded';
@@ -37,19 +36,9 @@ function needsOnboardingFast(storeOverride) {
  */
 export function maybeLaunchOnboardingLazy(opts = {}) {
   if (!needsOnboardingFast(opts.store)) return false;
-  return ensureStudyLoaded().then((ok) => {
-    if (ok) return getChunk('study')?.maybeOnboard?.(opts);
-    return false;
-  });
+  return withStudy((s) => s.maybeOnboard?.(opts) ?? false);
 }
 
-/**
- * Manually replay onboarding from Settings (lazy-loads dist/study.js if needed).
- * @param {any} [opts]
- */
 export function startOnboardingLazy(opts = {}) {
-  return ensureStudyLoaded().then((ok) => {
-    if (ok) return getChunk('study')?.startOnboard?.(opts);
-    return false;
-  });
+  return withStudy((s) => s.startOnboard?.(opts) ?? false);
 }

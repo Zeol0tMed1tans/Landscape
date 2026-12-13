@@ -247,7 +247,11 @@ type ComputeWorkerOp =
   | 'cas.batch'
   | 'notes.search'
   | 'timetable.parse'
-  | 'gpa.sweep';
+  | 'gpa.sweep'
+  | 'planner.schedule'
+  | 'fsrs.preview'
+  | 'fsrs.review'
+  | 'copilot.context';
 
 interface ComputeWorkerRequest {
   id: number;
@@ -280,12 +284,152 @@ interface RankedNoteHit {
   snippet: string;
 }
 
+interface PlanBlock {
+  id: string;
+  taskId: string;
+  taskKind: 'homework' | 'todo';
+  title: string;
+  subjectId: string;
+  dayKey: string;
+  startMin: number;
+  endMin: number;
+  startTime: string;
+  endTime: string;
+  minutes: number;
+  calibratedMins: number;
+  partLabel?: string;
+}
+
+interface ScheduleInput {
+  todayKey: string;
+  nowMinutes: number;
+  horizonDays?: number;
+  dailyCapMins?: number;
+  sleepCutoff?: string;
+  morningFloor?: string;
+  lessonsByDay: Record<string, Array<{ startMin: number; endMin: number; title?: string }>>;
+  events: Array<{ date: string; time?: string; endTime?: string; durationMins?: number; title?: string }>;
+  countdowns: Array<{ date?: string; subjectId?: string; title?: string }>;
+  studySessions: Array<{ date?: string; subjectId?: string; minutes?: number }>;
+  tasks: Array<{
+    id: string;
+    kind: 'homework' | 'todo';
+    title: string;
+    subjectId?: string;
+    dueDate?: string;
+    estMinutes?: number;
+    actualMinutes?: number;
+    done?: boolean;
+    priority?: string;
+    urgencyRank?: number;
+  }>;
+}
+
+interface ScheduleOutput {
+  velocities: Record<string, number>;
+  blocks: PlanBlock[];
+  todayBlocks: PlanBlock[];
+  overloadMins: number;
+  suggestions: string[];
+  remainingTodayCap: number;
+}
+
+type FsrsRating = 1 | 2 | 3 | 4;
+
+interface FsrsState {
+  s: number;
+  d: number;
+  reps: number;
+  lapses: number;
+  lastReview: string;
+  state: 'new' | 'learning' | 'review' | 'relearning';
+}
+
+interface FsrsCard {
+  id?: string;
+  front: string;
+  back: string;
+  subjectId?: string;
+  sourceKey?: string;
+  noteId?: string;
+  due?: string;
+  nextReview?: string;
+  box?: number;
+  fsrs?: FsrsState;
+  [key: string]: unknown;
+}
+
+interface FsrsRatingPreview {
+  rating: FsrsRating;
+  intervalDays: number;
+  label: string;
+  nextDue: string;
+  fsrs: FsrsState;
+}
+
+type FsrsPreviewMap = Record<FsrsRating, FsrsRatingPreview>;
+
+interface ExtractedNoteCard {
+  kind: 'qa' | 'term' | 'cloze';
+  sourceKey: string;
+  noteId: string;
+  subjectId: string;
+  front: string;
+  back: string;
+}
+
+interface CopilotContextRequest {
+  taskId?: string;
+  title: string;
+  subjectId?: string;
+  notes: Array<{ id: string; title: string; body: string; tags?: string[]; subjectId?: string }>;
+  mistakes: Array<{ id: string; topic: string; fix?: string; subjectId?: string; reviewed?: boolean }>;
+  flashcards: Array<{ id: string; subjectId?: string; nextReview?: string; due?: string; _del?: boolean }>;
+  todayKey: string;
+}
+
+interface CopilotNoteHit {
+  id: string;
+  title: string;
+  snippet: string;
+  score: number;
+  formulas: string[];
+}
+
+interface CopilotContextResponse {
+  notes: CopilotNoteHit[];
+  mistakes: Array<{ id: string; topic: string; fix: string }>;
+  dueFlashcardsCount: number;
+}
+
+interface IcsEvent {
+  uid: string;
+  summary: string;
+  date: string;
+  time?: string;
+  endDate?: string;
+  endTime?: string;
+  location?: string;
+  description?: string;
+  allDay?: boolean;
+}
+
+interface IcsImportResult {
+  added: number;
+  updated: number;
+  undo: () => void;
+}
+
 interface ComputeClientApi {
   casEval(expr: string, signal?: AbortSignal): Promise<CasEvalResult>;
   casBatch(exprs: string[], signal?: AbortSignal): Promise<CasEvalResult[]>;
   notesSearch(query: string, docs: NoteSearchDoc[], limit?: number, signal?: AbortSignal): Promise<RankedNoteHit[]>;
   timetableParse(text: string, opts?: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>>;
   gpaSweep(state: unknown, targetGpa?: number, signal?: AbortSignal): Promise<Record<string, unknown>>;
+  planSchedule(input: ScheduleInput, signal?: AbortSignal): Promise<ScheduleOutput>;
+  fsrsPreview(card: FsrsCard, todayKey: string, examDaysLeft?: number | null, signal?: AbortSignal): Promise<FsrsPreviewMap>;
+  fsrsReview(card: FsrsCard, rating: FsrsRating, todayKey: string, examDaysLeft?: number | null, signal?: AbortSignal): Promise<FsrsRatingPreview>;
+  copilotContext(req: CopilotContextRequest, signal?: AbortSignal): Promise<CopilotContextResponse>;
   isWorkerActive(): boolean;
   terminate(): void;
 }

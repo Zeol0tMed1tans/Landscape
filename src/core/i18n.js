@@ -325,7 +325,9 @@ export const DICT = {
     valley_clock: 'Clocktower',
     valley_hearth: 'Hearth',
     valley_prosperity: 'Prosperity',
-    valley_open_village: 'Enter Fairhaven Village →'
+    valley_open_village: 'Enter Fairhaven Village →',
+    sw_update_ready: 'A new Landscape update is ready.',
+    sw_reload_now: 'Reload Now'
   },
 
   zh: {
@@ -649,7 +651,9 @@ export const DICT = {
     valley_clock: '钟楼',
     valley_hearth: '壁炉',
     valley_prosperity: '繁荣度',
-    valley_open_village: '进入星露谷全屏村庄 →'
+    valley_open_village: '进入星露谷全屏村庄 →',
+    sw_update_ready: 'Landscape 有新版本可用。',
+    sw_reload_now: '立即更新'
   }
 };
 

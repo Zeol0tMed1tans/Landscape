@@ -1,5 +1,8 @@
 import { evaluateCasExpression } from './cas/index.ts';
 import { parseText } from './features/timetable/layout-parser.js';
+import { computeAdaptiveSchedule } from './planner/scheduler.ts';
+import { previewRatings, scheduleFsrsReview } from './fsrs/fsrs.ts';
+import { buildCopilotContext } from './copilot/context-graph.ts';
 
 interface WorkerScopeLike {
   postMessage(msg: ComputeWorkerResponse): void;
@@ -212,6 +215,30 @@ function handleMessage(ev: MessageEvent<ComputeWorkerRequest>): void {
         return;
       }
       workerSelf.postMessage({ id, ok: true, result: swept });
+      return;
+    }
+    if (req.op === 'planner.schedule') {
+      const p = (req.payload || {}) as ScheduleInput;
+      const planOut = computeAdaptiveSchedule(p);
+      workerSelf.postMessage({ id, ok: true, result: planOut });
+      return;
+    }
+    if (req.op === 'fsrs.preview') {
+      const p = (req.payload || {}) as { card?: FsrsCard; todayKey?: string; examDaysLeft?: number | null };
+      const map = previewRatings(p.card || { front: '', back: '' }, String(p.todayKey || '2026-12-12'), p.examDaysLeft ?? null);
+      workerSelf.postMessage({ id, ok: true, result: map });
+      return;
+    }
+    if (req.op === 'fsrs.review') {
+      const p = (req.payload || {}) as { card?: FsrsCard; rating?: FsrsRating; todayKey?: string; examDaysLeft?: number | null };
+      const rev = scheduleFsrsReview(p.card || { front: '', back: '' }, (p.rating || 3) as FsrsRating, String(p.todayKey || '2026-12-12'), p.examDaysLeft ?? null);
+      workerSelf.postMessage({ id, ok: true, result: rev });
+      return;
+    }
+    if (req.op === 'copilot.context') {
+      const p = (req.payload || {}) as CopilotContextRequest;
+      const out = buildCopilotContext(p);
+      workerSelf.postMessage({ id, ok: true, result: out });
       return;
     }
     workerSelf.postMessage({ id, ok: false, error: `Unknown op: ${String(req.op)}` });

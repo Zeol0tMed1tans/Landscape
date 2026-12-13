@@ -4,7 +4,7 @@
  */
 import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
-import { ensureStudyLoaded } from '../core/loader.js';
+import { ensureStudyLoaded, withStudy } from '../core/loader.js';
 import { getSeasonalPref, getSnowPref } from '../core/theme.js';
 import { getValleyPref } from '../core/valley-pref.js';
 
@@ -23,29 +23,13 @@ function applyPerchMount(study, hostEl, opts) {
 
 export function mountNpcPerchLazy(hostEl, opts = {}) {
   if (!hostEl || !getValleyPref()) return null;
-  const study = getChunk('study');
-  if (study?.mountNpcPerch) {
-    return applyPerchMount(study, hostEl, opts);
-  }
-  ensureStudyLoaded().then((ok) => {
-    if (ok && hostEl.isConnected !== false) {
-      applyPerchMount(getChunk('study'), hostEl, opts);
-    }
-  });
+  withStudy((s) => { if (hostEl.isConnected !== false) applyPerchMount(s, hostEl, opts); });
   return null;
 }
 
 export function mountSeasonalTraceLazy(hostEl, season) {
   if (!hostEl || !getValleyPref()) return null;
-  const study = getChunk('study');
-  if (study?.mountSeasonalTrace) {
-    return study.mountSeasonalTrace(hostEl, season);
-  }
-  ensureStudyLoaded().then((ok) => {
-    if (ok && hostEl.isConnected !== false) {
-      getChunk('study')?.mountSeasonalTrace?.(hostEl, season);
-    }
-  });
+  withStudy((s) => { if (hostEl.isConnected !== false) s.mountSeasonalTrace?.(hostEl, season); });
   return null;
 }
 
@@ -74,16 +58,9 @@ function appendSeasonalKind(study, hostEl, kind) {
 
 export function mountSeasonalSlot(hostEl, kind) {
   if (!hostEl || !getSeasonalPref()) return;
-  const study = getChunk('study');
-  if (study?.createPixelSantaWidget) {
-    appendSeasonalKind(study, hostEl, kind);
-    return;
-  }
-  ensureStudyLoaded().then((ok) => {
-    if (ok && hostEl.isConnected !== false && getSeasonalPref()) {
-      appendSeasonalKind(getChunk('study'), hostEl, kind);
-    }
-  });
+  const s = getChunk('study');
+  if (s) { appendSeasonalKind(s, hostEl, kind); return; }
+  ensureStudyLoaded().then((ok) => { if (ok && hostEl.isConnected !== false && getSeasonalPref()) appendSeasonalKind(getChunk('study'), hostEl, kind); });
 }
 
 export function destroySeasonalLoopLazy() {
@@ -93,44 +70,22 @@ export function destroySeasonalLoopLazy() {
 export function syncSnowLazy() {
   const study = getChunk('study');
   if (study?.syncPixelSnow) {
-    const cv = globalThis.document?.getElementById?.('pixel-snow-canvas');
-    if (!cv && study.initPixelSnow) study.initPixelSnow();
+    if (!globalThis.document?.getElementById?.('pixel-snow-canvas')) study.initPixelSnow?.();
     else study.syncPixelSnow();
     return;
   }
-  if (!getSnowPref()) return;
-  ensureStudyLoaded().then((ok) => {
-    if (ok) getChunk('study')?.initPixelSnow?.();
-  });
+  if (getSnowPref()) withStudy((s) => s.initPixelSnow?.());
 }
 
 export function hydrateAmbientStudy() {
   if (!getSeasonalPref() && !getSnowPref()) return;
-  setTimeout(() => {
-    ensureStudyLoaded().then((ok) => {
-      if (!ok) return;
-      const study = getChunk('study');
-      if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) {
-        study?.initPixelSnow?.();
-      }
-      if (getSeasonalPref()) {
-        const markWrap = globalThis.document?.querySelector?.('#sidebar .brand__mark');
-        if (markWrap) appendSeasonalKind(study, markWrap, 'hat');
-        const sb = globalThis.document?.getElementById?.('sidebar');
-        if (sb) appendSeasonalKind(study, sb, 'santa');
-        const titles = globalThis.document?.querySelector?.('#topbar .topbar__titles');
-        if (titles) {
-          const sub = titles.querySelector?.('#topbar-sub');
-          if (!titles.querySelector?.('[data-seasonal-mounted="holly"]')) {
-            const h = study?.createPixelHolly?.();
-            if (h) {
-              h.setAttribute?.('data-seasonal-mounted', 'holly');
-              if (sub) titles.insertBefore(h, sub);
-              else titles.appendChild(h);
-            }
-          }
-        }
-      }
-    });
-  }, 0);
+  setTimeout(() => withStudy((study) => {
+    if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) study?.initPixelSnow?.();
+    if (getSeasonalPref()) {
+      const doc = globalThis.document;
+      appendSeasonalKind(study, doc?.querySelector?.('#sidebar .brand__mark'), 'hat');
+      appendSeasonalKind(study, doc?.getElementById?.('sidebar'), 'santa');
+      appendSeasonalKind(study, doc?.querySelector?.('#topbar .topbar__titles'), 'holly');
+    }
+  }), 0);
 }

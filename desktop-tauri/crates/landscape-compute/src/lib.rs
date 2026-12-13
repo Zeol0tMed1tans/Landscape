@@ -379,6 +379,213 @@ pub fn rank_notes_fast(query: &str, docs: &[NoteDoc], limit: usize) -> Vec<Ranke
     ranked
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FsrsReviewFastResult {
+    pub rating: u8,
+    pub interval_days: u32,
+    pub s: f64,
+    pub d: f64,
+    pub reps: u32,
+    pub lapses: u32,
+}
+
+pub fn fsrs_review_fast(
+    s_in: f64,
+    d_in: f64,
+    reps: u32,
+    lapses: u32,
+    elapsed_days: u32,
+    rating: u8,
+    target_retention: f64,
+) -> FsrsReviewFastResult {
+    const FACTOR: f64 = 19.0 / 81.0;
+    const DECAY: f64 = -0.5;
+    const W: [f64; 17] = [
+        0.40255, 1.18385, 3.173, 15.69105,
+        7.1949, 0.5345, 1.4604, 0.0046,
+        1.54575, 0.1192, 1.01925, 1.9395,
+        0.11, 0.29605, 2.2698, 0.2315,
+        2.9898,
+    ];
+    let r_clamped = rating.clamp(1, 4);
+    let s_cur = if s_in.is_finite() { s_in.clamp(0.1, 36500.0) } else { 0.4 };
+    let d_cur = if d_in.is_finite() { d_in.clamp(1.0, 10.0) } else { 5.0 };
+    let ret = if target_retention.is_finite() { target_retention.clamp(0.75, 0.98) } else { 0.90 };
+
+    let next_for = |rt: u8| -> (u32, f64, f64, u32) {
+        let mut next_lapses = lapses;
+        let d0_easy = (W[4] - (W[5] * 3.0).exp() + 1.0).clamp(1.0, 10.0);
+        let (next_d, next_s) = if reps == 0 {
+            let nd = (W[4] - (W[5] * (rt as f64 - 1.0)).exp() + 1.0).clamp(1.0, 10.0);
+            let ns = W[(rt - 1) as usize].clamp(0.1, 36500.0);
+            if rt == 1 {
+                next_lapses = next_lapses.saturating_add(1);
+            }
+            (nd, ns)
+        } else {
+            let delta_d = -W[6] * (rt as f64 - 3.0);
+            let nd_raw = d_cur + delta_d * ((10.0 - d_cur) / 9.0);
+            let nd = (W[7] * d0_easy + (1.0 - W[7]) * nd_raw).clamp(1.0, 10.0);
+            let r_prob = (1.0 + FACTOR * ((elapsed_days as f64) / s_cur)).powf(DECAY).clamp(0.0, 1.0);
+            let ns = if rt == 1 {
+                next_lapses = next_lapses.saturating_add(1);
+                let forget_s = W[11]
+                    * nd.powf(-W[12])
+                    * ((s_cur + 1.0).powf(W[13]) - 1.0)
+                    * ((W[14] * (1.0 - r_prob)).exp());
+                forget_s.min(s_cur * 0.85).clamp(0.1, 36500.0)
+            } else {
+                let hard_p = if rt == 2 { W[15] } else { 1.0 };
+                let easy_b = if rt == 4 { W[16] } else { 1.0 };
+                let mult = 1.0
+                    + W[8].exp()
+                        * (11.0 - nd)
+                        * s_cur.powf(-W[9])
+                        * ((W[10] * (1.0 - r_prob)).exp() - 1.0)
+                        * hard_p
+                        * easy_b;
+                (s_cur * mult).clamp(0.1, 36500.0)
+            };
+            (nd, ns)
+        };
+        let ivl = if rt == 1 {
+            0
+        } else {
+            let raw = (next_s / FACTOR) * (ret.powf(1.0 / DECAY) - 1.0);
+            raw.round().clamp(1.0, 3650.0) as u32
+        };
+        (ivl, (next_s * 10000.0).round() / 10000.0, (next_d * 10000.0).round() / 10000.0, next_lapses)
+    };
+
+    let (i1, s1, d1, l1) = next_for(1);
+    let (r2, s2, d2, l2) = next_for(2);
+    let (r3, s3, d3, l3) = next_for(3);
+    let (r4, s4, d4, l4) = next_for(4);
+    let i2 = r2.max(1).max(i1);
+    let i3 = r3.max(i2);
+    let i4 = r4.max(i3);
+
+    let (ivl, s_out, d_out, l_out) = match r_clamped {
+        1 => (i1, s1, d1, l1),
+        2 => (i2, s2, d2, l2),
+        3 => (i3, s3, d3, l3),
+        _ => (i4, s4, d4, l4),
+    };
+
+    FsrsReviewFastResult {
+        rating: r_clamped,
+        interval_days: ivl,
+        s: s_out,
+        d: d_out,
+        reps: reps.saturating_add(1),
+        lapses: l_out,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanTaskFastInput {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub minutes: u32,
+    #[serde(default)]
+    pub score: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanBlockFast {
+    pub task_id: String,
+    pub title: String,
+    pub start_min: u32,
+    pub end_min: u32,
+    pub minutes: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanScheduleFastResult {
+    pub blocks: Vec<PlanBlockFast>,
+    pub overload_mins: u32,
+}
+
+pub fn plan_schedule_fast(
+    now_min: u32,
+    sleep_cutoff: u32,
+    daily_cap: u32,
+    busy: &[(u32, u32)],
+    tasks: &[PlanTaskFastInput],
+) -> PlanScheduleFastResult {
+    let mut windows: Vec<(u32, u32)> = if now_min < sleep_cutoff {
+        vec![(now_min.min(1440), sleep_cutoff.min(1440))]
+    } else {
+        Vec::new()
+    };
+    for &(bs, be) in busy {
+        if be <= bs {
+            continue;
+        }
+        let mut next = Vec::new();
+        for (fs, fe) in windows {
+            if be <= fs || bs >= fe {
+                next.push((fs, fe));
+            } else {
+                if bs > fs {
+                    next.push((fs, bs));
+                }
+                if be < fe {
+                    next.push((be, fe));
+                }
+            }
+        }
+        windows = next;
+    }
+    windows.retain(|&(s, e)| e.saturating_sub(s) >= 20);
+
+    let mut ordered: Vec<&PlanTaskFastInput> = tasks.iter().collect();
+    ordered.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+
+    let mut cap_left = daily_cap;
+    let mut blocks = Vec::new();
+    let mut overload_mins = 0u32;
+
+    for t in ordered {
+        let mut rem = t.minutes.clamp(15, 480);
+        while rem > 0 {
+            let chunk = if rem <= 45 { rem } else if rem - 35 >= 20 { 35 } else { 40 };
+            rem = rem.saturating_sub(chunk);
+            let mut placed = false;
+            if cap_left >= chunk.min(20) && cap_left >= chunk {
+                for idx in 0..windows.len() {
+                    let (ws, we) = windows[idx];
+                    if we.saturating_sub(ws) >= chunk {
+                        let end_min = ws + chunk;
+                        let rest_start = end_min + 5;
+                        if rest_start < we && we - rest_start >= 20 {
+                            windows[idx] = (rest_start, we);
+                        } else {
+                            windows.remove(idx);
+                        }
+                        cap_left = cap_left.saturating_sub(chunk);
+                        blocks.push(PlanBlockFast {
+                            task_id: t.id.clone(),
+                            title: t.title.clone(),
+                            start_min: ws,
+                            end_min,
+                            minutes: chunk,
+                        });
+                        placed = true;
+                        break;
+                    }
+                }
+            }
+            if !placed {
+                overload_mins = overload_mins.saturating_add(chunk);
+            }
+        }
+    }
+
+    PlanScheduleFastResult { blocks, overload_mins }
+}
+
 pub fn execute_kernel(op: &str, payload: &Value) -> Result<Value, String> {
     match op {
         "cas.eval" => {
@@ -405,6 +612,28 @@ pub fn execute_kernel(op: &str, payload: &Value) -> Result<Value, String> {
             let docs: Vec<NoteDoc> = serde_json::from_value(docs_val).map_err(|e| e.to_string())?;
             let hits = rank_notes_fast(query, &docs, limit);
             serde_json::to_value(hits).map_err(|e| e.to_string())
+        }
+        "fsrs.review" => {
+            let s = payload.get("s").and_then(|v| v.as_f64()).unwrap_or(0.4);
+            let d = payload.get("d").and_then(|v| v.as_f64()).unwrap_or(5.0);
+            let reps = payload.get("reps").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let lapses = payload.get("lapses").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let elapsed = payload.get("elapsedDays").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let rating = payload.get("rating").and_then(|v| v.as_u64()).unwrap_or(3) as u8;
+            let ret = payload.get("targetRetention").and_then(|v| v.as_f64()).unwrap_or(0.90);
+            let res = fsrs_review_fast(s, d, reps, lapses, elapsed, rating, ret);
+            serde_json::to_value(res).map_err(|e| e.to_string())
+        }
+        "planner.schedule" => {
+            let now_min = payload.get("nowMinutes").and_then(|v| v.as_u64()).unwrap_or(480) as u32;
+            let cutoff = payload.get("sleepCutoffMin").and_then(|v| v.as_u64()).unwrap_or(1350) as u32;
+            let cap = payload.get("dailyCapMins").and_then(|v| v.as_u64()).unwrap_or(240) as u32;
+            let busy_val = payload.get("busy").cloned().unwrap_or_else(|| Value::Array(Vec::new()));
+            let busy: Vec<(u32, u32)> = serde_json::from_value(busy_val).unwrap_or_default();
+            let tasks_val = payload.get("tasks").cloned().unwrap_or_else(|| Value::Array(Vec::new()));
+            let tasks: Vec<PlanTaskFastInput> = serde_json::from_value(tasks_val).map_err(|e| e.to_string())?;
+            let out = plan_schedule_fast(now_min, cutoff, cap, &busy, &tasks);
+            serde_json::to_value(out).map_err(|e| e.to_string())
         }
         _ => Err(format!("Unsupported compute kernel op: {}", op)),
     }
@@ -453,5 +682,33 @@ mod tests {
             .expect("kernel cas.eval");
         assert_eq!(res["ok"], Value::Bool(true));
         assert_eq!(res["formatted"], Value::String("5".to_string()));
+    }
+
+    #[test]
+    fn test_fsrs_review_monotonic_and_bounded() {
+        let r1 = fsrs_review_fast(2.5, 5.0, 2, 0, 2, 1, 0.90);
+        let r2 = fsrs_review_fast(2.5, 5.0, 2, 0, 2, 2, 0.90);
+        let r3 = fsrs_review_fast(2.5, 5.0, 2, 0, 2, 3, 0.90);
+        let r4 = fsrs_review_fast(2.5, 5.0, 2, 0, 2, 4, 0.90);
+        assert!(r1.s > 0.0 && r3.s > 0.0);
+        assert!((1.0..=10.0).contains(&r1.d));
+        assert!((1.0..=10.0).contains(&r4.d));
+        assert!(r1.interval_days <= r2.interval_days && r2.interval_days <= r3.interval_days && r3.interval_days <= r4.interval_days);
+    }
+
+    #[test]
+    fn test_plan_schedule_zero_overlap() {
+        let busy = vec![(600, 660)];
+        let tasks = vec![PlanTaskFastInput { id: "t1".into(), title: "Physics".into(), minutes: 30, score: 80 }];
+        let out = plan_schedule_fast(540, 1350, 120, &busy, &tasks);
+        assert_eq!(out.blocks.len(), 1);
+        assert_eq!(out.blocks[0].start_min, 540);
+        assert_eq!(out.overload_mins, 0);
+        let res = execute_kernel("planner.schedule", &serde_json::json!({
+            "nowMinutes": 540,
+            "busy": [[600, 660]],
+            "tasks": [{ "id": "t1", "title": "Physics", "minutes": 30, "score": 80 }]
+        })).expect("planner kernel");
+        assert_eq!(res["overload_mins"], Value::from(0));
     }
 }

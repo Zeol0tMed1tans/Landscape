@@ -37,9 +37,15 @@ const state = {
   dotEl: null
 };
 
-/** @type {(() => void) | null} */
-let onChangeCb = null;
+let legacyUnsub = null;
+const subs = new Set();
 let visBound = false;
+
+function notifyFocus(kind = 'tick') {
+  for (const fn of subs) {
+    try { fn(kind); } catch (_) {}
+  }
+}
 
 function persistSession() {
   try {
@@ -94,7 +100,7 @@ function bindVisibilitySync() {
     if (globalThis.document?.visibilityState === 'visible' && state.running && state.task) {
       syncFromClock();
       if (state.dockEl) updateDockDom();
-      onChangeCb?.();
+      notifyFocus('tick');
     }
   });
 }
@@ -127,8 +133,15 @@ export function restoreFocusSession() {
   }
 }
 
+export function subscribeFocusChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  subs.add(fn);
+  return () => subs.delete(fn);
+}
+
 export function setFocusChangeHandler(cb) {
-  onChangeCb = typeof cb === 'function' ? cb : null;
+  legacyUnsub?.();
+  legacyUnsub = typeof cb === 'function' ? subscribeFocusChange(cb) : null;
 }
 
 export function getFocusSnapshot() {
@@ -155,7 +168,7 @@ function stopInterval() {
   }
 }
 
-export function stopFocusSession() {
+export function stopFocusSession(notifyKind = 'stop') {
   stopInterval();
   state.task = null;
   state.running = false;
@@ -166,7 +179,7 @@ export function stopFocusSession() {
   if (state.dockEl?.parentNode) state.dockEl.parentNode.removeChild(state.dockEl);
   state.dockEl = null;
   document.body?.removeAttribute('data-focus-open');
-  onChangeCb?.();
+  if (notifyKind) notifyFocus(notifyKind);
 }
 
 export function toggleFocusRunning() {
@@ -187,7 +200,7 @@ export function toggleFocusRunning() {
   if (state.running) ensureTicking();
   else stopInterval();
   renderDock();
-  onChangeCb?.();
+  notifyFocus('toggle');
 }
 
 export function completeFocusSession() {
@@ -216,7 +229,8 @@ export function completeFocusSession() {
   }
 
   const label = task.title || t('focus_btn');
-  stopFocusSession();
+  stopFocusSession('');
+  notifyFocus('complete');
   globalThis.__notifyStudyValley?.('milestone');
   showToast(t('focus_logged', { m: elapsedMin, title: label }), 'ok');
 }
@@ -228,7 +242,7 @@ function ensureTicking() {
     if (!state.running || !state.task) return;
     syncFromClock();
     if (state.dockEl) updateDockDom();
-    onChangeCb?.();
+    notifyFocus('tick');
   }, 1000);
 }
 
@@ -323,7 +337,7 @@ export function startFocusTask(task) {
   persistSession();
   renderDock();
   ensureTicking();
-  onChangeCb?.();
+  notifyFocus('start');
 }
 
 export function getFocusState() {

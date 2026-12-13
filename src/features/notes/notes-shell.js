@@ -2,10 +2,9 @@
  * @fileoverview Core lazy bridge for Notes Workspace & Village Stage (`notes-shell.js`).
  * Keeps full Notes Fast List & Village host logic (~3.2KB gz) inside `dist/study.js`.
  */
-import { clear, el } from '../../ui/dom.js';
 import { getChunk } from '../../core/chunks.js';
 import { getFolioHost } from '../../core/env.js';
-import { ensureStudyLoaded, isStudyLoaded } from '../../core/loader.js';
+import { ensureStudyLoaded, isStudyLoaded, renderStudySlot } from '../../core/loader.js';
 
 const LS_NOTES_MODE = 'sp_notes_mode';
 
@@ -32,23 +31,7 @@ export function resetNotesFilterStateLazy() {
 }
 
 export function renderFastNotesListShell(onToggleGalaxy, ctx = {}) {
-  const wrap = el('div', 'stack');
-  const mount = () => {
-    clear(wrap);
-    const fn = getChunk('study')?.renderFastNotesList;
-    if (typeof fn === 'function') {
-      wrap.appendChild(fn(onToggleGalaxy));
-      return true;
-    }
-    return false;
-  };
-  if (!isStudyLoaded() || !mount()) {
-    wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Notes…' })));
-    ensureStudyLoaded().then((ok) => {
-      if (ok && !ctx.scope?.signal?.aborted) mount();
-    });
-  }
-  return wrap;
+  return renderStudySlot((s) => s.renderFastNotesList?.(onToggleGalaxy), ctx, 'Notes');
 }
 
 export async function activateGalaxyStageShell(folioStage) {

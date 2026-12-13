@@ -18,6 +18,9 @@ import { getNextUpcomingAlarm } from '../../core/alarms.js';
 import { openAlarmPanelLazy } from '../../ui/alarm-stub.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
 import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
+import { startFocusTask } from '../../ui/focus-dock.js';
+import { getComputeClient } from '../../core/compute-client.ts';
+import { buildScheduleInputFromStore, computeAdaptiveSchedule } from '../../planner/scheduler.ts';
 
 let selectedDay = '';
 let showMonth = false;
@@ -213,6 +216,109 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
   );
 }
 
+function buildAdaptivePlanCard(today, store, u, onRefresh) {
+  const zh = isZh();
+  const savedPlans = (store.all('plans') || []).filter((p) => p && !p._del && p.dayKey === today);
+  const previewOut = savedPlans.length
+    ? { blocks: savedPlans, todayBlocks: savedPlans.slice().sort((a, b) => (a.startMin || 0) - (b.startMin || 0)), overloadMins: 0, suggestions: [] }
+    : computeAdaptiveSchedule(buildScheduleInputFromStore(store, u));
+
+  const todayBlocks = (previewOut.todayBlocks || []).slice(0, 8);
+  const reflowBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--xs btn--primary',
+    'data-testid': 'today-reflow-btn',
+    text: zh ? '一键重排' : '1-Tap Reflow',
+    onClick: async () => {
+      reflowBtn.disabled = true;
+      try {
+        const input = buildScheduleInputFromStore(store, u);
+        const out = await getComputeClient().planSchedule(input);
+        const prevPlans = (store.all('plans') || []).filter((p) => p && !p._del).map((p) => ({ ...p }));
+        const addedIds = [];
+        for (const oldP of prevPlans) store.remove('plans', oldP.id);
+        for (const blk of out.blocks || []) {
+          const added = store.add('plans', { ...blk, autoAdaptive: true });
+          if (added?.id) addedIds.push(added.id);
+        }
+        const scheduledSet = new Set((out.todayBlocks || []).map((b) => `${b.taskKind}:${b.taskId}`));
+        const tomorrow = u.addDays(today, 1);
+        const shifted = [];
+        for (const col of ['homework', 'todos']) {
+          const kind = col === 'todos' ? 'todo' : 'homework';
+          for (const tk of store.all(col) || []) {
+            if (!tk || tk._del || tk.done) continue;
+            const due = tk.dueDate || tk.due || '';
+            if (due && due < today && !scheduledSet.has(`${kind}:${tk.id}`)) {
+              shifted.push({ col, id: tk.id, prevDueDate: tk.dueDate, prevDue: tk.due });
+              store.patch(col, tk.id, { dueDate: tomorrow, due: tomorrow });
+            }
+          }
+        }
+        store.flush?.();
+        onRefresh();
+        showToast(
+          zh ? `已重排 ${out.todayBlocks.length} 个今日学习时段` : `Reflowed ${out.todayBlocks.length} study blocks`,
+          'ok',
+          {
+            label: t('undo'),
+            onClick: () => {
+              for (const nid of addedIds) store.remove('plans', nid);
+              for (const oldP of prevPlans) {
+                const { id: _oldId, ...rest } = oldP;
+                store.add('plans', rest);
+              }
+              for (const sh of shifted) {
+                store.patch(sh.col, sh.id, { dueDate: sh.prevDueDate || '', due: sh.prevDue || '' });
+              }
+              onRefresh();
+            }
+          }
+        );
+      } finally {
+        reflowBtn.disabled = false;
+      }
+    }
+  });
+
+  const rows = todayBlocks.length
+    ? todayBlocks.map((b) => el('div', { className: 'kv-row', 'data-testid': 'adaptive-plan-block' },
+        el('div', null,
+          el('strong', { text: `${b.title}${b.partLabel ? ` (${b.partLabel})` : ''}` }),
+          el('div', { className: 'cmdk__meta mono', text: `${b.startTime}–${b.endTime} · ${b.minutes}m` })
+        ),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--xs btn--soft',
+          text: zh ? '▶ 专注' : '▶ Focus',
+          onClick: () => startFocusTask({
+            id: b.taskId,
+            kind: b.taskKind || 'homework',
+            title: b.title,
+            subjectId: b.subjectId || '',
+            estMinutes: b.minutes || 25
+          })
+        })
+      ))
+    : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待排任务，点击「一键重排」生成自适应计划。' : 'No queued tasks for today — tap 1-Tap Reflow to adapt.' })];
+
+  const metaChips = el('div', 'row row--wrap',
+    savedPlans.length ? el('span', { className: 'chip chip--ok', text: zh ? '已同步计划' : 'Saved Plan' }) : null,
+    previewOut.overloadMins > 0
+      ? el('span', { className: 'chip chip--danger', text: zh ? `超负荷 ${previewOut.overloadMins}m` : `Overload +${previewOut.overloadMins}m` })
+      : null
+  );
+
+  return el('div', { className: 'card card--pad stack', 'data-testid': 'today-adaptive-plan' },
+    el('div', 'card__head',
+      el('div', 'card__title', icon('today', 16), el('span', { text: zh ? '自适应学习计划' : 'Adaptive Study Plan' })),
+      el('div', 'row', metaChips, reflowBtn)
+    ),
+    ...rows,
+    ...(previewOut.suggestions || []).slice(0, 1).map((msg) => el('div', { className: 'cmdk__meta', text: msg }))
+  );
+}
+
 function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
   const study = getChunk('study');
   if (study?.openEventDialog) {
@@ -289,6 +395,21 @@ export function renderTodayView(ctx) {
     if (budget.overdueCount > 0) {
       frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
     }
+
+    // Calm #today Due Recall Pill when flashcards are due
+    const dueCards = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
+    if (dueCards.length > 0) {
+      frag.appendChild(el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'today-due-recall-pill',
+        text: isZh() ? `待复习闪卡 · ${dueCards.length} 张 →` : `Due Recall · ${dueCards.length} cards →`,
+        onClick: () => ctx.navigate('study', 'recall')
+      }));
+    }
+
+    // Adaptive Study Plan card with [1-Tap Reflow] & Undo
+    frag.appendChild(buildAdaptivePlanCard(today, store, u, rerender));
 
     // Tonight's Top 3 Queue (persistent container + keyed reconciliation keeps untouched task rows stable)
     const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);

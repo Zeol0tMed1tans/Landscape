@@ -15,22 +15,16 @@ import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
 import { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } from './core/crash-seal.js';
-import { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } from './core/loader.js';
+import { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, renderStudySlot, scheduleIdlePreload, withStudy } from './core/loader.js';
 import { showToast } from './ui/toast.js';
 import { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } from './ui/dialog.js';
 import { closePixelPopovers, initPixelControls } from './ui/pixel-controls.js';
 import { renderOmnibarWidget } from './ui/omnibar-widget.js';
-import { restoreFocusSession, getFocusState, startFocusTask } from './ui/focus-dock.js';
+import { restoreFocusSession, getFocusState, startFocusTask, subscribeFocusChange } from './ui/focus-dock.js';
 import { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } from './ui/alarm-stub.js';
 import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } from './ui/ambient-bridge.js';
 import { renderHomeView } from './features/home/home-view.js';
-import { renderTodayShellView, resetTodayStateLazy } from './features/today/today-shell.js';
-import { renderTasksShellView, resetTasksViewStateLazy } from './features/tasks/tasks-shell.js';
-import { renderTimetableShellView } from './features/timetable/timetable-shell.js';
-import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } from './features/notes/notes-shell.js';
-import { renderValleyShellView } from './features/valley/valley-shell.js';
-import { renderStudyShellView } from './features/study/study-view.js';
-import { openSubjectsManagerLazy, renderSettingsShellView } from './features/settings/settings-shell.js';
+import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } from './features/notes/notes-shell.js';
 
 const NAV_TABS = [
   ['home', 'home', 'nav_home'],
@@ -51,18 +45,6 @@ let folioStageEl = null;
 function installCompatibilityGlobals() {
   installLegacyI18nBridge();
 
-  // Compatibility Tools stub until dist/study.js loads (needed by transfer.js if loaded later)
-  if (!globalThis.Tools) {
-    const reg = [];
-    globalThis.Tools = {
-      registry: reg,
-      RETIRED: ['ai', 'summarize', 'quizgen', 'notes', 'picker', 'dice', 'budget', 'sleep', 'scratch', 'update'],
-      register: (def) => { if (def && !reg.some((x) => x.id === def.id)) reg.push(def); },
-      byId: (id) => reg.find((x) => x.id === id) || null,
-      label: (o) => (typeof o === 'string' ? o : (isZh() ? o?.zh : o?.en) || '')
-    };
-  }
-
   globalThis.UI = {
     dialog: openDialog,
     closeAll: closeAllDialogs,
@@ -73,11 +55,6 @@ function installCompatibilityGlobals() {
     el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' })
   };
 
-  globalThis.Views = {
-    el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' }),
-    card: (title) => el('div', 'card', el('div', 'card__head', el('div', { className: 'card__title', text: title || '' })))
-  };
-
   globalThis.App = {
     go: (v, sub) => navigate(v, sub, 'push'),
     refresh: () => renderCurrentView(),
@@ -86,16 +63,8 @@ function installCompatibilityGlobals() {
   globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
 
-function openCommandPaletteLazy(navFn) {
-  const study = getChunk('study');
-  if (study?.openCommandPalette) {
-    study.openCommandPalette(navFn);
-    return;
-  }
-  ensureStudyLoaded().then((ok) => {
-    if (ok) getChunk('study')?.openCommandPalette?.(navFn);
-  });
-}
+const tauri = (cmd, args) => { try { globalThis.__TAURI_INTERNALS__?.invoke?.(cmd, args); } catch (_) {} };
+function openCommandPaletteLazy(navFn) { return withStudy((s) => s.openCommandPalette?.(navFn)); }
 
 function setDrawer(open) {
   drawerOpen = Boolean(open);
@@ -124,7 +93,7 @@ function guardDirtyNote(onProceed) {
     }).then((ok) => {
       if (!ok) return;
       globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
-      try { globalThis.__TAURI_INTERNALS__?.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+      tauri('set_window_dirty', { dirty: false });
       try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, '*'); } catch (_) {}
       onProceed?.();
     });
@@ -161,16 +130,19 @@ function onNavTabClick(id) {
   }
 }
 
+function taskCounts() {
+  const s = getStore();
+  const st = s.stats();
+  const ts = s.todoStats?.() || { open: 0, overdue: 0 };
+  return [st.open + ts.open, st.overdue + ts.overdue];
+}
+
 function renderSidebar() {
   const sb = document.getElementById('sidebar');
   if (!sb) return;
   destroySeasonalLoopLazy();
   clear(sb);
-  const store = getStore();
-  const st = store.stats();
-  const ts = store.todoStats?.() || { open: 0, overdue: 0 };
-  const openTasks = st.open + ts.open;
-  const overdueTasks = st.overdue + ts.overdue;
+  const [openTasks, overdueTasks] = taskCounts();
   const seasonalOn = getSeasonalPref();
 
   if (document.documentElement.getAttribute('data-tauri') === '1') {
@@ -346,9 +318,10 @@ function renderTopbar() {
   bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
 }
 
-function renderCurrentView() {
+function renderCurrentView(keepScroll) {
   const root = document.getElementById('view-root');
   if (!root) return;
+  const sc = keepScroll ? (root.scrollTop || 0) : 0;
 
   if (activeScope) activeScope.dispose();
   activeScope = new ViewScope();
@@ -397,30 +370,17 @@ function renderCurrentView() {
 
   let viewEl;
   try {
-    if (route.view === 'home') {
-      viewEl = renderHomeView(ctx);
-    } else if (route.view === 'today') {
-      viewEl = renderTodayShellView(ctx);
-    } else if (route.view === 'tasks') {
-      viewEl = renderTasksShellView(ctx);
-    } else if (route.view === 'timetable') {
-      viewEl = renderTimetableShellView(ctx);
-    } else if (route.view === 'notes') {
-      viewEl = renderFastNotesListShell(() => {
-        setNotesModePref('galaxy');
-        renderShell();
-      }, ctx);
-    } else if (route.view === 'valley') {
-      viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
-    } else if (route.view === 'study') {
-      viewEl = renderStudyShellView(ctx);
-    } else if (route.view === 'settings') {
-      viewEl = renderSettingsShellView(() => {
-        renderShell();
-      }, ctx);
-    } else {
-      viewEl = renderHomeView(ctx);
-    }
+    const map = {
+      home: renderHomeView,
+      today: (c) => renderStudySlot((s) => s.renderToday?.(c), c),
+      tasks: (c) => renderStudySlot((s) => s.renderTasks?.(c), c),
+      timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(), c),
+      notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
+      valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
+      study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
+      settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell()), c)
+    };
+    viewEl = (map[route.view] || renderHomeView)(ctx);
   } catch (err) {
     recordCrashSeal(err, { route: route.view, type: 'view_render' });
     viewEl = el('div', { className: 'card card--pad stack', 'data-testid': 'crash-recovery-card' },
@@ -443,6 +403,27 @@ function renderCurrentView() {
 
   inner.appendChild(viewEl);
   root.appendChild(inner);
+  if (sc > 0) root.scrollTop = sc;
+}
+
+function syncBadge() {
+  const b = document.querySelector('#sidebar .navitem[data-view="tasks"]');
+  if (!b) return;
+  const [n, od] = taskCounts();
+  let badge = b.querySelector('.navitem__badge');
+  if (n > 0) {
+    if (!badge) { badge = el('span', 'navitem__badge'); b.appendChild(badge); }
+    badge.className = `navitem__badge${od ? ' is-alert' : ''}`;
+    badge.textContent = String(n);
+  } else badge?.remove?.();
+}
+
+let ime = false;
+function canRefreshView() {
+  const r = document.getElementById('view-root');
+  const a = document.activeElement;
+  return !isDialogOpen() && !hasAnyDirtyNote() && !ime &&
+    !(a && r?.contains(a) && a.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]),textarea,[contenteditable="true"]'));
 }
 
 function renderShell() {
@@ -454,23 +435,44 @@ function renderShell() {
 }
 
 function registerServiceWorker() {
-  if (globalThis.__TAURI_INTERNALS__) return;
-  if (!('serviceWorker' in navigator)) return;
+  if (globalThis.__TAURI_INTERNALS__ || !('serviceWorker' in navigator)) return;
   const proto = globalThis.location?.protocol || '';
   if (proto !== 'http:' && proto !== 'https:') return;
   try {
     const sw = navigator.serviceWorker;
-    const hadController = Boolean(sw.controller);
-    let reloaded = false;
+    const had = Boolean(sw.controller);
+    let okReload = false;
+    let prompted = false;
     sw.addEventListener('controllerchange', () => {
-      if (hadController && !reloaded) {
-        reloaded = true;
-        globalThis.location.reload();
-      }
+      if (had && okReload) { okReload = false; globalThis.location.reload(); }
     });
+    const onWait = (reg) => {
+      const w = reg?.waiting;
+      if (!w || prompted) return;
+      if (performance.now() < 2500 && !getFocusState()?.running && canRefreshView()) {
+        okReload = true;
+        w.postMessage({ type: 'SKIP_WAITING' });
+        return;
+      }
+      prompted = true;
+      showToast(t('sw_update_ready'), 'ok', {
+        label: t('sw_reload_now'),
+        duration: 15000,
+        onClick: () => {
+          getChunk('notes')?.flushInstantNotes?.();
+          guardDirtyNote(() => { okReload = true; w.postMessage({ type: 'SKIP_WAITING' }); });
+        }
+      });
+    };
     sw.register(withRelayUrl('sw.js')).then((reg) => {
       reg.update().catch(() => {});
-      if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      if (reg.waiting) onWait(reg);
+      reg.addEventListener?.('updatefound', () => {
+        const nw = reg.installing;
+        nw?.addEventListener?.('statechange', () => {
+          if (nw.state === 'installed' && sw.controller) onWait(reg);
+        });
+      });
     }).catch(() => {});
   } catch (_) {}
 }
@@ -487,10 +489,10 @@ async function boot() {
 
   installCompatibilityGlobals();
   if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-    document.documentElement.setAttribute('data-tauri', '1');
-    const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
-    if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
-    try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+    const de = document.documentElement;
+    de.setAttribute('data-tauri', '1');
+    if (/Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''))) de.setAttribute('data-platform', 'macos');
+    tauri('set_window_dirty', { dirty: false });
   }
   await store.hydrateAsync().catch(() => { store.init(); });
   if (winMode !== 'capture') {
@@ -523,7 +525,7 @@ async function boot() {
     refresh: () => renderShell(),
     getFocusState,
     updateAlarmBadge,
-    openSubjectsManager: () => openSubjectsManagerLazy(() => renderShell()),
+    openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
     ensureNotesDesk: ensureNotesDeskLoaded
   });
 
@@ -548,22 +550,14 @@ async function boot() {
     }
   });
   globalThis.__onTauriCloseRequested = () => {
-    const desk = getChunk('notes');
-    desk?.flushInstantNotes?.();
-    guardDirtyNote(() => {
-      try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
-    });
+    getChunk('notes')?.flushInstantNotes?.();
+    guardDirtyNote(() => tauri('force_close_window', {}));
   };
 
-  // Standalone Quick-Capture Floating Window (?window=capture)
   if (winMode === 'capture') {
-    document.documentElement.setAttribute('data-window-mode', 'capture');
-    document.documentElement.setAttribute('data-snow', '0');
-    document.documentElement.setAttribute('data-seasonal', '0');
-    document.getElementById('sidebar')?.remove();
-    document.getElementById('topbar')?.remove();
-    document.getElementById('tabbar')?.remove();
-    document.getElementById('pixel-snow-canvas')?.remove();
+    const de = document.documentElement;
+    [['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
+    ['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
     const viewRoot = document.getElementById('view-root');
     if (viewRoot) {
       clear(viewRoot);
@@ -572,15 +566,9 @@ async function boot() {
         store,
         u: getU(),
         zh: isZh(),
-        onCommitted: () => {
-          try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
-        },
-        onHeightChange: (h) => {
-          try { globalThis.__TAURI_INTERNALS__?.invoke?.('resize_quick_capture', { height: h }); } catch (_) {}
-        },
-        onEscape: () => {
-          try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
-        }
+        onCommitted: () => tauri('hide_quick_capture', {}),
+        onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+        onEscape: () => tauri('hide_quick_capture', {})
       });
       const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
         el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
@@ -639,46 +627,44 @@ async function boot() {
   route.view = initial.view;
   route.sub = initial.sub;
 
-  // Sync & Store listeners (with collection-scoped refresh gating)
-  let remotePendingCols = null;
-  let hasUnscopedRemote = false;
+  let pendCols = null;
+  let pendAll = false;
+  let pendView = false;
+  let queued = false;
 
-  const applyPendingRemote = (cols) => {
-    remotePendingCols = null;
-    hasUnscopedRemote = false;
+  const flushRefresh = () => {
+    queued = false;
+    syncBadge();
+    if (!canRefreshView()) { pendView = true; return; }
+    const cols = pendAll ? null : pendCols;
+    pendCols = null; pendAll = false; pendView = false;
     setLang(store.settings().lang || 'en');
     applyThemeAttributes();
-    if (!shouldRefreshView(route.view, cols)) {
-      renderSidebar();
-      renderTopbar();
-      return;
-    }
-    renderShell();
+    renderTopbar();
+    if (shouldRefreshView(route.view, cols)) renderCurrentView(true);
   };
 
-  setOnDialogsClosed(() => {
-    if (hasUnscopedRemote || remotePendingCols) {
-      setTimeout(() => {
-        if (!isDialogOpen()) applyPendingRemote(hasUnscopedRemote ? null : remotePendingCols);
-      }, 0);
-    }
-  });
+  const queueRefresh = (cols) => {
+    if (Array.isArray(cols) && cols.length) pendCols = (pendCols || []).concat(cols);
+    else pendAll = true;
+    if (!queued) { queued = true; queueMicrotask(flushRefresh); }
+  };
+
+  const vr = document.getElementById('view-root');
+  if (vr) {
+    vr.oncompositionstart = () => { ime = true; };
+    vr.oncompositionend = () => { ime = false; if (pendView) setTimeout(flushRefresh, 0); };
+    vr.addEventListener('focusout', () => { if (pendView) setTimeout(flushRefresh, 0); });
+  }
+  setOnDialogsClosed(() => { if (pendView || pendAll || pendCols) setTimeout(flushRefresh, 0); });
+  subscribeFocusChange((k) => { if (k === 'complete') queueRefresh(['studySessions', 'homework', 'todos']); });
 
   store.on((evt) => {
-    if (evt?.type === 'remote') {
-      if (isDialogOpen()) {
-        if (Array.isArray(evt.collections) && evt.collections.length) {
-          remotePendingCols = (remotePendingCols || []).concat(evt.collections);
-        } else {
-          hasUnscopedRemote = true;
-        }
-      } else {
-        applyPendingRemote(evt.collections || null);
-      }
+    if (evt?.type === 'remote') queueRefresh(evt.collections || null);
+    else if (evt?.type === 'change') {
+      if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge();
     } else if (evt?.type === 'reload') {
-      resetTodayStateLazy();
-      resetTasksViewStateLazy();
-      resetNotesFilterStateLazy();
+      withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
       renderShell();
     } else if (evt?.type === 'settings') {
       setLang(store.settings().lang || 'en');
@@ -742,25 +728,14 @@ async function boot() {
   else finishBoot();
 
   hydrateAmbientStudy();
-  ensureStudyLoaded().then((ok) => {
-    if (!ok) return;
-    getChunk('study')?.recordUsageHeartbeat?.();
-    getChunk('study')?.startUsageTracker?.();
-  });
+  withStudy((s) => { s.recordUsageHeartbeat?.(); s.startUsageTracker?.(); });
   try {
-    const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
-    if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
+    if (globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1')?.includes('"open":true')) ensureNotesDeskLoaded();
   } catch (_) {}
 
-  if (globalThis.__TAURI_INTERNALS__?.invoke) {
-    const scPref = store.settings().quickCaptureShortcut;
-    if (scPref !== undefined && scPref !== 'Alt+Space') {
-      try {
-        globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
-          accelerator: scPref || null
-        });
-      } catch (_) {}
-    }
+  const scPref = store.settings().quickCaptureShortcut;
+  if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== 'Alt+Space') {
+    tauri('configure_quick_capture_shortcut', { accelerator: scPref || null });
   }
 
   registerServiceWorker();

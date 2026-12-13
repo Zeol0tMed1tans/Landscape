@@ -1801,6 +1801,7 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
                     } catch (e) {}
                     deliverPayload(o), pushOrbitTasks();
                 },
+                pushOrbitTasks: pushOrbitTasks,
                 openSystem: function(e) {
                     try {
                         var n = E.contentWindow && E.contentWindow.StudyGalaxy;
@@ -2515,9 +2516,18 @@ window.Folio=window.Folio||{},window.Folio.css=':root,#app,.ov{--paper: #f4f0e7;
       if (w.SYNC.unpair) w.SYNC.unpair();
       reflectSyncState();
     };
+    var _pf = false, _po = false;
     w.Store.on(function (ev) {
       if (ev && ev.type === 'remote') syncFromStore(true);
       if (ev && ev.type === 'reload') { syncFromStore(false); syncToStore(); }
+      if (ev && ev.type === 'change' && !hydrating) {
+        var c = ev.collection || '';
+        if (c === 'folio_note' || c === 'folio_subject' || c === 'subjects') {
+          if (!_pf) { _pf = true; setTimeout(function () { _pf = false; if (c === 'subjects') bridge(); syncFromStore(true); }, 0); }
+        } else if (c === 'homework' || c === 'todos') {
+          if (!_po) { _po = true; setTimeout(function () { _po = false; if (galaxy && galaxy.pushOrbitTasks) galaxy.pushOrbitTasks(); }, 0); }
+        }
+      }
     });
     w.SYNC.on(reflectSyncState);
     reflectSyncState();

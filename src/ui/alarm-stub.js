@@ -7,7 +7,7 @@ import { createPixelIcon } from './pixel-icons.js';
 import { isZh, t } from '../core/i18n.js';
 import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
-import { ensureStudyLoaded } from '../core/loader.js';
+import { ensureStudyLoaded, withStudy } from '../core/loader.js';
 import { initAudioUnlock } from '../core/audio.js';
 import { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm } from '../core/alarms.js';
 
@@ -28,24 +28,11 @@ function formatCountdownBadge(alarm, now = new Date()) {
 
 export function openAlarmPanelLazy() {
   initAudioUnlock();
-  const study = getChunk('study');
-  if (study?.openAlarmPanel) {
-    study.openAlarmPanel();
-    return Promise.resolve(true);
-  }
-  return ensureStudyLoaded().then((ok) => {
-    if (ok) getChunk('study')?.openAlarmPanel?.();
-    return Boolean(ok);
-  });
+  return withStudy((s) => Boolean(s.openAlarmPanel?.()));
 }
 
 export function showRingingAlarmLazy(alarm, options = {}) {
-  const study = getChunk('study');
-  if (study?.showRingingAlarm) return Promise.resolve(study.showRingingAlarm(alarm, options));
-  return ensureStudyLoaded().then((ok) => {
-    if (ok) return getChunk('study')?.showRingingAlarm?.(alarm, options) || null;
-    return null;
-  });
+  return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
 }
 
 /**

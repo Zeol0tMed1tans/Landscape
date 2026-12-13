@@ -7,6 +7,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "test": "npm run build && npm run typecheck && npm run verify",
     "build": "node scripts/build-v10.mjs",
     "build:release": "node scripts/release-packager.mjs",
     "typecheck": "node scripts/typecheck.mjs",

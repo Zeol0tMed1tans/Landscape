@@ -13,7 +13,7 @@ function __req(id) {
   return exp;
 }
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-12.268-landscape';
+const APP_BUILD = '2026-12-12.269-landscape';
 const APP_VERSION = 'V10.1.10-XMAS';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -1550,11 +1550,16 @@ if (tombIndex[k] === undefined) { tombIndex[k] = tombs.length; tombs.push(t); }
 else if (revOf(t) > revOf(tombs[tombIndex[k]])) tombs[tombIndex[k]] = t;
 });
 incoming._tombstones = tombs;
+var js = JSON.stringify;
+var changedCols = [];
+var prevSettings = js(data.settings || {});
 COLLECTIONS.forEach(function (c) {
+var curArr = Array.isArray(data[c]) ? data[c] : [];
+var prevSerialized = curArr.length ? js(curArr) : '[]';
 var arr = Array.isArray(incoming[c]) ? incoming[c] : [];
 var byId = {};
 arr.forEach(function (r, i) { if (r && r.id !== undefined) byId[r.id] = i; });
-(Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+curArr.forEach(function (r) {
 if (!r || r.id === undefined) return;
 var i = byId[r.id];
 if (i === undefined) { byId[r.id] = arr.length; arr.push(r); }
@@ -1564,17 +1569,21 @@ incoming[c] = arr.filter(function (r) {
 var ti = r ? tombIndex[c + '\u0000' + r.id] : undefined;
 return ti === undefined || revOf(tombs[ti]) < revOf(r);
 });
+if ((incoming[c].length ? js(incoming[c]) : '[]') !== prevSerialized) changedCols.push(c);
 });
 if (data.settings && (!incoming.settings || wins(data.settings, incoming.settings))) {
 incoming.settings = data.settings;
 }
-var localNewer = JSON.stringify(incoming) !== raw;
+if (js(incoming.settings || {}) !== prevSettings && changedCols.indexOf('settings') < 0) {
+changedCols.push('settings');
+}
+var localNewer = js(incoming) !== raw;
 data = incoming;
 normalize();
 eachRecord(function (rec) { if (revOf(rec) > revCounter) revCounter = revOf(rec); });
 tombs.forEach(function (t) { if (revOf(t) > revCounter) revCounter = revOf(t); });
 if (localNewer) scheduleSave();
-emit({ type: 'remote', reason: 'other-tab' });
+if (changedCols.length) emit({ type: 'remote', reason: 'other-tab', collections: changedCols });
 return true;
 }
 Store._mergeOtherTab = mergeOtherTab;
@@ -4810,7 +4819,9 @@ valley_disabled_msg: 'Study Valley is currently hidden. Enable it anytime to see
 valley_clock: 'Clocktower',
 valley_hearth: 'Hearth',
 valley_prosperity: 'Prosperity',
-valley_open_village: 'Enter Fairhaven Village →'
+valley_open_village: 'Enter Fairhaven Village →',
+sw_update_ready: 'A new Landscape update is ready.',
+sw_reload_now: 'Reload Now'
 },
 zh: {
 app_name: 'Landscape',
@@ -5119,7 +5130,9 @@ valley_disabled_msg: '学习谷目前已隐藏，随时点击即可重新开启�
 valley_clock: '钟楼',
 valley_hearth: '壁炉',
 valley_prosperity: '繁荣度',
-valley_open_village: '进入星露谷全屏村庄 →'
+valley_open_village: '进入星露谷全屏村庄 →',
+sw_update_ready: 'Landscape 有新版本可用。',
+sw_reload_now: '立即更新'
 }
 };
 let currentLang = 'en';
@@ -6216,12 +6229,13 @@ function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
 const n = rows.length;
 const doc = globalThis.document;
 const svg = doc.createElementNS(SVG_NS, 'svg');
-svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-svg.setAttribute('width', String(sizePx));
-svg.setAttribute('height', String(sizePx));
-svg.setAttribute('shape-rendering', 'crispEdges');
-svg.setAttribute('aria-hidden', 'true');
-svg.setAttribute('class', cls);
+const sa = (o, k, v) => o.setAttribute(k, String(v));
+sa(svg, 'viewBox', `0 0 ${n} ${n}`);
+sa(svg, 'width', sizePx);
+sa(svg, 'height', sizePx);
+sa(svg, 'shape-rendering', 'crispEdges');
+sa(svg, 'aria-hidden', 'true');
+sa(svg, 'class', cls);
 for (let y = 0; y < n; y++) {
 const row = rows[y];
 let x = 0;
@@ -6232,11 +6246,11 @@ if (!fill) { x++; continue; }
 let span = 1;
 while (x + span < row.length && row[x + span] === ch) span++;
 const rect = doc.createElementNS(SVG_NS, 'rect');
-rect.setAttribute('x', String(x));
-rect.setAttribute('y', String(y));
-rect.setAttribute('width', String(span));
-rect.setAttribute('height', '1');
-rect.setAttribute('fill', fill);
+sa(rect, 'x', x);
+sa(rect, 'y', y);
+sa(rect, 'width', span);
+sa(rect, 'height', 1);
+sa(rect, 'fill', fill);
 svg.appendChild(rect);
 x += span;
 }
@@ -6259,6 +6273,7 @@ Object.defineProperty(__exp, "PIXEL_ICON_NAMES", { enumerable: true, get: () => 
 __def("core/loader.js", function(__req, __exp) {
 const { getFolioHost, withRelayUrl } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
+const { clear, el } = __req("ui/dom.js");
 const states = new Map();
 function loadScriptOnce(key, relPath, isReady) {
 if (isReady()) return Promise.resolve(true);
@@ -6316,6 +6331,28 @@ return Boolean(getChunk('study') || globalThis.__SP_V10_STUDY__);
 function ensureStudyLoaded() {
 return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
 }
+function withStudy(fn) {
+const s = getChunk('study');
+return s ? Promise.resolve(fn(s)) : ensureStudyLoaded().then((ok) => (ok ? fn(getChunk('study')) : null));
+}
+function renderStudySlot(pickNode, ctx) {
+const wrap = el('div', 'stack');
+const mount = () => {
+const s = getChunk('study');
+const node = s ? pickNode(s) : null;
+if (!node) return false;
+clear(wrap);
+wrap.appendChild(node);
+return true;
+};
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx?.scope?.signal?.aborted) mount();
+});
+}
+return wrap;
+}
 function isNlpLoaded() {
 return Boolean(getChunk('nlp') || globalThis.__LANDSCAPE_NLP__);
 }
@@ -6350,6 +6387,8 @@ ensureStudyLoaded().then(() => ensureNlpLoaded());
 }
 Object.defineProperty(__exp, "isStudyLoaded", { enumerable: true, get: () => isStudyLoaded });
 Object.defineProperty(__exp, "ensureStudyLoaded", { enumerable: true, get: () => ensureStudyLoaded });
+Object.defineProperty(__exp, "withStudy", { enumerable: true, get: () => withStudy });
+Object.defineProperty(__exp, "renderStudySlot", { enumerable: true, get: () => renderStudySlot });
 Object.defineProperty(__exp, "isNlpLoaded", { enumerable: true, get: () => isNlpLoaded });
 Object.defineProperty(__exp, "ensureNlpLoaded", { enumerable: true, get: () => ensureNlpLoaded });
 Object.defineProperty(__exp, "isNotesDeskLoaded", { enumerable: true, get: () => isNotesDeskLoaded });
@@ -6358,8 +6397,7 @@ Object.defineProperty(__exp, "ensureFolioLoaded", { enumerable: true, get: () =>
 Object.defineProperty(__exp, "scheduleIdlePreload", { enumerable: true, get: () => scheduleIdlePreload });
 });
 __def("ui/onboarding-shell.js", function(__req, __exp) {
-const { ensureStudyLoaded } = __req("core/loader.js");
-const { getChunk } = __req("core/chunks.js");
+const { withStudy } = __req("core/loader.js");
 const { getStore } = __req("core/env.js");
 const LS_ONBOARDED = 'sp.v10.onboarded';
 function needsOnboardingFast(storeOverride) {
@@ -6383,16 +6421,10 @@ return true;
 }
 function maybeLaunchOnboardingLazy(opts = {}) {
 if (!needsOnboardingFast(opts.store)) return false;
-return ensureStudyLoaded().then((ok) => {
-if (ok) return getChunk('study')?.maybeOnboard?.(opts);
-return false;
-});
+return withStudy((s) => s.maybeOnboard?.(opts) ?? false);
 }
 function startOnboardingLazy(opts = {}) {
-return ensureStudyLoaded().then((ok) => {
-if (ok) return getChunk('study')?.startOnboard?.(opts);
-return false;
-});
+return withStudy((s) => s.startOnboard?.(opts) ?? false);
 }
 Object.defineProperty(__exp, "maybeLaunchOnboardingLazy", { enumerable: true, get: () => maybeLaunchOnboardingLazy });
 Object.defineProperty(__exp, "startOnboardingLazy", { enumerable: true, get: () => startOnboardingLazy });
@@ -6439,10 +6471,10 @@ return sub ? `#${view}/${encodeURIComponent(sub)}` : `#${view}`;
 }
 const VIEW_COLLECTIONS = {
 home: new Set(['homework', 'todos', 'events', 'folio_note', 'subjects', 'settings']),
-today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'settings']),
-tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'settings']),
+today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'settings']),
+tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'settings']),
 timetable: new Set(['timetable', 'periods', 'subjects', 'settings']),
-notes: new Set(['folio_note', 'folio_subject', 'folio_review', 'subjects', 'settings']),
+notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'subjects', 'settings']),
 valley: new Set(['homework', 'todos', 'timetable', 'periods', 'subjects', 'studySessions', 'folio_note', 'folio_subject', 'settings']),
 study: new Set(['homework', 'studySessions', 'flashcards', 'vocab', 'mistakes', 'essays', 'habits', 'countdowns', 'attendance', 'reading', 'subjects', 'periods', 'timetable', 'settings']),
 settings: new Set(['subjects', 'settings'])
@@ -6695,6 +6727,7 @@ let lastMouseEl = null;
 let lastMouseAt = 0;
 let typeBuf = '';
 let typeResetTimer = 0;
+const stopEvt = (e) => { e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); };
 function fireEvt(target, type) {
 if (!target?.dispatchEvent) return;
 target.dispatchEvent(typeof Event === 'function' ? new Event(type, { bubbles: true }) : { type, bubbles: true });
@@ -6860,12 +6893,10 @@ return true;
 function openPickerLazy(inp, kind) {
 closeSelectMenu(false);
 hidePixelTooltip();
-const fnName = kind === 'time' ? 'openPixelTimePicker' : 'openPixelDatePicker';
-const fn = getChunk('study')?.[fnName];
-if (fn) return fn(inp);
-ensureStudyLoaded().then((ok) => {
-if (ok && inp.isConnected !== false) getChunk('study')?.[fnName]?.(inp);
-});
+const call = (st) => (kind === 'time' ? st?.openPixelTimePicker : st?.openPixelDatePicker)?.(inp);
+const st = getChunk('study');
+if (st?.openPixelDatePicker || st?.openPixelTimePicker) return call(st);
+ensureStudyLoaded().then((ok) => { if (ok && inp.isConnected !== false) call(getChunk('study')); });
 }
 function isPixelPopoverOpen() {
 return Boolean((menuEl && !menuEl.hidden) || getChunk('study')?.isPixelPickerOpen?.());
@@ -6921,10 +6952,10 @@ handleControlActivate(e.target, false, e);
 document.addEventListener('click', (e) => handleControlActivate(e.target, true, e), true);
 globalThis.addEventListener?.('keydown', (e) => {
 if (menuEl && !menuEl.hidden) {
-if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); return closeSelectMenu(true); }
+if (e.key === 'Escape') { stopEvt(e); return closeSelectMenu(true); }
 if (e.key === 'Tab') return closeSelectMenu(false);
 if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
-e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+stopEvt(e);
 const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
 let next = e.key === 'Home' ? 0 : e.key === 'End' ? menuOpts.length - 1 : activeIdx + step;
 for (let k = 0; k < menuOpts.length; k++) {
@@ -6935,7 +6966,7 @@ next += step || 1;
 return;
 }
 if (e.key === 'Enter' || e.key === ' ') {
-e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+stopEvt(e);
 return commitSelectOption(activeIdx);
 }
 if (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -6949,13 +6980,13 @@ return;
 }
 const ae = document.activeElement;
 if (isCustomSelect(ae) && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+stopEvt(e);
 openPixelSelectMenu(ae);
 return;
 }
 const aePick = isCustomPickerInput(ae);
 if (aePick && (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4')) {
-e.preventDefault(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+stopEvt(e);
 openPickerLazy(ae, aePick);
 }
 }, true);
@@ -7793,7 +7824,7 @@ const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
+const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
 const { initAudioUnlock } = __req("core/audio.js");
 const { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm } = __req("core/alarms.js");
 let pollTimer = 0;
@@ -7811,23 +7842,10 @@ return m ? `${h}h${m}m` : `${h}h`;
 }
 function openAlarmPanelLazy() {
 initAudioUnlock();
-const study = getChunk('study');
-if (study?.openAlarmPanel) {
-study.openAlarmPanel();
-return Promise.resolve(true);
-}
-return ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openAlarmPanel?.();
-return Boolean(ok);
-});
+return withStudy((s) => Boolean(s.openAlarmPanel?.()));
 }
 function showRingingAlarmLazy(alarm, options = {}) {
-const study = getChunk('study');
-if (study?.showRingingAlarm) return Promise.resolve(study.showRingingAlarm(alarm, options));
-return ensureStudyLoaded().then((ok) => {
-if (ok) return getChunk('study')?.showRingingAlarm?.(alarm, options) || null;
-return null;
-});
+return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
 }
 function updateAlarmBadge() {
 const btn = globalThis.document?.getElementById('alarm-btn');
@@ -7932,7 +7950,7 @@ Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => set
 __def("ui/ambient-bridge.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded } = __req("core/loader.js");
+const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
 const { getSeasonalPref, getSnowPref } = __req("core/theme.js");
 const { getValleyPref } = __req("core/valley-pref.js");
 function applyPerchMount(study, hostEl, opts) {
@@ -7949,28 +7967,12 @@ return study.mountNpcPerch(hostEl, merged);
 }
 function mountNpcPerchLazy(hostEl, opts = {}) {
 if (!hostEl || !getValleyPref()) return null;
-const study = getChunk('study');
-if (study?.mountNpcPerch) {
-return applyPerchMount(study, hostEl, opts);
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false) {
-applyPerchMount(getChunk('study'), hostEl, opts);
-}
-});
+withStudy((s) => { if (hostEl.isConnected !== false) applyPerchMount(s, hostEl, opts); });
 return null;
 }
 function mountSeasonalTraceLazy(hostEl, season) {
 if (!hostEl || !getValleyPref()) return null;
-const study = getChunk('study');
-if (study?.mountSeasonalTrace) {
-return study.mountSeasonalTrace(hostEl, season);
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false) {
-getChunk('study')?.mountSeasonalTrace?.(hostEl, season);
-}
-});
+withStudy((s) => { if (hostEl.isConnected !== false) s.mountSeasonalTrace?.(hostEl, season); });
 return null;
 }
 function destroyNpcPerchesLazy(preserveFocus = false) {
@@ -7996,16 +7998,9 @@ hostEl.appendChild(node);
 }
 function mountSeasonalSlot(hostEl, kind) {
 if (!hostEl || !getSeasonalPref()) return;
-const study = getChunk('study');
-if (study?.createPixelSantaWidget) {
-appendSeasonalKind(study, hostEl, kind);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok && hostEl.isConnected !== false && getSeasonalPref()) {
-appendSeasonalKind(getChunk('study'), hostEl, kind);
-}
-});
+const s = getChunk('study');
+if (s) { appendSeasonalKind(s, hostEl, kind); return; }
+ensureStudyLoaded().then((ok) => { if (ok && hostEl.isConnected !== false && getSeasonalPref()) appendSeasonalKind(getChunk('study'), hostEl, kind); });
 }
 function destroySeasonalLoopLazy() {
 getChunk('study')?.destroySeasonalLoop?.();
@@ -8013,45 +8008,23 @@ getChunk('study')?.destroySeasonalLoop?.();
 function syncSnowLazy() {
 const study = getChunk('study');
 if (study?.syncPixelSnow) {
-const cv = globalThis.document?.getElementById?.('pixel-snow-canvas');
-if (!cv && study.initPixelSnow) study.initPixelSnow();
+if (!globalThis.document?.getElementById?.('pixel-snow-canvas')) study.initPixelSnow?.();
 else study.syncPixelSnow();
 return;
 }
-if (!getSnowPref()) return;
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.initPixelSnow?.();
-});
+if (getSnowPref()) withStudy((s) => s.initPixelSnow?.());
 }
 function hydrateAmbientStudy() {
 if (!getSeasonalPref() && !getSnowPref()) return;
-setTimeout(() => {
-ensureStudyLoaded().then((ok) => {
-if (!ok) return;
-const study = getChunk('study');
-if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) {
-study?.initPixelSnow?.();
-}
+setTimeout(() => withStudy((study) => {
+if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) study?.initPixelSnow?.();
 if (getSeasonalPref()) {
-const markWrap = globalThis.document?.querySelector?.('#sidebar .brand__mark');
-if (markWrap) appendSeasonalKind(study, markWrap, 'hat');
-const sb = globalThis.document?.getElementById?.('sidebar');
-if (sb) appendSeasonalKind(study, sb, 'santa');
-const titles = globalThis.document?.querySelector?.('#topbar .topbar__titles');
-if (titles) {
-const sub = titles.querySelector?.('#topbar-sub');
-if (!titles.querySelector?.('[data-seasonal-mounted="holly"]')) {
-const h = study?.createPixelHolly?.();
-if (h) {
-h.setAttribute?.('data-seasonal-mounted', 'holly');
-if (sub) titles.insertBefore(h, sub);
-else titles.appendChild(h);
+const doc = globalThis.document;
+appendSeasonalKind(study, doc?.querySelector?.('#sidebar .brand__mark'), 'hat');
+appendSeasonalKind(study, doc?.getElementById?.('sidebar'), 'santa');
+appendSeasonalKind(study, doc?.querySelector?.('#topbar .topbar__titles'), 'holly');
 }
-}
-}
-}
-});
-}, 0);
+}), 0);
 }
 Object.defineProperty(__exp, "mountNpcPerchLazy", { enumerable: true, get: () => mountNpcPerchLazy });
 Object.defineProperty(__exp, "mountSeasonalTraceLazy", { enumerable: true, get: () => mountSeasonalTraceLazy });
@@ -8085,8 +8058,14 @@ toggleBtn: null,
 titleEl: null,
 dotEl: null
 };
-let onChangeCb = null;
+let legacyUnsub = null;
+const subs = new Set();
 let visBound = false;
+function notifyFocus(kind = 'tick') {
+for (const fn of subs) {
+try { fn(kind); } catch (_) {}
+}
+}
 function persistSession() {
 try {
 if (!state.task) {
@@ -8137,7 +8116,7 @@ globalThis.document?.addEventListener?.('visibilitychange', () => {
 if (globalThis.document?.visibilityState === 'visible' && state.running && state.task) {
 syncFromClock();
 if (state.dockEl) updateDockDom();
-onChangeCb?.();
+notifyFocus('tick');
 }
 });
 }
@@ -8168,8 +8147,14 @@ return true;
 return false;
 }
 }
+function subscribeFocusChange(fn) {
+if (typeof fn !== 'function') return () => {};
+subs.add(fn);
+return () => subs.delete(fn);
+}
 function setFocusChangeHandler(cb) {
-onChangeCb = typeof cb === 'function' ? cb : null;
+legacyUnsub?.();
+legacyUnsub = typeof cb === 'function' ? subscribeFocusChange(cb) : null;
 }
 function getFocusSnapshot() {
 return {
@@ -8192,7 +8177,7 @@ clearInterval(state.timerId);
 state.timerId = null;
 }
 }
-function stopFocusSession() {
+function stopFocusSession(notifyKind = 'stop') {
 stopInterval();
 state.task = null;
 state.running = false;
@@ -8203,7 +8188,7 @@ persistSession();
 if (state.dockEl?.parentNode) state.dockEl.parentNode.removeChild(state.dockEl);
 state.dockEl = null;
 document.body?.removeAttribute('data-focus-open');
-onChangeCb?.();
+if (notifyKind) notifyFocus(notifyKind);
 }
 function toggleFocusRunning() {
 if (!state.task) return;
@@ -8223,7 +8208,7 @@ persistSession();
 if (state.running) ensureTicking();
 else stopInterval();
 renderDock();
-onChangeCb?.();
+notifyFocus('toggle');
 }
 function completeFocusSession() {
 const task = state.task;
@@ -8248,7 +8233,8 @@ setTaskDone({ id: task.id, kind: task.kind, raw }, true, { store });
 }
 }
 const label = task.title || t('focus_btn');
-stopFocusSession();
+stopFocusSession('');
+notifyFocus('complete');
 globalThis.__notifyStudyValley?.('milestone');
 showToast(t('focus_logged', { m: elapsedMin, title: label }), 'ok');
 }
@@ -8259,7 +8245,7 @@ state.timerId = setInterval(() => {
 if (!state.running || !state.task) return;
 syncFromClock();
 if (state.dockEl) updateDockDom();
-onChangeCb?.();
+notifyFocus('tick');
 }, 1000);
 }
 function breathLabel(sec) {
@@ -8342,7 +8328,7 @@ state.running = true;
 persistSession();
 renderDock();
 ensureTicking();
-onChangeCb?.();
+notifyFocus('start');
 }
 function getFocusState() {
 return {
@@ -8356,6 +8342,7 @@ elapsedMin: Math.max(0, Math.floor((state.totalSec - state.remainSec) / 60))
 }
 Object.defineProperty(__exp, "syncFromClock", { enumerable: true, get: () => syncFromClock });
 Object.defineProperty(__exp, "restoreFocusSession", { enumerable: true, get: () => restoreFocusSession });
+Object.defineProperty(__exp, "subscribeFocusChange", { enumerable: true, get: () => subscribeFocusChange });
 Object.defineProperty(__exp, "setFocusChangeHandler", { enumerable: true, get: () => setFocusChangeHandler });
 Object.defineProperty(__exp, "getFocusSnapshot", { enumerable: true, get: () => getFocusSnapshot });
 Object.defineProperty(__exp, "fmtTimer", { enumerable: true, get: () => fmtTimer });
@@ -9409,94 +9396,10 @@ return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
 });
-__def("features/today/today-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function resetTodayStateLazy() {
-getChunk('study')?.resetTodayState?.();
-}
-function renderTodayShellView(ctx) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderToday;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(ctx));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Today…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-Object.defineProperty(__exp, "resetTodayStateLazy", { enumerable: true, get: () => resetTodayStateLazy });
-Object.defineProperty(__exp, "renderTodayShellView", { enumerable: true, get: () => renderTodayShellView });
-});
-__def("features/tasks/tasks-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function resetTasksViewStateLazy() {
-getChunk('study')?.resetTasksViewState?.();
-}
-function renderTasksShellView(ctx) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderTasks;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(ctx));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Tasks…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-Object.defineProperty(__exp, "resetTasksViewStateLazy", { enumerable: true, get: () => resetTasksViewStateLazy });
-Object.defineProperty(__exp, "renderTasksShellView", { enumerable: true, get: () => renderTasksShellView });
-});
-__def("features/timetable/timetable-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function renderTimetableShellView(ctx = {}) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderTimetable;
-if (typeof fn === 'function') {
-wrap.appendChild(fn());
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Timetable…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-Object.defineProperty(__exp, "renderTimetableShellView", { enumerable: true, get: () => renderTimetableShellView });
-});
 __def("features/notes/notes-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
 const { getChunk } = __req("core/chunks.js");
 const { getFolioHost } = __req("core/env.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
+const { ensureStudyLoaded, isStudyLoaded, renderStudySlot } = __req("core/loader.js");
 const LS_NOTES_MODE = 'sp_notes_mode';
 function getNotesModePref() {
 try {
@@ -9518,23 +9421,7 @@ function resetNotesFilterStateLazy() {
 getChunk('study')?.resetNotesFilterState?.();
 }
 function renderFastNotesListShell(onToggleGalaxy, ctx = {}) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderFastNotesList;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(onToggleGalaxy));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Notes…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
+return renderStudySlot((s) => s.renderFastNotesList?.(onToggleGalaxy), ctx, 'Notes');
 }
 async function activateGalaxyStageShell(folioStage) {
 if (!isStudyLoaded() || !getChunk('study')?.activateGalaxyStage) {
@@ -9547,92 +9434,6 @@ Object.defineProperty(__exp, "getNotesModePref", { enumerable: true, get: () => 
 Object.defineProperty(__exp, "setNotesModePref", { enumerable: true, get: () => setNotesModePref });
 Object.defineProperty(__exp, "resetNotesFilterStateLazy", { enumerable: true, get: () => resetNotesFilterStateLazy });
 Object.defineProperty(__exp, "renderFastNotesListShell", { enumerable: true, get: () => renderFastNotesListShell });
-});
-__def("features/valley/valley-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function renderValleyShellView(ctx) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderValley;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(ctx));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Study Valley…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-Object.defineProperty(__exp, "renderValleyShellView", { enumerable: true, get: () => renderValleyShellView });
-});
-__def("features/study/study-view.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function renderStudyShellView(ctx) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderStudy;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(ctx));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Study Studios…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-Object.defineProperty(__exp, "renderStudyShellView", { enumerable: true, get: () => renderStudyShellView });
-});
-__def("features/settings/settings-shell.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, isStudyLoaded } = __req("core/loader.js");
-function renderSettingsShellView(onGlobalRefresh, ctx = {}) {
-const wrap = el('div', 'stack');
-const mount = () => {
-clear(wrap);
-const fn = getChunk('study')?.renderSettings;
-if (typeof fn === 'function') {
-wrap.appendChild(fn(onGlobalRefresh));
-return true;
-}
-return false;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading Settings…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-function openSubjectsManagerLazy(onDone) {
-const fn = getChunk('study')?.openSubjectsManager;
-if (typeof fn === 'function') {
-fn(onDone);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openSubjectsManager?.(onDone);
-});
-}
-Object.defineProperty(__exp, "renderSettingsShellView", { enumerable: true, get: () => renderSettingsShellView });
-Object.defineProperty(__exp, "openSubjectsManagerLazy", { enumerable: true, get: () => openSubjectsManagerLazy });
 });
 __def("main.js", function(__req, __exp) {
 const { APP_BUILD, APP_VERSION, IS_RELEASE_BUILD } = __req("engines/build.js");
@@ -9647,22 +9448,16 @@ const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js")
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
 const { formatDiagnosticSeal, initCrashSeal, recordCrashSeal } = __req("core/crash-seal.js");
-const { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, scheduleIdlePreload } = __req("core/loader.js");
+const { ensureNlpLoaded, ensureNotesDeskLoaded, ensureStudyLoaded, renderStudySlot, scheduleIdlePreload, withStudy } = __req("core/loader.js");
 const { showToast } = __req("ui/toast.js");
 const { closeAllDialogs, confirmDialog, isDialogOpen, openDialog, setOnDialogsClosed } = __req("ui/dialog.js");
 const { closePixelPopovers, initPixelControls } = __req("ui/pixel-controls.js");
 const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
-const { restoreFocusSession, getFocusState, startFocusTask } = __req("ui/focus-dock.js");
+const { restoreFocusSession, getFocusState, startFocusTask, subscribeFocusChange } = __req("ui/focus-dock.js");
 const { createTopbarAlarmButton, initAlarmEngine, updateAlarmBadge } = __req("ui/alarm-stub.js");
 const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
 const { renderHomeView } = __req("features/home/home-view.js");
-const { renderTodayShellView, resetTodayStateLazy } = __req("features/today/today-shell.js");
-const { renderTasksShellView, resetTasksViewStateLazy } = __req("features/tasks/tasks-shell.js");
-const { renderTimetableShellView } = __req("features/timetable/timetable-shell.js");
-const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, resetNotesFilterStateLazy, setNotesModePref } = __req("features/notes/notes-shell.js");
-const { renderValleyShellView } = __req("features/valley/valley-shell.js");
-const { renderStudyShellView } = __req("features/study/study-view.js");
-const { openSubjectsManagerLazy, renderSettingsShellView } = __req("features/settings/settings-shell.js");
+const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } = __req("features/notes/notes-shell.js");
 const NAV_TABS = [
 ['home', 'home', 'nav_home'],
 ['today', 'today', 'nav_today'],
@@ -9678,16 +9473,6 @@ let drawerOpen = false;
 let folioStageEl = null;
 function installCompatibilityGlobals() {
 installLegacyI18nBridge();
-if (!globalThis.Tools) {
-const reg = [];
-globalThis.Tools = {
-registry: reg,
-RETIRED: ['ai', 'summarize', 'quizgen', 'notes', 'picker', 'dice', 'budget', 'sleep', 'scratch', 'update'],
-register: (def) => { if (def && !reg.some((x) => x.id === def.id)) reg.push(def); },
-byId: (id) => reg.find((x) => x.id === id) || null,
-label: (o) => (typeof o === 'string' ? o : (isZh() ? o?.zh : o?.en) || '')
-};
-}
 globalThis.UI = {
 dialog: openDialog,
 closeAll: closeAllDialogs,
@@ -9697,10 +9482,6 @@ isOpen: isDialogOpen,
 set onDialogsClosed(fn) { setOnDialogsClosed(fn); },
 el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' })
 };
-globalThis.Views = {
-el: (tag, cls, txt) => el(tag, { className: cls || '', text: txt || '' }),
-card: (title) => el('div', 'card', el('div', 'card__head', el('div', { className: 'card__title', text: title || '' })))
-};
 globalThis.App = {
 go: (v, sub) => navigate(v, sub, 'push'),
 refresh: () => renderCurrentView(),
@@ -9708,16 +9489,8 @@ startFocusTask
 };
 globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
-function openCommandPaletteLazy(navFn) {
-const study = getChunk('study');
-if (study?.openCommandPalette) {
-study.openCommandPalette(navFn);
-return;
-}
-ensureStudyLoaded().then((ok) => {
-if (ok) getChunk('study')?.openCommandPalette?.(navFn);
-});
-}
+const tauri = (cmd, args) => { try { globalThis.__TAURI_INTERNALS__?.invoke?.(cmd, args); } catch (_) {} };
+function openCommandPaletteLazy(navFn) { return withStudy((s) => s.openCommandPalette?.(navFn)); }
 function setDrawer(open) {
 drawerOpen = Boolean(open);
 const sb = document.getElementById('sidebar');
@@ -9743,7 +9516,7 @@ kind: 'danger'
 }).then((ok) => {
 if (!ok) return;
 globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
-try { globalThis.__TAURI_INTERNALS__?.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+tauri('set_window_dirty', { dirty: false });
 try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, '*'); } catch (_) {}
 onProceed?.();
 });
@@ -9776,16 +9549,18 @@ if (id === 'home') {
 requestAnimationFrame(() => document.querySelector('[data-testid="omnibar-input"]')?.focus());
 }
 }
+function taskCounts() {
+const s = getStore();
+const st = s.stats();
+const ts = s.todoStats?.() || { open: 0, overdue: 0 };
+return [st.open + ts.open, st.overdue + ts.overdue];
+}
 function renderSidebar() {
 const sb = document.getElementById('sidebar');
 if (!sb) return;
 destroySeasonalLoopLazy();
 clear(sb);
-const store = getStore();
-const st = store.stats();
-const ts = store.todoStats?.() || { open: 0, overdue: 0 };
-const openTasks = st.open + ts.open;
-const overdueTasks = st.overdue + ts.overdue;
+const [openTasks, overdueTasks] = taskCounts();
 const seasonalOn = getSeasonalPref();
 if (document.documentElement.getAttribute('data-tauri') === '1') {
 sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
@@ -9941,9 +9716,10 @@ bar.appendChild(titlesEl);
 const alarmBtn = createTopbarAlarmButton();
 bar.appendChild(el('div', 'topbar__actions', modeBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
 }
-function renderCurrentView() {
+function renderCurrentView(keepScroll) {
 const root = document.getElementById('view-root');
 if (!root) return;
+const sc = keepScroll ? (root.scrollTop || 0) : 0;
 if (activeScope) activeScope.dispose();
 activeScope = new ViewScope();
 const notesMode = route.view === 'notes' ? getNotesModePref() : '';
@@ -9983,30 +9759,17 @@ navigate: (v, sub) => navigate(v, sub)
 };
 let viewEl;
 try {
-if (route.view === 'home') {
-viewEl = renderHomeView(ctx);
-} else if (route.view === 'today') {
-viewEl = renderTodayShellView(ctx);
-} else if (route.view === 'tasks') {
-viewEl = renderTasksShellView(ctx);
-} else if (route.view === 'timetable') {
-viewEl = renderTimetableShellView(ctx);
-} else if (route.view === 'notes') {
-viewEl = renderFastNotesListShell(() => {
-setNotesModePref('galaxy');
-renderShell();
-}, ctx);
-} else if (route.view === 'valley') {
-viewEl = renderValleyShellView({ ...ctx, refresh: () => renderShell() });
-} else if (route.view === 'study') {
-viewEl = renderStudyShellView(ctx);
-} else if (route.view === 'settings') {
-viewEl = renderSettingsShellView(() => {
-renderShell();
-}, ctx);
-} else {
-viewEl = renderHomeView(ctx);
-}
+const map = {
+home: renderHomeView,
+today: (c) => renderStudySlot((s) => s.renderToday?.(c), c),
+tasks: (c) => renderStudySlot((s) => s.renderTasks?.(c), c),
+timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(), c),
+notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
+valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
+study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
+settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell()), c)
+};
+viewEl = (map[route.view] || renderHomeView)(ctx);
 } catch (err) {
 recordCrashSeal(err, { route: route.view, type: 'view_render' });
 viewEl = el('div', { className: 'card card--pad stack', 'data-testid': 'crash-recovery-card' },
@@ -10028,6 +9791,25 @@ showToast(t('toast_saved'), 'ok');
 }
 inner.appendChild(viewEl);
 root.appendChild(inner);
+if (sc > 0) root.scrollTop = sc;
+}
+function syncBadge() {
+const b = document.querySelector('#sidebar .navitem[data-view="tasks"]');
+if (!b) return;
+const [n, od] = taskCounts();
+let badge = b.querySelector('.navitem__badge');
+if (n > 0) {
+if (!badge) { badge = el('span', 'navitem__badge'); b.appendChild(badge); }
+badge.className = `navitem__badge${od ? ' is-alert' : ''}`;
+badge.textContent = String(n);
+} else badge?.remove?.();
+}
+let ime = false;
+function canRefreshView() {
+const r = document.getElementById('view-root');
+const a = document.activeElement;
+return !isDialogOpen() && !hasAnyDirtyNote() && !ime &&
+!(a && r?.contains(a) && a.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]),textarea,[contenteditable="true"]'));
 }
 function renderShell() {
 closePixelPopovers();
@@ -10037,23 +9819,44 @@ renderTabbar();
 renderCurrentView();
 }
 function registerServiceWorker() {
-if (globalThis.__TAURI_INTERNALS__) return;
-if (!('serviceWorker' in navigator)) return;
+if (globalThis.__TAURI_INTERNALS__ || !('serviceWorker' in navigator)) return;
 const proto = globalThis.location?.protocol || '';
 if (proto !== 'http:' && proto !== 'https:') return;
 try {
 const sw = navigator.serviceWorker;
-const hadController = Boolean(sw.controller);
-let reloaded = false;
+const had = Boolean(sw.controller);
+let okReload = false;
+let prompted = false;
 sw.addEventListener('controllerchange', () => {
-if (hadController && !reloaded) {
-reloaded = true;
-globalThis.location.reload();
+if (had && okReload) { okReload = false; globalThis.location.reload(); }
+});
+const onWait = (reg) => {
+const w = reg?.waiting;
+if (!w || prompted) return;
+if (performance.now() < 2500 && !getFocusState()?.running && canRefreshView()) {
+okReload = true;
+w.postMessage({ type: 'SKIP_WAITING' });
+return;
+}
+prompted = true;
+showToast(t('sw_update_ready'), 'ok', {
+label: t('sw_reload_now'),
+duration: 15000,
+onClick: () => {
+getChunk('notes')?.flushInstantNotes?.();
+guardDirtyNote(() => { okReload = true; w.postMessage({ type: 'SKIP_WAITING' }); });
 }
 });
+};
 sw.register(withRelayUrl('sw.js')).then((reg) => {
 reg.update().catch(() => {});
-if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+if (reg.waiting) onWait(reg);
+reg.addEventListener?.('updatefound', () => {
+const nw = reg.installing;
+nw?.addEventListener?.('statechange', () => {
+if (nw.state === 'installed' && sw.controller) onWait(reg);
+});
+});
 }).catch(() => {});
 } catch (_) {}
 }
@@ -10068,10 +9871,10 @@ winMode = winParams.get('window') || '';
 } catch (_) {}
 installCompatibilityGlobals();
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-document.documentElement.setAttribute('data-tauri', '1');
-const plat = String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
-if (/Mac/i.test(plat)) document.documentElement.setAttribute('data-platform', 'macos');
-try { globalThis.__TAURI_INTERNALS__.invoke?.('set_window_dirty', { dirty: false }); } catch (_) {}
+const de = document.documentElement;
+de.setAttribute('data-tauri', '1');
+if (/Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''))) de.setAttribute('data-platform', 'macos');
+tauri('set_window_dirty', { dirty: false });
 }
 await store.hydrateAsync().catch(() => { store.init(); });
 if (winMode !== 'capture') {
@@ -10103,7 +9906,7 @@ navigate: (v, sub) => navigate(v, sub),
 refresh: () => renderShell(),
 getFocusState,
 updateAlarmBadge,
-openSubjectsManager: () => openSubjectsManagerLazy(() => renderShell()),
+openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
 const finishBoot = () => {
@@ -10126,20 +9929,13 @@ e.returnValue = '';
 }
 });
 globalThis.__onTauriCloseRequested = () => {
-const desk = getChunk('notes');
-desk?.flushInstantNotes?.();
-guardDirtyNote(() => {
-try { globalThis.__TAURI_INTERNALS__?.invoke?.('force_close_window', {}); } catch (_) {}
-});
+getChunk('notes')?.flushInstantNotes?.();
+guardDirtyNote(() => tauri('force_close_window', {}));
 };
 if (winMode === 'capture') {
-document.documentElement.setAttribute('data-window-mode', 'capture');
-document.documentElement.setAttribute('data-snow', '0');
-document.documentElement.setAttribute('data-seasonal', '0');
-document.getElementById('sidebar')?.remove();
-document.getElementById('topbar')?.remove();
-document.getElementById('tabbar')?.remove();
-document.getElementById('pixel-snow-canvas')?.remove();
+const de = document.documentElement;
+[['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
+['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
 const viewRoot = document.getElementById('view-root');
 if (viewRoot) {
 clear(viewRoot);
@@ -10148,15 +9944,9 @@ mode: 'capture',
 store,
 u: getU(),
 zh: isZh(),
-onCommitted: () => {
-try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
-},
-onHeightChange: (h) => {
-try { globalThis.__TAURI_INTERNALS__?.invoke?.('resize_quick_capture', { height: h }); } catch (_) {}
-},
-onEscape: () => {
-try { globalThis.__TAURI_INTERNALS__?.invoke?.('hide_quick_capture', {}); } catch (_) {}
-}
+onCommitted: () => tauri('hide_quick_capture', {}),
+onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+onEscape: () => tauri('hide_quick_capture', {})
 });
 const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
 el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
@@ -10206,42 +9996,40 @@ globalThis.history.replaceState(null, '', here.pathname + here.search + here.has
 const initial = parseHash(globalThis.location.hash);
 route.view = initial.view;
 route.sub = initial.sub;
-let remotePendingCols = null;
-let hasUnscopedRemote = false;
-const applyPendingRemote = (cols) => {
-remotePendingCols = null;
-hasUnscopedRemote = false;
+let pendCols = null;
+let pendAll = false;
+let pendView = false;
+let queued = false;
+const flushRefresh = () => {
+queued = false;
+syncBadge();
+if (!canRefreshView()) { pendView = true; return; }
+const cols = pendAll ? null : pendCols;
+pendCols = null; pendAll = false; pendView = false;
 setLang(store.settings().lang || 'en');
 applyThemeAttributes();
-if (!shouldRefreshView(route.view, cols)) {
-renderSidebar();
 renderTopbar();
-return;
-}
-renderShell();
+if (shouldRefreshView(route.view, cols)) renderCurrentView(true);
 };
-setOnDialogsClosed(() => {
-if (hasUnscopedRemote || remotePendingCols) {
-setTimeout(() => {
-if (!isDialogOpen()) applyPendingRemote(hasUnscopedRemote ? null : remotePendingCols);
-}, 0);
+const queueRefresh = (cols) => {
+if (Array.isArray(cols) && cols.length) pendCols = (pendCols || []).concat(cols);
+else pendAll = true;
+if (!queued) { queued = true; queueMicrotask(flushRefresh); }
+};
+const vr = document.getElementById('view-root');
+if (vr) {
+vr.oncompositionstart = () => { ime = true; };
+vr.oncompositionend = () => { ime = false; if (pendView) setTimeout(flushRefresh, 0); };
+vr.addEventListener('focusout', () => { if (pendView) setTimeout(flushRefresh, 0); });
 }
-});
+setOnDialogsClosed(() => { if (pendView || pendAll || pendCols) setTimeout(flushRefresh, 0); });
+subscribeFocusChange((k) => { if (k === 'complete') queueRefresh(['studySessions', 'homework', 'todos']); });
 store.on((evt) => {
-if (evt?.type === 'remote') {
-if (isDialogOpen()) {
-if (Array.isArray(evt.collections) && evt.collections.length) {
-remotePendingCols = (remotePendingCols || []).concat(evt.collections);
-} else {
-hasUnscopedRemote = true;
-}
-} else {
-applyPendingRemote(evt.collections || null);
-}
+if (evt?.type === 'remote') queueRefresh(evt.collections || null);
+else if (evt?.type === 'change') {
+if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge();
 } else if (evt?.type === 'reload') {
-resetTodayStateLazy();
-resetTasksViewStateLazy();
-resetNotesFilterStateLazy();
+withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
 renderShell();
 } else if (evt?.type === 'settings') {
 setLang(store.settings().lang || 'en');
@@ -10298,24 +10086,13 @@ const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub
 if (obWait && typeof obWait.then === 'function') obWait.then(finishBoot, finishBoot);
 else finishBoot();
 hydrateAmbientStudy();
-ensureStudyLoaded().then((ok) => {
-if (!ok) return;
-getChunk('study')?.recordUsageHeartbeat?.();
-getChunk('study')?.startUsageTracker?.();
-});
+withStudy((s) => { s.recordUsageHeartbeat?.(); s.startUsageTracker?.(); });
 try {
-const savedInst = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
-if (savedInst && savedInst.includes('"open":true')) ensureNotesDeskLoaded();
+if (globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1')?.includes('"open":true')) ensureNotesDeskLoaded();
 } catch (_) {}
-if (globalThis.__TAURI_INTERNALS__?.invoke) {
 const scPref = store.settings().quickCaptureShortcut;
-if (scPref !== undefined && scPref !== 'Alt+Space') {
-try {
-globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
-accelerator: scPref || null
-});
-} catch (_) {}
-}
+if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== 'Alt+Space') {
+tauri('configure_quick_capture_shortcut', { accelerator: scPref || null });
 }
 registerServiceWorker();
 scheduleIdlePreload();

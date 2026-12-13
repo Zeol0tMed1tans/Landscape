@@ -10,6 +10,7 @@ import { ensureStudyLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { mountNpcPerchLazy } from '../../ui/ambient-bridge.js';
+import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
 
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -198,9 +199,28 @@ export function renderTimetableView() {
       })
       : null;
 
+    const icsInp = el('input', {
+      type: 'file',
+      accept: '.ics,text/calendar',
+      hidden: true,
+      onChange: async () => {
+        const f = icsInp.files?.[0];
+        if (!f) return;
+        const txt = await f.text();
+        icsInp.value = '';
+        const res = importIcsTransactional(store, txt);
+        rerender();
+        showToast(isZh() ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', {
+          label: t('undo'),
+          onClick: () => { res.undo(); rerender(); }
+        });
+      }
+    });
+
     const toolbar = el('div', 'row row--between row--wrap',
       el('div', 'row row--wrap', wkSeg, setActualBtn),
-      el('div', 'row',
+      el('div', 'row row--wrap',
+        icsInp,
         el('button', {
           type: 'button',
           className: 'btn btn--sm',
@@ -211,6 +231,23 @@ export function renderTimetableView() {
             if (imp?.open) imp.open(rerender);
           }
         }, icon('upload', 15), el('span', { text: t('tt_import') })),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--soft',
+          'data-testid': 'tt-export-ics-btn',
+          text: isZh() ? '导出 .ics' : 'Export .ics',
+          onClick: () => {
+            u.download(`landscape-schedule-${today}.ics`, exportLandscapeIcs(store, u), 'text/calendar');
+            showToast(t('toast_saved'), 'ok');
+          }
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--soft',
+          'data-testid': 'tt-import-ics-btn',
+          text: isZh() ? '导入 .ics' : 'Import .ics',
+          onClick: () => icsInp.click()
+        }),
         el('button', {
           type: 'button',
           className: 'btn btn--sm btn--ghost',

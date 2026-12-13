@@ -43,7 +43,7 @@ export function renderStudyFeature(ctx) {
     if (studioId === 'focus') panel = renderFocusStudio(ctx);
     else if (studioId === 'records') panel = renderRecordsStudio();
     else if (studioId === 'math') panel = renderMathLabStudio();
-    else if (studioId === 'recall') panel = renderRecallStudio();
+    else if (studioId === 'recall') panel = renderRecallStudio(ctx);
     else if (studioId === 'writing') panel = renderWritingStudio();
     else if (studioId === 'utilities') panel = renderUtilitiesStudio(utilSub);
     else return renderStudyFeature({ ...ctx, sub: '' });

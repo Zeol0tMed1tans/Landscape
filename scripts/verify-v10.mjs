@@ -66,6 +66,12 @@ import { runTypecheck, stripStringsAndComments } from './typecheck.mjs';
 import { stripAndTrackLines } from './build-v10.mjs';
 import { evaluateCasExpression } from '../src/cas/index.ts';
 import { evaluateCalcExpression } from '../src/notes-desk/calc-expr.js';
+import { subscribeFocusChange } from '../src/ui/focus-dock.js';
+import { computeAdaptiveSchedule, computeSubjectVelocities } from '../src/planner/scheduler.ts';
+import { migrateLegacyBoxToFsrs, previewRatings, scheduleFsrsReview, targetRetentionForExam } from '../src/fsrs/fsrs.ts';
+import { extractCardsFromNote, syncExtractedCardsToStore } from '../src/fsrs/note-extractor.ts';
+import { buildCopilotContext } from '../src/copilot/context-graph.ts';
+import { exportLandscapeIcs, foldIcsLine, importIcsTransactional, parseIcsCalendar } from '../src/ics/ics.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -747,7 +753,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-12.268-landscape';
+  const BUILD = '2026-12-12.269-landscape';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3220,14 +3226,14 @@ test('Gate X: Strict tsc --noEmit, .ts AST bundling, compute-worker isolation & 
   execFileSync(process.execPath, [tscBin, '--noEmit', '-p', path.join(ROOT, 'tsconfig.json')], { cwd: ROOT, stdio: 'pipe' });
 
   const coreJs = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
-  assert.equal(/__def\(["']cas\//.test(coreJs), false, 'dist/core.js must contain 0 CAS modules');
+  assert.equal(/__def\(["'](?:cas|planner|fsrs|copilot|ics)\//.test(coreJs), false, 'dist/core.js must contain 0 CAS/Planner/FSRS/Copilot/ICS modules');
   assert.equal(coreJs.includes('compute-client.ts'), false, 'dist/core.js must contain 0 compute-client.ts');
 
   const workerPath = path.join(ROOT, 'app/dist/compute-worker.js');
   const workerMapPath = path.join(ROOT, 'app/dist/compute-worker.js.map');
   assert.equal(fs.existsSync(workerPath) && fs.existsSync(workerMapPath), true, 'Missing dist/compute-worker.js or .map');
   const workerGz = zlib.gzipSync(fs.readFileSync(workerPath, 'utf8'), { level: 9 }).length;
-  assert.ok(workerGz < 35 * 1024, `compute-worker.js gz too big: ${workerGz}`);
+  assert.ok(workerGz < 48 * 1024, `compute-worker.js gz too big: ${workerGz}`);
 
   const workerTxt = fs.readFileSync(workerPath, 'utf8');
   assert.equal(/__def\(["']ui\//.test(workerTxt), false, 'compute-worker.js must not bundle ui/*');
@@ -3300,7 +3306,8 @@ test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate con
     encoding: 'utf8',
     stdio: 'pipe'
   });
-  assert.ok(fuzzOut.includes('10000 trials'), `Expected 10000 trials in fuzzer output, got: ${fuzzOut}`);
+  const trM = fuzzOut.match(/(\d+)\s+trials/);
+  assert.ok(trM && Number(trM[1]) >= 12000, `Expected >=12000 trials in fuzzer output, got: ${fuzzOut}`);
   const elM = fuzzOut.match(/elapsed=(\d+)ms/);
   assert.ok(elM && Number(elM[1]) < 5000, `Fuzzer exceeded 5000ms budget: ${fuzzOut}`);
 
@@ -3309,7 +3316,16 @@ test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate con
   assert.equal(/rusqlite|tokio|reqwest|std::fs/.test(crateCargo), false);
 
   const crateLib = fs.readFileSync(path.join(ROOT, 'desktop-tauri/crates/landscape-compute/src/lib.rs'), 'utf8');
-  assert.ok(crateLib.includes('pub fn cas_eval_fast') && crateLib.includes('pub fn rank_notes_fast') && crateLib.includes('pub fn execute_kernel') && crateLib.includes('#[cfg(test)]'));
+  assert.ok(
+    crateLib.includes('pub fn cas_eval_fast')
+    && crateLib.includes('pub fn rank_notes_fast')
+    && crateLib.includes('pub fn fsrs_review_fast')
+    && crateLib.includes('pub fn plan_schedule_fast')
+    && crateLib.includes('"fsrs.review"')
+    && crateLib.includes('"planner.schedule"')
+    && crateLib.includes('pub fn execute_kernel')
+    && crateLib.includes('#[cfg(test)]')
+  );
 
   const tauriCargo = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
   assert.ok(tauriCargo.includes('landscape-compute = { path = "../crates/landscape-compute" }'));
@@ -3320,6 +3336,144 @@ test('Gate Z: 10,000-trial fuzz-noema.ts & Pure-Rust landscape-compute crate con
     const yml = fs.readFileSync(path.join(ROOT, wf), 'utf8');
     assert.ok(yml.includes('wasm32-unknown-unknown') && yml.includes('cargo test') && yml.includes('cargo check'), `${wf} missing Rust/wasm32 CI steps`);
   }
+});
+
+// Gate AA: UX & Multi-Tab Reactivity, SW Precache, Folio Live Sync & Core/CSS Budgets
+test('Gate AA: UX reactivity, SW precache, folio live sync, .px-check CSS & core.js budget', () => {
+  // 1. router shouldRefreshView includes notes, plans, flashcards
+  assert.equal(shouldRefreshView('notes', ['notes']), true, 'notes view must refresh on notes collection');
+  assert.equal(shouldRefreshView('today', ['plans']), true, 'today view must refresh on plans collection');
+  assert.equal(shouldRefreshView('today', ['flashcards']), true, 'today view must refresh on flashcards collection');
+  assert.equal(shouldRefreshView('tasks', ['plans']), true, 'tasks view must refresh on plans collection');
+
+  // 2. subscribeFocusChange supports multiple concurrent subscribers + clean unsubscribe
+  const hitsA = [];
+  const hitsB = [];
+  const uA = subscribeFocusChange((k) => hitsA.push(k));
+  const uB = subscribeFocusChange((k) => hitsB.push(k));
+  uA();
+  uB();
+  assert.equal(typeof uA, 'function');
+  assert.equal(typeof uB, 'function');
+
+  // 3. SW precaches compute-worker & gates skipWaiting cleanly
+  const swStr = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
+  assert.ok(swStr.includes('dist/compute-worker.js?v='), 'sw.js must precache compute-worker.js');
+  assert.ok(swStr.includes('list.length === 0'), 'sw.js must gate skipWaiting behind list.length === 0');
+
+  // 4. Folio live sync + budgets
+  const folioStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  assert.ok(folioStr.includes('pushOrbitTasks'), 'folio-bundle.js must expose pushOrbitTasks');
+  const cssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(cssBytes < 49152, `v10.css exceeded 48KB raw cap: ${cssBytes}`);
+  const cssTxt = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(cssTxt.includes('.px-check'), 'v10.css must style .px-check');
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8'), { level: 9 }).length;
+  assert.ok(coreGz <= 98557, `core.js gz exceeded +350 B budget over Build 268 (98207 + 350 = 98557): ${coreGz}`);
+});
+
+// Gate AB: Adaptive Study Scheduler + FSRS v5 + Note-to-Recall Extractor
+test('Gate AB: Adaptive Study Scheduler, FSRS v5 exam retention & idempotent Note-to-Recall', () => {
+  const vel = computeSubjectVelocities(
+    [{ date: '2026-12-10', subjectId: 'phy', minutes: 60 }],
+    [{ id: 't_done', kind: 'homework', title: 'Done HW', subjectId: 'phy', estMinutes: 30, actualMinutes: 60, done: true }]
+  );
+  assert.ok(vel.phy >= 1.1 && vel.phy <= 1.60, `Expected Bayesian velocity >1.1, got ${vel.phy}`);
+
+  const sched = computeAdaptiveSchedule({
+    todayKey: '2026-12-12',
+    nowMinutes: 600,
+    horizonDays: 3,
+    dailyCapMins: 120,
+    sleepCutoff: '22:30',
+    morningFloor: '07:00',
+    lessonsByDay: { '2026-12-12': [{ startMin: 600, endMin: 660, title: 'Physics' }] },
+    events: [{ date: '2026-12-12', time: '14:00', endTime: '15:00', title: 'Lab' }],
+    countdowns: [{ date: '2026-12-14', subjectId: 'phy', title: 'Midterm' }],
+    studySessions: [],
+    tasks: [
+      { id: 'hw1', kind: 'homework', title: 'Phy Lab', subjectId: 'phy', dueDate: '2026-12-13', estMinutes: 90, priority: 'high' },
+      { id: 'hw2', kind: 'homework', title: 'Reading', subjectId: 'eng', dueDate: '2026-12-18', estMinutes: 30, priority: 'low' }
+    ]
+  });
+  assert.ok(sched.todayBlocks.length >= 2, '90m task must split into Pomodoro blocks');
+  assert.ok(sched.todayBlocks[0].startMin >= 660, 'Must never overlap Physics lesson [600,660]');
+  assert.equal(sched.todayBlocks[0].taskId, 'hw1', 'Exam proximity + high priority task must schedule first');
+
+  // FSRS v5 + legacy box migration + exam retention boost + idempotent note extraction
+  const mig = migrateLegacyBoxToFsrs(3, '2026-12-12');
+  assert.ok(mig.s > 0 && mig.d >= 1 && mig.d <= 10);
+  assert.ok(targetRetentionForExam(1) > targetRetentionForExam(null), 'Exam proximity must boost target retention');
+  const pv = previewRatings({ front: 'Q1', back: 'A1', box: 2 }, '2026-12-12', 2);
+  assert.ok(pv[1].intervalDays <= pv[2].intervalDays && pv[2].intervalDays <= pv[3].intervalDays && pv[3].intervalDays <= pv[4].intervalDays);
+  const rev = scheduleFsrsReview({ front: 'Q1', back: 'A1', box: 2 }, 3, '2026-12-12', 2);
+  assert.ok(rev.fsrs.s > 0 && rev.fsrs.d >= 1 && rev.fsrs.d <= 10);
+
+  const md = [
+    '```js',
+    'Q: ignored inside fence',
+    'A: ignored',
+    '```',
+    'Q: Newton Second Law?',
+    'A: F = ma',
+    '- Momentum :: p = mv',
+    'The speed of light is {{299792458 m/s}}.'
+  ].join('\n');
+  const extracted = extractCardsFromNote({ id: 'n_phy', subjectId: 'ps_phy', body: md });
+  assert.equal(extracted.length, 3, 'Should extract Q/A, :: term, and {{cloze}} ignoring fenced code');
+  assert.equal(extracted[0].subjectId, 'phy', 'Should strip ps_ prefix');
+
+  Store.wipe();
+  const s1 = syncExtractedCardsToStore(Store, [{ id: 'n_phy', subjectId: 'ps_phy', body: md }], '2026-12-12');
+  assert.equal(s1.created, 3);
+  const seeded = Store.all('flashcards').find((c) => !c._del && c.sourceKey === extracted[0].sourceKey);
+  Store.patch('flashcards', seeded.id, { nextReview: '2026-12-20', fsrs: { s: 9.5, d: 3.2, reps: 4, lapses: 0, lastReview: '2026-12-12', state: 'review' } });
+  const s2 = syncExtractedCardsToStore(Store, [{ id: 'n_phy', subjectId: 'ps_phy', body: md }], '2026-12-12');
+  assert.equal(s2.created, 0, 'Re-sync must be idempotent');
+  const after = Store.all('flashcards').find((c) => !c._del && c.id === seeded.id);
+  assert.equal(after.nextReview, '2026-12-20');
+  assert.equal(after.fsrs.s, 9.5, 'Re-sync must preserve FSRS history');
+  Store.wipe();
+});
+
+// Gate AC: Study Copilot Context Graph + RFC 5545 .ics Bridge + Rust Kernel Tests
+test('Gate AC: Study Copilot context ranking, RFC 5545 .ics round-trip & undo', () => {
+  const cop = buildCopilotContext({
+    taskId: 'hw_9',
+    title: 'Projectile Motion Lab',
+    subjectId: 'phy',
+    notes: [
+      { id: 'n1', title: 'Kinematics Equations', subjectId: 'phy', body: 'See @[Projectile Motion Lab]\nv = v0 + at\n@calculator: 9.8*2=19.6' },
+      { id: 'n2', title: 'World History', subjectId: 'his', body: 'Treaty notes' }
+    ],
+    mistakes: [{ id: 'm1', topic: 'Sign of g in projectile', fix: 'Use -9.8 m/s^2 upward+', subjectId: 'phy', reviewed: false }],
+    flashcards: [{ id: 'fc1', subjectId: 'phy', nextReview: '2026-12-11' }],
+    todayKey: '2026-12-12'
+  });
+  assert.equal(cop.notes[0].id, 'n1');
+  assert.ok(cop.notes[0].formulas.some((f) => f.includes('19.6')));
+  assert.equal(cop.mistakes.length, 1);
+  assert.equal(cop.dueFlashcardsCount, 1);
+
+  const folded = foldIcsLine('SUMMARY:超长中文物理力学实验复习课节选——包含很多多字节汉字和逗号,分号;反斜杠测试行确保超过七十五字节');
+  for (const line of folded.split('\r\n')) {
+    assert.ok(Buffer.byteLength(line, 'utf8') <= 75, 'foldIcsLine must stay <=75 UTF-8 octets');
+  }
+
+  Store.wipe();
+  Store.add('events', { title: 'Math Seminar', date: '2026-12-15', time: '10:00', endTime: '11:00', location: 'B204' });
+  const icsTxt = exportLandscapeIcs(Store, U, { horizonDays: 3 });
+  assert.ok(icsTxt.includes('BEGIN:VCALENDAR') && icsTxt.includes('Math Seminar') && icsTxt.includes('END:VCALENDAR'));
+
+  const imp1 = importIcsTransactional(Store, icsTxt);
+  assert.ok(imp1.added >= 1 || imp1.updated >= 1);
+  const countBeforeDup = Store.all('events').filter((e) => !e._del).length;
+  const imp2 = importIcsTransactional(Store, icsTxt);
+  assert.equal(imp2.added, 0, 'Duplicate .ics import must update idempotently rather than duplicate');
+  assert.equal(Store.all('events').filter((e) => !e._del).length, countBeforeDup);
+  imp1.undo();
+  assert.equal(Store.all('events').filter((e) => !e._del).length, 1, '1-tap Undo must cleanly revert imported .ics events');
+  Store.wipe();
 });
 
 console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);

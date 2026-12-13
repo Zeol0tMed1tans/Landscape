@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'ls-v10110-pixel-20261212268';
-var BUILD = '2026-12-12.268-landscape';
+var VERSION = 'ls-v10110-pixel-20261212269';
+var BUILD = '2026-12-12.269-landscape';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -73,17 +73,18 @@ function accessRequest(req) {
    documents get a real offline page (with a retry button), assets get an
    empty 504. */
 function offlinePage() {
-  return new Response('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+  return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Landscape</title>'
+    + '<title>Landscape · Offline</title>'
     + '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
-    + 'background:#0f1220;color:#f4f6fb;font-family:system-ui,-apple-system,sans-serif}'
-    + 'div{max-width:340px;text-align:center;padding:24px}'
-    + 'button{margin-top:16px;padding:12px 26px;border:0;border-radius:12px;background:#4f6df5;'
-    + 'color:#fff;font-size:15px;font-weight:600;cursor:pointer}</style></head>'
-    + '<body><div><h2 style="font-size:18px;margin:0 0 8px">暂时无法连接到服务器</h2>'
-    + '<p style="opacity:.8;font-size:14px;line-height:1.7;margin:0">网络似乎不可用。你的课程、作业和成绩都安全地保存在本机，连接恢复后点重试即可进入。</p>'
-    + '<button type="button" onclick="location.reload()">重试</button></div></body></html>',
+    + 'background:#08080c;color:#f4f1ea;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}'
+    + '.box{max-width:380px;text-align:center;padding:24px;background:#111118;border:2px solid #f5a623;'
+    + 'border-radius:0;box-shadow:4px 4px 0 #000}'
+    + 'button{margin-top:16px;padding:10px 22px;border:2px solid #f5a623;border-radius:0;background:#f5a623;'
+    + 'color:#08080c;font-size:14px;font-weight:700;cursor:pointer;box-shadow:2px 2px 0 #000}</style></head>'
+    + '<body><div class="box"><h2 style="font-size:17px;margin:0 0 8px">Landscape is offline / 当前处于离线状态</h2>'
+    + '<p style="opacity:.82;font-size:13px;line-height:1.65;margin:0">Your local study records remain safe on this device. / 本机学习数据安全无恙，恢复网络后点重试即可同步。</p>'
+    + '<button type="button" onclick="location.reload()">Retry / 重试</button></div></body></html>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 function offlineAsset() {
@@ -229,6 +230,7 @@ self.addEventListener('install', function (event) {
           refs.push('dist/study.js?v=' + encodeURIComponent(stamp));
           refs.push('dist/nlp.js?v=' + encodeURIComponent(stamp));
           refs.push('dist/notes-desk.js?v=' + encodeURIComponent(stamp));
+          refs.push('dist/compute-worker.js?v=' + encodeURIComponent(stamp));
           refs.push('dist/notes-desk.css?v=' + encodeURIComponent(stamp));
           refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
           refs.push('folio/galaxy.html');
@@ -243,8 +245,10 @@ self.addEventListener('install', function (event) {
         return chain;
       });
     }).then(function () {
-      /* Activate V10.0.0 immediately so stale V9 caches are evicted on upgrade. */
-      return self.skipWaiting();
+      /* Only auto-skipWaiting on initial cold installs so live open tabs keep their active shell & lazy chunks. */
+      return self.clients.matchAll({ type: 'window', includeUncontrolled: false }).then(function (list) {
+        if (!list || list.length === 0) return self.skipWaiting();
+      });
     })
   );
 });

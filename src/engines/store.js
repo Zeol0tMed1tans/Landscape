@@ -1110,11 +1110,17 @@ const global = globalThis;
     });
     incoming._tombstones = tombs;
 
+    var js = JSON.stringify;
+    var changedCols = [];
+    var prevSettings = js(data.settings || {});
+
     COLLECTIONS.forEach(function (c) {
+      var curArr = Array.isArray(data[c]) ? data[c] : [];
+      var prevSerialized = curArr.length ? js(curArr) : '[]';
       var arr = Array.isArray(incoming[c]) ? incoming[c] : [];
       var byId = {};
       arr.forEach(function (r, i) { if (r && r.id !== undefined) byId[r.id] = i; });
-      (Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+      curArr.forEach(function (r) {
         if (!r || r.id === undefined) return;
         var i = byId[r.id];
         if (i === undefined) { byId[r.id] = arr.length; arr.push(r); }
@@ -1125,20 +1131,24 @@ const global = globalThis;
         var ti = r ? tombIndex[c + '\u0000' + r.id] : undefined;
         return ti === undefined || revOf(tombs[ti]) < revOf(r);
       });
+      if ((incoming[c].length ? js(incoming[c]) : '[]') !== prevSerialized) changedCols.push(c);
     });
 
     if (data.settings && (!incoming.settings || wins(data.settings, incoming.settings))) {
       incoming.settings = data.settings;
     }
+    if (js(incoming.settings || {}) !== prevSettings && changedCols.indexOf('settings') < 0) {
+      changedCols.push('settings');
+    }
 
     /* Write back only when this tab contributed something the other lacks. */
-    var localNewer = JSON.stringify(incoming) !== raw;
+    var localNewer = js(incoming) !== raw;
     data = incoming;
     normalize();
     eachRecord(function (rec) { if (revOf(rec) > revCounter) revCounter = revOf(rec); });
     tombs.forEach(function (t) { if (revOf(t) > revCounter) revCounter = revOf(t); });
     if (localNewer) scheduleSave();
-    emit({ type: 'remote', reason: 'other-tab' });
+    if (changedCols.length) emit({ type: 'remote', reason: 'other-tab', collections: changedCols });
     return true;
   }
   Store._mergeOtherTab = mergeOtherTab;

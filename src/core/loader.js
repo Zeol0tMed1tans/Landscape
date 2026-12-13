@@ -3,6 +3,7 @@
  */
 import { getFolioHost, withRelayUrl } from './env.js';
 import { getChunk } from './chunks.js';
+import { clear, el } from '../ui/dom.js';
 
 const states = new Map();
 
@@ -66,6 +67,30 @@ export function isStudyLoaded() {
 
 export function ensureStudyLoaded() {
   return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
+}
+
+export function withStudy(fn) {
+  const s = getChunk('study');
+  return s ? Promise.resolve(fn(s)) : ensureStudyLoaded().then((ok) => (ok ? fn(getChunk('study')) : null));
+}
+
+export function renderStudySlot(pickNode, ctx) {
+  const wrap = el('div', 'stack');
+  const mount = () => {
+    const s = getChunk('study');
+    const node = s ? pickNode(s) : null;
+    if (!node) return false;
+    clear(wrap);
+    wrap.appendChild(node);
+    return true;
+  };
+  if (!isStudyLoaded() || !mount()) {
+    wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading…' })));
+    ensureStudyLoaded().then((ok) => {
+      if (ok && !ctx?.scope?.signal?.aborted) mount();
+    });
+  }
+  return wrap;
 }
 
 export function isNlpLoaded() {

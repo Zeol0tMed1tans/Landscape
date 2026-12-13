@@ -419,12 +419,13 @@ function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
   const n = rows.length;
   const doc = globalThis.document;
   const svg = doc.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-  svg.setAttribute('width', String(sizePx));
-  svg.setAttribute('height', String(sizePx));
-  svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', cls);
+  const sa = (o, k, v) => o.setAttribute(k, String(v));
+  sa(svg, 'viewBox', `0 0 ${n} ${n}`);
+  sa(svg, 'width', sizePx);
+  sa(svg, 'height', sizePx);
+  sa(svg, 'shape-rendering', 'crispEdges');
+  sa(svg, 'aria-hidden', 'true');
+  sa(svg, 'class', cls);
 
   for (let y = 0; y < n; y++) {
     const row = rows[y];
@@ -436,11 +437,11 @@ function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
       let span = 1;
       while (x + span < row.length && row[x + span] === ch) span++;
       const rect = doc.createElementNS(SVG_NS, 'rect');
-      rect.setAttribute('x', String(x));
-      rect.setAttribute('y', String(y));
-      rect.setAttribute('width', String(span));
-      rect.setAttribute('height', '1');
-      rect.setAttribute('fill', fill);
+      sa(rect, 'x', x);
+      sa(rect, 'y', y);
+      sa(rect, 'width', span);
+      sa(rect, 'height', 1);
+      sa(rect, 'fill', fill);
       svg.appendChild(rect);
       x += span;
     }

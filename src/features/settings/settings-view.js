@@ -16,6 +16,7 @@ import { getSoundPref, playUiTick, setSoundPref } from '../../core/audio.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { clearCrashSeals, formatDiagnosticSeal, getCrashSeals } from '../../core/crash-seal.js';
+import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
 
 export function openSubjectsManager(onDone) {
   const store = getStore();
@@ -497,6 +498,45 @@ export function renderSettingsView(onGlobalRefresh) {
         el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
         el('div', 'row row--wrap',
           fileInp,
+          (() => {
+            const icsInp = el('input', {
+              type: 'file',
+              accept: '.ics,text/calendar',
+              hidden: true,
+              onChange: async () => {
+                const f = icsInp.files?.[0];
+                if (!f) return;
+                const txt = await f.text();
+                icsInp.value = '';
+                const res = importIcsTransactional(store, txt);
+                onGlobalRefresh?.();
+                showToast(isZh() ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', {
+                  label: t('undo'),
+                  onClick: () => { res.undo(); onGlobalRefresh?.(); }
+                });
+              }
+            });
+            return el('span', 'row row--wrap',
+              icsInp,
+              el('button', {
+                type: 'button',
+                className: 'btn btn--sm btn--soft',
+                'data-testid': 'set-export-ics-btn',
+                text: isZh() ? '导出 .ics' : 'Export .ics',
+                onClick: () => {
+                  getU().download(`landscape-schedule-${getU().today()}.ics`, exportLandscapeIcs(store, getU()), 'text/calendar');
+                  showToast(t('toast_saved'), 'ok');
+                }
+              }),
+              el('button', {
+                type: 'button',
+                className: 'btn btn--sm btn--soft',
+                'data-testid': 'set-import-ics-btn',
+                text: isZh() ? '导入 .ics' : 'Import .ics',
+                onClick: () => icsInp.click()
+              })
+            );
+          })(),
           el('button', {
             type: 'button',
             className: 'btn btn--sm',
