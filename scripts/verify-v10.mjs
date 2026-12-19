@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.317-vanir';
+  const BUILD = '2026-12-19.318-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -2590,7 +2590,7 @@ await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gatin
   ];
   const walkSrc = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(d, e.name);
-    return e.isDirectory() ? walkSrc(p) : e.name.endsWith('.js') ? [path.relative(ROOT, p)] : [];
+    return e.isDirectory() ? walkSrc(p) : e.name.endsWith('.js') ? [path.relative(ROOT, p).replace(/\\/g, '/')] : [];
   });
   for (const rel of [...checkFiles, ...walkSrc(path.join(ROOT, 'src'))]) {
     if (rel === 'src/engines/store.js') continue;
@@ -3867,6 +3867,22 @@ test('Gate AM: macOS & Windows x64 Release + Dev Parity, Hotkey Guard, SQLite Ha
   }
   const relPack = fs.readFileSync(path.join(ROOT, 'scripts/release-packager.mjs'), 'utf8');
   assert.equal(relPack.includes("execFileSync('zip'"), false, 'release-packager.mjs must not spawn POSIX zip (breaks Windows CI)');
+
+  // Purple V web & desktop icon parity checks
+  for (const svgRel of ['app/icons/favicon.svg', 'app/icons/icon.svg']) {
+    const svgTxt = fs.readFileSync(path.join(ROOT, svgRel), 'utf8');
+    assert.ok(svgTxt.includes('#5850ec') && svgTxt.includes('M9.5 11.2L16 22.4L22.5 11.2'), `${svgRel} must use the Vanir Purple V mark`);
+  }
+  for (const pngRel of ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.png']) {
+    const buf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/icons', pngRel));
+    assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${pngRel} must be valid PNG`);
+    assert.equal(buf[25], 6, `${pngRel} must be 32-bit RGBA (colorType=6)`);
+  }
+  const icnsBuf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/icons/icon.icns'));
+  assert.equal(icnsBuf.subarray(0, 4).toString('ascii'), 'icns', 'icon.icns must have valid icns header');
+  const icoBuf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/icons/icon.ico'));
+  assert.equal(icoBuf.subarray(0, 4).toString('hex'), '00000100', 'icon.ico must have valid ICO header');
+  assert.ok(icoBuf.readUInt16LE(4) >= 4, 'icon.ico must contain >= 4 icon resolutions');
 });
 
 // Gate AN: High-Quota Attachment Blob Vault, Reset All Data Hygiene, Branding & CSS Headroom
@@ -5239,8 +5255,13 @@ await asyncTest('Gate V2: Server adapters, permanent archives, dev telemetry scr
     assert.equal(jsonl.includes('12345678'), false);
     assert.ok(jsonl.includes('[email]') && jsonl.includes('[id]'));
   } finally {
-    srv.kill();
-    fs.rmSync(tmpData, { recursive: true, force: true });
+    await new Promise((resolve) => {
+      if (srv.exitCode !== null) return resolve();
+      const tm = setTimeout(resolve, 1500);
+      srv.once('exit', () => { clearTimeout(tm); resolve(); });
+      try { srv.kill('SIGTERM'); } catch (_) { clearTimeout(tm); resolve(); }
+    });
+    try { fs.rmSync(tmpData, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
   }
 });
 
@@ -5408,8 +5429,13 @@ await asyncTest('Gate V5: BILL-VANIR-ARCH-01 (CIDR, right-to-left TRUST_PROXY, p
     });
     assert.equal(blocked.status, 403, 'right-to-left TRUST_PROXY must resolve 203.0.113.9 and enforce allowlist');
   } finally {
-    proc.kill('SIGTERM');
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await new Promise((resolve) => {
+      if (proc.exitCode !== null) return resolve();
+      const tm = setTimeout(resolve, 1500);
+      proc.once('exit', () => { clearTimeout(tm); resolve(); });
+      try { proc.kill('SIGTERM'); } catch (_) { clearTimeout(tm); resolve(); }
+    });
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
   }
 });
 

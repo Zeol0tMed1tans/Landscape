@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V11.1.0-vanir';
-export const BUILD = '2026-12-19.317-vanir';
-export const SW_VERSION = 'vanir-v1110-20261219317';
+export const BUILD = '2026-12-19.318-vanir';
+export const SW_VERSION = 'vanir-v1110-20261219318';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
