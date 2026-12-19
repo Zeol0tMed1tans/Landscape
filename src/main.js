@@ -1,16 +1,16 @@
 /**
- * @fileoverview Landscape ("Pixel Academic Flow") Core Entry Point.
- * Zero innerHTML, AbortController per-view lifecycle, collection-scoped sync refresh,
- * 5-pillar Thumb-Zone IA, and backward compatibility with Store/SYNC/FolioHost/TimetableImport.
+ * @fileoverview Vanir Core Entry Point.
  */
+import './engines/server-adapters.js';
 import { APP_BUILD, APP_VERSION, IS_RELEASE_BUILD } from './engines/build.js';
 import { clear, el } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { initLang, isZh, setLang, t, installLegacyI18nBridge } from './core/i18n.js';
-import { initAudioUnlock } from './core/audio.js';
+import { initAudioUnlock } from './core/audio-stub.js';
 import { getFolioHost, getStore, getSync, getU, withRelayUrl } from './core/env.js';
 import { getChunk, registerChunk } from './core/chunks.js';
-import { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initThemeWatcher, setSnow, setTheme } from './core/theme.js';
+import { applyThemeAttributes, getThemePref, initThemeWatcher, setTheme } from './core/theme.js';
+import { getManifestLabel, getSidebarModules } from './core/widget-registry.js';
 import { createPixelIcon, createPixelLandscapeMark } from './ui/pixel-icons.js';
 import { maybeLaunchOnboardingLazy } from './ui/onboarding-shell.js';
 import { ViewScope, formatHash, parseHash, shouldRefreshView } from './core/router.js';
@@ -26,14 +26,11 @@ import { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mo
 import { renderHomeView } from './features/home/home-view.js';
 import { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } from './features/notes/notes-shell.js';
 
-const NAV_TABS = [
+const MOBILE_PRIMARY_TABS = [
   ['home', 'home', 'nav_home'],
   ['today', 'today', 'nav_today'],
   ['tasks', 'tasks', 'nav_tasks'],
-  ['timetable', 'timetable', 'nav_timetable'],
-  ['notes', 'notes', 'nav_notes'],
-  ['valley', 'valley', 'nav_valley'],
-  ['study', 'study', 'nav_study']
+  ['timetable', 'timetable', 'nav_timetable']
 ];
 
 const platStr = () => String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
@@ -50,6 +47,7 @@ const route = { view: 'home', sub: '' };
 let activeScope = null;
 let drawerOpen = false;
 let folioStageEl = null;
+let galaxyFlightActive = false;
 
 function installCompatibilityGlobals() {
   installLegacyI18nBridge();
@@ -69,7 +67,6 @@ function installCompatibilityGlobals() {
     refresh: () => renderCurrentView(),
     startFocusTask
   };
-  globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
 
 const tauri = (cmd, args) => { try { globalThis.__TAURI_INTERNALS__?.invoke?.(cmd, args); } catch (_) {} };
@@ -95,20 +92,41 @@ function guardDirtyNote(onProceed) {
   }
   if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
     confirmDialog({
-      title: isZh() ? '离开而未留存？' : 'Leave without preserving?',
-      message: isZh() ? '寂谷笔记编辑器中尚有未留存的文字。若离开，这些改动将归于遗忘。' : 'Unpreserved edits remain in The Hollow note editor. Leaving will let them be forgotten.',
-      confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
+      title: isZh() ? '有未保存的更改' : 'Unsaved changes',
+      message: isZh() ? '笔记编辑器中尚有未保存的内容，离开将放弃这些更改。' : 'Unsaved edits remain in the note editor. Leaving will discard them.',
+      confirmLabel: isZh() ? '放弃更改' : 'Discard',
       kind: 'danger'
     }).then((ok) => {
       if (!ok) return;
       globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
       tauri('set_window_dirty', { dirty: false });
-      try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, globalThis.location?.origin || '*'); } catch (_) {}
+      postGalaxyMessage({ type: 'orbit-close-noteview-discard' });
       onProceed?.();
     });
     return;
   }
   onProceed?.();
+}
+
+function postGalaxyMessage(msg) {
+  try {
+    const frame = document.querySelector('#folio-host')?.shadowRoot?.querySelector('iframe')
+      || document.querySelector('#folio-stage iframe');
+    frame?.contentWindow?.postMessage?.(msg, globalThis.location?.origin || '*');
+    if (msg?.type === 'orbit-flight-core') {
+      frame?.focus?.();
+      frame?.contentWindow?.focus?.();
+    }
+  } catch (_) {}
+}
+
+function syncFlyBtn() {
+  const btn = document.getElementById('notes-fly-btn');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', String(galaxyFlightActive));
+  btn.className = `btn btn--xs ${galaxyFlightActive ? 'btn--soft is-armed' : 'btn--primary'}`;
+  const sp = btn.querySelector('span');
+  if (sp) sp.textContent = galaxyFlightActive ? (isZh() ? '退出飞行' : 'Exit Fly') : (isZh() ? '星际飞行' : 'Fly');
 }
 
 function navigate(view, sub = '', historyMode = 'push') {
@@ -152,16 +170,14 @@ function renderSidebar() {
   destroySeasonalLoopLazy();
   clear(sb);
   const [openTasks, overdueTasks] = taskCounts();
-  const seasonalOn = getSeasonalPref();
 
   if (document.documentElement.getAttribute('data-tauri') === '1') {
     sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
   }
 
   const brandMark = el('span', { className: 'brand__mark' },
-    createPixelLandscapeMark(32)
+    createPixelLandscapeMark(28)
   );
-  if (seasonalOn) mountSeasonalSlot(brandMark, 'hat');
 
   sb.appendChild(el('div', 'row row--between',
     el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
@@ -186,33 +202,39 @@ function renderSidebar() {
   const profSub = profG === 'female' ? (zh ? '女生形象 · 头像设置' : 'Female · Edit Profile')
     : (profG === 'male' ? (zh ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (zh ? '设置头像与性别' : 'Avatar & Gender'));
   const profThumb = profAv
-    ? el('img', { src: profAv, alt: profName, style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' } })
-    : createPixelIcon(profG === 'female' ? 'avatarFemale' : (profG === 'male' ? 'avatarMale' : 'avatarUser'), 22);
+    ? el('img', { src: profAv, alt: profName, style: { width: '26px', height: '26px', borderRadius: '8px', border: '1px solid var(--border)', objectFit: 'cover', flex: '0 0 auto' } })
+    : createPixelIcon(profG === 'female' ? 'avatarFemale' : (profG === 'male' ? 'avatarMale' : 'avatarUser'), 20);
   sb.appendChild(el('button', {
     type: 'button',
     className: 'navitem',
     'data-testid': 'sidebar-user-btn',
-    style: { padding: '6px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
+    'data-tip': profName,
+    style: { padding: '7px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
     onClick: () => withStudy((stMod) => stMod.openUserProfileModal?.(() => renderShell()))
   },
   profThumb,
-  el('div', { className: 'stack', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
+  el('div', { className: 'stack user-chip__text', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
     el('span', { className: 'navitem__label truncate', text: profName }),
-    el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10px' }, text: profSub })
+    el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10.5px' }, text: profSub })
   )));
 
   const list = el('div', 'navlist');
-  for (const [id, ic, key] of NAV_TABS) {
-    if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
-    const badge = id === 'tasks' && openTasks > 0
+  const mods = getSidebarModules(getStore());
+  for (const mod of mods) {
+    const isActive = route.view === mod.view && (mod.kind === 'tool' ? route.sub === mod.sub : !route.sub || mod.view !== 'study');
+    const badge = mod.id === 'tasks' && openTasks > 0
       ? el('span', { className: `navitem__badge${overdueTasks ? ' is-alert' : ''}`, text: String(openTasks) })
       : null;
     list.appendChild(el('button', {
       type: 'button',
-      className: `navitem${route.view === id ? ' is-active' : ''}`,
-      dataset: { view: id },
-      onClick: () => onNavTabClick(id)
-    }, icon(ic, 16), el('span', { className: 'navitem__label', text: t(key) }), badge));
+      className: `navitem${isActive ? ' is-active' : ''}`,
+      dataset: { view: mod.view, module: mod.id },
+      'data-testid': `sidebar-mod-${mod.id}`,
+      onClick: () => {
+        if (mod.kind === 'tool') { setDrawer(false); navigate(mod.view, mod.sub); }
+        else onNavTabClick(mod.view);
+      }
+    }, icon(mod.icon, 16), el('span', { className: 'navitem__label', text: getManifestLabel(mod, zh) }), badge));
   }
   sb.appendChild(list);
   sb.appendChild(el('div', 'sidebar__spacer'));
@@ -220,22 +242,24 @@ function renderSidebar() {
   sb.appendChild(el('div', 'sidebar__footer',
     el('button', {
       type: 'button',
+      className: 'navitem sidebar__customize',
+      'data-testid': 'sidebar-customize-btn',
+      onClick: () => withStudy((s) => s.openWidgetCustomizer?.(getStore(), () => renderShell(), 'sidebar'))
+    }, icon('plus', 15), el('span', { className: 'navitem__label', text: t('nav_customize') })),
+    el('button', {
+      type: 'button',
       className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
       dataset: { view: 'settings' },
       onClick: () => navigate('settings')
     }, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
   ));
-
-  if (seasonalOn) {
-    mountSeasonalSlot(sb, 'santa');
-  }
 }
 
 function renderTabbar() {
   const tb = document.getElementById('tabbar');
   if (!tb) return;
   clear(tb);
-  for (const [id, ic, key] of NAV_TABS) {
+  for (const [id, ic, key] of MOBILE_PRIMARY_TABS) {
     tb.appendChild(el('button', {
       type: 'button',
       className: `tabbar__btn${route.view === id ? ' is-active' : ''}`,
@@ -244,6 +268,13 @@ function renderTabbar() {
       onClick: () => onNavTabClick(id)
     }, icon(ic, 18), el('span', { className: 'tabbar__label', text: t(key) })));
   }
+  tb.appendChild(el('button', {
+    type: 'button',
+    className: 'tabbar__btn',
+    'data-testid': 'tabbar-more-btn',
+    'aria-label': t('menu'),
+    onClick: () => setDrawer(!drawerOpen)
+  }, icon('menu', 18), el('span', { className: 'tabbar__label', text: t('menu') })));
 }
 
 function viewSubtitle() {
@@ -251,7 +282,6 @@ function viewSubtitle() {
   if (route.view === 'home') return t('home_sub');
   if (route.view === 'today') return u.formatDateLong(u.today(), isZh() ? 'zh' : 'en');
   if (route.view === 'tasks') return t('quick_ph');
-  if (route.view === 'valley') return t('valley_title');
   if (route.view === 'study') return t('study_hub_sub');
   return '';
 }
@@ -276,11 +306,21 @@ function renderTopbar() {
             renderShell();
           });
         }
-      }, notesMode === 'list' ? createPixelIcon('village', 10) : null, el('span', {
+      }, notesMode === 'list' ? icon('orbit', 15) : null, el('span', {
         text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
       }))
     : null;
 
+  const flyBtn = (route.view === 'notes' && notesMode === 'galaxy')
+    ? el('button', {
+        type: 'button',
+        id: 'notes-fly-btn',
+        'data-testid': 'notes-topbar-fly-btn',
+        'aria-pressed': String(galaxyFlightActive),
+        className: `btn btn--xs ${galaxyFlightActive ? 'btn--soft is-armed' : 'btn--primary'}`,
+        onClick: () => postGalaxyMessage({ type: 'orbit-flight-core' })
+      }, icon('orbit', 15), el('span', { text: galaxyFlightActive ? (isZh() ? '退出飞行' : 'Exit Fly') : (isZh() ? '星际飞行' : 'Fly') }))
+    : null;
   const qWarn = syncSt.phase === 'quarantined' || Boolean(getStore()?.dataHealth?.()?.syncBlocked);
   const syncBtn = el('button', {
     type: 'button',
@@ -296,7 +336,7 @@ function renderTopbar() {
     className: 'iconbtn',
     'aria-label': t('set_theme'),
     onClick: () => {
-      const order = ['auto', 'light', 'dark', 'oled'];
+      const order = ['auto', 'light', 'dark', 'midnight', 'oled'];
       const cur = getThemePref();
       const idx = order.indexOf(cur);
       setTheme(order[(idx + 1) % order.length]);
@@ -311,44 +351,25 @@ function renderTopbar() {
     onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
   }, icon('search', 16));
 
-  const snowOn = getSnowPref();
-  const snowBtn = el('button', {
-    type: 'button',
-    id: 'snow-toggle-btn',
-    'data-testid': 'snow-toggle-btn',
-    'aria-pressed': String(snowOn),
-    'aria-label': snowOn ? t('snow_hide') : t('snow_show'),
-    title: snowOn ? t('snow_hide') : t('snow_show'),
-    className: `iconbtn${snowOn ? ' is-snow-on' : ''}`,
-    onClick: () => {
-      setSnow(!getSnowPref());
-      syncSnowLazy();
-      renderTopbar();
-      if (route.view === 'settings') renderCurrentView();
-    }
-  }, icon('snow', 16));
-
-  bar.appendChild(el('button', {
-    type: 'button',
-    id: 'sidebar-toggle',
-    className: 'iconbtn topbar__menu',
-    'aria-label': t('menu'),
-    onClick: () => setDrawer(!drawerOpen)
-  }, icon('menu', 18)));
-
   const titlesEl = el('div', 'topbar__titles',
     el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.view}`) }),
     el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
   );
-  if (getSeasonalPref()) {
-    mountSeasonalSlot(titlesEl, 'holly');
-  }
   bar.appendChild(titlesEl);
 
   const alarmBtn = createTopbarAlarmButton();
   const notifBtn = createTopbarNotifButton(navigate);
+  const fluxOn = document.documentElement.getAttribute('data-flux') === '1';
+  const fluxBtn = el('button', {
+    type: 'button',
+    'data-testid': fluxOn ? 'flux-restore-btn' : 'flux-toggle-btn',
+    className: `btn btn--xs${fluxOn ? ' btn--soft is-armed' : ''}`,
+    'aria-label': fluxOn ? (isZh() ? '恢复特效' : 'Restore Effects') : (isZh() ? '省电模式' : 'Flux Mode'),
+    onClick: () => withStudy((s) => s.setFluxMode?.(!fluxOn, { store: getStore(), onRefresh: () => renderShell() })),
+    text: fluxOn ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '省电' : 'Flux')
+  });
 
-  bar.appendChild(el('div', 'topbar__actions', modeBtn, notifBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
+  bar.appendChild(el('div', 'topbar__actions', flyBtn, modeBtn, fluxBtn, notifBtn, alarmBtn, cmdBtn, syncBtn, themeBtn));
 }
 
 function renderCurrentView(keepScroll) {
@@ -371,9 +392,6 @@ function renderCurrentView(keepScroll) {
   document.body.setAttribute('data-view', route.view);
   if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
   else document.body.removeAttribute('data-notes-mode');
-  syncSnowLazy();
-  destroyNpcPerchesLazy(true);
-  if (route.view !== 'valley') getChunk('study')?.destroyValley?.();
 
   // Remove old view containers while keeping #folio-stage cached if present
   for (const ch of Array.from(root.children)) {
@@ -392,6 +410,7 @@ function renderCurrentView(keepScroll) {
   }
 
   // Pause & hide Galaxy cleanly when in any other view or Fast List Mode
+  galaxyFlightActive = false;
   if (folioStageEl) {
     folioStageEl.classList.add('folio-stage--hidden');
     folioStageEl.setAttribute('aria-hidden', 'true');
@@ -406,7 +425,9 @@ function renderCurrentView(keepScroll) {
   const ctx = {
     sub: route.sub,
     scope: activeScope,
-    navigate: (v, sub) => navigate(v, sub)
+    navigate: (v, sub) => navigate(v, sub),
+    setSub: (nextSub) => { route.sub = String(nextSub || ''); },
+    refreshChrome: () => { renderSidebar(); renderTopbar(); renderTabbar(); }
   };
 
   let viewEl;
@@ -417,9 +438,13 @@ function renderCurrentView(keepScroll) {
       tasks: (c) => renderStudySlot((s) => s.renderTasks?.(c), c),
       timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(c), c),
       notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
-      valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
       study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
-      settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell(), c), c)
+      settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => {
+        renderSidebar();
+        renderTopbar();
+        renderTabbar();
+        renderCurrentView(true);
+      }, c), c)
     };
     viewEl = (map[route.view] || renderHomeView)(ctx);
   } catch (err) {
@@ -495,7 +520,7 @@ function registerServiceWorker() {
     const onWait = (reg) => {
       const w = reg?.waiting;
       if (!w || prompted) return;
-      if (performance.now() < 2500 && !getFocusState()?.running && canRefreshView()) {
+      if (performance.now() < 12000 && !getFocusState()?.running && canRefreshView()) {
         okReload = true;
         w.postMessage({ type: 'SKIP_WAITING' });
         return;
@@ -536,6 +561,9 @@ async function boot() {
   installCompatibilityGlobals();
   const docEl = document.documentElement;
   docEl.setAttribute('data-platform', isMacOs() ? 'macos' : (isWinOs() ? 'windows' : 'linux'));
+  try {
+    if (globalThis.localStorage?.getItem?.('landscape.flux_mode.v1') === '1') docEl.setAttribute('data-flux', '1');
+  } catch (_) {}
   if (globalThis.__TAURI_INTERNALS__) {
     docEl.setAttribute('data-tauri', '1');
     tauri('set_window_dirty', { dirty: false });
@@ -611,23 +639,46 @@ async function boot() {
         store,
         u: getU(),
         zh: isZh(),
-        onCommitted: () => tauri('hide_quick_capture', {}),
+        onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
         onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+        onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
         onEscape: () => tauri('hide_quick_capture', {})
       });
-      const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
+      const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
+      const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
+      const qcShell = el('div', {
+        className: 'qc-win stack',
+        'data-testid': 'quick-capture-window',
+        style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }
+      },
         el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
           el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
             createPixelLandscapeMark(20),
-            el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
+            titleStrong
           ),
-          el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) })
+          shortcutBadge
         ),
         qcWidget.el
       );
       viewRoot.appendChild(qcShell);
-      globalThis.__onQuickCaptureSummoned = () => qcWidget.focusAndReset();
-      qcWidget.focusAndReset();
+      const syncCaptureMeta = () => {
+        const st = store.settings();
+        setLang(st.lang || 'en', false);
+        titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
+        shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
+        qcWidget.refresh?.();
+      };
+      let syncTimer = null;
+      store.on?.((evt) => {
+        if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
+        if (syncTimer) clearTimeout(syncTimer);
+        syncTimer = setTimeout(syncCaptureMeta, 50);
+      });
+      globalThis.__onQuickCaptureSummoned = () => {
+        syncCaptureMeta();
+        qcWidget.focusPreserveDraft();
+      };
+      qcWidget.focusPreserveDraft();
     }
     sync.init();
     ensureNlpLoaded();
@@ -649,11 +700,11 @@ async function boot() {
     return;
   }
 
-  // Ensure #sidebar-scrim exists and closes drawer on tap
+  // Ensure #sidebar-scrim exists inside #app so it never outranks #sidebar's stacking context
   let scrim = document.getElementById('sidebar-scrim');
   if (!scrim) {
     scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
-    document.body.appendChild(scrim);
+    (document.getElementById('app') || document.body).appendChild(scrim);
   }
 
   // Strip ?u= update query safely
@@ -681,7 +732,7 @@ async function boot() {
     if (!canRefreshView()) { pendView = true; return; }
     const cols = pendAll ? null : pendCols;
     pendCols = null; pendAll = false; pendView = false;
-    setLang(store.settings().lang || 'en');
+    setLang(store.settings().lang || 'en', false);
     applyThemeAttributes();
     renderSidebar();
     renderTopbar();
@@ -711,7 +762,7 @@ async function boot() {
       withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
       renderShell();
     } else if (evt?.type === 'settings') {
-      setLang(store.settings().lang || 'en');
+      setLang(store.settings().lang || 'en', false);
       applyThemeAttributes();
     }
   });
@@ -750,13 +801,37 @@ async function boot() {
     renderShell();
   });
 
+  // Galaxy iframe flight state & keyboard relay
+  globalThis.addEventListener?.('message', (ev) => {
+    const origin = globalThis.location?.origin;
+    if (ev.origin !== origin && ev.origin !== 'null') return;
+    if (ev.data?.type === 'orbit-engine-state') {
+      galaxyFlightActive = Boolean(ev.data.flightActive);
+      syncFlyBtn();
+    }
+  });
+
+  const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+  const forwardGalaxyKey = (phase, e) => {
+    if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tgt = e.target;
+    if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
+    const kl = String(e.key || '').toLowerCase();
+    if (!GALAXY_KEYS.has(kl)) return;
+    if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
+    postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
+  };
+
   // Global keyboard shortcuts (⌘K / Ctrl+K for Command Palette)
   globalThis.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openCommandPaletteLazy((v, sub) => navigate(v, sub));
+      return;
     }
+    forwardGalaxyKey('down', e);
   });
+  globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
 
   if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
     globalThis.addEventListener?.('contextmenu', (e) => {

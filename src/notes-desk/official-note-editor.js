@@ -85,7 +85,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
         size: 'sm',
         actions: [
           {
-            label: t?.('cancel') || 'Leave As Is',
+            label: t?.('cancel') || 'Cancel',
             kind: 'ghost',
             onClick: () => true
           },
@@ -98,7 +98,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
             }
           },
           {
-            label: t?.('save') || 'Preserve',
+            label: t?.('save') || 'Save',
             kind: 'primary',
             submit: true,
             onClick: () => onSaveChoice?.() !== false
@@ -127,9 +127,9 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
         el('div', { className: 'dlg__head' }, el('h3', { className: 'dlg__title', text: nt('note_unsaved_title', isZh?.()) })),
         el('div', { className: 'dlg__body' }, el('p', { text: nt('note_unsaved_msg', isZh?.()) })),
         el('div', { className: 'dlg__foot' },
-          el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Leave As Is', onClick: () => wrap.remove?.() }),
+          el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Cancel', onClick: () => wrap.remove?.() }),
           el('button', { type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'note-guard-discard', text: nt('note_dont_save', isZh?.()), onClick: () => { wrap.remove?.(); onDiscardChoice?.(); } }),
-          el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Preserve', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
+          el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Save', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
         )
       )
     );
@@ -236,7 +236,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
     const bodyArea = el('textarea', {
       className: 'textarea note-desk__editor',
       'data-testid': 'note-desk-body',
-      placeholder: t?.('notes_body') || 'Notes'
+      placeholder: isZh?.() ? '写下笔记内容…' : 'Write your note here…'
     });
     bodyArea.value = note.body || '';
 
@@ -451,7 +451,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       className: 'btn btn--xs btn--danger',
       'data-testid': 'note-desk-delete',
       hidden: !currentExisting,
-      text: t?.('delete') || 'Forget',
+      text: t?.('delete') || 'Delete',
       onClick: () => {
         if (!currentExisting) return;
         storeRef?.remove?.('folio_note', currentExisting.id);
@@ -468,7 +468,7 @@ export function createOfficialNoteController(runtime = {}, instantMgr = null) {
       type: 'button',
       className: 'btn btn--xs btn--primary',
       'data-testid': 'note-desk-save',
-      text: t?.('save') || 'Preserve',
+      text: t?.('save') || 'Save',
       onClick: () => { doSave(); }
     });
 

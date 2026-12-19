@@ -1,0 +1,16 @@
+# Example Caddyfile for automatic Let's Encrypt HTTPS in front of Vanir
+# Run: caddy run --config deploy/Caddyfile.example
+# Start Vanir with:
+#   HOST=127.0.0.1 PORT=3000 TRUST_PROXY=1 \
+#   VANIR_PUBLIC_ORIGIN=https://vanir.example.com \
+#   VANIR_ALLOWED_ORIGINS=https://vanir.example.com \
+#   VANIR_RELEASE=1 node server.js
+
+vanir.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+}

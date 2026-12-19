@@ -7,6 +7,9 @@ import { isZh, t } from '../../core/i18n.js';
 import { st } from '../study/study-i18n.js';
 import { getStore, getSync, getU } from '../../core/env.js';
 import { invalidateAdaptivePlans } from '../../core/tasks.js';
+import { getTaskWorkflowStatus, syncCorrectionToMistakeLog } from './task-workflow.js';
+import { resolveHolidaySafeDueDate } from '../../core/holidays.js';
+import { recordFeatureInteraction } from '../../ui/contextual-tips.js';
 import { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } from '../../core/parser.js';
 import { showToast } from '../../ui/toast.js';
 import { openDialog } from '../../ui/dialog.js';
@@ -62,8 +65,12 @@ export function openTaskEditor(existingTask, onSaved) {
     value: raw.estMinutes || store.settings().defaultEstimate || 30
   });
 
+  const customCats = Array.isArray(store.settings?.()?.customCategories)
+    ? store.settings().customCategories.map((c) => (typeof c === 'string' ? c.trim() : String(c?.id || c?.name || '').trim())).filter(Boolean)
+    : [];
+  const allCats = Array.from(new Set([...CATEGORIES, ...customCats]));
   const catSel = el('select', 'select',
-    ...CATEGORIES.map((c) => el('option', { value: c, text: catLabel(c) }))
+    ...allCats.map((c) => el('option', { value: c, text: CATEGORIES.includes(c) ? catLabel(c) : c }))
   );
   catSel.value = raw.category || 'homework';
 
@@ -160,12 +167,51 @@ export function openTaskEditor(existingTask, onSaved) {
     )
   );
 
+  const statusOpts = [
+    ['todo', zh ? '待办' : 'To do'],
+    ['in_progress', zh ? '进行中' : 'In Progress'],
+    ['correction', zh ? '订正 → 错题本' : 'Correction → Mistake Log'],
+    ['done', zh ? '已完成' : 'Completed']
+  ];
+  let statusVal = existingTask ? getTaskWorkflowStatus(existingTask) : 'todo';
+  const statusBtns = new Map();
+  const statusSeg = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'task-editor-status-seg', style: { flexWrap: 'wrap' } });
+  for (const [sid, slabel] of statusOpts) {
+    const act = statusVal === sid;
+    const btn = el('button', {
+      type: 'button',
+      role: 'tab',
+      'data-testid': `task-status-${sid}`,
+      'aria-selected': String(act),
+      className: `seg__btn${act ? ' is-active' : ''}`,
+      text: slabel,
+      onClick: () => {
+        if (statusVal === sid) return;
+        statusVal = sid;
+        if (sid === 'in_progress' || sid === 'correction') {
+          recordFeatureInteraction('tasks_4state_or_correction');
+        }
+        for (const [k, b] of statusBtns.entries()) {
+          b.classList.toggle('is-active', k === statusVal);
+          b.setAttribute('aria-selected', String(k === statusVal));
+        }
+      }
+    });
+    statusBtns.set(sid, btn);
+    statusSeg.appendChild(btn);
+  }
+  const statusField = el('div', 'field field--wide',
+    el('span', { className: 'field__label', text: zh ? '状态流程' : 'Status' }),
+    statusSeg
+  );
+
   const grid = el('div', 'formgrid',
     el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
     el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dueInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('est_label') }), estInp),
     el('label', 'field', el('span', { className: 'field__label', text: t('pri_label') }), priSel),
+    statusField,
     attBox,
     el('label', 'field field--wide', el('span', { className: 'field__label', text: st('notes_body') }), descArea)
   );
@@ -246,16 +292,31 @@ export function openTaskEditor(existingTask, onSaved) {
         titleInp.focus();
         return false;
       }
+      const estMins = Math.max(5, Math.min(480, Number(estInp.value) || 30));
+      const col = kind === 'todo' ? 'todos' : 'homework';
+      const rawDue = dueInp.value || '';
+      const safeDue = rawDue
+        ? resolveHolidaySafeDueDate(rawDue, {
+            store,
+            u,
+            estMinutes: estMins,
+            excludeKey: existingTask?.id ? `${col}:${existingTask.id}` : ''
+          })
+        : { dueDate: '', shifted: false, holiday: null };
       const patch = {
         title: cleanTitle,
         subjectId: subjSel.value || '',
-        dueDate: dueInp.value || '',
-        estMinutes: Math.max(5, Math.min(480, Number(estInp.value) || 30)),
+        dueDate: safeDue.dueDate,
+        ...(safeDue.shifted ? { holidayShiftedFrom: rawDue } : {}),
+        estMinutes: estMins,
         priority: normalizePriority(priSel.value, kind),
         desc: descArea.value.trim()
       };
       if (kind === 'homework') {
         patch.category = catSel.value || 'homework';
+        patch.status = statusVal;
+        patch.inProgress = statusVal === 'in_progress';
+        patch.completedAt = statusVal === 'done' ? (raw.completedAt || new Date().toISOString()) : '';
         if (scoreValInp) {
           const sv = scoreValInp.value.trim();
           if (!sv) {
@@ -268,14 +329,18 @@ export function openTaskEditor(existingTask, onSaved) {
             if (isFinite(num)) patch.score = { kind: 'points', value: num, max: mx };
           }
         }
+      } else {
+        patch.status = statusVal;
+        patch.done = statusVal === 'done';
+        patch.inProgress = statusVal === 'in_progress';
+        patch.completedAt = statusVal === 'done' ? (raw.completedAt || new Date().toISOString()) : '';
       }
-      const col = kind === 'todo' ? 'todos' : 'homework';
       patch.attachments = attachments;
       let targetId = existingTask?.id || '';
       if (isNew) {
         const addedRec = store.add(col, kind === 'todo'
-          ? { ...patch, done: false, createdAt: new Date().toISOString() }
-          : { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], status: 'todo', createdAt: new Date().toISOString() }
+          ? { ...patch, done: statusVal === 'done', status: statusVal, inProgress: statusVal === 'in_progress', createdAt: new Date().toISOString() }
+          : { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], status: statusVal, inProgress: statusVal === 'in_progress', createdAt: new Date().toISOString() }
         );
         targetId = addedRec?.id || '';
       } else {
@@ -289,9 +354,21 @@ export function openTaskEditor(existingTask, onSaved) {
           store
         );
       }
+      if (targetId && (statusVal === 'correction' || (kind === 'homework' && patch.category === 'correction'))) {
+        syncCorrectionToMistakeLog({ id: targetId, ...patch, status: 'correction', category: 'correction' }, store);
+      }
       invalidateAdaptivePlans(store);
       getSync()?.now?.();
-      showToast(t('toast_saved'), 'ok');
+      if (safeDue.shifted) {
+        showToast(
+          zh
+            ? `已保存，截止日期已自动避开假期「${safeDue.holiday?.name || ''}」顺延至 ${safeDue.dueDate}。`
+            : `Saved & shifted deadline off "${safeDue.holiday?.name || 'Holiday'}" to ${safeDue.dueDate}.`,
+          'ok'
+        );
+      } else {
+        showToast(t('toast_saved'), 'ok');
+      }
       onSaved?.();
       return true;
     }

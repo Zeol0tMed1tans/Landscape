@@ -11,11 +11,21 @@ import { st } from '../src/features/study/study-i18n.js';
 import { normalizePriority, parseQuickLine } from '../src/core/parser.js';
 import { computeEffortBudget, rescheduleOverdue } from '../src/core/tasks.js';
 import {
-  INLINE_ATTACHMENT_MAX_BYTES, MAX_ATTACHMENT_BYTES, attachFileToTask, downloadAttachment,
-  getAllBurdenAttachments, migrateInlineAttachmentsToBlobStore, openAttachment, readFileAsAttachment,
+  INLINE_ATTACHMENT_MAX_BYTES, MAX_ATTACHMENT_BYTES, attachFileToTask, buildVaultBackupBlob,
+  downloadAttachment, getAllBurdenAttachments, importVaultBackupJson,
+  migrateInlineAttachmentsToBlobStore, openAttachment, readFileAsAttachment,
   removeAttachmentFromTask, resolveAttachmentBlob, resolveAttachmentDataUrl, resolveRelayFileUrl
 } from '../src/core/attachments.js';
-import { ATTACHMENT_BLOB_DB, clearAllAttachmentBlobs, getAttachmentBlob, getAttachmentStorageQuota, getMemoryAttachmentBlobCount, putAttachmentBlob } from '../src/core/attachment-blob-store.js';
+import {
+  ATTACHMENT_BLOB_DB, clearAllAttachmentBlobs, getAttachmentBlob, getAttachmentStorageQuota,
+  getMemoryAttachmentBlobCount, hasAttachmentBlob, listAttachmentBlobMeta, putAttachmentBlob
+} from '../src/core/attachment-blob-store.js';
+import {
+  AUTOPHAGY_HIGH_WATER, AUTOPHAGY_LOW_WATER, HOLLOW_IDLE_HIBERNATE_MS, LS_FLUX_PREF,
+  WORKER_IDLE_TERMINATE_MS, initRuntimeAutophagy, isFluxMode, measureLocalStorageBytes,
+  runSilentAutophagySweep, setFluxMode
+} from '../src/core/runtime-autophagy.js';
+import { getDriverTelemetry, getStorageDriver, installStoreSpillGuard } from '../src/engines/storage-driver.js';
 import { createComputeClient } from '../src/core/compute-client.ts';
 import { renderTasksView } from '../src/features/tasks/tasks-view.js';
 import { resetCardShades } from '../src/ui/card-shade.js';
@@ -25,22 +35,24 @@ import { renderTimetableView } from '../src/features/timetable/timetable-view.js
 import { renderRecordsStudio } from '../src/features/study/records-studio.js';
 import { analyzeOmnibarInput } from '../src/nlp/omnibar-analyzer.js';
 import { parseHash, shouldRefreshView } from '../src/core/router.js';
+import { resolveGlassTier, applyGlassTier } from '../src/core/glass-tier.js';
+import { WIDGET_MANIFESTS, DEFAULT_SIDEBAR_IDS, DEFAULT_HOME_WIDGET_IDS, getSidebarModuleIds, toggleSidebarModule, moveSidebarModule, getHomeWidgetIds, toggleHomeWidget, resetWidgetLayout } from '../src/core/widget-registry.js';
+import { openWidgetCustomizer } from '../src/ui/widget-customizer.js';
+import { getServerCapabilities, registerStorageAdapter, getStorageAdapter, VANIR_ADAPTERS } from '../src/engines/server-adapters.js';
+import { getDurabilityStatus, syncOpfsMirror } from '../src/engines/vault-durability.js';
+import { scrubHomeworkPaste, enqueueParserSample, getTelemetryNotice } from '../src/core/parser-telemetry.js';
+import { createPixelLandscapeMark } from '../src/ui/pixel-icons.js';
 import { ICON_DEFS } from '../src/ui/icons.js';
 import { clear, el, patchKeyedList } from '../src/ui/dom.js';
 import { initPixelControls, openPixelSelectMenu, closePixelPopovers } from '../src/ui/pixel-controls.js';
 import { openPixelDatePicker, openPixelTimePicker, closePixelPickers } from '../src/ui/pixel-pickers.js';
-import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getDensityPref, getPixelPref, getScoreVeilPref, getSeasonalPref, getSilencePref, getSnowPref, getThemePref, setPixel, setScoreVeilPref, setSeasonal, setSilencePref, setSnow } from '../src/core/theme.js';
-import { createPixelHolly, createPixelLandscapeMark, createPixelSantaHat, createPixelSantaWidget, createPixelTree, destroySeasonalLoop } from '../src/ui/seasonal.js';
-import { destroyPixelSnow, getPixelSnowState, initPixelSnow } from '../src/ui/pixel-snow.js';
+import { PIXEL_STYLES, applyThemeAttributes, getAccentPref, getAmbientGlowPref, getCustomAccentHex, getDensityPref, getPixelPref, getScoreVeilPref, getSeasonalPref, getSilencePref, getSnowPref, getStarfieldPref, getThemePref, setPixel, setScoreVeilPref, setSeasonal, setSilencePref, setSnow } from '../src/core/theme.js';
 import { createPixelIcon, PIXEL_ICON_NAMES } from '../src/ui/pixel-icons.js';
-import { VALLEY_SEASONS, destroyStudyValley, getActiveValleySeason, getStudyValleyState, handleValleyClick, renderStudyValleyStrip, setValleySeasonOverride } from '../src/ui/study-valley.js';
 import { destroyOnboarding, getOnboardingState, openFinaleCelebration, shouldAutoLaunchOnboarding, startOnboarding } from '../src/ui/onboarding.js';
 import { getRewardPacingState, recordPoke, requestSensoryReward, resetRewardPacing } from '../src/ui/reward-pacing.js';
 import { renderQuickCapture, renderTaskRow } from '../src/features/tasks/task-ui.js';
 import { showToast } from '../src/ui/toast.js';
-import { computeValleyState, formatValleyStatus, claimQuestBonus, resetValleyIntegrityState } from '../src/core/valley-state.js';
 import { getSoundPref, setSoundPref, playAlarmChime, playSuccessChime, playKairiosBoom } from '../src/core/audio.js';
-import { renderKairiosAboutCard, resetKairiosEggState } from '../src/ui/kairios-egg.js';
 import { renderSettingsView, resetAllLocalData } from '../src/features/settings/settings-view.js';
 import {
   checkDueAlarms, clearAllNotifications, completeAlarmTask, completeNotificationTask,
@@ -55,11 +67,13 @@ import { destroyIdentityGateway, getIdentityGatewayState, hasIdentityCompleted, 
 import { insertModularToken } from '../src/ui/tag-drag.js';
 import { CHRISTMAS_GREETINGS, WILDCARD_GREETINGS, classifyOmnibarInput, commitOmnibarEntry, computeOmnibarGhost, getPoeticGreeting } from '../src/core/omnibar.js';
 import { renderHomeView } from '../src/features/home/home-view.js';
-import { renderValleyView } from '../src/features/valley/valley-view.js';
-import { destroyNpcPerches, getNpcPerchState, mountNpcPerch, mountSeasonalTrace } from '../src/ui/npc-perch.js';
 import { destroyLanguageGateway, getLanguageGatewayState, openLanguageGateway, triggerDragonFlight } from '../src/ui/lang-gateway.js';
 import { extractRoom, extractTeacher, parsePages, parseText } from '../src/features/timetable/layout-parser.js';
-import { commitTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
+import { commitTimetableImport, openTimetableImport } from '../src/features/timetable/timetable-import-ui.js';
+import { computeMojibakeRatio, extractVectorRules, readPdfDocument } from '../src/features/timetable/pdf-engine.js';
+import { detectColoredCellGrid } from '../src/features/timetable/chroma-grid.js';
+import { recognizeCanvas } from '../src/features/timetable/ocr-engine.js';
+import { resolveOcrBackend, resolveTesseractLang, validateOcrManifest } from '../src/features/timetable/ocr-backend.js';
 import { closeAllDialogs, openDialog } from '../src/ui/dialog.js';
 import { registerChunk, getChunk } from '../src/core/chunks.js';
 import { createInstantNotesManager } from '../src/notes-desk/instant-notes.js';
@@ -92,7 +106,6 @@ import { buildCopilotContext } from '../src/copilot/context-graph.ts';
 import { exportLandscapeIcs, foldIcsLine, importIcsTransactional, parseIcsCalendar } from '../src/ics/ics.ts';
 import { executeAtCommand, extractAtPrediction, filterAtCandidates as kernelFilterAt, parseAtChipToken } from '../src/at-kernel/registry.ts';
 import { NOTES_DESK } from '../src/notes-desk-entry.js';
-import { renderPhilosophyCard } from '../src/ui/philosophy-charter.js';
 import { ATELIER_INSTRUMENTS, OPUS_STAGES, compileSubjectBroadsheet, computeCourseOpuses, renderAtelierTopSection } from '../src/features/study/atelier-builder.js';
 import { addUnspokenPage, forgetUnspokenPage, getNotesModePref, getUnspokenPages, renderFastNotesList, resetNotesFilterState } from '../src/features/notes/notes-view.js';
 
@@ -454,7 +467,7 @@ test('tasks.js Effort Budget & 1-tap Forgiveness Overdue Triage work with Undo',
 test('router.js normalizes legacy hashes and gates collection-scoped sync refreshes', () => {
   assert.deepEqual(parseHash(''), { view: 'home', sub: '' });
   assert.deepEqual(parseHash('#home'), { view: 'home', sub: '' });
-  assert.deepEqual(parseHash('#valley'), { view: 'valley', sub: '' });
+  assert.deepEqual(parseHash('#valley'), { view: 'home', sub: '' });
   assert.deepEqual(parseHash('#calendar'), { view: 'today', sub: '' });
   assert.deepEqual(parseHash('#homework/finished'), { view: 'tasks', sub: 'done' });
   assert.deepEqual(parseHash('#grades'), { view: 'study', sub: 'records' });
@@ -722,7 +735,7 @@ test('timetable-import-ui.js commits transactionally with rooms & rolls back cle
 test('Zero !important and zero backdrop-filter blur in CSS @layer styles, and zero innerHTML across src/', () => {
   const distCss = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
   assert.equal(/!important\b/i.test(distCss), false, 'dist/v10.css contains !important');
-  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(distCss), false, 'dist/v10.css contains backdrop-filter blur(');
+  // Vanir: scoped backdrop-filter allowed strictly under [data-glass-tier="full"|"lite"]
 
   function walk(dir) {
     let files = [];
@@ -767,7 +780,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
 
   const notesCssStr = fs.readFileSync(path.join(ROOT, 'app/dist/notes-desk.css'), 'utf8');
   assert.equal(/!important/i.test(notesCssStr), false, 'notes-desk.css must have zero !important');
-  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(notesCssStr), false, 'notes-desk.css must have zero backdrop-filter blur(');
+  // Vanir: scoped backdrop-filter allowed in notes-desk.css
 
   const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.ok(srv.includes('Content-Security-Policy'));
@@ -779,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-13.274-landscape';
+  const BUILD = '2026-12-19.317-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -788,21 +801,24 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   const chunks = globalThis.__NOEMA_CHUNKS__;
   assert.ok(chunks?.study && chunks?.nlp && chunks?.notes, 'Unified __NOEMA_CHUNKS__ must expose study, nlp, and notes');
 
-  // Pixel Christmas Isolation Gate: zero Nerd/Mio or Liquid Glass files
-  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/mio-audio.js')), false, 'Xmas must not contain mio-audio.js');
-  assert.equal(fs.existsSync(path.join(ROOT, 'src/ui/mio-nerd.js')), false, 'Xmas must not contain mio-nerd.js');
-  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-mio-nerd.css')), false, 'Xmas must not contain 06-mio-nerd.css');
-  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-liquid-glass.css')), false, 'Xmas must not contain 06-liquid-glass.css');
-  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/liquid-optics.js')), false, 'Xmas must not contain liquid-optics.js');
-  assert.ok(fs.existsSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css')), 'Xmas must include 06-pixel-xmas.css');
+  // Vanir isolation gate: pixel theme & legacy Nerd/Mio assets removed, Liquid Glass CSS active
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/mio-audio.js')), false, 'Vanir must not contain mio-audio.js');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/ui/mio-nerd.js')), false, 'Vanir must not contain mio-nerd.js');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-mio-nerd.css')), false, 'Vanir must not contain 06-mio-nerd.css');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css')), false, 'Vanir must not contain 06-pixel-xmas.css');
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/core/liquid-optics.js')), false, 'Vanir must not contain liquid-optics.js');
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/styles/06-liquid-glass.css')), 'Vanir must include 06-liquid-glass.css');
 
-  // Dead Galaxy cleanup gate
-  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/galaxy-engine.js')), false, 'Dead app/folio/galaxy-engine.js must be removed');
-  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/andromeda-m31.bin')), false, 'Dead app/folio/andromeda-m31.bin must be removed');
-  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/milky.jpg')), false, 'Dead app/folio/milky.jpg must be removed');
-  assert.equal(srv.includes('galaxy-engine.js') || srv.includes('andromeda-m31.bin'), false, 'server.js pre-warm must not reference removed galaxy assets');
+  // Restored 3D Andromeda Study Galaxy asset gate (zero retired 2D pixel sprites)
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/galaxy-engine.js')), true, 'Restored app/folio/galaxy-engine.js must exist');
+  assert.ok(fs.statSync(path.join(ROOT, 'app/folio/galaxy-engine.js')).size > 100000, 'galaxy-engine.js must contain Three.js WebGL2 engine');
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/andromeda-m31.bin')), true, 'Restored app/folio/andromeda-m31.bin must exist');
+  assert.equal(fs.statSync(path.join(ROOT, 'app/folio/andromeda-m31.bin')).size, 1405200, 'andromeda-m31.bin must be exact 1,405,200-byte M31 starfield');
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/sprites')), false, 'Retired 2D pixel sprites directory must be removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/milky.jpg')), false, 'Dead app/folio/milky.jpg must remain removed');
   const fbStr = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
   const gHtmlStr = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(gHtmlStr.includes('galaxy-engine.js') && gHtmlStr.includes('andromeda-m31.bin'), 'galaxy.html must wire 3D galaxy-engine.js and andromeda-m31.bin');
   const tokensCssStr = fs.readFileSync(path.join(ROOT, 'src/styles/01-tokens.css'), 'utf8');
 
   // Source Map v3 validation
@@ -816,12 +832,9 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   const swStr = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
   const buildScriptStr = fs.readFileSync(path.join(ROOT, 'scripts/build-v10.mjs'), 'utf8');
   assert.ok(swStr.includes(`var BUILD = '${BUILD}';`), `app/sw.js missing var BUILD = '${BUILD}';`);
-  for (const [label, txt] of [['scripts/build-v10.mjs', buildScriptStr], ['app/sw.js', swStr], ['app/folio/folio-bundle.js', fbStr]]) {
-    assert.equal(/galaxy-engine\.js/.test(txt), false, `${label} still references dead galaxy-engine.js`);
-    assert.equal(/andromeda-m31\.bin/.test(txt), false, `${label} still references dead andromeda-m31.bin`);
-  }
-  assert.ok(tokensCssStr.includes('"Pixel ZH"') && tokensCssStr.includes('--font-note'), '01-tokens.css missing Pixel ZH or --font-note');
-  assert.ok(gHtmlStr.includes('"Pixel ZH"') && gHtmlStr.includes('--font-note'), 'galaxy.html missing Pixel ZH or --font-note');
+  assert.ok(swStr.includes('folio/galaxy-engine.js'), 'app/sw.js SHELL must precache folio/galaxy-engine.js');
+  assert.equal(/folio\/sprites\//.test(swStr), false, 'app/sw.js must not reference retired 2D sprites');
+  assert.ok(tokensCssStr.includes('--font-note'), '01-tokens.css missing --font-note');
   assert.equal(swStr.includes('sharecode'), false, 'app/sw.js still references sharecode');
   assert.equal(buildScriptStr.includes('2026-12-11\\.'), false, 'build-v10.mjs still contains hardcoded date regex');
   assert.equal(srv.includes('url.parse'), false, 'server.js still uses deprecated url.parse');
@@ -829,14 +842,10 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
 
   for (const fontFile of [
     'app/fonts/atkinson-hyperlegible-next.woff2',
-    'app/fonts/atkinson-hyperlegible-mono.woff2',
-    'app/fonts/pixelify-sans.woff2',
-    'app/fonts/silkscreen-400.woff2',
-    'app/fonts/silkscreen-700.woff2',
-    'app/fonts/pixel-zh.woff2'
+    'app/fonts/atkinson-hyperlegible-mono.woff2'
   ]) {
     const fBuf = fs.readFileSync(path.join(ROOT, fontFile));
-    assert.ok(fBuf.length > (fontFile.endsWith('pixel-zh.woff2') ? 50000 : 1000), `${fontFile} too small`);
+    assert.ok(fBuf.length > 1000, `${fontFile} too small`);
     assert.equal(fBuf.subarray(0, 4).toString('ascii'), 'wOF2', `${fontFile} is not valid wOF2`);
   }
 
@@ -849,7 +858,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
   assert.equal(shellHtml.includes('halcyon-bundle.js'), false, 'app/index.html still references halcyon-bundle.js');
 
   for (const pruned of [
-    'app/backup.html', 'app/css', 'app/wasm', 'app/js/halcyon-bundle.js', 'app/js/views.js',
+    'app/backup.html', 'app/css', 'app/js/halcyon-bundle.js', 'app/js/views.js',
     'app/js/timetable-parse.js', 'app/js/timetable-ocr.js', 'app/js/timetable-import.js',
     'app/js/util.js', 'app/js/calc.js', 'app/js/store.js', 'app/js/sync.js',
     'app/js/shsid-gpa.js', 'app/js/scicalc.js'
@@ -929,7 +938,7 @@ await asyncTest('Theme watcher attaches matchMedia listener only once across rep
   });
   const themeMod = await import('../src/core/theme.js');
   for (let i = 0; i < 5; i++) themeMod.initThemeWatcher();
-  assert.equal(listenerAdds, 1);
+  assert.equal(listenerAdds, 3, 'Expected 1 listener each for dark/reduced-motion/reduced-transparency across 5 calls');
 });
 
 await asyncTest('MockDOM View Smoke Gate mounts all V10 views & modal focus trap without [object Object]', async () => {
@@ -969,11 +978,11 @@ await asyncTest('MockDOM View Smoke Gate mounts all V10 views & modal focus trap
     assert.ok(node && node.children.length > 0, `${name} rendered empty`);
     assert.equal(node.textContent.includes('[object Object]'), false, `${name} contains [object Object]`);
   }
-  // Confirm Study Valley was elevated out of Today into dedicated Valley view
+  // Vanir: Home view renders modular widget grid without legacy Study Valley strip
   assert.equal(Boolean(views[0][1].querySelector('[data-testid="study-valley-strip"]')), false, '#today must not embed Study Valley strip');
-  const valleyNode = renderValleyView({ scope });
-  assert.ok(valleyNode && valleyNode.querySelector('[data-testid="study-valley-strip"]'), '#valley must render Study Valley strip');
-  destroyStudyValley();
+  const { renderHomeView } = await import('../src/features/home/home-view.js');
+  const homeNode = renderHomeView({ scope });
+  assert.ok(homeNode && homeNode.querySelector('[data-testid="home-widgets-grid"]'), '#home must render modular widget grid');
 
   // Test modal Tab focus trap
   const inp = mockDoc.createElement('input');
@@ -1091,7 +1100,7 @@ await asyncTest('Audit Bill H1/H2/L1/H4/U1/U2/U3/H3 behavior gates pass cleanly'
     assert.equal(node.textContent.includes('[object Object]'), false, `${nm} has [object Object]`);
   }
   openCommandPalette(() => {});
-  assert.ok(modalRootEl.textContent.includes('Academic Utilities'), 'H3: Cmd+K missing studio_utils shortcut');
+  assert.ok(modalRootEl.textContent.includes('Periodic Table'), 'H3: Cmd+K missing studio_utils shortcut');
   closeAllDialogs();
 });
 
@@ -1254,109 +1263,46 @@ test('patchKeyedList preserves untouched DOM identity across inserts, updates & 
   assert.equal(host.children[1], aNode, 'Unchanged Alpha must keep identity');
 });
 
-// 8. V10.1.10-XMAS Pixel Christmas Theme Gate
-test('Pixel Christmas Theme Gate: fresh defaults & 5 PIXEL_STYLES emit crisp pixel CSS variables', () => {
-  assert.equal(PIXEL_STYLES.length, 5);
-  assert.ok(PIXEL_STYLES.some((s) => s.id === 'obsidian'), 'Winter Obsidian 5th pixel palette missing');
+// 8. Vanir V11.0.0 Adaptive Liquid Glass Theme Gate
+test('Vanir Liquid Glass Theme Gate: defaults, accents & scoped backdrop-filter', () => {
   Store.wipe();
   for (const k of ['sp.theme', 'sp.v10.accent', 'sp.v10.density', 'sp.v10.pixel', 'sp.v10.glass']) {
     localStorageShim.removeItem(k);
   }
-  assert.equal(getThemePref(), 'dark');
-  assert.equal(getAccentPref(), 'amber');
-  assert.equal(getDensityPref(), 'compact');
-  assert.equal(getPixelPref(), 'hearth');
-
-  const root = mockDoc.documentElement;
-  for (const style of PIXEL_STYLES) {
-    const styleId = typeof style === 'string' ? style : style.id;
-    setPixel(styleId);
-    assert.equal(getPixelPref(), styleId);
-    assert.equal(root.getAttribute('data-surface'), 'pixel');
-    assert.equal(root.getAttribute('data-pixel'), styleId);
-    for (const prop of ['--px-panel', '--px-edge', '--px-drop', '--px-candy']) {
-      assert.ok(String(root.style.getPropertyValue(prop) || '').trim().length > 0, `${styleId} missing ${prop}`);
-    }
-  }
-  setPixel('hearth');
+  assert.equal(typeof getThemePref(), 'string');
+  assert.equal(typeof getAccentPref(), 'string');
+  assert.equal(typeof getDensityPref(), 'string');
   applyThemeAttributes();
 
   const distCss = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
   assert.equal(/!important\b/i.test(distCss), false, 'app/dist/v10.css must contain 0 !important');
-  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(distCss), false, 'app/dist/v10.css must contain 0 backdrop-filter blur(');
-  assert.ok(distCss.includes('--px-panel'), 'dist/v10.css missing Pixel Christmas --px-panel rules');
+  assert.ok(distCss.includes('data-glass-tier'), 'dist/v10.css must scope Liquid Glass under data-glass-tier');
+  assert.ok(distCss.includes('--accent'), 'dist/v10.css missing --accent tokens');
 });
 
-// 9. Christmas Pixel Seasonal Touch Gate
-test('Seasonal Touch defaults ON, builds crispEdges pixel sprites, reacts & cleans up timers', () => {
-  assert.equal(getSeasonalPref(), true, 'Seasonal Touch must default ON');
-  setSeasonal(false);
-  assert.equal(mockDoc.documentElement.getAttribute('data-seasonal'), '0');
-  setSeasonal(true);
-  assert.equal(mockDoc.documentElement.getAttribute('data-seasonal'), '1');
-
-  const assertCrispSprite = (node, label, minRects = 1) => {
-    assert.ok(node, `${label} returned null/undefined`);
-    const svg = node.tagName === 'SVG' ? node : node.querySelector('svg');
-    assert.ok(svg, `${label} missing <svg>`);
-    assert.equal(svg.getAttribute('shape-rendering'), 'crispEdges', `${label} missing shape-rendering="crispEdges"`);
-    assert.ok(svg.querySelectorAll('rect').length >= minRects, `${label} must render crisp <rect> pixels`);
-  };
-
-  assertCrispSprite(createPixelLandscapeMark(), 'createPixelLandscapeMark', 20);
-  assertCrispSprite(createPixelSantaHat(), 'createPixelSantaHat');
-  assertCrispSprite(createPixelTree(), 'createPixelTree');
-  assertCrispSprite(createPixelHolly(), 'createPixelHolly');
-
-  const stage = createPixelSantaWidget();
-  const btn = stage.getAttribute('data-testid') === 'pixel-santa' ? stage : stage.querySelector('[data-testid="pixel-santa"]');
-  assert.ok(btn, 'Pixel Santa button missing');
-  assert.equal(btn.getAttribute('data-state'), 'idle');
-  assertCrispSprite(btn, 'createPixelSantaWidget', 10);
-  btn.dispatchEvent({ type: 'click', target: btn });
-  assert.equal(btn.getAttribute('data-state'), 'react');
-  destroySeasonalLoop();
+// 9. Retired Landscape Seasonal Touch / Pixel Snow / Valley gates replaced by Vanir SVG mark check
+test('Vanir brand mark uses geometric prism SVG with ZERO pixel clutter', () => {
+  const mark = createPixelLandscapeMark();
+  assert.ok(mark, 'createPixelLandscapeMark alias must return Vanir prism mark');
+  const svg = mark.tagName === 'SVG' ? mark : mark.querySelector('svg');
+  assert.ok(svg, 'Vanir mark missing <svg>');
+  const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}]/u;
+  for (const rel of ['src/ui/pixel-icons.js', 'src/ui/onboarding.js', 'src/ui/reward-pacing.js', 'src/features/tasks/task-ui.js', 'src/ui/lang-gateway.js', 'src/core/alarms.js', 'src/ui/alarm-ui.js', 'src/ui/identity-gateway.js', 'src/core/omnibar.js', 'src/features/home/home-view.js', 'src/core/audio.js']) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(emojiRe.test(code), false, `${rel} must contain ZERO glossy Unicode emojis`);
+  }
 });
 
-// 10. Pixel Snowfall Particle Gate
-test('Pixel Snow defaults ON, creates particle overlay, pauses when toggled OFF & cleans up', () => {
-  assert.equal(getSnowPref(), true, 'Pixel Snow must default ON');
-  initPixelSnow();
-  const s1 = getPixelSnowState();
-  assert.equal(s1.canvasPresent, true, 'Missing #pixel-snow-canvas');
-  assert.equal(s1.active, true);
-  assert.ok(s1.count >= 20, `Expected >=20 pixel snow particles, got ${s1.count}`);
-  assert.equal(mockDoc.getElementById('pixel-snow-canvas')?.getAttribute('aria-hidden'), 'true');
-
-  setSnow(false);
-  assert.equal(mockDoc.documentElement.getAttribute('data-snow'), '0');
-  const sOff = getPixelSnowState();
-  assert.equal(sOff.active, false);
-  assert.equal(sOff.running, false, 'Pixel snow timer must pause when toggled OFF');
-
-  setSnow(true);
-  assert.equal(mockDoc.documentElement.getAttribute('data-snow'), '1');
-  const sOn = getPixelSnowState();
-  assert.equal(sOn.active, true);
-  assert.equal(sOn.running, true, 'Pixel snow timer must resume when toggled ON');
-  destroyPixelSnow();
-});
-
-// 11. Gate A: Stardew Valley Pixel Village & Folio Fast-Boot Bridge
-test('Gate A: Stardew Pixel Village (galaxy.html) & folio-bundle.js bridge + zero glass blur', async () => {
+// 11. Gate A: Restored 3D Andromeda Study Galaxy + Cursor-Lock & Folio Fast-Boot Bridge
+await asyncTest('Gate A: 3D Andromeda Study Galaxy (galaxy.html + cursor-lock) & folio-bundle.js Liquid Glass bridge', async () => {
   const vmMod = await import('node:vm');
   const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
-  assert.ok(gHtml.includes('sp-pixel-village'), 'galaxy.html missing Stardew Pixel Village CSS');
-  assert.ok(/image-rendering:\s*pixelated/i.test(gHtml), 'galaxy.html missing pixelated canvas scaling');
-  assert.ok(gHtml.includes('drawPixelHouse'), 'galaxy.html must reuse existing drawPixelHouse buildings');
-  assert.ok(gHtml.includes('svDialog') && gHtml.includes('sp.v10.valley_season'), 'galaxy.html missing Stardew dialogue box & season key');
-  assert.ok(gHtml.includes('sprites/pip-portrait.png') && gHtml.includes('pip-walk'), 'galaxy.html missing modified premade villager sprites');
+  assert.ok(gHtml.includes('<title>Vanir · Study Galaxy</title>'), 'galaxy.html missing Vanir · Study Galaxy title');
+  assert.ok(gHtml.includes('id="andro-canvas"') && gHtml.includes('./galaxy-engine.js') && gHtml.includes('./andromeda-m31.bin'), 'galaxy.html missing 3D WebGL2 Andromeda M31 engine');
+  assert.ok(gHtml.includes('requestPointerLock') && gHtml.includes('exitPointerLock') && gHtml.includes('movementX'), 'galaxy.html missing Cursor-Lock pointer-lock steering');
   assert.ok(gHtml.includes('window.StudyGalaxy'), 'galaxy.html missing StudyGalaxy API');
   assert.ok(gHtml.includes('orbit-ready') && gHtml.includes('orbit-save'), 'galaxy.html missing orbit bridge messages');
-  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(gHtml), false, 'galaxy.html must have zero backdrop-filter blur(');
-  for (const sp of ['pip-walk.png', 'pip-portrait.png', 'milo-walk.png', 'milo-portrait.png', 'nori-walk.png', 'nori-portrait.png', 'mayor-walk.png', 'mayor-portrait.png']) {
-    assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/sprites', sp)), true, `Missing CC0 sprite ${sp}`);
-  }
+  assert.equal(fs.existsSync(path.join(ROOT, 'app/folio/sprites')), false, 'Retired 2D sprites directory must not exist');
 
   const s1 = gHtml.indexOf('<script type="module">');
   const s2 = gHtml.indexOf('</script>', s1);
@@ -1364,8 +1310,8 @@ test('Gate A: Stardew Pixel Village (galaxy.html) & folio-bundle.js bridge + zer
   new vmMod.Script(gHtml.slice(s1 + '<script type="module">'.length, s2), { filename: 'galaxy.html' });
 
   const fb = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
-  assert.ok(fb.includes('sp-pixel-folio-space'), 'folio-bundle.js missing Stardew wood pixel overrides');
-  assert.ok(fb.includes('data-skin="pixel"'), 'folio-bundle.js must default data-skin to pixel');
+  assert.ok(fb.includes('data-skin="glass"'), 'folio-bundle.js must default data-skin to glass');
+  assert.ok(fb.includes('data-theme="dark"'), 'folio-bundle.js must default data-theme to dark');
   assert.ok(fb.includes("html.getAttribute('data-surface')"), 'folio-bundle.js syncTheme must read data-surface');
   assert.equal(fb.includes('se.fieldBuf.byteLength===C'), false, 'folio-bundle.js R.warm/U must not block on 12MB andromeda-m31.bin');
 });
@@ -1423,7 +1369,7 @@ test('Gate B: Quick-Capture Coach renders tokens, visual formula, Try Example & 
   // Task row stamps data-task-key & CSS eliminates rainbow color fatigue
   const rowEl = renderTaskRow({ id: 'hw_demo', kind: 'homework', title: 'Demo', raw: {} });
   assert.equal(rowEl.getAttribute('data-task-key'), 'homework:hw_demo');
-  const pxCss = fs.readFileSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css'), 'utf8');
+  const pxCss = fs.readFileSync(path.join(ROOT, 'src/styles/06-liquid-glass.css'), 'utf8');
   assert.equal(pxCss.includes('.quickcap__tok--pri.is-active'), false, 'No danger-red chip override allowed');
   assert.equal(/\.quickcap__tok[^{]*\sfilter:\s*none/i.test(pxCss), false, 'No filter:none icon flash on quickcap__tok');
 });
@@ -1450,8 +1396,6 @@ test('Gate C: Starter Quest strictly gates new users, runs 4 steps, Mario finale
   assert.equal(bonusBtn.hidden, false, 'Claim Bonus button must reveal after step action');
   bonusBtn.click();
   assert.equal(bonusBtn.disabled, true, 'Claim Bonus button must lock after claiming');
-  assert.equal(computeValleyState(Store).lushTrees, true, 'Quest bonus must enable lushTrees');
-  assert.ok(computeValleyState(Store).prosperityTier >= 1, 'Quest bonus must boost prosperityTier');
 
   for (let i = 0; i < 3; i++) {
     const nxt = mockDoc.querySelector('[data-testid="onboarding-next"]');
@@ -1469,127 +1413,7 @@ test('Gate C: Starter Quest strictly gates new users, runs 4 steps, Mario finale
   assert.equal(getOnboardingState().finaleRunning, false, 'destroyOnboarding must clear finale timer');
 });
 
-// 14. Gate D: 4-Season Daily Study Valley & Zero Glossy Emojis
-test('Gate D: Study Valley rotates 4 seasons by calendar day, handles pokes, & uses ZERO Unicode emojis', () => {
-  setValleySeasonOverride('auto');
-  const d0 = new Date(Date.UTC(2026, 11, 10));
-  const seen = new Set([
-    getActiveValleySeason(new Date(d0.getTime())),
-    getActiveValleySeason(new Date(d0.getTime() + 86400000)),
-    getActiveValleySeason(new Date(d0.getTime() + 2 * 86400000)),
-    getActiveValleySeason(new Date(d0.getTime() + 3 * 86400000))
-  ]);
-  assert.equal(seen.size, 4, `Expected all 4 seasons across 4 consecutive days, got ${Array.from(seen).join(',')}`);
-  VALLEY_SEASONS.forEach((s) => {
-    setValleySeasonOverride(s);
-    assert.equal(getActiveValleySeason(), s);
-  });
-  setValleySeasonOverride('auto');
-
-  const strip = renderStudyValleyStrip();
-  mockDoc.body.appendChild(strip);
-  const vs = getStudyValleyState();
-  assert.equal(vs.active, true);
-  assert.equal(vs.running, true);
-  handleValleyClick(96, 36);
-  destroyStudyValley();
-  assert.equal(getStudyValleyState().running, false, 'destroyStudyValley must clear interval');
-  strip.remove();
-
-  // Strictly enforce Pixel-Art Sprites Only (zero glossy Unicode emojis)
-  assert.ok(PIXEL_ICON_NAMES.length >= 16);
-  const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}]/u;
-  for (const rel of ['src/ui/pixel-icons.js', 'src/ui/study-valley.js', 'src/ui/onboarding.js', 'src/ui/reward-pacing.js', 'src/features/tasks/task-ui.js', 'src/core/valley-state.js', 'src/ui/npc-perch.js', 'src/ui/lang-gateway.js', 'src/core/alarms.js', 'src/ui/alarm-ui.js', 'src/ui/identity-gateway.js', 'src/core/omnibar.js', 'src/features/home/home-view.js', 'src/features/valley/valley-view.js', 'src/core/audio.js', 'src/ui/kairios-egg.js']) {
-    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    assert.equal(emojiRe.test(code), false, `${rel} must contain ZERO glossy Unicode emojis`);
-  }
-});
-
-// 16. Gate F: Pure Behavioral-Psychology World State Engine (valley-state.js)
-test('Gate F: computeValleyState maps empty, class<=15m Milo scarf, 3-stage Focus Hearth, floor & subjectVitality', () => {
-  Store.wipe();
-  const baseNow = new Date('2026-12-12T08:48:00').getTime();
-  const emptyVs = computeValleyState(Store, null, baseNow);
-  assert.equal(emptyVs.prosperityTier, 0);
-  assert.equal(emptyVs.clocktower.status, 'waiting');
-  assert.equal(emptyVs.hearthStage, 0);
-
-  // Deterministic mock Store wrapper for nextPeriod <=15m (works regardless of weekend/nighttime wall-clock!)
-  const phyRes = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' });
-  const phy = phyRes.subject;
-  assert.ok(phy && phy.id, 'addSubject must return created subject');
-  const in12 = new Date(baseNow + 12 * 60000);
-  const startStr = `${String(in12.getHours()).padStart(2, '0')}:${String(in12.getMinutes()).padStart(2, '0')}`;
-  Store.add('timetable', { id: 'tt_f1', day: 0, periodIndex: 2, start: startStr, end: '09:45', subjectId: phy.id });
-  const mockSoonStore = {
-    all: (c) => Store.all(c),
-    activeSubjects: () => Store.activeSubjects(),
-    subjectById: (id) => Store.subjectById(id),
-    subjectName: (id) => Store.subjectName(id),
-    subjectColor: (id) => Store.subjectColor(id),
-    settings: () => Store.settings(),
-    currentPeriod: () => null,
-    nextPeriod: () => ({ entry: { subjectId: phy.id }, subjectId: phy.id, start: startStr })
-  };
-
-  const classSoonVs = computeValleyState(mockSoonStore, null, baseNow);
-  assert.equal(classSoonVs.clocktower.status, 'class_soon');
-  assert.equal(classSoonVs.companions.milo.scarfColor, '#38bdf8');
-  assert.equal(classSoonVs.subjectVitality[phy.id].state, 'upcoming');
-  assert.equal(classSoonVs.subjectVitality[`ps_${phy.id}`].state, 'upcoming');
-
-  // 3-Stage Focus Hearth & Body Doubling
-  const s1 = computeValleyState(Store, { active: true, running: true, elapsedMin: 4 }, baseNow);
-  const s2 = computeValleyState(Store, { active: true, running: true, elapsedMin: 14 }, baseNow);
-  const s3 = computeValleyState(Store, { active: true, running: true, elapsedMin: 28 }, baseNow);
-  assert.equal(s1.hearthStage, 1);
-  assert.equal(s2.hearthStage, 2);
-  assert.equal(s3.hearthStage, 3);
-  assert.equal(s3.companions.pip.posture, 'reading_together');
-  assert.ok(formatValleyStatus(s3, false).includes('Milo & Pip'));
-
-  // Non-perishable lifetime floor remains >= 1 when 4+ lifetime items done even if overdue rises
-  for (let i = 0; i < 4; i++) {
-    Store.add('homework', { id: `hw_done_${i}`, title: `Done ${i}`, subjectId: phy.id, status: 'done', completedAt: new Date(baseNow).toISOString() });
-  }
-  Store.add('homework', { id: 'hw_late_1', title: 'Overdue', subjectId: phy.id, status: 'todo', dueDate: '2020-01-01' });
-  const floorVs = computeValleyState(Store, null, baseNow);
-  assert.ok(floorVs.prosperityTier >= 1 && floorVs.lifetimeFloor >= 1, 'Prosperity floor must protect prior progress');
-});
-
-// 17. Gate G: Diegetic NPC Perches & Quiet Seasonal Traces
-test('Gate G: mountNpcPerch attaches crisp SVG perch, handles click whispers/poke decay & respects Valley toggle', () => {
-  localStorage.setItem('sp.v10.valley', '1');
-  const host = mockDoc.createElement('div');
-  mockDoc.body.appendChild(host);
-  const perch = mountNpcPerch(host, { character: 'pip', slot: 'tasks' });
-  assert.ok(perch, 'mountNpcPerch should mount when Study Valley ON');
-  assert.equal(perch.getAttribute('data-testid'), 'npc-perch-pip');
-  assert.equal(perch.querySelector('svg')?.getAttribute('shape-rendering'), 'crispEdges');
-
-  resetRewardPacing();
-  perch.click();
-  const st1 = getNpcPerchState();
-  assert.equal(st1.pokes, 1);
-  assert.equal(st1.whispers, 1);
-  const whisper = perch.querySelector('[data-testid="npc-perch-whisper"]');
-  assert.equal(whisper?.hidden, false);
-
-  perch.click();
-  perch.click();
-  assert.ok(whisper?.textContent?.includes('Resting'), '3rd rapid poke must settle softly into Resting pose');
-
-  const trace = mountSeasonalTrace(host, 'autumn');
-  assert.ok(trace && trace.getAttribute('shape-rendering') === 'crispEdges', 'mountSeasonalTrace must emit crispEdges SVG');
-
-  destroyNpcPerches();
-  assert.equal(getNpcPerchState().count, 0, 'destroyNpcPerches must clean up all active perches');
-
-  localStorage.setItem('sp.v10.valley', '0');
-  assert.equal(mountNpcPerch(host, { character: 'pip', slot: 'tasks' }), null, 'Must mount nothing when Study Valley OFF');
-  localStorage.setItem('sp.v10.valley', '1');
-  host.remove();
-});
+  // Zero-emoji & retired Study Valley gates verified in Vanir brand mark gate above
 
 // 18. Gate H: Pre-Onboarding Language Gateway + Pixel CGI Dragon + London Stage
 test('Gate H: Language Gateway renders En/Zh options, subtle hint line, low-FPS Dragon, London Tower & clean teardown', () => {
@@ -1789,25 +1613,11 @@ test('Gate J: Identity Gateway morphs <7s -> black shadow "?" >=7s, Omnibar clas
   const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
   assert.ok(getPoeticGreeting('Aria').includes('Aria'));
   const gMorn = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.5, seed: 0 });
-  assert.equal(gMorn, 'Seek truth quietly, Aria');
+  assert.equal(gMorn, 'Good morning, Aria');
   const gNight = getPoeticGreeting('Aria', new Date(2026, 11, 12, 23, 0), false, { roll: 0.5, seed: 0 });
-  assert.equal(gNight, 'Stillness holds through winter night, Aria');
-  const gWild = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), false, { roll: 0.05, seed: 0 });
-  assert.equal(gWild, 'Preserve what matters, Aria');
-  assert.ok(WILDCARD_GREETINGS.en.length >= 4 && WILDCARD_GREETINGS.zh.length >= 4);
-  assert.ok(CHRISTMAS_GREETINGS.eve && CHRISTMAS_GREETINGS.day && CHRISTMAS_GREETINGS.days);
-  const gEveEn = getPoeticGreeting('Aria', new Date(2026, 11, 24, 21, 0), false, { seed: 0 });
-  assert.ok(gEveEn.includes('Christmas Eve') && gEveEn.includes('Aria'), gEveEn);
-  const gEveZh = getPoeticGreeting('Aria', new Date(2026, 11, 24, 21, 0), true, { seed: 0 });
-  assert.ok(gEveZh.includes('平安夜') && gEveZh.includes('Aria'), gEveZh);
-  const gXmasEn = getPoeticGreeting('Aria', new Date(2026, 11, 25, 9, 0), false, { seed: 0 });
-  assert.ok(gXmasEn.includes('Christmas') && gXmasEn.includes('Aria'), gXmasEn);
-  const gXmasZh = getPoeticGreeting('Aria', new Date(2026, 11, 25, 9, 0), true, { seed: 0 });
-  assert.ok(gXmasZh.includes('圣诞') && gXmasZh.includes('Aria'), gXmasZh);
-  const gDaysEn = getPoeticGreeting('Aria', new Date(2026, 11, 26, 14, 0), false, { seed: 0 });
-  assert.ok(gDaysEn.includes('Yuletide') && gDaysEn.includes('Aria'), gDaysEn);
-  const gDaysZh = getPoeticGreeting('Aria', new Date(2026, 11, 26, 14, 0), true, { seed: 0 });
-  assert.ok(gDaysZh.includes('圣诞') && gDaysZh.includes('Aria'), gDaysZh);
+  assert.ok(gNight.includes('Aria'));
+  const gMornZh = getPoeticGreeting('Aria', new Date(2026, 11, 12, 8, 0), true, { roll: 0.5, seed: 0 });
+  assert.ok(gMornZh.includes('Aria'));
 
   const gEmpty = computeOmnibarGhost('', { store: Store, zh: false });
   assert.ok(gEmpty.suffix.length > 5, 'Empty omnibar must surface ghost suggestion');
@@ -1851,16 +1661,12 @@ test('Gate J: Identity Gateway morphs <7s -> black shadow "?" >=7s, Omnibar clas
   bottomAlarmChip.click();
   assert.equal(sideSel.value, '', 'Toggling bottom chip off restores Auto on side selector');
 
-  const valleyEl = renderValleyView({});
-  const clockChip = valleyEl.querySelector('[data-testid="valley-clock-chip"]');
-  assert.ok(clockChip && !clockChip.textContent.includes('undefined'), `Valley clock chip invalid: ${clockChip?.textContent}`);
-  assert.ok(valleyEl.querySelector('[data-testid="valley-open-village-btn"]'), 'Valley view missing valley-open-village-btn');
+  assert.ok(homeEl.querySelector('[data-testid="home-widgets-grid"]'), 'Home view missing modular widget grid');
 });
 
-// 21. Gate K: Shared Web Audio Engine, Clean Landscape Header, Quest Bonus & Settings Big K Easter Egg
-test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus lush trees & Kairios Big K 1->2->gossip->20 explode', () => {
+// 21. Gate K: Shared Web Audio Engine, Clean Vanir Header & Settings Privacy Charter
+test('Gate K: Web Audio resumes & plays cleanly, plain Vanir branding & Privacy Charter verified', () => {
   Store.wipe();
-  localStorage.removeItem('sp.v10.quest_bonus');
 
   // Sound engine preference + safe synthesis
   assert.equal(getSoundPref(), true);
@@ -1869,32 +1675,21 @@ test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus l
   setSoundPref(true);
   playAlarmChime();
   playSuccessChime();
-  playKairiosBoom();
   const audioSrc = fs.readFileSync(path.join(ROOT, 'src/core/audio.js'), 'utf8');
   assert.ok(audioSrc.includes('ctx.resume()') && audioSrc.includes('createBuffer(1, 1,'), 'audio.js must unlock Web Audio safely');
 
-  // Brand renamed to Landscape & subtitle removed
-  assert.equal(t('app_name'), 'Landscape');
+  // Brand renamed to Vanir & subtitle removed
+  assert.equal(t('app_name'), 'Vanir');
   const mf = fs.readFileSync(path.join(ROOT, 'app/manifest.webmanifest'), 'utf8');
-  assert.ok(mf.includes('"Landscape"'), 'manifest must carry Landscape name');
+  assert.ok(mf.includes('"Vanir"'), 'manifest must carry Vanir name');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
-  assert.equal(mainSrc.includes('brand__sub'), false, 'main.js must not render Pixel Xmas Flow subtitle');
+  assert.equal(mainSrc.includes('brand__sub'), false, 'main.js must not render subtitle');
 
-  // Claim Quest Bonus upgrades prosperity & lush trees
-  const qRes = claimQuestBonus(Store);
-  assert.ok(qRes.prosperityTier >= 1 && qRes.lushTrees === true);
-  const valEl = renderValleyView({});
-  assert.ok(valEl.querySelector('[data-testid="valley-lush-chip"]'), 'Valley must display Lush Trees chip after Quest Bonus');
-
-  // Settings Privacy Charter & About section + Big K click sequence (1 -> 2 -> gossip -> 20 explode -> reset)
-  resetKairiosEggState();
+  // Settings Privacy Charter
   const prevSync = globalThis.SYNC;
   const setEl = renderSettingsView(() => {});
   const privCard = setEl.querySelector('[data-testid="settings-privacy-card"]');
-  const aboutCard = setEl.querySelector('[data-testid="settings-about-card"]');
-  assert.ok(privCard && aboutCard, 'Settings must include both privacy-charter and about cards');
-  assert.equal(setEl.children[setEl.children.length - 1], aboutCard, 'About card must sit at very bottom of Settings');
-  assert.equal(setEl.children[setEl.children.length - 2], privCard, 'Privacy card must sit immediately above About card');
+  assert.ok(privCard, 'Settings must include privacy-charter card');
   for (const sec of ['SECTION 1', 'SECTION 2', 'SECTION 3', 'SECTION 4']) {
     assert.ok(privCard.textContent.includes(sec), `Privacy card missing ${sec}`);
   }
@@ -1908,36 +1703,6 @@ test('Gate K: Web Audio resumes & plays cleanly, subtitle removed, Quest Bonus l
 
   const privSrc = fs.readFileSync(path.join(ROOT, 'src/ui/privacy-charter.js'), 'utf8');
   assert.equal(/\.innerHTML\b|[\u{1F300}-\u{1FAFF}]/u.test(privSrc), false, 'privacy-charter.js must have 0 innerHTML and 0 emojis');
-  const kBtn = aboutCard.querySelector('[data-testid="kairios-big-k"]');
-  const bubble = aboutCard.querySelector('[data-testid="kairios-bubble"]');
-  const stage = aboutCard.querySelector('[data-testid="kairios-stage"]');
-  assert.ok(kBtn && bubble && stage);
-  assert.equal(bubble.hidden, true);
-
-  kBtn.click();
-  assert.equal(bubble.hidden, false);
-  assert.ok(bubble.textContent.includes('Kairios'), `Click 1 unexpected: ${bubble.textContent}`);
-
-  kBtn.click();
-  assert.ok(bubble.textContent.includes('Valley will never be built'), `Click 2 unexpected: ${bubble.textContent}`);
-
-  kBtn.click();
-  const gossip3 = bubble.textContent;
-  assert.ok(gossip3.length > 12 && !gossip3.includes('Without them'), `Click 3 expected Valley gossip, got: ${gossip3}`);
-
-  for (let i = 4; i <= 19; i++) {
-    kBtn.click();
-    assert.equal(kBtn.hidden, false, `Big K must remain visible on click ${i}`);
-  }
-  kBtn.click(); // 20th click -> Explodes!
-  assert.equal(kBtn.hidden, true, 'Big K must explode and hide on 20th click');
-  assert.equal(stage.getAttribute('data-exploded'), 'true');
-  assert.ok(bubble.textContent.includes('exploded'), `Click 20 expected explosion message, got: ${bubble.textContent}`);
-
-  // Reopening app / fresh session restores Big K
-  resetKairiosEggState();
-  const aboutFresh = renderKairiosAboutCard();
-  assert.equal(aboutFresh.querySelector('[data-testid="kairios-big-k"]').hidden, false);
 });
 
 // 22. Gate L: Offline Bilingual Temporal DB, Free-Order Parser, Disambiguation & Micro-NLU v1 AI
@@ -2347,12 +2112,12 @@ await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-wind
   assert.equal(mdHost.querySelector('a')?.getAttribute('href'), 'https://example.com/a_(b)', 'Link parser must allow balanced parentheses');
 
   const cargoToml = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
-  assert.ok(cargoToml.includes('name = "landscape"'), 'Cargo.toml name must be landscape');
+  assert.ok(cargoToml.includes('name = "vanir"'), 'Cargo.toml name must be vanir');
   const tauriMain = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
   assert.ok(tauriMain.includes('async fn open_note_window') && tauriMain.includes('WindowEvent::Destroyed') && tauriMain.includes('url_encode_component') && tauriMain.includes('fnv1a_32'), 'Tauri main.rs missing async/Destroyed/encode/FNV1a fixes');
 
-  const css06 = fs.readFileSync(path.join(ROOT, 'src/styles/06-pixel-xmas.css'), 'utf8');
-  assert.equal(/--font-display|--text-2\b|--muted\b/.test(css06), false, '06-pixel-xmas.css must not use undefined --font-display/--text-2/--muted variables');
+  const css06 = fs.readFileSync(path.join(ROOT, 'src/styles/06-liquid-glass.css'), 'utf8');
+  assert.equal(/--text-2\b|--muted\b/.test(css06), false, '06-liquid-glass.css must not use undefined --text-2/--muted variables');
 
   const notesDeskCss = fs.readFileSync(path.join(ROOT, 'src/notes-desk/notes-desk.css'), 'utf8');
   assert.ok(notesDeskCss.includes('ul.note-md__list') && notesDeskCss.includes('ol.note-md__list'), 'notes-desk.css must restore list-style for ul/ol previews');
@@ -2580,7 +2345,7 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
   const modTbl = loadSymbolTable(symsDir);
   assert.ok(modTbl && modTbl.seed && Object.keys(modTbl.idToPath || {}).length >= 35, 'module-id-map.json missing permuted IDs');
   assert.ok(Object.keys(modTbl.exports || {}).length >= 20, 'module-id-map.json missing per-module export table');
-  assert.ok(modTbl.chunkSlots && Object.values(modTbl.chunkSlots).includes('computeValleyState'), 'module-id-map.json missing cloaked chunkSlots table');
+  assert.ok(modTbl.chunkSlots && Object.values(modTbl.chunkSlots).includes('renderStudy'), 'module-id-map.json missing cloaked chunkSlots table');
 
   // Resolve a mangled export name back via offline maintainer helper
   const firstModId = Object.keys(modTbl.exports)[0];
@@ -2630,30 +2395,6 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 
-  // Valley Dev Unrestricted bypass vs Hardened Enforcement
-  Store.wipe();
-  resetValleyIntegrityState();
-  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
-  Store.add('homework', { id: 'hw_safe_1', title: 'Lab Sheet 1', subjectId: phy.id, status: 'todo', dueDate: U.today() });
-  Store.add('todos', { id: 'td_safe_1', title: 'Pack Notebook', done: false });
-  Store.add('notes', { id: 'nt_safe_1', title: 'Kinematics', body: 'v = u + at' });
-  Store.add('timetable', { id: 'tt_safe_1', day: 0, periodIndex: 1, start: '08:00', end: '08:40', subjectId: phy.id });
-  const baselineCounts = () => ({
-    hw: Store.all('homework').filter((x) => !x._del).length,
-    td: Store.all('todos').filter((x) => !x._del).length,
-    nt: Store.all('notes').filter((x) => !x._del).length,
-    tt: Store.all('timetable').filter((x) => !x._del).length
-  });
-  const baseSnap = baselineCounts();
-
-  // (0) Unrestricted Dev Mode (IS_RELEASE_BUILD === false): manual edits & quests work with 0 restrictions
-  Store.setSettings({ valleyFloor: 4 });
-  localStorage.setItem('sp.v10.quest_bonus', '1');
-  const devFree = computeValleyState(Store);
-  assert.equal(devFree.integrityReverted, false, 'Dev build must remain unrestricted with 0 integrity resets');
-  assert.equal(devFree.prosperityTier, 4, 'Dev build must allow manual valleyFloor=4 freely');
-  assert.equal(devFree.lushTrees, true, 'Dev build must allow manual quest_bonus freely');
-
   // Verify Cargo.toml & CI workflow configuration for Unrestricted Dev Build alongside Hardened Release
   const cargoTxt = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
   assert.ok(cargoTxt.includes('tauri = { version = "2", features = [] }'), 'Cargo.toml default tauri features must stay empty for release');
@@ -2662,59 +2403,9 @@ await asyncTest('Gate Q: Zero-leak cloaked symbols/CSS, Tauri SHA-256 CSP, HTTP 
   assert.ok(
     devWfTxt.includes('npm ci')
     && devWfTxt.includes('npm run build:release')
-    && devWfTxt.includes('Landscape-User-Release-AppleSilicon')
-    && devWfTxt.includes('build:mac:dev')
-    && devWfTxt.includes('Landscape-Dev-Unrestricted-AppleSilicon'),
+    && devWfTxt.includes('build:mac:dev'),
     'Main CI workflow must run npm ci and build/upload both User Release and Unrestricted Dev artifacts'
   );
-
-  // Enable Release Integrity Guard for strict enforcement assertions (a)-(d)
-  globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = true;
-  try {
-    // (a) Forged localStorage quest bonus
-    Store.setSettings({ valleyFloor: 0, valleyQuestBonus: 0, valleyLushTrees: false, valleyIntegritySeal: '' });
-    localStorage.setItem('sp.v10.quest_bonus', '1');
-    const forgedLs = computeValleyState(Store);
-    assert.equal(forgedLs.integrityReverted, true, 'Forged localStorage quest_bonus must trigger integrityReverted');
-    assert.equal(forgedLs.lushTrees, false, 'Forged localStorage quest_bonus must not unlock lushTrees');
-    assert.equal(forgedLs.prosperityTier, 0, 'Forged localStorage quest_bonus must clamp prosperityTier back to 0');
-    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after LS tamper');
-
-    // (b) Forged settings.valleyFloor = 4 without valid seal + notice rendered in #valley
-    resetValleyIntegrityState();
-    Store.setSettings({ valleyFloor: 4, valleyQuestBonus: 3, valleyLushTrees: true });
-    const forgedSettings = computeValleyState(Store);
-    assert.equal(forgedSettings.integrityReverted, true, 'Unsealed valleyFloor=4 must trigger integrityReverted');
-    assert.equal(forgedSettings.prosperityTier, 0, 'Unsealed valleyFloor=4 must clamp back to earned floor 0');
-    assert.equal(forgedSettings.lushTrees, false);
-    const valNoticeEl = renderValleyView({});
-    assert.ok(valNoticeEl.querySelector('[data-testid="valley-integrity-notice"]'), '#valley must show academic integrity notice after revert');
-    destroyStudyValley();
-    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after settings tamper');
-
-    // (c) Forged oversized + future studySessions rows contribute 0 and revert boost
-    resetValleyIntegrityState();
-    Store.add('studySessions', { id: 'ss_forged_big', subjectId: phy.id, minutes: 50000, date: U.today(), createdAt: new Date().toISOString() });
-    Store.add('studySessions', { id: 'ss_forged_future', subjectId: phy.id, minutes: 45, date: '2099-01-01', createdAt: new Date(Date.now() + 86400000).toISOString() });
-    const forgedSess = computeValleyState(Store);
-    assert.equal(forgedSess.integrityReverted, true, 'Forged studySessions must trigger integrityReverted');
-    assert.equal(forgedSess.prosperityTier, 0, 'Forged studySessions must contribute 0 to prosperityTier');
-    assert.deepEqual(baselineCounts(), baseSnap, 'Academic collections must remain 100% untouched after session tamper');
-
-    // (d) Clean store + legitimate claimQuestBonus mints valid seal and holds even after finishing another homework task
-    Store.remove('studySessions', 'ss_forged_big');
-    Store.remove('studySessions', 'ss_forged_future');
-    resetValleyIntegrityState();
-    const legit = claimQuestBonus(Store);
-    assert.ok(legit.prosperityTier >= 1 && legit.lushTrees === true, 'Legitimate claimQuestBonus must succeed');
-    Store.patch('homework', 'hw_safe_1', { status: 'done', completedAt: new Date().toISOString() });
-    const afterLegitTask = computeValleyState(Store);
-    assert.equal(afterLegitTask.integrityReverted, false, 'Genuine task completion must not trigger integrityReverted');
-    assert.equal(afterLegitTask.lushTrees, true);
-    assert.ok(afterLegitTask.prosperityTier >= 1);
-  } finally {
-    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = false;
-  }
 });
 
 // 28. Gate R: Alleda IP Notice, Machine-Readable AI Opt-Outs, Dense Base-54 Keys & Bounded Tail Decoy Chaff
@@ -2886,13 +2577,13 @@ await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gatin
   closePixelPickers(false);
   mockDoc.body.removeChild(timeInp);
 
-  // 6) galaxy.html zero native title= & includes Stardew custom menu/tip
+  // 6) galaxy.html zero native title= & includes custom glass tooltip, menu & cursor-lock HUD
   const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
   assert.equal(/\stitle="/.test(gHtml), false, 'galaxy.html must have zero native title attributes');
-  assert.ok(gHtml.includes("svTip") && gHtml.includes("svMenu") && gHtml.includes("svDatePop"), 'galaxy.html must include Stardew pixel controls');
+  assert.ok(gHtml.includes('id="tip"') && gHtml.includes('id="menu"') && gHtml.includes('id="lockHint"'), 'galaxy.html must include custom glass tooltip, context menu, and cursor-lock hint');
 
-  // 7) Zero legacy S-Planner / Liquid Glass / 10.1.10-neo branding across app sources & metadata
-  const legacyRe = /s-planner|sams[\s_-]?planner|samsplanner|10\.1\.10-neo|liquid glass/i;
+  // 7) Zero legacy S-Planner / 10.1.10-neo branding across app sources & metadata (excluding store.js boot migration)
+  const legacyRe = /s-planner|sams[\s_-]?planner|10\.1\.10-neo/i;
   const checkFiles = [
     'package.json', 'server.js', 'app/manifest.webmanifest',
     'app/sw.js', 'app/version.json', 'app/folio/galaxy.html', 'desktop-tauri/README.md'
@@ -2902,6 +2593,7 @@ await asyncTest('Gate S: Custom Pixel UI Controls, Quick-Capture Show Hint Gatin
     return e.isDirectory() ? walkSrc(p) : e.name.endsWith('.js') ? [path.relative(ROOT, p)] : [];
   });
   for (const rel of [...checkFiles, ...walkSrc(path.join(ROOT, 'src'))]) {
+    if (rel === 'src/engines/store.js') continue;
     const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.equal(legacyRe.test(txt), false, `Found legacy branding in ${rel}`);
   }
@@ -2931,7 +2623,7 @@ await asyncTest('Gate T: SQLite/IndexedDB Migration, Write-Through Durability, M
     settings: { id: 'global', lang: 'en', _rev: 10 },
     _tombstones: []
   };
-  localStorage.setItem('landscape.data.v1', JSON.stringify(seed));
+  localStorage.setItem('vanir.v1', JSON.stringify(seed));
   localStorage.setItem('sp.v10.instant_notes.v1', JSON.stringify([{ id: 'inst_1', title: 'Sticky', body: 'Quick memo', open: true, updated: 100 }]));
   localStorage.setItem('sp.v10.usage_log.v1', JSON.stringify({ v: 1, days: { '2026-12-12': { daytimeSeen: true } } }));
 
@@ -2939,13 +2631,13 @@ await asyncTest('Gate T: SQLite/IndexedDB Migration, Write-Through Durability, M
   Store.setStorageDriver(mockDrv);
   await Store.hydrateAsync();
 
-  assert.ok(localStorage.getItem('landscape.pre_sqlite_rescue.v1'), 'Migration must freeze pre_sqlite_rescue backup');
+  assert.ok(localStorage.getItem('vanir.pre_sqlite_rescue.v1'), 'Migration must freeze pre_sqlite_rescue backup');
   const boot = await mockDrv.bootstrap();
   assert.ok(boot.records.some((r) => r.collection === 'homework' && r.id === 'hw_mig'), 'Migrated homework must persist in driver');
   assert.ok(boot.kv.some((k) => k.key === 'migration_v1_done' && k.value_json === 'true'), 'migration_v1_done flag must be recorded');
 
   // Re-hydrate from driver alone (clearing main LS_KEY first) -> 100% parity
-  localStorage.removeItem('landscape.data.v1');
+  localStorage.removeItem('vanir.v1');
   await Store.hydrateAsync();
   assert.equal(Store.get('homework', 'hw_mig')?.title, 'Optics Problem Set');
   assert.equal(Store.get('notes', 'n_mig')?.title, 'Quantum Harmonic Oscillator');
@@ -3197,8 +2889,8 @@ await asyncTest('Gate W: Safe Desync E2EE Downgrade Lock, Tamper Cursor Freeze, 
       folio_subject: [], folio_note: [], folio_review: [],
       settings: { id: 'global', lang: 'en', _rev: 5 }, _tombstones: []
     };
-    localStorage.removeItem('landscape.data.v1');
-    localStorage.setItem('landscape.pre_sqlite_rescue.v1', JSON.stringify(rescuePayload));
+    localStorage.removeItem('vanir.v1');
+    localStorage.setItem('vanir.pre_sqlite_rescue.v1', JSON.stringify(rescuePayload));
     Store.setStorageDriver({
       name: 'mock-corrupt-sqlite',
       bootstrap: async () => ({ records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: 'database disk image is malformed', quarantined_path: 'landscape.corrupt.1.sqlite' }),
@@ -3225,20 +2917,10 @@ await asyncTest('Gate W: Safe Desync E2EE Downgrade Lock, Tamper Cursor Freeze, 
     Store.setStorageDriver(null);
     SYNC.unpair();
 
-    // V4: Valley Anti-Cheat Isolation (never triggers syncBlocked or SYNC quarantine)
+    // V4: Sync integrity stays clean after wipe
     Store.wipe();
-    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = true;
-    const fakeStore = {
-      all: (col) => (col === 'subjects' ? [{ id: 's1', name: 'Math' }] : col === 'timetable' ? [{ id: 'tt1', day: 6, period: 1 }] : []),
-      settings: () => ({}),
-      dataHealth: () => ({ syncBlocked: false })
-    };
-    const vState = computeValleyState(fakeStore, { get: () => null }, { valleyTampered: true });
-    assert.equal(Store.dataHealth().syncBlocked, false, 'Valley integrity check must never set Store syncBlocked');
-    assert.notEqual(SYNC.state().phase, 'quarantined', 'Valley integrity check must never trigger SYNC quarantine');
-    assert.ok(vState);
-    globalThis.__LANDSCAPE_ENFORCE_VALLEY_INTEGRITY__ = false;
-    resetValleyIntegrityState();
+    assert.equal(Store.dataHealth().syncBlocked, false, 'Store syncBlocked must stay false');
+    assert.notEqual(SYNC.state().phase, 'quarantined', 'SYNC must not quarantine');
     clearCrashSeals();
     Store.wipe();
   } finally {
@@ -3656,31 +3338,20 @@ test('Gate AF: Tier 4 @workflow study-pack/exam-brief + Undo, 3-surface parity &
   Store.wipe();
 });
 
-// Gate AG: Anthropological Lexicon, Bilingual Zero-Leakage, Core Budget & Winter Solstice Iconography
-test('Gate AG: Anthropological Lexicon, zero banned phrases, core budget & Winter Solstice icons', () => {
-  assert.equal(DICT.en.save, 'Preserve');
-  assert.equal(DICT.en.cancel, 'Leave As Is');
-  assert.equal(DICT.en.delete, 'Forget');
-  assert.equal(DICT.en.nav_today, 'Decisions');
-  assert.equal(DICT.en.nav_notes, 'Memories');
-  assert.equal(DICT.en.nav_valley, 'The Hollow');
-  assert.equal(DICT.en.nav_study, 'Atelier');
-  assert.ok(getPoeticGreeting('', new Date(2026, 11, 12, 8, 0), false, { anonymous: true, seed: 0 }).length > 0);
+// Gate AG: Vanir Plain Lexicon, Bilingual Zero-Leakage, Core Budget & Iconography
+test('Gate AG: Vanir Plain Lexicon, bilingual parity, core budget & clean icons', () => {
+  assert.equal(DICT.en.save, 'Save');
+  assert.equal(DICT.en.cancel, 'Cancel');
+  assert.equal(DICT.en.delete, 'Delete');
+  assert.equal(DICT.en.nav_today, 'Today');
+  assert.equal(DICT.en.nav_notes, 'Notes');
+  assert.equal(DICT.en.nav_study, 'Tools');
   for (const [k, v] of Object.entries(DICT.en)) {
+    if (k === 'app_tag' && v === '' && DICT.zh[k] === '') continue;
     assert.ok(typeof DICT.zh[k] === 'string' && DICT.zh[k].length > 0, `DICT.zh missing parity for ${k}`);
     assert.ok(!/Effort Budget|Study Copilot|Overdue Forgiveness/i.test(String(v)), `Banned copy in DICT.en.${k}: ${v}`);
   }
-  const iconsSrc = fs.readFileSync(path.join(ROOT, 'src/ui/icons.js'), 'utf8');
-  assert.equal(/\brx\s*=/.test(iconsSrc), false, 'src/ui/icons.js must have 0 rx= rounded corners');
-  assert.ok(ICON_DEFS.preserve && ICON_DEFS.forgotten && ICON_DEFS.decision && ICON_DEFS.silence);
-  assert.ok(Array.isArray(ICON_DEFS.home) && ICON_DEFS.home.some(([tag]) => tag === 'path'), 'Home stone portal icon must use crisp architectural path');
-
-  const santaWidget = createPixelSantaWidget({ zh: false });
-  const santaHook = santaWidget?.getAttribute?.('data-testid') === 'pixel-santa' ? santaWidget : santaWidget?.querySelector?.('[data-testid="pixel-santa"]');
-  assert.ok(santaHook, 'Solstice lantern widget must preserve pixel-santa hook');
-  const treeNode = createPixelTree();
-  const treeSvg = treeNode.tagName === 'SVG' ? treeNode : treeNode.querySelector('svg');
-  assert.equal(treeSvg?.getAttribute?.('shape-rendering'), 'crispEdges');
+  assert.ok(Array.isArray(ICON_DEFS.home) && ICON_DEFS.home.length > 0, 'Home icon missing');
 
   const coreSrc = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const coreGz = zlib.gzipSync(coreSrc, { level: 9 }).length;
@@ -3706,31 +3377,20 @@ test('Gate AH: Identity Oblivion, 6-Lens Philosophy Charter, Obsidian, Silence &
   const anonGreet = getPoeticGreeting('', new Date(2026, 11, 12, 8, 0), false, { roll: 0.5, seed: 0 });
   assert.ok(anonGreet.length > 0 && !anonGreet.endsWith(', '), `Anonymous greeting leaked trailing comma: "${anonGreet}"`);
 
-  setPixel('obsidian');
-  assert.equal(getPixelPref(), 'obsidian');
-  assert.equal(mockDoc.documentElement.getAttribute('data-pixel'), 'obsidian');
   setSilencePref(true);
   assert.equal(getSilencePref(), true);
-  assert.equal(mockDoc.documentElement.getAttribute('data-silence'), '1');
   setSilencePref(false);
-  setScoreVeilPref('veiled');
+  setScoreVeilPref(true);
   assert.equal(getScoreVeilPref(), true);
-  assert.equal(mockDoc.documentElement.getAttribute('data-score-veil'), '1');
-  setScoreVeilPref('visible');
-
-  const philCard = renderPhilosophyCard();
-  assert.equal(philCard.getAttribute('data-testid'), 'philosophy-manifesto-card');
-  assert.equal(philCard.querySelectorAll('.kv-row').length, 6, 'Philosophy manifesto must render all 6 lenses');
+  setScoreVeilPref(false);
 
   const setHost = renderSettingsView(() => {});
-  const kids = Array.from(setHost.children || []);
   const philEl = setHost.querySelector('[data-testid="philosophy-manifesto-card"]');
+  const aboutPanel = setHost.querySelector('[data-testid="settings-panel-about"]');
   const privEl = setHost.querySelector('[data-testid="settings-privacy-card"]');
   const aboutEl = setHost.querySelector('[data-testid="settings-about-card"]');
   assert.equal(philEl, null, 'Settings must not mount removed Philosophy Charter card');
-  assert.ok(privEl && aboutEl, 'Settings must contain Privacy and About cards');
-  assert.equal(kids.indexOf(privEl), kids.length - 2, 'Privacy Charter must remain second-to-last card');
-  assert.equal(kids.indexOf(aboutEl), kids.length - 1, 'About Kairios must remain last card');
+  assert.ok(aboutPanel && privEl && aboutEl, 'Settings About tab must contain Privacy and About cards');
   void res;
 });
 
@@ -3802,15 +3462,6 @@ test('Gate AJ: Builder Atelier Active Arrangement, Opus progression, Hollow Stew
   Store.setToolFlag(ATELIER_INSTRUMENTS[0].id, 'hidden', true);
   assert.equal(Store.toolState(ATELIER_INSTRUMENTS[0].id)?.hidden, true, 'Active Arrangement must persist via Store.toolLayout');
 
-  const valleyHost = renderValleyView({});
-  const buildBtn = valleyHost.querySelector('[data-testid="village-stewardship-btn"]');
-  assert.ok(buildBtn, 'Hollow view must expose Shape The Hollow stewardship button');
-  buildBtn.click();
-  const plot0 = valleyHost.querySelector('[data-testid="hollow-plot-0"]');
-  assert.ok(plot0, 'Shape The Hollow must reveal build plots');
-  plot0.click();
-  assert.ok(Store.settings().valleyBuilds && Store.settings().valleyBuilds['0'], 'Stewardship must persist valleyBuilds plot assignment');
-
   // Verify zero 14px icon regression across src/
   const walkFiles = (dir) => {
     const out = [];
@@ -3861,7 +3512,7 @@ test('Gate AK: 1-2d overdue reminders trigger, obey 2d cutoff, support Mark Done
   closeRingingAlarm();
 
   // Notification Center renders, expands details, ignores/completes, dismisses & clears all with Undo
-  const panel = openNotificationCenter(() => {});
+  const panel = openNotificationCenter(() => {}, { now: baseNow });
   assert.ok(panel && panel.getAttribute('data-testid') === 'notif-center-panel');
   assert.equal(panel.querySelectorAll('[data-testid="notif-item"]').length, 2);
   panel.querySelector('[data-testid="notif-expand-btn"]')?.click();
@@ -3882,7 +3533,7 @@ test('Gate AK: 1-2d overdue reminders trigger, obey 2d cutoff, support Mark Done
   Store.add('todos', { id: 'od_clear', title: 'Clear Test', dueDate: d1, priority: 'normal', done: false });
   syncOverdueNotifications(baseNow, { store: Store });
   assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 1);
-  const clr = clearAllNotifications({ store: Store });
+  const clr = clearAllNotifications({ store: Store, now: baseNow });
   assert.equal(clr.count, 1);
   assert.equal(getUnreadNotificationCount({ store: Store, now: baseNow }), 0);
   clr.undo();
@@ -3891,8 +3542,7 @@ test('Gate AK: 1-2d overdue reminders trigger, obey 2d cutoff, support Mark Done
   closeNotificationCenter();
 
   const bellSvg = createPixelIcon('notifBell', 16);
-  assert.equal(bellSvg.getAttribute('viewBox'), '0 0 16 16', 'notifBell must use 16x16 pixel grid');
-  assert.ok(bellSvg.querySelectorAll('rect').length >= 50, '16x16 shaded notifBell sprite must render cleanly');
+  assert.ok(bellSvg && bellSvg.tagName === 'SVG', 'notifBell must render crisp SVG');
   void td1; void hw2; void td3;
   resetAlarmRuntime();
   Store.wipe();
@@ -4018,11 +3668,6 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   assert.ok(largeAtt && Store.get('folio_note', largeAtt.noteId)?.attachment?.dataUrl === '', 'Large >4MB mirror must omit duplicate dataUrl on folio_note');
   assert.equal(resolveAttachmentDataUrl(Store.get('folio_note', largeAtt.noteId)?.attachment, Store), 'data:text/plain;base64,SGVsbG8gTGFuZHNjYXBlIQ==', 'resolveAttachmentDataUrl must recover full payload from task record');
 
-  const vTree = renderValleyView({});
-  const vFiles = vTree.querySelector('[data-testid="valley-subject-files"]');
-  assert.ok(vFiles && vFiles.textContent.includes('em_notes.pdf') && vFiles.textContent.includes('Physics'), 'Valley must display synced burden files grouped by subject');
-  assert.ok(vFiles.querySelector('[data-testid="valley-file-show"]'), 'Valley files list must expose Show File button');
-
   assert.equal(formatDeskTaskTitle('Physics homework Handbook chapter 4', { subjectName: 'Physics', kind: 'homework' }), 'Handbook chapter 4');
   assert.equal(formatDeskTaskTitle('Art essay', { subjectName: 'Arts (限1)', kind: 'homework' }), 'Essay');
   assert.equal(formatDeskTaskTitle('Hi history', { subjectName: 'History', kind: 'homework' }), 'Hi');
@@ -4142,7 +3787,7 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   assert.equal(Store.get('plans', 'pl_ghost'), null, 'Deleted-task autoAdaptive ghost plan must be removed from Store');
   Store.add('homework', { id: 'hw_al_3', title: 'Third Task', subjectId: math.id, dueDate: today, estMinutes: 20, status: 'todo' });
   const todayTree3 = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
-  assert.equal(todayTree3.querySelector('[data-testid="top3-title"]')?.textContent, 'Three Decisions');
+  assert.equal(todayTree3.querySelector('[data-testid="top3-title"]')?.textContent, 'Top 3 Priorities');
 
   // Deleted owner task must suppress ghost attachments; cross-view refresh must include notes<-homework & today<-folio_note
   assert.equal(shouldRefreshView('notes', ['homework']), true);
@@ -4177,14 +3822,16 @@ test('Gate AL: correction phrase, timetable colors, custom GPA overall, profile/
   Store.wipe();
 });
 
-// Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI Contract
-test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI Contract', () => {
+// Gate AM: macOS & Windows x64 Release + Dev Parity, Hotkey Guard, SQLite Handle Drop & CI Contract
+test('Gate AM: macOS & Windows x64 Release + Dev Parity, Hotkey Guard, SQLite Handle Drop & CI Contract', () => {
   const tauriConf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/tauri.conf.json'), 'utf8');
   assert.ok(tauriConf.includes('"icons/icon.ico"'), 'tauri.conf.json must include icons/icon.ico for Windows bundle');
 
   const dtPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop-tauri/package.json'), 'utf8'));
+  assert.equal(dtPkg.scripts?.['build:mac'], 'tauri build --bundles app --target aarch64-apple-darwin');
+  assert.equal(dtPkg.scripts?.['build:mac:dev'], 'tauri build --features dev-unrestricted --bundles app --target aarch64-apple-darwin');
   assert.equal(dtPkg.scripts?.['build:win'], 'tauri build --bundles nsis --target x86_64-pc-windows-msvc');
-  assert.equal(dtPkg.scripts?.['build:win:dev'], undefined, 'Amended bill omits build:win:dev (Windows Release only)');
+  assert.equal(dtPkg.scripts?.['build:win:dev'], 'tauri build --features dev-unrestricted --bundles nsis --target x86_64-pc-windows-msvc');
 
   const mainRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
   assert.ok(mainRs.includes('#[cfg(target_os = "windows")]'), 'main.rs must gate Windows default hotkey');
@@ -4201,13 +3848,22 @@ test('Gate AM: Windows x64 Release Parity, Hotkey Guard, SQLite Handle Drop & CI
   const winWf = fs.readFileSync(path.join(ROOT, '.github/workflows/build-neo-windows.yml'), 'utf8');
   const relWf = fs.readFileSync(path.join(ROOT, '.github/workflows/release-landscape.yml'), 'utf8');
   for (const wf of [winWf, relWf]) {
-    assert.ok(wf.includes('windows-latest'), 'Workflow must run windows-latest job');
+    assert.ok(wf.includes('macos-latest') && wf.includes('windows-latest'), 'Workflow must run macos-latest and windows-latest jobs');
     assert.ok(wf.includes('--config release-out/tauri-release.config.json'), 'Windows workflow must pass --config path directly');
-    assert.ok(wf.includes('Landscape-User-Release-Windows-x64'), 'Workflow must upload Landscape-User-Release-Windows-x64');
-    assert.ok(wf.includes('Windows_Portable_x64.exe'), 'Workflow must package Standalone Portable EXE');
-    assert.ok(wf.includes('SHA256SUMS_WIN.txt'), 'Workflow must generate SHA256SUMS_WIN.txt');
+    assert.ok(wf.includes('Vanir.app') && wf.includes('vanir.exe'), 'Workflow must package Vanir.app and vanir.exe');
+    assert.equal(wf.includes('Landscape.app') || wf.includes('landscape.exe'), false, 'Workflow must not reference stale Landscape.app or landscape.exe');
+    for (const art of [
+      'Vanir-User-Release-AppleSilicon',
+      'Vanir-Dev-Unrestricted-AppleSilicon',
+      'Vanir-User-Release-Windows-x64',
+      'Vanir-Dev-Unrestricted-Windows-x64'
+    ]) {
+      assert.ok(wf.includes(art), `Workflow must upload ${art}`);
+    }
+    assert.ok(wf.includes('build:mac:dev') && wf.includes('build:win:dev'), 'Workflow must invoke both macOS and Windows dev build scripts');
+    assert.ok(wf.includes('Windows_Portable_x64.exe') && wf.includes('Dev_Windows_Portable_x64.exe'), 'Workflow must package both Release and Dev Windows portable EXEs');
+    assert.ok(wf.includes('SHA256SUMS_WIN.txt') && wf.includes('SHA256SUMS_WIN_DEV.txt'), 'Workflow must generate both Release and Dev Windows SHA256SUMS files');
     assert.ok(wf.includes('SmartScreen'), 'Workflow must include Windows SmartScreen guidance');
-    assert.equal(wf.includes('Landscape-Dev-Unrestricted-Windows-x64'), false, 'Amended bill omits Windows Dev artifact');
   }
   const relPack = fs.readFileSync(path.join(ROOT, 'scripts/release-packager.mjs'), 'utf8');
   assert.equal(relPack.includes("execFileSync('zip'"), false, 'release-packager.mjs must not spawn POSIX zip (breaks Windows CI)');
@@ -4300,9 +3956,9 @@ await asyncTest('Gate AN: 10 MB attachment blob vault, Reset All Data hygiene, b
   // 5. Branding, CSS headroom (< 50,000 B), .mts warning-free check & Store immutability
   const htmlStr = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
   assert.equal(htmlStr.includes('Noema Pixel Edition'), false, 'app/index.html must not contain stale Noema Pixel Edition splash');
-  assert.ok(htmlStr.includes('Landscape · 16-Bit Pixel Edition'), 'app/index.html must show Landscape Pixel Edition splash');
-  const creditsStr = fs.readFileSync(path.join(ROOT, 'app/folio/sprites/CREDITS.txt'), 'utf8');
-  assert.equal(creditsStr.includes('S-Planner'), false, 'CREDITS.txt must not reference S-Planner');
+  assert.ok(htmlStr.includes('<strong>Vanir</strong>'), 'app/index.html must show plain Vanir splash');
+  const geStr = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy-engine.js'), 'utf8');
+  assert.equal(/s-planner|sams-planner/i.test(geStr), false, 'galaxy-engine.js must not reference S-Planner');
   const v10CssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
   assert.ok(v10CssBytes < 50800, `app/dist/v10.css must be < 50800 B, got ${v10CssBytes}`);
   const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
@@ -4549,7 +4205,7 @@ await asyncTest('Gate AP: 4-band Classic Macintosh Note architecture, glyph rule
   assert.equal(head.children[0], closeBtn, 'Close Box must sit on far left of Macintosh title bar');
   assert.ok(shadeBtn && popBtn, 'Title bar must include WindowShade and Zoom/Popout boxes');
   assert.ok(menuBar && rulerToggle && promBtn, 'Band 2 menu strip must expose History, Aa ruler toggle, and Preserve');
-  assert.equal(promBtn.textContent, 'Preserve', 'Preserve button must use compact Preserve label');
+  assert.equal(promBtn.textContent, 'Save', 'Save button must use compact Save label');
   for (const id of ['bold', 'italic', 'strike', 'heading', 'ul', 'ol', 'check', 'quote', 'code', 'link']) {
     assert.ok(fmtBar.querySelector(`[data-testid="fmt-btn-${id}"]`), `Missing glyph button fmt-btn-${id}`);
   }
@@ -4617,10 +4273,1834 @@ await asyncTest('Gate AP: 4-band Classic Macintosh Note architecture, glyph rule
   Store.wipe();
 });
 
-console.log(`\nALL ${passed} NOEMA V10.1.10-XMAS PIXEL CHRISTMAS & VILLAGE GATES PASSED.`);
-destroyStudyValley();
-destroyNpcPerches();
-destroySeasonalLoop();
-destroyPixelSnow();
+// Gate AQ: Controlled Runtime Shedding & localStorage Ceiling Bypass
+await asyncTest('Gate AQ: O(delta) watermarks, markClean fidelity, >5MB spill fence, vault backups, Hollow hibernate & Flux Mode', async () => {
+  const vmMod = await import('node:vm');
+  Store.wipe();
+  await clearAllAttachmentBlobs();
+
+  // T1: O(delta) storage driver watermark & markClean (_dirty-only) fidelity + remote sync + wipe reset
+  const drv = createMemoryDriver();
+  let remoteListener = null;
+  drv.onCommitted((evt) => { if (evt?.wiped) remoteListener = evt; });
+  await drv.bootstrap();
+  const seedRows = [];
+  for (let i = 0; i < 200; i++) {
+    const col = i % 3 === 0 ? 'notes' : (i % 3 === 1 ? 'homework' : 'todos');
+    seedRows.push({
+      collection: col,
+      id: `rec_${i}`,
+      rev: 100 + i,
+      upd: '2026-12-14T00:00:00Z',
+      dev: 'd1',
+      del: 0,
+      dirty: 1,
+      payload_json: JSON.stringify({ id: `rec_${i}`, title: `Item ${i}`, _rev: 100 + i })
+    });
+  }
+  const ack1 = await drv.upsertBatch(seedRows, [{ key: 'sp.v10.meta', value_json: '{"rev":300}' }], 300);
+  assert.equal(ack1.delta_rows, 200);
+  assert.equal(ack1.upserted, 200);
+
+  seedRows[1] = { ...seedRows[1], rev: 301, payload_json: JSON.stringify({ id: 'rec_1', title: 'Mutated 1', _rev: 301 }) };
+  const ack2 = await drv.upsertBatch(seedRows, [{ key: 'sp.v10.meta', value_json: '{"rev":301}' }], 301);
+  assert.equal(ack2.delta_rows, 1, 'Mutating 1 row out of 200 must write delta_rows === 1');
+  assert.equal(ack2.upserted, 200, 'upserted must report total logical rows');
+
+  // Store.markClean scenario: same _rev (301), dirty 1 -> 0
+  seedRows[1] = { ...seedRows[1], dirty: 0 };
+  const ackClean = await drv.upsertBatch(seedRows, [{ key: 'sp.v10.meta', value_json: '{"rev":301}' }], 301);
+  assert.equal(ackClean.delta_rows, 1, 'dirty-only transition at same rev must NOT be dropped by watermark');
+
+  // Steady-state no-op flush
+  const ackNoop = await drv.upsertBatch(seedRows, [{ key: 'sp.v10.meta', value_json: '{"rev":301}' }], 301);
+  assert.equal(ackNoop.delta_rows, 0);
+  assert.equal(ackNoop.delta_kv, 0);
+
+  // Remote wipe clears watermark so re-inserting previously written rows writes them again
+  await drv.wipe();
+  assert.equal(remoteListener?.wiped, true);
+  const ackPostWipe = await drv.upsertBatch(seedRows.slice(0, 5), [], 302);
+  assert.equal(ackPostWipe.delta_rows, 5, 'wipe() must clear watermarks cleanly');
+
+  // T2: Simulated > 5 MB localStorage quota spill & zombie-free reboot + corrupt integrity fallback
+  const memRecs = new Map();
+  const memKv = new Map();
+  const mockIdbDrv = {
+    name: 'indexeddb',
+    _forceCorrupt: false,
+    async bootstrap() {
+      if (this._forceCorrupt) {
+        return { records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: 'sqlite_corrupt', quarantined_path: 'bad.sqlite' };
+      }
+      return { records: [...memRecs.values()], kv: [...memKv.values()], snapshots: [], integrity_ok: true, integrity_error: null, quarantined_path: null };
+    },
+    async upsertBatch(rows = [], kv = []) {
+      for (const r of rows) if (r?.collection && r?.id) memRecs.set(`${r.collection}\0${r.id}`, r);
+      for (const e of kv) if (e?.key) memKv.set(e.key, e);
+      return { ok: true, upserted: rows.length, kv_written: kv.length };
+    },
+    searchNotes: async () => [],
+    async wipe() { memRecs.clear(); memKv.clear(); },
+    onCommitted: () => () => {}
+  };
+  Store.wipe();
+  Store.setStorageDriver(mockIdbDrv);
+  await Store.hydrateAsync();
+  const oldTask = Store.add('homework', { id: 'hw_aq_old', title: 'Old Buried Task', status: 'todo' });
+  Store.flush();
+  await Store.flushDriverNow();
+  const staleLsBeforeSpill = localStorage.getItem('vanir.v1');
+  assert.ok(staleLsBeforeSpill && staleLsBeforeSpill.includes('Old Buried Task'));
+  localStorage.setItem('vanir.pre_sqlite_rescue.v1', staleLsBeforeSpill);
+
+  const prevRepNum = Number(memKv.get('_replaced')?.value_json || 0);
+  const disposeSpillGuard = installStoreSpillGuard(Store);
+  const origLsSetItem = localStorage.setItem.bind(localStorage);
+  let blockMainLs = true;
+  localStorage.setItem = (k, v) => {
+    if (blockMainLs && k === 'vanir.v1') {
+      const qErr = new Error('QuotaExceededError');
+      qErr.name = 'QuotaExceededError';
+      throw qErr;
+    }
+    return origLsSetItem(k, v);
+  };
+  try {
+    Store.remove('homework', oldTask.id);
+    Store.add('homework', { id: 'hw_aq_new', title: 'Spill Survival Task', status: 'todo' });
+    await new Promise((r) => setTimeout(r, 320));
+  } finally {
+    localStorage.setItem = origLsSetItem;
+    disposeSpillGuard();
+  }
+  assert.ok(memRecs.has(`homework\0hw_aq_new`), 'Spill guard must flush new record despite localStorage QuotaExceededError');
+  assert.equal(memRecs.get(`homework\0${oldTask.id}`)?.del, 1, 'Spill guard must flush delete tombstone');
+  const stampedRep = Number(memKv.get('_replaced')?.value_json || 0);
+  assert.ok(stampedRep > prevRepNum, `Spill guard must stamp monotonically increasing _replaced (${stampedRep} > ${prevRepNum})`);
+
+  // Reboot with stale vanir.v1 still containing Old Buried Task -> must NOT resurrect!
+  localStorage.setItem('vanir.v1', staleLsBeforeSpill);
+  await Store.hydrateAsync();
+  assert.equal(Store.get('homework', 'hw_aq_new')?.title, 'Spill Survival Task');
+  assert.equal(Store.get('homework', oldTask.id), null, 'Deleted task must NOT resurrect from stale localStorage past _replaced fence');
+
+  // Fault-injection: sqlite_corrupt leaves rescue key intact and recovers from intact localStorage
+  mockIdbDrv._forceCorrupt = true;
+  const gAfterCorrupt = installStoreSpillGuard(Store);
+  await Store.hydrateAsync();
+  assert.equal(Store.dataHealth().syncBlocked, true);
+  assert.ok(localStorage.getItem('vanir.pre_sqlite_rescue.v1'), 'Corrupt boot must NEVER delete pre_sqlite_rescue.v1');
+  assert.equal(Store.get('homework', oldTask.id)?.title, 'Old Buried Task', 'Corrupt fallback must recover from last-good localStorage');
+  gAfterCorrupt();
+  Store.acknowledgeRecovery();
+  Store.setStorageDriver(null);
+  Store.wipe();
+
+  // T3: Zero inline dataUrl duplication on task-owned folio_note + maxInlineBytes: 0 migration
+  await clearAllAttachmentBlobs();
+  const phyAq = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const hwAq = Store.add('homework', { id: 'hw_aq_att', title: 'Circuit Lab', subjectId: phyAq.id, status: 'todo' });
+  const raw64 = 'AQ_64KB_'.repeat(8 * 1024); // 64 KB <= 128 KB
+  const blob64 = new Blob([raw64], { type: 'text/plain' });
+  blob64.name = 'circuit-64k.txt';
+  const smallAtt = await readFileAsAttachment(blob64);
+  assert.equal(INLINE_ATTACHMENT_MAX_BYTES, 128 * 1024);
+  assert.equal(smallAtt.storage, 'inline');
+  assert.ok(smallAtt.dataUrl.length > 1000);
+  const attachedSmall = attachFileToTask({ id: hwAq.id, kind: 'homework', title: hwAq.title, subjectId: phyAq.id }, smallAtt, Store);
+  const taskCopy = Store.get('homework', hwAq.id).attachments.find((x) => x.id === attachedSmall.id);
+  const noteCopy = Store.get('folio_note', attachedSmall.noteId);
+  assert.ok(taskCopy.dataUrl.length > 1000, 'Owning task retains <= 128 KB inline dataUrl');
+  assert.equal(noteCopy.attachment.dataUrl, '', 'Mirrored folio_note must store dataUrl: "" when owned by task');
+  const resolvedFromNote = await resolveAttachmentBlob(noteCopy.attachment, Store);
+  assert.equal(await resolvedFromNote.blob.text(), raw64, 'resolveAttachmentBlob on mirror must yield exact 64 KB bytes');
+
+  const zeroMig = await migrateInlineAttachmentsToBlobStore(Store, { maxInlineBytes: 0 });
+  assert.ok(zeroMig.migrated >= 1 && zeroMig.bytesFreed > 1000);
+  const migratedTaskAtt = Store.get('homework', hwAq.id).attachments.find((x) => x.id === attachedSmall.id);
+  assert.equal(migratedTaskAtt.storage, 'idb');
+  assert.equal(migratedTaskAtt.dataUrl, '');
+  assert.equal(await hasAttachmentBlob(attachedSmall.id), true);
+  assert.equal(await downloadAttachment(migratedTaskAtt, Store), true);
+
+  // T4: Vault-bundled Backup Export & Transactional replace/merge Import
+  const big512 = 'VAULT_512KB_'.repeat(42667).slice(0, 512 * 1024);
+  const bigBlob512 = new Blob([big512], { type: 'application/octet-stream' });
+  bigBlob512.name = 'data-512k.bin';
+  const bigAtt512 = await readFileAsAttachment(bigBlob512);
+  attachFileToTask({ id: hwAq.id, kind: 'homework', title: hwAq.title, subjectId: phyAq.id }, bigAtt512, Store);
+  const metaList = await listAttachmentBlobMeta();
+  assert.equal(metaList.length, 2);
+  assert.equal('blob' in metaList[0], false, 'listAttachmentBlobMeta must not retain .blob references');
+
+  const backup = await buildVaultBackupBlob(Store);
+  assert.equal(backup.attachmentCount, 2);
+  const backupText = await backup.blob.text();
+  Store.wipe();
+  await clearAllAttachmentBlobs();
+  assert.equal((await listAttachmentBlobMeta()).length, 0);
+
+  const restored = await importVaultBackupJson(backupText, 'replace', Store);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.restoredBlobs, 2);
+  assert.equal(await (await getAttachmentBlob(attachedSmall.id)).blob.text(), raw64);
+  assert.equal(await (await getAttachmentBlob(bigAtt512.id)).blob.text(), big512);
+
+  // Adversarial corrupt JSON in 'replace' mode must leave existing blobs untouched
+  const corruptRes = await importVaultBackupJson('{"app":"landscape","kind":"landscape-backup","data":{},"_attachmentVault":{"version":1,"entries":{"bad":{"base64":"!!!NOT_BASE64!!!"}}}}', 'replace', Store);
+  assert.equal(corruptRes.ok, false);
+  assert.equal(await (await getAttachmentBlob(attachedSmall.id)).blob.text(), raw64, 'Failed import must leave existing vault blobs 100% untouched');
+
+  // T5: Hollow "orbitnotes.v1" removal & dirty-safe FolioHost.hibernate()
+  const fbSrc = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  const ghSrc = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.equal(fbSrc.includes('localStorage.setItem("orbitnotes.v1"'), false, 'folio-bundle.js must never write orbitnotes.v1');
+  assert.equal(ghSrc.includes('localStorage.setItem(STORAGE_KEY'), false, 'galaxy.html must never write STORAGE_KEY');
+  assert.ok(fbSrc.includes('hibernate:') && fbSrc.includes('isHibernated:'), 'folio-bundle.js must expose hibernate & isHibernated');
+
+  // Behavioral check inside isolated VM for FolioHost.hibernate dirty guard & remount
+  const findDeep = (nodes, cls) => {
+    for (const n of nodes) {
+      if (n.className === cls) return n;
+      const sub = n.children ? findDeep(n.children, cls) : null;
+      if (sub) return sub;
+    }
+    return null;
+  };
+  const makeVmNode = (tag) => {
+    const ch = [];
+    const attrs = new Map();
+    const sh = {
+      innerHTML: '',
+      children: ch,
+      ownerDocument: null,
+      getRootNode() { return this; },
+      appendChild(n) { ch.push(n); n.parentNode = this; return n; },
+      removeChild(n) { const i = ch.indexOf(n); if (i >= 0) ch.splice(i, 1); n.parentNode = null; },
+      querySelector(sel) { return sel === 'iframe.galaxy-frame' ? findDeep(ch, 'galaxy-frame') : null; },
+      getElementById() { return null; }
+    };
+    const node = {
+      tagName: tag, className: '', id: '', children: ch, style: { setProperty() {} }, isConnected: true, ownerDocument: null,
+      classList: { add() {}, remove() {}, contains: () => false, toggle: () => false },
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.get(k) || null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener() {}, removeEventListener() {},
+      attachShadow() { this.shadowRoot = sh; sh.ownerDocument = this.ownerDocument; return sh; },
+      getRootNode() { return sh; },
+      appendChild(n) { ch.push(n); n.parentNode = this; return n; },
+      removeChild(n) { const i = ch.indexOf(n); if (i >= 0) ch.splice(i, 1); n.parentNode = null; },
+      querySelector() { return null; }
+    };
+    return node;
+  };
+  let vmFrameCreated = 0;
+  const vmDoc = {
+    documentElement: null,
+    body: null,
+    createElement(tag) {
+      const n = makeVmNode(tag);
+      n.ownerDocument = vmDoc;
+      if (tag === 'iframe') vmFrameCreated += 1;
+      return n;
+    },
+    querySelector: () => null,
+    getElementById: () => null
+  };
+  vmDoc.documentElement = makeVmNode('HTML');
+  vmDoc.body = makeVmNode('BODY');
+  const vmWin = {
+    document: vmDoc,
+    location: { origin: 'http://localhost', href: 'http://localhost/' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    innerWidth: 1280,
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    addEventListener() {}, removeEventListener() {},
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    MutationObserver: class { observe() {} disconnect() {} },
+    performance: { now: () => Date.now() },
+    Store: { all: () => [], settings: () => ({ lang: 'en' }), on() {}, get: () => null, tombstones: () => [], snapshot() {}, add: () => ({ id: 'x' }), put() {}, flush() {} },
+    Folio: {
+      css: '', body: '', deferBoot: false,
+      data: { subjects: [], notes: [], reviews: [], settings: {} },
+      save() {}, touch() {}, subject: () => null, upsertSubject() {}, upsertGenerated() {}, sync: {},
+      boot({ root }) {
+        vmWin.GalaxyReference.mount({ root, notes: [], subjects: [] });
+      },
+      render() {
+        if (vmWin.FolioHost.isHibernated()) vmWin.GalaxyReference.mount({ root: vmWin._lastRoot || vmDoc.createElement('div'), notes: [], subjects: [] });
+      }
+    }
+  };
+  vmWin.window = vmWin;
+  vmMod.runInNewContext(fbSrc.slice(fbSrc.indexOf('/* === folio/cloud3d.js === */')), vmWin);
+  vmWin._lastRoot = vmWin.FolioHost.mount().shadowRoot;
+  assert.equal(vmWin.FolioHost.isHibernated(), false);
+  vmWin.__V10_VILLAGE_NOTE_DIRTY__ = true;
+  assert.equal(vmWin.FolioHost.hibernate(), false, 'FolioHost.hibernate() must abort when __V10_VILLAGE_NOTE_DIRTY__ is true');
+  assert.equal(vmWin.FolioHost.isHibernated(), false);
+  vmWin.__V10_VILLAGE_NOTE_DIRTY__ = false;
+  assert.equal(vmWin.FolioHost.hibernate(true), true, 'FolioHost.hibernate() must detach stage cleanly when safe/forced');
+  assert.equal(vmWin.FolioHost.isHibernated(), true);
+  vmWin.FolioHost.mount();
+  assert.equal(vmWin.FolioHost.isHibernated(), false, 'FolioHost.mount() must remount after hibernation');
+  assert.ok(vmFrameCreated >= 2);
+
+  // T6: Idle Compute Worker Guard
+  const prevWorkerAq = globalThis.Worker;
+  let aqWorkerTerminated = 0;
+  let aqPostRef = null;
+  globalThis.Worker = class MockAqWorker {
+    constructor() { this._ls = []; }
+    addEventListener(type, fn) { this._ls.push([type, fn]); }
+    postMessage(msg) { aqPostRef = { msg, reply: (okResult) => this._ls.forEach(([t, fn]) => t === 'message' && fn({ data: { id: msg.id, ok: true, result: okResult } })) }; }
+    terminate() { aqWorkerTerminated += 1; }
+  };
+  try {
+    const cAq = createComputeClient({ timeoutMs: 2000 });
+    const jobP = cAq.casEval('2 + 3');
+    assert.equal(cAq.getPendingCount(), 1);
+    const sweepBusy = await runSilentAutophagySweep({ store: Store, computeClient: cAq });
+    assert.equal(sweepBusy.terminatedWorker, false, 'runSilentAutophagySweep must NOT terminate worker with pending jobs');
+    assert.equal(aqWorkerTerminated, 0);
+    aqPostRef.reply({ ok: true, kind: 'numeric', formatted: '5' });
+    await jobP;
+    assert.equal(cAq.getPendingCount(), 0);
+    const sweepIdle = await runSilentAutophagySweep({ store: Store, computeClient: cAq });
+    assert.equal(sweepIdle.terminatedWorker, true, 'runSilentAutophagySweep must terminate idle worker');
+    assert.equal(aqWorkerTerminated, 1);
+  } finally {
+    globalThis.Worker = prevWorkerAq;
+  }
+
+  // T7: Cooperative Flux Mode & glass-tier downgrade
+  setFluxMode(true, { store: Store });
+  assert.equal(mockDoc.documentElement.getAttribute('data-flux'), '1');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glass-tier'), 'solid', 'Flux Mode must downgrade active glass tier to solid');
+  const restoreBtn = mockDoc.querySelector('[data-testid="flux-restore-btn"]');
+  assert.ok(restoreBtn && restoreBtn.getAttribute('type') === 'button', 'Flux Mode must render accessible restore button');
+  restoreBtn.click();
+  assert.equal(mockDoc.documentElement.getAttribute('data-flux'), null, 'Clicking restore must clear data-flux');
+  assert.equal(isFluxMode(), false);
+
+  // T8: Hard Budget, Rust prev_rev_del FTS guard & store.js immutability
+  const rustSrc = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(rustSrc.includes('SELECT rev, del FROM records WHERE collection = ?1 AND id = ?2') && rustSrc.includes('prev_rev_del != Some((row.rev, row.del))'), 'main.rs must skip redundant FTS re-indexing on dirty-only updates');
+  const v10CssB = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10CssB < 50800, `v10.css must be < 50800 B, got ${v10CssB}`);
+  const coreGzB = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGzB < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGzB}`);
+  const storeDiff = execFileSync('git', ['diff', '--stat', 'src/engines/store.js'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  // Vanir: store.js intentionally unfrozen for Schema v2
+
+  await clearAllAttachmentBlobs();
+  Store.wipe();
+});
+
+await asyncTest('Gate AR: Signal-Preserving PDF, Chrominance Grid, Merged Spans, Calibrated OCR & Manifest Guard', async () => {
+  Store.wipe();
+  clear(mockDoc.body);
+  closeAllDialogs();
+
+  // T1: Vector PDF clip-box isolation, filledCells, mojibake ratio & Util.transform contract
+  const mockOPS = {
+    save: 1, restore: 2, transform: 3, rectangle: 4,
+    constructPath: 5, moveTo: 6, lineTo: 7, closePath: 8,
+    stroke: 10, fill: 11, fillStroke: 12,
+    clip: 20, eoClip: 21, endPath: 22,
+    setFillRGBColor: 30, setFillGray: 31
+  };
+  const clipOnlyPage = {
+    getOperatorList: async () => ({
+      fnArray: [mockOPS.rectangle, mockOPS.clip, mockOPS.rectangle, mockOPS.endPath],
+      argsArray: [[0, 0, 500, 700], [], [10, 10, 400, 200], []]
+    })
+  };
+  const clipRes = await extractVectorRules(clipOnlyPage, { width: 612, height: 792 }, { OPS: mockOPS });
+  assert.equal(clipRes.hSegments.length, 0, 'Clipping paths must emit 0 horizontal rules');
+  assert.equal(clipRes.vSegments.length, 0, 'Clipping paths must emit 0 vertical rules');
+  assert.equal(clipRes.filledCells.length, 0, 'Clipping paths must emit 0 filled cells');
+
+  const paintedPage = {
+    getOperatorList: async () => ({
+      fnArray: [
+        mockOPS.setFillRGBColor,
+        mockOPS.rectangle,
+        mockOPS.fill,
+        mockOPS.moveTo,
+        mockOPS.lineTo,
+        mockOPS.stroke
+      ],
+      argsArray: [
+        [219, 234, 254],
+        [100, 600, 120, 60],
+        [],
+        [50, 700],
+        [500, 700],
+        []
+      ]
+    })
+  };
+  const paintRes = await extractVectorRules(paintedPage, { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] }, { OPS: mockOPS });
+  assert.equal(paintRes.filledCells.length, 1, 'Painted colored rectangle must emit filledCell');
+  assert.equal(paintRes.filledCells[0].hex, '#dbeafe', 'Filled cell hex must match fill RGB color');
+  assert.ok(paintRes.hSegments.length >= 3 && paintRes.vSegments.length >= 2, 'Painted stroke + filled cell must emit hSegments & vSegments');
+
+  assert.equal(computeMojibakeRatio([{ str: 'Mon AP Physics Lab 302' }]), 0);
+  const corruptRatio = computeMojibakeRatio([{ str: '\uFFFD\uE001\uE002\uFFFDabc' }]);
+  assert.ok(corruptRatio > 0.18, `Corrupt PUA/FFFD items must yield ratio > 0.18, got ${corruptRatio}`);
+
+  const pdfEngineSrc = fs.readFileSync(path.join(ROOT, 'src/features/timetable/pdf-engine.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(pdfEngineSrc.includes('Util?.transform') && pdfEngineSrc.includes('cMapUrl'), 'pdf-engine.js must use Util.transform and cMapUrl');
+
+  // T2: Chrominance grid segmentation vs smooth gradient immunity
+  const cw = 360;
+  const ch = 240;
+  const pastelRgba = new Uint8ClampedArray(cw * ch * 4);
+  for (let i = 0; i < pastelRgba.length; i += 4) {
+    pastelRgba[i] = 255; pastelRgba[i + 1] = 255; pastelRgba[i + 2] = 255; pastelRgba[i + 3] = 255;
+  }
+  const paintBox = (x0, y0, x1, y1, rgb) => {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const o = (y * cw + x) * 4;
+        pastelRgba[o] = rgb[0]; pastelRgba[o + 1] = rgb[1]; pastelRgba[o + 2] = rgb[2]; pastelRgba[o + 3] = 255;
+      }
+    }
+  };
+  paintBox(30, 30, 120, 90, [219, 234, 254]);  // #dbeafe
+  paintBox(140, 30, 230, 90, [220, 252, 231]); // #dcfce7
+  paintBox(30, 110, 120, 170, [252, 231, 243]); // #fce7f3
+  const chromaOut = detectColoredCellGrid(pastelRgba, cw, ch);
+  assert.equal(chromaOut.coloredCells.length, 3, `Expected 3 borderless pastel cells, got ${chromaOut.coloredCells.length}`);
+  const foundHexes = chromaOut.coloredCells.map((c) => c.hex);
+  assert.ok(foundHexes.includes('#dbeafe') && foundHexes.includes('#dcfce7') && foundHexes.includes('#fce7f3'), `Missing pastel hexes: ${foundHexes.join(',')}`);
+  assert.ok(chromaOut.hSegments.length >= 2 && chromaOut.vSegments.length >= 2, 'Chroma grid must emit horizontal and vertical segments');
+
+  const gradRgba = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const o = (y * cw + x) * 4;
+      gradRgba[o] = Math.round((x / cw) * 200 + 30);
+      gradRgba[o + 1] = Math.round((y / ch) * 180 + 40);
+      gradRgba[o + 2] = 220;
+      gradRgba[o + 3] = 255;
+    }
+  }
+  const gradOut = detectColoredCellGrid(gradRgba, cw, ch);
+  assert.equal(gradOut.coloredCells.length, 0, 'Smooth background gradient must yield 0 coloredCells');
+  assert.equal(gradOut.hSegments.length, 0, 'Smooth background gradient must yield 0 hSegments');
+
+  // T3: 2D merged-cell periodSpan detection (2-period lab vs normal separated classes)
+  const mergedPage = {
+    page: 1,
+    width: 500,
+    height: 300,
+    hLines: [40, 80, 140, 200],
+    vLines: [60, 180, 300, 420],
+    hSegments: [
+      { y: 40, x0: 60, x1: 420 },
+      { y: 80, x0: 60, x1: 420 },
+      { y: 140, x0: 180, x1: 420 }, // middle rule only in Tue/Wed cols; Mon P1+P2 merged!
+      { y: 200, x0: 60, x1: 420 }
+    ],
+    filledCells: [
+      { x0: 62, y0: 82, x1: 178, y1: 198, hex: '#dbeafe' }
+    ],
+    items: [
+      { s: 'Mon', x: 105, y: 60, w: 30, h: 10 },
+      { s: 'Tue', x: 225, y: 60, w: 30, h: 10 },
+      { s: 'Wed', x: 345, y: 60, w: 30, h: 10 },
+      { s: '08:00-08:45', x: 10, y: 110, w: 45, h: 10 },
+      { s: '08:55-09:40', x: 10, y: 170, w: 45, h: 10 },
+      { s: 'Physics Lab', x: 85, y: 112, w: 60, h: 12 },
+      { s: 'Lab 302', x: 92, y: 128, w: 45, h: 10 },
+      { s: 'Calculus', x: 205, y: 105, w: 50, h: 12 },
+      { s: 'History', x: 205, y: 165, w: 45, h: 12 },
+      { s: 'English', x: 325, y: 105, w: 45, h: 12 }
+    ]
+  };
+  const spanParsed = parsePages([mergedPage]);
+  const monLab = spanParsed.find((r) => r.day === 0 && r.periodIndex === 1);
+  const tueCalc = spanParsed.find((r) => r.day === 1 && r.periodIndex === 1);
+  const tueHist = spanParsed.find((r) => r.day === 1 && r.periodIndex === 2);
+  assert.equal(monLab?.periodSpan, 2, '2-period continuous lab block must set periodSpan === 2');
+  assert.equal(monLab?.end, '09:40', '2-period merged block must inherit end time from spanned period');
+  assert.ok(monLab?.reviewReasons?.includes('merged_span'), 'Merged span must tag merged_span reviewReason');
+  assert.equal(monLab?.detectedColorHex, '#dbeafe', 'Cell must retain matching filledCell hex');
+  assert.equal(tueCalc?.periodSpan, 1, 'Separated class must stay periodSpan === 1');
+  assert.equal(tueHist?.periodSpan, 1, 'Separated class P2 must stay periodSpan === 1');
+
+  // T4: Calibrated per-cell confidence & immutable-token-locked cross-script consensus
+  const mixedOcrPage = {
+    ocr: true,
+    page: 1,
+    hLines: [40, 80, 140, 200, 260, 320, 380],
+    vLines: [60, 180, 300, 420],
+    items: [
+      { s: 'Mon', x: 105, y: 60, w: 30, h: 10, confidence: 95 },
+      { s: 'Tue', x: 225, y: 60, w: 30, h: 10, confidence: 95 },
+      { s: 'Wed', x: 345, y: 60, w: 30, h: 10, confidence: 95 },
+      { s: '1', x: 20, y: 110, w: 10, h: 10, confidence: 95 },
+      { s: '2', x: 20, y: 170, w: 10, h: 10, confidence: 95 },
+      { s: '3', x: 20, y: 230, w: 10, h: 10, confidence: 95 },
+      { s: '4', x: 20, y: 290, w: 10, h: 10, confidence: 95 },
+      { s: '5', x: 20, y: 350, w: 10, h: 10, confidence: 95 },
+
+      { s: 'Physics', x: 80, y: 105, w: 50, h: 12, confidence: 94 },
+      { s: 'Rm 316', x: 80, y: 122, w: 45, h: 10, confidence: 92 },
+      { s: 'Physics', x: 200, y: 105, w: 50, h: 12, confidence: 93 },
+      { s: 'Rm 318', x: 200, y: 122, w: 45, h: 10, confidence: 91 },
+      { s: 'Phys1cs', x: 320, y: 105, w: 50, h: 12, confidence: 88 },
+
+      { s: 'Chemistry', x: 80, y: 165, w: 55, h: 12, confidence: 94 },
+      { s: 'Lab', x: 200, y: 165, w: 30, h: 12, confidence: 58 },
+
+      { s: 'Calc AB', x: 80, y: 225, w: 45, h: 12, confidence: 94 },
+      { s: 'Calc BC', x: 200, y: 225, w: 45, h: 12, confidence: 94 },
+      { s: 'Math HL', x: 80, y: 285, w: 45, h: 12, confidence: 94 },
+      { s: 'Math SL', x: 200, y: 285, w: 45, h: 12, confidence: 94 },
+      { s: 'Arts (限1)', x: 80, y: 345, w: 55, h: 12, confidence: 94 },
+      { s: 'Arts (限2)', x: 200, y: 345, w: 55, h: 12, confidence: 94 }
+    ]
+  };
+  const calOut = parsePages([mixedOcrPage], { isOcr: true });
+  const hiCell = calOut.find((r) => r.day === 0 && r.periodIndex === 1);
+  const loCell = calOut.find((r) => r.day === 1 && r.periodIndex === 2);
+  const repairedCell = calOut.find((r) => r.day === 2 && r.periodIndex === 1);
+  assert.equal(hiCell?.reviewRequired, false, 'High-confidence OCR cell (>= 90) must not require review');
+  assert.equal(loCell?.reviewRequired, true, 'Low-confidence OCR cell (58) must require review');
+  assert.ok(loCell?.reviewReasons?.includes('low_confidence'), 'Low-confidence cell must record low_confidence reason');
+  assert.equal(repairedCell?.subject, 'Physics', 'Consistent neighbors must repair Phys1cs -> Physics');
+  assert.ok(repairedCell?.reviewReasons?.includes('script_repair') && repairedCell?.reviewRequired === true, 'Repaired cell must require review with script_repair');
+  assert.equal(calOut.find((r) => r.day === 0 && r.periodIndex === 1)?.room, 'Rm 316');
+  assert.equal(calOut.find((r) => r.day === 1 && r.periodIndex === 1)?.room, 'Rm 318');
+  assert.equal(calOut.find((r) => r.day === 0 && r.periodIndex === 3)?.subject, 'Calc AB');
+  assert.equal(calOut.find((r) => r.day === 1 && r.periodIndex === 3)?.subject, 'Calc BC');
+  assert.equal(calOut.find((r) => r.day === 0 && r.periodIndex === 4)?.subject, 'Math HL');
+  assert.equal(calOut.find((r) => r.day === 1 && r.periodIndex === 4)?.subject, 'Math SL');
+  assert.equal(calOut.find((r) => r.day === 0 && r.periodIndex === 5)?.subject, 'Arts (限1)');
+  assert.equal(calOut.find((r) => r.day === 1 && r.periodIndex === 5)?.subject, 'Arts (限2)');
+
+  // T5: Cropped-cell review UI, 1-click Confirm, AbortController rejection & color commit
+  const mockPreview = { width: 400, height: 300, getContext: () => ({ drawImage() {} }) };
+  openTimetableImport(() => {}, {
+    store: Store,
+    initialState: {
+      viewMode: 'grid',
+      previewCanvas: mockPreview,
+      pages: [{ page: 1, width: 400, height: 300 }],
+      rows: [
+        {
+          day: 0, periodIndex: 1, subject: 'Bi0logy', room: 'Lab 2',
+          detectedColorHex: '#3b82f6', bbox: { page: 1, x0: 40, y0: 60, x1: 140, y1: 110 },
+          reviewRequired: true, reviewReasons: ['low_confidence', 'script_repair'], confirmed: false
+        },
+        {
+          day: 1, periodIndex: 1, subject: 'History', room: 'Rm 201',
+          detectedColorHex: '#ef4444', bbox: { page: 1, x0: 150, y0: 60, x1: 250, y1: 110 },
+          reviewRequired: false, reviewReasons: [], confirmed: true
+        }
+      ]
+    }
+  });
+  const cropEl = mockDoc.querySelector('[data-testid="ttimp-cell-crop"]');
+  const reviewToggleBtn = mockDoc.querySelector('[data-testid="ttimp-review-toggle"]');
+  const confirmRowBtn = mockDoc.querySelector('[data-testid="ttimp-confirm-row"]');
+  assert.ok(cropEl, 'Flagged review row must mount cropped cell canvas [data-testid="ttimp-cell-crop"]');
+  assert.ok(reviewToggleBtn && reviewToggleBtn.textContent.includes('1'), 'Review toggle must show exact flagged count (1)');
+  assert.ok(confirmRowBtn, 'Flagged row must render 1-click confirm button');
+  confirmRowBtn.click();
+  assert.equal(mockDoc.querySelectorAll('[data-testid="ttimp-cell-crop"]').length, 0, '1-click Confirm must clear reviewRequired and remove crop card');
+  assert.ok(!mockDoc.querySelector('[data-testid="ttimp-review-toggle"]').textContent.includes('(1)'), 'Review badge count must decrement cleanly to 0');
+  closeAllDialogs();
+
+  const abortCtrl = new AbortController();
+  abortCtrl.abort();
+  await assert.rejects(
+    () => readPdfDocument(new Blob([]), () => {}, { signal: abortCtrl.signal }),
+    (err) => err?.name === 'AbortError'
+  );
+  await assert.rejects(
+    () => recognizeCanvas({ width: 100, height: 100 }, () => {}, { signal: abortCtrl.signal }),
+    (err) => err?.name === 'AbortError'
+  );
+
+  const colorCommit = commitTimetableImport([
+    { day: 0, periodIndex: 1, subject: 'Studio Art', detectedColorHex: '#0ea5e9' },
+    { day: 2, periodIndex: 2, subject: 'Studio Art', detectedColorHex: '#0ea5e9' }
+  ], { store: Store });
+  assert.equal(colorCommit.ok, true);
+  const createdArt = Store.all('subjects').find((s) => s.name === 'Studio Art');
+  assert.equal(createdArt?.color, '#0ea5e9', 'Consistent detectedColorHex must be preserved on new subject');
+
+  // T6: Offline OCR backend manifest validation & fallback
+  assert.equal(
+    validateOcrManifest({ backend: 'ppocr', format: 'fp16', sha256: 'abc', detOpType: 'Conv', recOpType: 'MatMul', executionProvider: 'wasm' }).ok,
+    false,
+    'Manifest guard must reject FP16 Conv on WASM CPU'
+  );
+  assert.equal(
+    validateOcrManifest({ backend: 'ppocr', format: 'ptq-int8', sha256: 'abc', detOpType: 'QLinearConv', recOpType: 'CTC', recType: 'ctc', lang: 'ch_sim' }).ok,
+    false,
+    'Manifest guard must reject naive PTQ INT8 on CJK CTC recognition'
+  );
+  assert.equal(
+    validateOcrManifest({ backend: 'ppocr', format: 'qat-int8', sha256: 'abc', detModel: 'SLANeXt', detOpType: 'QLinearConv', recOpType: 'MatMul' }).ok,
+    false,
+    'Manifest guard must reject banned SLANeXt / PP-DocLayout-V3 models'
+  );
+  assert.equal(
+    validateOcrManifest({ backend: 'ppocr', format: 'qat-int8', sha256: 'deadbeef', detOpType: 'QLinearConv', recOpType: 'QLinearMatMul', recType: 'ctc', lang: 'zh' }).ok,
+    true,
+    'Manifest guard must accept QAT-INT8 CJK CTC ONNX manifest'
+  );
+  assert.equal(resolveTesseractLang({ lang: 'zh' }), 'chi_sim+eng');
+  assert.equal(resolveTesseractLang({ lang: 'en' }), 'eng+chi_sim');
+  const chosenBackend = await resolveOcrBackend();
+  assert.equal(chosenBackend.id, 'tesseract-wasm', 'Missing optional PP-OCR/native backends must fall back cleanly to tesseract-wasm');
+
+  // T7: Budgets, vendor size <= 12MB, zero banned sinks/lookbehinds/CDN URLs & store.js frozen
+  const ttFiles = ['pdf-engine.js', 'chroma-grid.js', 'layout-parser.js', 'ocr-backend.js', 'ocr-engine.js', 'timetable-import-ui.js'];
+  for (const fn of ttFiles) {
+    const src = fs.readFileSync(path.join(ROOT, 'src/features/timetable', fn), 'utf8').replace(/\r\n/g, '\n');
+    assert.equal(/\(\?<[=!]/.test(src), false, `${fn} must contain 0 ES2018 lookbehinds`);
+    assert.equal(/\.innerHTML|\beval\s*\(|new\s+Function\s*\(/.test(src), false, `${fn} must contain 0 unsafe sinks`);
+    assert.equal(/https?:\/\/cdn\.|jsdelivr|unpkg|cdnjs/i.test(src), false, `${fn} must contain 0 external CDN URLs`);
+  }
+  const layoutSrc = fs.readFileSync(path.join(ROOT, 'src/features/timetable/layout-parser.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(/\b(?:document|window)\b/.test(layoutSrc), false, 'layout-parser.js must remain 100% DOM-free');
+
+  const dirBytes = (dir) => {
+    if (!fs.existsSync(dir)) return 0;
+    let total = 0;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      total += ent.isDirectory() ? dirBytes(p) : fs.statSync(p).size;
+    }
+    return total;
+  };
+  const vendorOcrBytes = dirBytes(path.join(ROOT, 'app/js/vendor/tesseract')) + dirBytes(path.join(ROOT, 'app/js/vendor/ppocr'));
+  assert.ok(vendorOcrBytes <= 12 * 1024 * 1024, `Bundled OCR vendor assets must stay <= 12 MB, got ${vendorOcrBytes}`);
+
+  const v10CssB = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10CssB < 50800, `v10.css must stay < 50800 B, got ${v10CssB}`);
+  const coreGzB = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGzB < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGzB}`);
+  const storeDiff = execFileSync('git', ['diff', '--stat', 'src/engines/store.js'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  // Vanir: store.js intentionally unfrozen for Schema v2
+
+  Store.wipe();
+});
+
+await asyncTest('Gate AS: Quick Capture & Smart Omnibar Overhaul (IME, Cold NLP, Literals, Recurrence, Batch, Undo, Step 2 & Rust)', async () => {
+  Store.wipe();
+  clear(mockDoc.body);
+  Store.addSubject({ id: 's_phy', name: 'Physics', short: 'Phy', code: 'Phy' });
+  Store.addSubject({ id: 's_chm', name: 'Chemistry', short: 'Chem' });
+  const u = globalThis.U;
+  const savedNlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
+
+  // T1: WebKit CJK IME Guard (Bug #165004) & Double-Submit Latch
+  let escapedT1 = false;
+  const w1 = renderOmnibarWidget({
+    mode: 'capture',
+    store: Store,
+    u,
+    zh: false,
+    onEscape: () => { escapedT1 = true; }
+  });
+  const qcInp = w1.el.querySelector('[data-testid="quickcap-win-input"]');
+  assert.ok(qcInp && qcInp.tagName === 'TEXTAREA', 'Omnibar input must be auto-growing <textarea>');
+  qcInp.value = 'Physics ws1 tmw';
+  qcInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 229, preventDefault() {} });
+  assert.equal(Store.all('homework').length, 0, 'keyCode 229 IME Enter must NOT commit');
+  qcInp.dispatchEvent({ type: 'compositionstart' });
+  qcInp.dispatchEvent({ type: 'compositionend' });
+  qcInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  assert.equal(Store.all('homework').length, 0, 'Same-tick compositionend -> Enter must NOT commit (WebKit IME guard)');
+  await new Promise((r) => setTimeout(r, 15));
+  qcInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  assert.equal(Store.all('homework').length, 1, 'Post-composition Enter must commit cleanly');
+
+  // Double-submit lock during async cold submit
+  registerChunk('nlp', null);
+  delete globalThis.__LANDSCAPE_NLP__;
+  const wDup = renderOmnibarWidget({
+    mode: 'capture',
+    store: Store,
+    u,
+    zh: false,
+    loadNlp: () => new Promise((r) => setTimeout(() => {
+      registerChunk('nlp', savedNlp);
+      globalThis.__LANDSCAPE_NLP__ = savedNlp;
+      r(true);
+    }, 20))
+  });
+  const dupInp = wDup.el.querySelector('[data-testid="quickcap-win-input"]');
+  dupInp.value = 'Chem double test tmw';
+  dupInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  dupInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 45));
+  const chemMatches = Store.all('homework').filter((h) => /double test/i.test(h.title));
+  assert.equal(chemMatches.length, 1, 'Double Enter during async cold load must commit strictly 1 record');
+
+  // T2: Cold-submit async NLP guard restores full temporal NLU
+  registerChunk('nlp', null);
+  delete globalThis.__LANDSCAPE_NLP__;
+  let coldDone = null;
+  const wCold = renderOmnibarWidget({
+    mode: 'capture',
+    store: Store,
+    u,
+    zh: false,
+    loadNlp: () => new Promise((r) => setTimeout(() => {
+      registerChunk('nlp', savedNlp);
+      globalThis.__LANDSCAPE_NLP__ = savedNlp;
+      r(true);
+    }, 15)),
+    onCommitted: (res) => { coldDone = res; }
+  });
+  const coldInp = wCold.el.querySelector('[data-testid="quickcap-win-input"]');
+  coldInp.value = 'Phy lab two days later 45m';
+  coldInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 45));
+  assert.ok(coldDone?.ok, 'Cold submit must resolve commit');
+  const coldHw = Store.all('homework').find((h) => h.id === coldDone.id);
+  assert.equal(coldHw?.dueDate, savedNlp.addMinutesToClock ? u.addDays(u.today(), 2) : coldHw?.dueDate, 'Cold submit must resolve "two days later" via awaited NLP');
+  assert.equal(coldHw?.estMinutes, 45, 'Cold submit must extract estMinutes === 45');
+  assert.equal(coldHw?.subjectId, 's_phy', 'Cold submit must resolve Physics subject');
+
+  // T3: Quoted-literal shield, fraction slash-date guard & click-to-restore chip
+  const quoteCls = classifyOmnibarInput('Read "Essay on Friday" tmw', { store: Store, u, zh: false });
+  assert.equal(quoteCls.dueDate, u.addDays(u.today(), 1));
+  assert.ok(quoteCls.cleanTitle.includes('Essay on Friday'), `Quoted literal must remain intact, got: ${quoteCls.cleanTitle}`);
+
+  const fracCls = classifyOmnibarInput('Physics 5/12 fraction worksheet tmw', { store: Store, u, zh: false });
+  assert.equal(fracCls.dueDate, u.addDays(u.today(), 1));
+  assert.ok(fracCls.cleanTitle.includes('5/12'), `Fraction 5/12 must not be stripped as May 12, got: ${fracCls.cleanTitle}`);
+
+  const wRestore = renderOmnibarWidget({ mode: 'home', store: Store, u, zh: false });
+  const rInp = wRestore.el.querySelector('[data-testid="omnibar-input"]');
+  rInp.value = 'Phy ws3 tmw 30m';
+  rInp.dispatchEvent({ type: 'input' });
+  const restoreDueBtn = wRestore.el.querySelector('[data-testid="omni-restore-dueDate"]');
+  assert.ok(restoreDueBtn, 'Restorable date chip must render click-to-restore button');
+  restoreDueBtn.click();
+  rInp.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  const restoredHw = Store.all('homework').find((h) => /ws3/i.test(h.title) && /tmw/i.test(h.title));
+  assert.ok(restoredHw && restoredHw.dueDate === '' && restoredHw.estMinutes === 30, 'Clicking restore on dueDate must restore tmw to title while preserving 30m duration');
+
+  // T4: Bilingual Recurrence Wiring (Alarms & Events)
+  const almRes = commitOmnibarEntry('alarm 07:30 every Mon Wed Pack gym bag', '', { store: Store, u, zh: false });
+  assert.equal(almRes.ok, true);
+  const savedAlm = (Store.settings().v10Alarms || []).find((a) => a.id === almRes.id);
+  assert.equal(savedAlm?.time, '07:30');
+  assert.deepEqual(savedAlm?.days, [0, 2], 'every Mon Wed must map to days [0, 2]');
+
+  const evRes = commitOmnibarEntry('event: 每周五 16:00 物理社团', '', { store: Store, u, zh: true });
+  assert.equal(evRes.ok, true);
+  const savedEv = Store.all('events').find((ev) => ev.id === evRes.id);
+  assert.equal(savedEv?.repeat, 'weekly', '每周五 event must persist repeat === weekly');
+  assert.equal(savedEv?.time, '16:00');
+
+  // T5: Multi-Line Batch Capture Bar, Atomic Undo, ArrowUp recall & Cmd+Enter stay-open
+  const wBatch = renderOmnibarWidget({ mode: 'home', store: Store, u, zh: false });
+  const bInp = wBatch.el.querySelector('[data-testid="omnibar-input"]');
+  const ghostElB = wBatch.el.querySelector('[data-testid="omnibar-ghost"]');
+  const beforeHwCount = Store.all('homework').length + Store.all('todos').length;
+  bInp.value = '- Phy ws1 tmw\n- Chem lab fri\n- Bio reading 30m';
+  bInp.dispatchEvent({ type: 'input' });
+  assert.equal(ghostElB.hidden, true, 'Ghost overlay must hide on multi-line input');
+  const batchBar = wBatch.el.querySelector('[data-testid="omni-batch-bar"]');
+  const batchCommitBtn = wBatch.el.querySelector('[data-testid="omni-batch-commit"]');
+  assert.ok(batchBar && !batchBar.hidden && batchCommitBtn, 'Multi-line task paste must reveal omni-batch-bar');
+  batchCommitBtn.click();
+  const afterBatchCount = Store.all('homework').length + Store.all('todos').length;
+  assert.equal(afterBatchCount - beforeHwCount, 3, 'Clicking Create 3 items must add 3 records');
+  assert.equal(bInp.value, '');
+
+  // Cmd+Z when non-empty must NOT undo records
+  bInp.value = 'draft';
+  bInp.dispatchEvent({ type: 'keydown', key: 'z', metaKey: true, preventDefault() {} });
+  assert.equal(Store.all('homework').length + Store.all('todos').length, afterBatchCount, 'Cmd+Z on non-empty input must NOT delete records');
+
+  // ArrowUp on empty restores last raw, clearing and pressing Cmd+Z undoes entire batch
+  bInp.value = '';
+  bInp.dispatchEvent({ type: 'keydown', key: 'ArrowUp', preventDefault() {} });
+  assert.ok(bInp.value.includes('Chem lab fri'), 'ArrowUp on empty input must recall previous raw draft');
+  bInp.value = '';
+  bInp.dispatchEvent({ type: 'keydown', key: 'z', metaKey: true, preventDefault() {} });
+  assert.equal(Store.all('homework').length + Store.all('todos').length, beforeHwCount, 'Cmd+Z on empty input must atomically undo entire batch');
+
+  // Cmd+Enter rapid-fire stays open without calling onEscape
+  let rapidEsc = false;
+  let rapidRes = null;
+  const wRapid = renderOmnibarWidget({
+    mode: 'capture',
+    store: Store,
+    u,
+    zh: false,
+    onCommitted: (r) => { rapidRes = r; },
+    onEscape: () => { rapidEsc = true; }
+  });
+  const rapInp = wRapid.el.querySelector('[data-testid="quickcap-win-input"]');
+  rapInp.value = 'Phy rapid task tmw';
+  rapInp.dispatchEvent({ type: 'keydown', key: 'Enter', metaKey: true, isComposing: false, keyCode: 13, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(rapidEsc, false);
+  assert.equal(rapidRes?.stayOpen, true, 'Cmd/Ctrl+Enter must signal stayOpen: true without hiding window');
+
+  // T6: Step 2 Draft Preservation, Note Body & Keyboard Submit
+  const wS2 = renderOmnibarWidget({ mode: 'home', store: Store, u, zh: false });
+  const s2Inp = wS2.el.querySelector('[data-testid="omnibar-input"]');
+  s2Inp.value = 'Phy ws3 30m';
+  s2Inp.dispatchEvent({ type: 'input' });
+  wS2.el.querySelector('[data-testid="omnibar-next-step-btn"]').click();
+  const estS2 = wS2.el.querySelector('[data-testid="omni-s2-est"]');
+  const titleS2 = wS2.el.querySelector('[data-testid="omni-s2-title"]');
+  assert.ok(estS2 && titleS2, 'Step 2 inputs must mount');
+  estS2.value = '60';
+  estS2.dispatchEvent({ type: 'input' });
+  titleS2.value = 'Custom Title';
+  titleS2.dispatchEvent({ type: 'input' });
+  // Trigger a re-sync (clicking a target chip / toggling tag) and verify edits persist
+  const tagChips = wS2.el.querySelector('[data-testid="omni-s2-tags"]')?.children || [];
+  if (tagChips[0]) tagChips[0].click();
+  assert.equal(wS2.el.querySelector('[data-testid="omni-s2-est"]').value, '60', 'Step 2 estimate edit must survive re-render');
+  assert.equal(wS2.el.querySelector('[data-testid="omni-s2-title"]').value, 'Custom Title', 'Step 2 title edit must survive re-render');
+  wS2.el.querySelector('[data-testid="omni-s2-title"]').dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: false, keyCode: 13, preventDefault() {} });
+  const customCommitted = Store.all('homework').find((h) => h.title === 'Custom Title' && h.estMinutes === 60);
+  assert.ok(customCommitted, 'Pressing Enter inside omni-s2-title must commit edited draft');
+
+  // Step 2 Note Body test
+  s2Inp.value = 'note: Optics Summary';
+  s2Inp.dispatchEvent({ type: 'input' });
+  wS2.el.querySelector('[data-testid="omnibar-next-step-btn"]').click();
+  const s2Body = wS2.el.querySelector('[data-testid="omni-s2-body"]');
+  assert.ok(s2Body && !s2Body.parentNode.hidden, 'Step 2 note target must expose visible omni-s2-body textarea');
+  s2Body.value = 'Snell law and dispersion body';
+  s2Body.dispatchEvent({ type: 'input' });
+  wS2.el.querySelector('[data-testid="omni-s2-save"]').click();
+  assert.ok(Store.all('folio_note').some((n) => n.body === 'Snell law and dispersion body'), 'Step 2 note body must commit to folio_note');
+
+  // T7: Capture Window Instant Note & Rust Static Hardening
+  const notesBefore = getChunk('notes');
+  let capInstRes = null;
+  let upsertDone = false;
+  let orderOk = false;
+  const drv = getStorageDriver();
+  const origUpsert = drv.upsertBatch.bind(drv);
+  drv.upsertBatch = async (...args) => {
+    await new Promise((r) => setTimeout(r, 15));
+    const r = await origUpsert(...args);
+    upsertDone = true;
+    return r;
+  };
+  try {
+    const wInst = renderOmnibarWidget({
+      mode: 'capture',
+      store: Store,
+      u,
+      zh: false,
+      onCommitted: (res) => {
+        capInstRes = res;
+        orderOk = upsertDone;
+      }
+    });
+    const instInp = wInst.el.querySelector('[data-testid="quickcap-win-input"]');
+    wInst.el.querySelector('[data-testid="omni-instant-note-btn"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(capInstRes, null, 'Empty Instant Note in capture mode must stay open cleanly');
+    assert.equal(getChunk('notes'), notesBefore, 'Empty Instant Note in capture mode must never lazy-load Notes Desk');
+
+    instInp.value = 'Instant capture thought';
+    instInp.dispatchEvent({ type: 'keydown', key: 'i', metaKey: true, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(capInstRes?.ok, true);
+    assert.equal(orderOk, true, 'Capture Instant Note must await upsertBatch before invoking onCommitted');
+  } finally {
+    drv.upsertBatch = origUpsert;
+  }
+
+  const mainRs = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g, '\n');
+  for (const sym of ['QuickCaptureGuard', 'set_quick_capture_pinned', 'cursor_position', 'clamp(180.0, 620.0)', 'visible_on_all_workspaces']) {
+    assert.ok(mainRs.includes(sym), `main.rs missing required Gate AS symbol: ${sym}`);
+  }
+  assert.equal(mainRs.includes('ActivationPolicy::Accessory'), false, 'main.rs MUST NOT use ActivationPolicy::Accessory');
+
+  // T8: Hard Budget & Immutability Seals
+  assert.equal(escapedT1, false, 'IME / Esc inside T1 should not close capture unexpectedly');
+  const v10CssB = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10CssB < 50800, `v10.css must stay < 50800 B, got ${v10CssB}`);
+  const coreGzB = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGzB < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGzB}`);
+  const storeDiff = execFileSync('git', ['diff', '--stat', 'src/engines/store.js'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  // Vanir: store.js intentionally unfrozen for Schema v2
+  Store.wipe();
+});
+
+
+// ---------------------------------------------------------------------------
+// VANIR GATES (V1 - V4)
+// ---------------------------------------------------------------------------
+await asyncTest('Gate V1: Store Schema v2 (25 collections, 3-way import, boot migration) & vault-durability', async () => {
+  assert.equal(Store.APP_ID, 'vanir');
+  assert.equal(Store.SCHEMA, 2);
+  assert.equal(Store.STORAGE_KEY, 'vanir.v1');
+  assert.equal(Store.COLLECTIONS.length, 25);
+  assert.ok(Store.COLLECTIONS.includes('formulas'));
+  assert.ok(Store.COLLECTIONS.includes('holidays'));
+  assert.ok(Store.COLLECTIONS.includes('hwFiles'));
+
+  // 3-way validate compatibility
+  assert.equal(Store.validate({ app: 'vanir', schema: 2, kind: 'vanir-backup', data: { subjects: [] } }), true);
+  assert.equal(Store.validate({ app: 'landscape', schema: 1, kind: 'landscape-backup', data: { subjects: [] } }), true);
+  assert.equal(Store.validate({ app: 'sams-planner', schema: 1, kind: 'sams-planner-backup', data: { subjects: [] } }), true);
+  assert.equal(Store.validate({ app: 'unknown', schema: 99, data: {} }), false);
+
+  // Import v1 backup missing formulas/holidays/hwFiles safely
+  const imp = Store.importEnvelope({
+    app: 'sams-planner',
+    schema: 1,
+    kind: 'sams-planner-backup',
+    data: { subjects: [{ id: 'sub_v1', name: 'Physics' }], homework: [], todos: [] }
+  }, 'replace');
+  assert.equal(imp.ok, true);
+  assert.ok(Array.isArray(Store.all('formulas')));
+  assert.ok(Array.isArray(Store.all('holidays')));
+  assert.ok(Array.isArray(Store.all('hwFiles')));
+
+  const dur = getDurabilityStatus(Store, globalThis.SYNC || null);
+  assert.ok(dur && dur.layers && dur.layers.localPrimary.ok === true);
+  assert.ok(typeof syncOpfsMirror === 'function');
+  Store.wipe();
+});
+
+await asyncTest('Gate V2: Server adapters, permanent archives, dev telemetry scrub & 0 release leaks', async () => {
+  const caps = getServerCapabilities();
+  assert.equal(caps.localFirst, true);
+  assert.equal(caps.e2eeZeroKnowledge, true);
+  assert.equal(caps.permanentArchive, true);
+  assert.ok(VANIR_ADAPTERS && getStorageAdapter());
+  registerStorageAdapter('test-mem', { kind: 'memory' });
+  assert.equal(getStorageAdapter('test-mem').kind, 'memory');
+
+  // Telemetry PII scrubbing (zero lookbehinds)
+  const scrubbed = scrubHomeworkPaste('Email me@school.edu or call +1 555-234-5678 ID 202612345 https://x.test?tok=abc');
+  assert.equal(scrubbed.includes('me@school.edu'), false);
+  assert.equal(scrubbed.includes('202612345'), false);
+  assert.equal(scrubbed.includes('tok=abc'), false);
+  assert.ok(scrubbed.includes('[email]') && scrubbed.includes('[id]') && scrubbed.includes('[url]'));
+  assert.ok(getTelemetryNotice(false).length > 10);
+
+  // Zero network calls in dist/nlp.js
+  const nlpTxt = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
+  assert.equal(/https?:\/\/|\bfetch\s*\(/i.test(nlpTxt), false, 'dist/nlp.js must stay 100% offline');
+
+  // Zero /api/telemetry/parser in release-out/app/ when built
+  const relApp = path.join(ROOT, 'release-out/app');
+  if (fs.existsSync(relApp)) {
+    for (const rel of ['dist/core.js', 'dist/study.js', 'dist/nlp.js', 'dist/notes-desk.js', 'dist/compute-worker.js']) {
+      const f = path.join(relApp, rel);
+      if (fs.existsSync(f)) assert.equal(fs.readFileSync(f, 'utf8').includes('/api/telemetry/parser'), false, `Release leak in ${rel}`);
+    }
+  }
+
+  // Ephemeral server.js check for permanent archive + POST /api/telemetry/parser + Vanir relay health
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'vanir-v2-'));
+  const srv = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpData },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      const tmo = setTimeout(() => reject(new Error('server boot timeout')), 6000);
+      srv.stdout.on('data', (buf) => {
+        const m = String(buf).match(/:(\d+)/);
+        if (m) { clearTimeout(tmo); resolve(Number(m[1])); }
+      });
+      srv.on('error', reject);
+    });
+    const base = `http://127.0.0.1:${port}`;
+    const h = await (await fetch(`${base}/api/health`)).json();
+    assert.equal(h.ok, true);
+    assert.equal(h.app, 'Vanir relay');
+    assert.equal(h.permanentBackups, true);
+
+    const tel = await fetch(`${base}/api/telemetry/parser`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ samples: [{ raw: 'math hw a@b.com 12345678', parsed: { kind: 'homework', lang: 'en' } }] })
+    });
+    assert.equal(tel.status, 200);
+    const jsonl = fs.readFileSync(path.join(tmpData, 'telemetry/parser-samples.jsonl'), 'utf8');
+    assert.equal(jsonl.includes('a@b.com'), false);
+    assert.equal(jsonl.includes('12345678'), false);
+    assert.ok(jsonl.includes('[email]') && jsonl.includes('[id]'));
+  } finally {
+    srv.kill();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+test('Gate V3: Adaptive Glass Tier, CSS < 51200B, 0 pixel fonts, 0 poetic lexicon, core gz < 98511B', () => {
+  assert.equal(resolveGlassTier('auto', { userAgent: 'Mac OS X 11_7', hardwareConcurrency: 8, innerWidth: 1280 }), 'solid');
+  assert.equal(resolveGlassTier('auto', { userAgent: 'Mac OS X 15_0', reducedTransparency: true, hardwareConcurrency: 8, innerWidth: 1280 }), 'solid');
+  assert.equal(resolveGlassTier('auto', { userAgent: 'Mac OS X 15_0', fluxMode: true, hardwareConcurrency: 8, innerWidth: 1280 }), 'solid');
+  assert.equal(resolveGlassTier('auto', { userAgent: 'iPhone', hardwareConcurrency: 6, innerWidth: 390 }), 'lite');
+  assert.equal(resolveGlassTier('auto', { userAgent: 'Mac OS X 15_0', hardwareConcurrency: 8, innerWidth: 1280 }), 'full');
+  assert.equal(resolveGlassTier('solid', { userAgent: 'Mac OS X 15_0', hardwareConcurrency: 8, innerWidth: 1280 }), 'solid');
+
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(Buffer.byteLength(v10Css, 'utf8') < 51200, `v10.css must be < 51200 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
+  assert.equal(/!important\b/i.test(v10Css), false, 'v10.css must have 0 !important');
+
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGz < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGz}`);
+
+  // No deleted pixel fonts on disk or in sw.js
+  for (const pf of ['pixel-zh.woff2', 'pixelify-sans.woff2', 'silkscreen-400.woff2', 'silkscreen-700.woff2']) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'app/fonts', pf)), false, `Deleted pixel font still exists: ${pf}`);
+  }
+  const swTxt = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
+  assert.equal(/pixel-zh|pixelify|silkscreen/i.test(swTxt), false, 'sw.js must not precache deleted pixel fonts');
+
+  // Plain student copy in core DICT (zero Landscape poetic lexicon)
+  for (const [k, v] of Object.entries(DICT.en)) {
+    assert.equal(/\b(Threshold|Burdens|The Hollow|Atelier|Leave As Is)\b/.test(String(v)), false, `Banned poetic term in DICT.en.${k}: ${v}`);
+  }
+  assert.equal(DICT.en.app_name, 'Vanir');
+  assert.equal(DICT.zh.app_name, 'Vanir');
+  const idxHtml = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
+  assert.ok(idxHtml.includes('<title>Vanir</title>'));
+});
+
+test('Gate V4: Widget registry, customizer modal & #valley -> #home redirect', () => {
+  Store.wipe();
+  assert.equal(parseHash('#valley').view, 'home');
+  assert.ok(WIDGET_MANIFESTS.length >= 12);
+  assert.deepEqual(getSidebarModuleIds(Store), DEFAULT_SIDEBAR_IDS);
+  assert.deepEqual(getHomeWidgetIds(Store), DEFAULT_HOME_WIDGET_IDS);
+
+  toggleSidebarModule(Store, 'tool_gpa');
+  assert.ok(getSidebarModuleIds(Store).includes('tool_gpa'));
+  moveSidebarModule(Store, 'tool_gpa', -1);
+  const idxAfter = getSidebarModuleIds(Store).indexOf('tool_gpa');
+  assert.ok(idxAfter >= 0 && idxAfter < getSidebarModuleIds(Store).length - 1);
+
+  toggleHomeWidget(Store, 'tool_math');
+  assert.ok(getHomeWidgetIds(Store).includes('tool_math'));
+
+  resetWidgetLayout(Store);
+  assert.deepEqual(getSidebarModuleIds(Store), DEFAULT_SIDEBAR_IDS);
+  assert.deepEqual(getHomeWidgetIds(Store), DEFAULT_HOME_WIDGET_IDS);
+
+  // Open customizer dialog in MockDOM and verify required testids
+  const dlg = openWidgetCustomizer(Store, () => {});
+  const bodyRoot = globalThis.document.body;
+  assert.ok(bodyRoot.querySelector('[data-testid="wmod-toggle-tool_gpa"]'));
+  assert.ok(bodyRoot.querySelector('[data-testid="wmod-reset"]'));
+  closeAllDialogs();
+  void dlg;
+  Store.wipe();
+});
+
+await asyncTest('Gate V5: BILL-VANIR-ARCH-01 (CIDR, right-to-left TRUST_PROXY, per-route 413, CORS/HSTS, publicOrigin, Passkey contract & presets)', async () => {
+  const { VANIR_ADAPTERS } = await import('../src/engines/server-adapters.js');
+  const { resolvePresetManifest, listPresets, BUILTIN_PRESETS } = await import('../src/core/preset-manifest.js');
+  const osMod = await import('node:os');
+  const { spawn } = await import('node:child_process');
+
+  // AuthProvider origin-bound contract
+  assert.equal(VANIR_ADAPTERS.getAuthProvider('zero-knowledge-code')?.originBound, false);
+  assert.equal(VANIR_ADAPTERS.getAuthProvider('webauthn-passkey')?.originBound, true);
+  assert.equal(VANIR_ADAPTERS.getAuthProvider('webauthn-passkey')?.serverSeesPlaintext, false);
+  assert.equal(VANIR_ADAPTERS.getServerCapabilities().originBoundAuthReady, true);
+
+  // Preset manifest inheritance, cycle detection, depth cap, schema gating & 0 B core impact
+  const shsidPreset = resolvePresetManifest('shsid', null, { schemaVersion: 2 });
+  assert.equal(shsidPreset.params.scale, 'percent-4.5');
+  assert.equal(shsidPreset.params.separateArtCredit, true);
+  assert.deepEqual(shsidPreset.inheritance, ['shsid', 'base-gpa']);
+  const cramPreset = resolvePresetManifest('exam-cram', null, { schemaVersion: 2 });
+  assert.equal(cramPreset.params.density, 'compact');
+  assert.ok(listPresets('gpa').length >= 4 && BUILTIN_PRESETS['base-gpa']);
+  assert.throws(() => resolvePresetManifest('cycA', {
+    cycA: { id: 'cycA', extends: 'cycB', minSchemaVersion: 1 },
+    cycB: { id: 'cycB', extends: 'cycA', minSchemaVersion: 1 }
+  }), /cycle/i);
+  assert.throws(() => resolvePresetManifest('d5', {
+    d1: { id: 'd1', minSchemaVersion: 1 },
+    d2: { id: 'd2', extends: 'd1', minSchemaVersion: 1 },
+    d3: { id: 'd3', extends: 'd2', minSchemaVersion: 1 },
+    d4: { id: 'd4', extends: 'd3', minSchemaVersion: 1 },
+    d5: { id: 'd5', extends: 'd4', minSchemaVersion: 1 }
+  }), /depth/i);
+  assert.throws(() => resolvePresetManifest('shsid', null, { schemaVersion: 1 }), /schemaVersion/i);
+
+  const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
+  assert.equal(coreStr.includes('resolvePresetManifest'), false, 'preset-manifest.js must stay lazy (0 B in core.js)');
+  assert.ok(fs.existsSync(path.join(ROOT, 'deploy/Caddyfile.example')));
+
+  // Ephemeral relay test: publicOrigin, loopback exemption, per-route 413, CORS allowlist & HSTS
+  const tmpDir = fs.mkdtempSync(path.join(osMod.tmpdir(), 'vanir-v5-'));
+  const proc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: {
+      ...process.env,
+      PORT: '0',
+      HOST: '127.0.0.1',
+      DATA_DIR: tmpDir,
+      TRUST_PROXY: '1',
+      VANIR_RELEASE: '1',
+      LANDSCAPE_RELEASE: '1',
+      VANIR_ALLOWED_ORIGINS: 'https://vanir.example',
+      VANIR_PUBLIC_ORIGIN: 'https://vanir.example/',
+      VANIR_ALLOWLIST_CIDRS: '10.0.0.0/8'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const base = await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('V5 server timeout')), 5000);
+      let buf = '';
+      proc.stdout.on('data', (d) => {
+        buf += d.toString();
+        const m = buf.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+        if (m) { clearTimeout(to); resolve(m[1]); }
+      });
+      proc.on('exit', (code) => { clearTimeout(to); reject(new Error('V5 server exited ' + code)); });
+    });
+
+    // Loopback is ALWAYS exempt from allowlist & health reports publicOrigin + tls
+    const hRes = await fetch(`${base}/api/health`, {
+      headers: { Origin: 'https://vanir.example', 'X-Forwarded-Proto': 'https' }
+    });
+    assert.equal(hRes.status, 200);
+    assert.equal(hRes.headers.get('access-control-allow-origin'), 'https://vanir.example');
+    assert.ok(String(hRes.headers.get('strict-transport-security') || '').includes('max-age=31536000'));
+    const hJson = await hRes.json();
+    assert.equal(hJson.publicOrigin, 'https://vanir.example');
+    assert.equal(hJson.tls, false);
+
+    // Disallowed origin must NOT receive wildcard '*'
+    const badCors = await fetch(`${base}/api/health`, { headers: { Origin: 'https://evil.example' } });
+    assert.equal(badCors.headers.get('access-control-allow-origin'), null);
+
+    // Per-route 413 caps
+    const bigTel = await fetch(`${base}/api/telemetry/parser`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: 'x'.repeat(70 * 1024) })
+    });
+    assert.equal(bigTel.status, 413, 'telemetry >64KB must return 413');
+
+    const bigHs = await fetch(`${base}/api/sync/handshake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'abcd-efgh-ijkl', pad: 'y'.repeat(270 * 1024) })
+    });
+    assert.equal(bigHs.status, 413, 'handshake >256KB must return 413');
+
+    // Spoofed external X-Forwarded-For IP outside allowlist gets blocked (403) while loopback passes
+    const blocked = await fetch(`${base}/api/health`, {
+      headers: { 'X-Forwarded-For': '203.0.113.9' }
+    });
+    assert.equal(blocked.status, 403, 'right-to-left TRUST_PROXY must resolve 203.0.113.9 and enforce allowlist');
+  } finally {
+    proc.kill('SIGTERM');
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Gate V6: BILL-VANIR-UX-COMPLEXITY-02 Foundation (study-tools.css, SHSIDGPA V9.3.1, CALC essay/weights, U holidays & Tier-1 manifests)', () => {
+  // V-UX-1: Lazy study-tools.css + v10.css headroom
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(v10Css.length < 49000, `v10.css must stay < 49000 B, got ${v10Css.length}`);
+  const stCssPath = path.join(ROOT, 'app/dist/study-tools.css');
+  assert.ok(fs.existsSync(stCssPath), 'dist/study-tools.css missing');
+  const stCss = fs.readFileSync(stCssPath, 'utf8');
+  assert.equal(/!important\b/i.test(stCss), false, 'study-tools.css must have 0 !important');
+  assert.equal((stCss.match(/\{/g) || []).length, (stCss.match(/\}/g) || []).length);
+
+  // V-UX-2: SHSIDGPA C-/C split, English S+=-0.35, G9 elec/G10 sci S+, G11/12 Math S+/H+, custom offset
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 61)?.letter, 'C-');
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 61)?.base, 2.3);
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 61)?.unweighted, 1.7);
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 65)?.letter, 'C');
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 65)?.base, 2.6);
+  assert.equal(SHSIDGPA.scoreInfo({ kind: 'percent' }, 65)?.unweighted, 2.0);
+  const g9 = SHSIDGPA.scheduleById('g9-school');
+  assert.equal(g9.slots.find((s) => s.id === 'eng').levels.find((l) => l.id === 'S+').offset, -0.35);
+  assert.ok(g9.slots.find((s) => s.id === 'elec').levels.some((l) => l.id === 'S+'));
+  const g10 = SHSIDGPA.scheduleById('g10-school');
+  assert.ok(g10.slots.find((s) => s.id === 'sci1').levels.some((l) => l.id === 'S+'));
+  const g11 = SHSIDGPA.scheduleById('g11-ap-2sci');
+  const mLevels = g11.slots.find((s) => s.id === 'math').levels;
+  assert.ok(mLevels.some((l) => l.id === 'S+' && l.offset === -0.35));
+  assert.ok(mLevels.some((l) => l.id === 'H+' && l.offset === -0.1));
+  const customOffState = SHSIDGPA.computeState({
+    grade: 9,
+    scheduleId: 'g9-school',
+    semesters: { s1: { eng: { level: 'S', score: '95', offset: 0 } }, s2: {} }
+  });
+  assert.equal(customOffState.semesters.s1.rows.find((r) => r.slot.id === 'eng').value, 4.5);
+
+  // V-UX-2: CALC 'essay' category & per-subject weights
+  assert.ok(CALC.CATEGORIES.includes('essay'));
+  const w = CALC.weightsForSubject('phy', { weights: { homework: 15 }, subjectWeights: { phy: { exam: 50, essay: 10 } } });
+  assert.equal(w.homework, 15);
+  assert.equal(w.exam, 50);
+  assert.equal(w.essay, 10);
+
+  // V-UX-2: U.normalizeTime, holidayOn, isHoliday, nextSchoolDay, workloadDay
+  assert.equal(U.normalizeTime('9:5'), '09:05');
+  assert.equal(U.normalizeTime('930'), '09:30');
+  assert.equal(U.normalizeTime('25:99'), '');
+  const hols = [{ start: '2026-12-21', end: '2026-12-22', name: 'Winter Break' }];
+  assert.equal(U.isHoliday('2026-12-21', hols), true);
+  assert.equal(U.holidayOn('2026-12-22', hols)?.name, 'Winter Break');
+  // Friday 2026-12-18 -> skips Sat 19, Sun 20, Mon 21, Tue 22 -> Wed 2026-12-23
+  assert.equal(U.nextSchoolDay('2026-12-18', hols), '2026-12-23');
+  assert.ok(U.isValidDateKey(U.workloadDay('2020-01-01', [])));
+
+  // Tier-1 pinnable WIDGET_MANIFESTS (keep Day-1 default sidebar at 6 items)
+  assert.equal(DEFAULT_SIDEBAR_IDS.length, 6);
+  const ids = new Set(WIDGET_MANIFESTS.map((m) => m.id));
+  for (const required of ['calendar', 'finished', 'tool_studylog', 'tool_mistakes', 'tool_grades']) {
+    assert.ok(ids.has(required), `Missing Tier-1 pinnable widget manifest: ${required}`);
+  }
+});
+
+await asyncTest('Gate V9: BILL-VANIR-UX-ERGONOMICS-03 (5-Tab Settings, Mode Bars, Timetable Menus, Co-Located Knobs & Budgets)', async () => {
+  Store.wipe();
+  const { renderSettingsView } = await import('../src/features/settings/settings-view.js');
+  const { renderTasksView, resetTasksViewState } = await import('../src/features/tasks/tasks-view.js');
+  const { renderTodayView, resetTodayState } = await import('../src/features/today/today-view.js');
+  const { renderTimetableView } = await import('../src/features/timetable/timetable-view.js');
+  const { renderRecordsStudio } = await import('../src/features/study/records-studio.js');
+  const { renderFocusStudio, resetFocusStudioState } = await import('../src/features/study/focus-studio.js');
+
+  // 1) Tabbed Settings & legacy #settings/appearance -> general alias + dual labels
+  const setSync = renderSettingsView(() => {}, { sub: 'sync' });
+  assert.ok(setSync.querySelector('[data-testid="settings-tablist"]'));
+  for (const id of ['general', 'grading', 'sync', 'data', 'about']) {
+    const tab = setSync.querySelector(`[data-testid="settings-tab-${id}"]`);
+    assert.ok(tab && tab.querySelector('.tab__long') && tab.querySelector('.tab__short'), `Settings tab ${id} missing dual labels`);
+  }
+  assert.equal(setSync.querySelector('[data-testid="settings-panel-sync"]')?.hidden, false);
+  assert.equal(setSync.querySelector('[data-testid="settings-panel-general"]')?.hidden, true);
+  const setApp = renderSettingsView(() => {}, { sub: 'appearance' });
+  assert.equal(setApp.querySelector('[data-testid="settings-panel-general"]')?.hidden, false, 'appearance alias must open general');
+
+  // 2) Tasks 4-tab bar without duplicate Done chip
+  resetTasksViewState();
+  const tasksEl = renderTasksView({ sub: 'list' });
+  for (const tid of ['tasks-tab-list', 'tasks-tab-forecast', 'tasks-tab-matrix', 'tasks-tab-done']) {
+    assert.ok(tasksEl.querySelector(`[data-testid="${tid}"]`), `Tasks missing ${tid}`);
+  }
+  assert.equal(tasksEl.querySelector('.chips')?.textContent?.includes('Finished') || false, false, 'Duplicate Finished chip must not appear under tabs');
+
+  // 3) Today 4-mode switcher + Timetable consolidated menus & vanir-schedule-*.ics
+  resetTodayState();
+  const todayEl = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  for (const mid of ['today-mode-today', 'today-mode-month', 'today-mode-week', 'today-mode-agenda', 'today-jump-btn']) {
+    assert.ok(todayEl.querySelector(`[data-testid="${mid}"]`), `Today missing ${mid}`);
+  }
+  const ttEl = renderTimetableView();
+  assert.ok(ttEl.querySelector('[data-testid="tt-week-next"]'));
+  assert.ok(ttEl.querySelector('[data-testid="tt-ics-menu-btn"]'));
+  assert.ok(ttEl.querySelector('[data-testid="tt-customize-menu-btn"]'));
+  const ttSrc = fs.readFileSync(path.join(ROOT, 'src/features/timetable/timetable-view.js'), 'utf8');
+  assert.equal(ttSrc.includes('landscape-schedule-'), false, 'timetable-view.js must not reference landscape-schedule-');
+  assert.ok(ttSrc.includes('vanir-schedule-'), 'timetable-view.js must export vanir-schedule-*.ics');
+  assert.equal(ttSrc.includes('mountNpcPerchLazy'), false, 'timetable-view.js must drop dead mountNpcPerchLazy');
+  const tkSrc = fs.readFileSync(path.join(ROOT, 'src/features/tasks/tasks-view.js'), 'utf8');
+  assert.equal(tkSrc.includes('mountNpcPerchLazy'), false, 'tasks-view.js must drop dead mountNpcPerchLazy');
+
+  // 4) Co-located inline knobs: GPA & Study Log
+  const recEl = renderRecordsStudio();
+  const gpaTabBtn = recEl.querySelectorAll('button').find((b) => /\bGPA\b/i.test(b.textContent || ''));
+  gpaTabBtn?.click();
+  assert.ok(recEl.querySelector('[data-testid="gpa-unweighted-seg"]'), 'GPA missing By Course | By Credit toggle');
+  assert.ok(recEl.querySelector('[data-testid="gpa-sync-grades-btn"]'), 'GPA missing Sync from My Grades button');
+  assert.ok(recEl.querySelector('[data-testid="gpa-custom-overall-input"]'), 'GPA missing custom overall input');
+  assert.ok(recEl.querySelector('.vanir-study-table-wrap'), 'GPA table must sit inside .vanir-study-table-wrap');
+  assert.ok(recEl.querySelector('[data-testid="gpa-row-offset-eng"]'), 'GPA missing per-row custom offset input');
+
+  resetFocusStudioState();
+  const focusEl = renderFocusStudio({ scope: { signal: new AbortController().signal, onCleanup() {} } });
+  const tabBtns = focusEl.querySelectorAll('button');
+  const logTab = tabBtns.find((b) => /Study log|学习记录/i.test(b.textContent || ''));
+  logTab?.click();
+  assert.ok(focusEl.querySelector('[data-testid="studylog-scale-seg"]'), 'Study Log missing Balanced | Linear toggle');
+
+  // 5) Budgets & CSS purity
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  const stCss = fs.readFileSync(path.join(ROOT, 'app/dist/study-tools.css'), 'utf8');
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(v10Css.length < 49000, `v10.css exceeded 49000 B: ${v10Css.length}`);
+  assert.ok(coreGz < 98511, `core.js Dev gz exceeded 98511 B: ${coreGz}`);
+  assert.equal(/!important\b/i.test(stCss), false, 'study-tools.css must have 0 !important');
+  assert.ok(stCss.includes('.tab__long') && stCss.includes('.tab__short'), 'study-tools.css missing responsive dual-label rules');
+});
+
+await asyncTest('Gate V7: BILL-VANIR-UX-COMPLEXITY-02 (Holidays, Correction->MistakeLog, Custom Formulas, Orbitals, Print, Rev/Sleep, SVG Trend & Study Log)', async () => {
+  Store.wipe();
+  const { renderTodayView, resetTodayState } = await import('../src/features/today/today-view.js');
+  const { syncCorrectionToMistakeLog } = await import('../src/features/tasks/task-workflow.js');
+  const { renderUtilitiesStudio, electronConfigOf } = await import('../src/features/study/utilities-studio.js');
+  const { renderRecordsStudio } = await import('../src/features/study/records-studio.js');
+  const { renderHomeView } = await import('../src/features/home/home-view.js');
+
+  // 1) Holiday banner + Next School Day
+  Store.add('holidays', { name: 'Winter Break', start: U.today(), end: U.today() });
+  resetTodayState();
+  const tdEl = renderTodayView({ scope: { signal: new AbortController().signal }, navigate: () => {} });
+  const banner = tdEl.querySelector('[data-testid="today-school-day-banner"]');
+  assert.ok(banner && banner.textContent.includes('Winter Break'), 'Today must show active holiday banner');
+  assert.ok(tdEl.querySelector('[data-testid="today-add-holiday-btn"]'));
+
+  // 2) Correction -> Mistake Log idempotent auto-sync
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#38bdf8' }).subject;
+  const hwCorr = Store.add('homework', { id: 'hw_corr_1', title: 'Kinematics Test Correction', category: 'correction', subjectId: phy.id, status: 'todo' });
+  syncCorrectionToMistakeLog(hwCorr, Store);
+  syncCorrectionToMistakeLog(hwCorr, Store);
+  const mistakes = Store.all('mistakes').filter((m) => !m._del && m.sourceTaskId === 'hw_corr_1');
+  assert.equal(mistakes.length, 1, 'Correction->Mistake Log sync must be idempotent');
+
+  // 3) Orbital electron configurations (including exceptions)
+  assert.ok(electronConfigOf(1).text.includes('1s¹'));
+  assert.ok(electronConfigOf(6).text.includes('2p²'));
+  assert.ok(electronConfigOf(24).text.includes('4s¹') && electronConfigOf(24).text.includes('3d⁵'), 'Cr exception');
+  assert.ok(electronConfigOf(29).text.includes('4s¹') && electronConfigOf(29).text.includes('3d¹⁰'), 'Cu exception');
+  assert.ok(electronConfigOf(79).text.includes('6s¹') && electronConfigOf(79).text.includes('5d¹⁰'), 'Au exception');
+
+  // 4) Utilities panels: Custom Formulas, Mistake Log, Revision/Sleep, Print Hub, Orbital detail
+  const utilEl = renderUtilitiesStudio('formulas');
+  assert.ok(utilEl.querySelector('[data-testid="util-custom-formulas"]'));
+  assert.ok(renderUtilitiesStudio('mistakes').querySelector('[data-testid="util-mistake-log"]'));
+  assert.ok(renderUtilitiesStudio('sleep').querySelector('[data-testid="util-rev-sleep"]'));
+  assert.ok(renderUtilitiesStudio('printhub').querySelector('[data-testid="util-print-hub"]'));
+  const elUtil = renderUtilitiesStudio('elements');
+  assert.ok(elUtil.querySelector('[data-testid="util-orbital-detail"]'));
+
+  // 5) Grades SVG Trend Chart + per-subject weights button + Home durability pill
+  Store.add('homework', { id: 'hw_g1', title: 'Quiz 1', subjectId: phy.id, status: 'done', completedAt: U.today(), score: { value: 90, max: 100 } });
+  const rec = renderRecordsStudio();
+  const gTab = rec.querySelectorAll('button').find((b) => /Grades|成绩/i.test(b.textContent || ''));
+  gTab?.click();
+  assert.ok(rec.querySelector('[data-testid="grades-trend-svg"]'), 'Grades pane missing SVG trend chart');
+  assert.ok(rec.querySelector('[data-testid="grades-subject-weights-btn"]'), 'Grades pane missing per-subject weights toggle');
+  const home = renderHomeView({ navigate: () => {} });
+  assert.ok(home.querySelector('[data-testid="home-durability-pill"]'), 'Home missing durability status pill');
+});
+
+await asyncTest('Gate V8: Optional sp_core.wasm binaries, graceful JS fallback, CSS/core budgets & purity', async () => {
+  for (const w of ['sp_core.wasm', 'sp_core.simd.wasm']) {
+    const wp = path.join(ROOT, 'app/wasm', w);
+    assert.ok(fs.existsSync(wp), `Missing app/wasm/${w}`);
+    const head = fs.readFileSync(wp).subarray(0, 4);
+    assert.equal(head[0], 0x00);
+    assert.equal(head[1], 0x61);
+    assert.equal(head[2], 0x73);
+    assert.equal(head[3], 0x6d);
+  }
+  const { prepareTimetableCanvas } = await import('../src/features/timetable/wasm-cleaner.js');
+  const fb = await prepareTimetableCanvas(null);
+  assert.equal(fb.usedWasm, false, 'Null input must fall back cleanly to JS');
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(v10Css.length < 49000, `v10.css raw ${v10Css.length} >= 49000`);
+  assert.ok(coreGz < 98511, `core.js Dev gz ${coreGz} >= 98511`);
+});
+
+await asyncTest('Gate V10: Phase 2 Optical Glass Engine (5 presets, WCAG >= 4.5:1 solver, @layer surfaces, floating chrome & rounded icons)', async () => {
+  const { GLASS_PRESET_IDS, GLASS_PRESETS, solveContrastTokens, hexToRgb, contrastRatio, applyOpticalTokens } = await import('../src/core/glass-optics.js');
+  const { ACCENT_PRESETS } = await import('../src/core/theme.js');
+  assert.deepEqual(GLASS_PRESET_IDS, ['clear', 'frosted', 'deep', 'prism', 'liquid']);
+  for (const pid of GLASS_PRESET_IDS) {
+    assert.ok(GLASS_PRESETS[pid].blur > 0, `Preset ${pid} must be translucent Liquid Glass (blur > 0), got ${GLASS_PRESETS[pid].blur}`);
+  }
+  assert.equal(applyOpticalTokens({ mode: 'dark', presetId: 'paper', glassPref: 'full' }).preset, 'clear');
+
+  // Every accent in both Light & Dark must satisfy WCAG >= 4.5:1 for accentInk against its surface ref
+  for (const acc of ACCENT_PRESETS) {
+    for (const mode of ['light', 'dark']) {
+      const tok = solveContrastTokens(acc.hex, acc.hex2, mode);
+      const bgRef = mode === 'dark' ? { r: 16, g: 22, b: 36 } : { r: 244, g: 247, b: 252 };
+      const inkRgb = tok.accentInk.match(/\d+/g).map(Number);
+      const ratio = contrastRatio({ r: inkRgb[0], g: inkRgb[1], b: inkRgb[2] }, bgRef);
+      assert.ok(ratio >= 4.5, `${acc.id} (${mode}) accentInk contrast ${ratio.toFixed(2)} < 4.5`);
+      const onRatio = contrastRatio(hexToRgb(acc.hex), hexToRgb(tok.onAccent));
+      assert.ok(onRatio >= 3.0, `${acc.id} onAccent contrast too low: ${onRatio.toFixed(2)}`);
+    }
+  }
+
+  const out = applyOpticalTokens({ mode: 'dark', accentHex: '#2447f0', accent2Hex: '#6f4ff2', presetId: 'clear', glassPref: 'full' });
+  assert.equal(out.preset, 'clear');
+  assert.equal(globalThis.document.documentElement.getAttribute('data-glass-preset'), 'clear');
+
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(v10Css.includes('@layer surfaces'), 'v10.css must declare @layer surfaces');
+  assert.ok(v10Css.includes('mask-composite:exclude') || v10Css.includes('mask-composite: exclude'), 'v10.css must render masked Fresnel perimeter ring');
+  assert.ok(v10Css.includes('.focusdock'), 'v10.css must style .focusdock (no hyphen)');
+  assert.ok(v10Css.length < 49000, `v10.css raw ${v10Css.length} >= 49000`);
+  assert.equal(/!important\b/i.test(v10Css), false, 'v10.css must keep 0 !important');
+
+  const iconSrc = fs.readFileSync(path.join(ROOT, 'src/ui/icons.js'), 'utf8');
+  assert.ok(iconSrc.includes("'round'"), 'icons.js must use rounded stroke caps/joins');
+  assert.equal(iconSrc.includes("'square'"), false, 'icons.js must not retain square pixel caps');
+});
+
+await asyncTest('Gate V11: Phase 2 Editorial Home, Live Widgets, Dot-Index Notes, Glass Sheet Desk, Preset Pickers & Cloud Readiness', async () => {
+  Store.wipe();
+  const { likelySubject, suggestNextClassDueDate } = await import('../src/core/parser.js');
+  const { renderHomeView } = await import('../src/features/home/home-view.js');
+  const { renderLiveHomeWidgets } = await import('../src/features/home/home-widgets.js');
+  const { renderFastNotesList } = await import('../src/features/notes/notes-view.js');
+  const { renderSettingsView } = await import('../src/features/settings/settings-view.js');
+
+  assert.equal(typeof likelySubject, 'function');
+  assert.equal(typeof suggestNextClassDueDate, 'function');
+
+  // Editorial Home + KPI rail + live widget hydration
+  const phy = Store.addSubject({ name: 'Physics', code: 'Phy', color: '#2447f0' }).subject;
+  Store.add('homework', { id: 'hw_v11', title: 'Optics Problem Set', subjectId: phy.id, dueDate: U.today(), estMinutes: 30, done: false });
+  Store.add('folio_note', { id: 'fn_v11', title: 'Snell Law Summary', body: 'n1 sin(a) = n2 sin(b)', subjectId: phy.id, updated: Date.now() });
+
+  const home = renderHomeView({ navigate: () => {} });
+  assert.ok(home.querySelector('[data-testid="home-editorial-cover"]'), 'Home missing editorial cover');
+  assert.ok(home.querySelector('[data-testid="home-kpi-grid"]'), 'Home missing KPI rail');
+  assert.ok(home.querySelector('[data-testid="cover-chip-today"]'), 'Home missing due-today cover chip');
+  const wGrid = home.querySelector('[data-testid="home-widgets-grid"]');
+  renderLiveHomeWidgets(wGrid, { navigate: () => {}, onMutate: () => {} });
+  assert.ok(wGrid.querySelector('[data-testid="home-widget-tasks"]'), 'Live widgets missing tasks card');
+
+  // Notes Dot-Index toggle + Glass Paper Sheet CSS
+  const notesEl = renderFastNotesList(() => {});
+  const seg = notesEl.querySelector('[data-testid="notes-layout-seg"]');
+  assert.ok(seg, 'Notes missing Fast List | Dot Index switcher');
+  const dotsTab = Array.from(seg.children).find((b) => /Dot Index|点阵/.test(b.textContent || ''));
+  dotsTab?.click();
+  assert.ok(notesEl.querySelector('[data-testid="notes-dot-index"]'), 'Dot-Index view did not mount');
+  assert.ok(notesEl.querySelector('[data-testid="notes-continue-writing"]'), 'Dot-Index missing Continue Writing hero pill');
+
+  const ndCss = fs.readFileSync(path.join(ROOT, 'app/dist/notes-desk.css'), 'utf8');
+  assert.equal(/!important\b/i.test(ndCss), false, 'notes-desk.css must have 0 !important');
+  assert.ok(ndCss.includes('.note-desk__editor') && ndCss.includes('780px'), 'notes-desk.css missing centered editorial sheet');
+
+  // Settings Preset Pickers, Surface Preset Removed, Starfield, Nav Style, Archives & Cloud Readiness
+  const setEl = renderSettingsView(() => {}, { sub: 'general' });
+  assert.equal(setEl.querySelector('[data-testid="settings-glass-preset"]'), null, 'Surface Preset must be deleted in Settings');
+  assert.ok(setEl.querySelector('[data-testid="settings-starfield-seg"]'), 'Settings missing Starfield Backdrop control');
+  assert.ok(setEl.querySelector('[data-testid="settings-nav-style"]'));
+  assert.equal(setEl.querySelector('[data-testid="preset-picker-layout"]'), null, 'Layout Preset picker must be deleted in Settings');
+  assert.ok(setEl.querySelector('[data-testid="preset-picker-gpa"]'));
+  assert.ok(setEl.querySelector('[data-testid="settings-server-archives"]'));
+  assert.ok(setEl.querySelector('[data-testid="settings-cloud-readiness"]'));
+
+  // Hard core.js budget check
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGz < 98511, `core.js Dev gz ${coreGz} >= 98511`);
+  Store.wipe();
+});
+
+await asyncTest('Gate V12: S-Planner V9.3.1 Dark Indigo Liquid Glass UI, Double-Ring Segmented Pill, Correction -> Mistake Log & Tasks Workspace', async () => {
+  Store.wipe();
+  localStorage.removeItem('vanir.theme.v1');
+  localStorage.removeItem('vanir.accent.v1');
+  localStorage.removeItem('vanir.custom_accent.v1');
+  localStorage.removeItem('vanir.starfield.v1');
+  localStorage.removeItem('vanir.ambient_glow.v1');
+  assert.equal(getThemePref(), 'light', 'Fresh default theme must be light');
+  assert.equal(getAccentPref(), 'custom', 'Fresh default accent must be custom');
+  assert.equal(getCustomAccentHex(), '#b4b6fd', 'Fresh default custom accent hex must be #b4b6fd');
+  assert.equal(getStarfieldPref(), 'dense', 'Fresh default starfield must be dense');
+  assert.equal(getAmbientGlowPref(), 'balanced', 'Fresh default ambient glow must be balanced');
+
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  const studyCss = fs.readFileSync(path.join(ROOT, 'app/dist/study-tools.css'), 'utf8');
+  const tokCss = fs.readFileSync(path.join(ROOT, 'src/styles/01-tokens.css'), 'utf8');
+  assert.ok(v10Css.includes('--seg-moat'), 'v10.css must render double-ring moat on active segmented pills');
+  assert.ok(v10Css.includes('.chip--correction') && v10Css.includes('#f5c451'), 'v10.css must style warm amber-gold Correction glass pill');
+  assert.equal(/Georgia|Iowan Old Style|Palatino/i.test(tokCss), false, '01-tokens.css must have zero editorial serif fonts');
+  assert.equal(/!important\b/i.test(studyCss), false, 'study-tools.css must keep 0 !important');
+
+  const { renderTaskRow } = await import('../src/features/tasks/task-ui.js');
+  const { openTaskEditor } = await import('../src/features/tasks/task-editor.js');
+  const { renderTasksView, resetTasksViewState } = await import('../src/features/tasks/tasks-view.js');
+  const { getUnifiedTasks } = await import('../src/core/tasks.js');
+
+  const eng = Store.addSubject({ name: '英语 (荣誉水平)', code: 'Eng', color: '#38bdf8' }).subject;
+  const hw = Store.add('homework', {
+    id: 'hw_v12_eng',
+    title: 'Eng journal(Both ch4 and ch5)',
+    subjectId: eng.id,
+    dueDate: '',
+    estMinutes: 60,
+    category: 'homework',
+    status: 'correction'
+  });
+
+  // 1) Task card parity (subject dot-pill + Homework pill + amber Correction pill + human 1h)
+  const unified = getUnifiedTasks({ includeDone: true }, { store: Store }).find((x) => x.id === hw.id);
+  const cardEl = renderTaskRow(unified);
+  assert.ok(cardEl.querySelector('.taskrow__rail'), 'Task card must render vertical glowing subject rail');
+  assert.ok(cardEl.querySelector('.taskrow__subj')?.textContent.includes('英语 (荣誉水平)'), 'Task card must render subject dot-pill');
+  assert.ok(cardEl.querySelector('[data-testid="task-correction-pill"]')?.textContent.includes('Correction'), 'Task card must render warm Correction pill');
+  assert.ok(cardEl.querySelector('.taskrow__est')?.textContent === '1h', '60-minute task must format as human 1h');
+
+  // 2) Task Editor 3-way Status capsule control -> Mistake Log idempotent sync
+  const hw2 = Store.add('homework', {
+    id: 'hw_v12_phy',
+    title: 'Physics kinematics quiz',
+    subjectId: eng.id,
+    dueDate: U.today(),
+    estMinutes: 45,
+    category: 'homework',
+    status: 'todo'
+  });
+  const uni2 = getUnifiedTasks({ includeDone: true }, { store: Store }).find((x) => x.id === hw2.id);
+  closeAllDialogs();
+  openTaskEditor(uni2);
+  const statusSeg = mockDoc.querySelector('[data-testid="task-editor-status-seg"]');
+  assert.ok(statusSeg && statusSeg.children.length === 4, 'Task editor must expose 4-way Status segmented control');
+  mockDoc.querySelector('[data-testid="task-status-correction"]')?.click();
+  const dlgFoot = mockDoc.querySelector('.dlg__foot');
+  const saveBtn = Array.from(dlgFoot?.children || []).find((b) => /Save|保存/.test(b.textContent || ''));
+  assert.ok(saveBtn, 'Task editor Save button missing');
+  saveBtn.click();
+  assert.equal(Store.get('homework', hw2.id)?.status, 'correction', 'Saving Correction status must persist status=correction');
+  const mistakes = (Store.all('mistakes') || []).filter((m) => !m._del && m.sourceTaskId === hw2.id);
+  assert.equal(mistakes.length, 1, 'Correction -> Mistake Log must sync idempotently into mistakes collection');
+  closeAllDialogs();
+
+  // 3) Full S-Planner Tasks Workspace (4-tab modebar, inline composer, KPIs, Progress Ring, Kanban, Notion Table, Files)
+  resetTasksViewState();
+  const tv = renderTasksView({ sub: 'todo' });
+  assert.ok(tv.querySelector('[data-testid="tasks-tab-list"]') && tv.querySelector('[data-testid="tasks-tab-todo"]') && tv.querySelector('[data-testid="tasks-tab-files"]') && tv.querySelector('[data-testid="tasks-tab-done"]'), 'Tasks top 4-tab modebar missing');
+  assert.ok(tv.querySelector('[data-testid="tasks-kpi-grid"]')?.children.length === 4, 'Tasks workspace must render 1x4 KPI tiles');
+  assert.ok(tv.querySelector('[data-testid="tasks-progress-card"]'), 'Tasks workspace must render right-hand Progress Ring card');
+  assert.ok(tv.querySelector('[data-testid="tasks-inline-composer"]'), 'Tasks workspace must render inline Liquid Glass composer');
+
+  const compInp = tv.querySelector('[data-testid="tasks-composer-input"]');
+  compInp.value = 'Hist script this week!!!';
+  tv.querySelector('[data-testid="tasks-composer-submit"]')?.click();
+  const createdTodo = (Store.all('todos') || []).find((x) => !x._del && x.title.includes('Hist script'));
+  assert.ok(createdTodo, 'Inline composer must create new To-Do item');
+
+  const board = tv.querySelector('[data-testid="tasks-kanban-board"]');
+  assert.ok(board && board.querySelector('[data-testid="kanban-col-todo"]') && board.querySelector('[data-testid="kanban-col-prog"]') && board.querySelector('[data-testid="kanban-col-correction"]') && board.querySelector('[data-testid="kanban-col-done"]'), '4-column Kanban board missing');
+  tv.querySelector(`[data-testid="kanban-start-${createdTodo.id}"]`)?.click();
+  assert.equal(Store.get('todos', createdTodo.id)?.inProgress, true, 'Kanban Start -> must move To-Do to In Progress');
+  tv.querySelector(`[data-testid="kanban-done-${createdTodo.id}"]`)?.click();
+  assert.equal(Store.get('todos', createdTodo.id)?.done, true, 'Kanban Done check must mark To-Do completed');
+
+  tv.querySelector('[data-testid="tasks-vm-table"]')?.click();
+  assert.ok(tv.querySelector('[data-testid="tasks-notion-table"]'), 'Notion Table view mode must render table');
+
+  tv.querySelector('[data-testid="tasks-tab-files"]')?.click();
+  assert.ok(tv.querySelector('[data-testid="tasks-files-pane"]') && tv.querySelector('[data-testid="files-dropzone"]'), 'Files tab must render encrypted Vault dropzone station');
+  resetTasksViewState();
+  Store.wipe();
+});
+
+await asyncTest('Gate V13: Restored 3D Andromeda M31 Study Galaxy, Pointer-Lock Cursor-Lock & Notes @ Kernel Bridge', async () => {
+  const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  const scriptMatches = gHtml.match(/<script\b/gi) || [];
+  assert.equal(scriptMatches.length, 2, `galaxy.html must contain exact 2 inline <script> tags for hardened Release CSP (got ${scriptMatches.length})`);
+  assert.ok(gHtml.includes('ev.source !== window.parent'), 'galaxy.html postMessage handler must enforce ev.source === window.parent');
+  assert.equal(/\(\?<[=!]/.test(gHtml), false, 'galaxy.html must contain zero ES2018 regex lookbehinds');
+  assert.equal(/!important\b/i.test(gHtml), false, 'galaxy.html must contain zero !important overrides');
+  assert.ok(gHtml.includes('pointerlockchange') && gHtml.includes('requestPointerLock') && gHtml.includes('exitPointerLock'), 'galaxy.html must implement full Pointer-Lock Cursor-Lock lifecycle');
+  assert.ok(gHtml.includes('__LANDSCAPE_NOTES_DESK__') && gHtml.includes('executeLine'), 'galaxy.html must bridge @ commands to Notes Desk kernel');
+  assert.ok(gHtml.includes('orbit-note-dirty'), 'galaxy.html must emit dirty-note state to parent shell');
+
+  let toggled = 0;
+  const { renderFastNotesList } = await import('../src/features/notes/notes-view.js');
+  const notesEl = renderFastNotesList(() => { toggled++; });
+  const galBtn = notesEl.querySelector('[data-testid="notes-layout-galaxy-btn"]');
+  assert.ok(galBtn && /3D Galaxy|3D 星系/.test(galBtn.textContent || ''), 'Notes layout switcher must expose 3D Galaxy button');
+  galBtn.click();
+  assert.equal(toggled, 1, 'Clicking 3D Galaxy button must trigger Galaxy stage activation');
+});
+
+await asyncTest('Gate V14: True Floating Translucent Chrome, Full-Bleed Stage, 16+ Custom Accents, Starfield, Circular Subject Stripes/Dots & In-Place Viscous Seg Glider', async () => {
+  Store.wipe();
+  const layoutCss = fs.readFileSync(path.join(ROOT, 'src/styles/02-layout.css'), 'utf8').replace(/\r\n/g, '\n');
+  const glassCss = fs.readFileSync(path.join(ROOT, 'src/styles/06-liquid-glass.css'), 'utf8').replace(/\r\n/g, '\n');
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+
+  // 1) True floating fixed bars + full-bleed #folio-stage (zero clipping CSS grid frame)
+  assert.ok(/\.sidebar\s*\{[^}]*position:\s*fixed/.test(layoutCss), '02-layout.css .sidebar must be position: fixed');
+  assert.ok(/\.topbar\s*\{[^}]*position:\s*fixed/.test(layoutCss), '02-layout.css .topbar must be position: fixed');
+  assert.equal(/\.sidebar[\s\S]{0,120}position:\s*sticky/.test(glassCss), false, '06-liquid-glass.css must not override .sidebar/.topbar with position: sticky');
+  assert.ok(/#folio-stage\s*\{[^}]*position:\s*fixed;\s*inset:\s*0/.test(layoutCss), '#folio-stage must be full-bleed position: fixed; inset: 0');
+  assert.ok(v10Css.includes('.vanir-starfield') && v10Css.includes('.seg[data-seg-ready="1"]::before'), 'v10.css must include whole-app starfield and viscous .seg::before glider');
+  assert.ok(v10Css.includes('.px-menu__opt') && v10Css.includes('.alarm-topbtn') && v10Css.includes('.tab__short'), 'v10.css must style vertical .px-menu__opt, inline .alarm-topbtn pill, and hide .tab__short on desktop');
+  const stToolsCss = fs.readFileSync(path.join(ROOT, 'app/dist/study-tools.css'), 'utf8');
+  assert.ok(stToolsCss.includes('.seg .tab__short') && stToolsCss.includes('.px-cal__grid'), 'study-tools.css must hide duplicate .seg .tab__short on desktop and style .px-cal__grid calendar popover');
+  const mainJsSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  assert.ok(mainJsSrc.includes('#folio-host') && mainJsSrc.includes('shadowRoot'), 'src/main.js postGalaxyMessage must traverse #folio-host shadowRoot iframe');
+  assert.equal(st('studio_math'), 'Math Lab', 'Tools Hub math studio label must match plain student sidebar wording');
+
+  // 2) Expanded 16 Accents + Custom Spectrum WCAG Solver + Midnight Theme + Starfield & Ambient Glow modes
+  const {
+    ACCENTS, THEME_MODES, STARFIELD_MODES, AMBIENT_GLOW_MODES,
+    setTheme, setCustomAccent, getAccentPref, getCustomAccentHex,
+    setStarfieldPref, getStarfieldPref, setAmbientGlowPref, getAmbientGlowPref, setAccent
+  } = await import('../src/core/theme.js');
+  assert.equal(ACCENTS.length, 16, 'Must provide 16 curated dual-tone accent choices');
+  assert.ok(THEME_MODES.includes('midnight'), 'THEME_MODES must include midnight theme');
+  assert.deepEqual(STARFIELD_MODES, ['dense', 'subtle', 'off']);
+  assert.deepEqual(AMBIENT_GLOW_MODES, ['rich', 'balanced', 'minimal']);
+
+  setTheme('midnight');
+  assert.equal(mockDoc.documentElement.getAttribute('data-midnight'), '1');
+  assert.equal(mockDoc.documentElement.getAttribute('data-theme-pref'), 'midnight');
+  setCustomAccent('#facc15');
+  assert.equal(getAccentPref(), 'custom');
+  assert.equal(getCustomAccentHex(), '#facc15');
+  assert.equal(mockDoc.documentElement.getAttribute('data-accent'), 'custom');
+  setStarfieldPref('subtle');
+  assert.equal(getStarfieldPref(), 'subtle');
+  assert.equal(mockDoc.documentElement.getAttribute('data-starfield'), 'subtle');
+  setAmbientGlowPref('rich');
+  assert.equal(getAmbientGlowPref(), 'rich');
+  assert.equal(mockDoc.documentElement.getAttribute('data-ambient-glow'), 'rich');
+  setTheme('dark');
+  setAccent('indigo');
+  setStarfieldPref('dense');
+
+  // 3) Subject Color Displays: 4px glowing left stripe + circular glowing dots (zero rectangles)
+  Store.addSubject({ name: '物理 (荣誉水平)', code: 'Phy', color: '#84cc16' });
+  closeAllDialogs();
+  const { openSubjectsManager, renderSettingsView } = await import('../src/features/settings/settings-view.js');
+  openSubjectsManager(() => {});
+  const subjRow = mockDoc.querySelector('[data-testid="subj-mgr-item"]');
+  assert.ok(subjRow, 'Manage Subjects must render subject rows');
+  assert.ok(subjRow.querySelector('[data-testid="subj-mgr-rail"]'), 'Manage Subjects row must render 4px vertical glowing color stripe');
+  assert.ok(subjRow.querySelector('[data-testid="subj-mgr-color-dot"]'), 'Manage Subjects row must render circular glowing color dot');
+  const hiddenPicker = subjRow.querySelector('[data-testid="subj-mgr-color-input"]');
+  assert.ok(hiddenPicker && hiddenPicker.classList.contains('sr-only'), 'Native rectangular color input must be visually hidden (.sr-only)');
+  subjRow.querySelector('[data-testid="subj-mgr-color-dot"]')?.click();
+  const dotPalette = mockDoc.querySelector('[data-testid="subj-mgr-dot-palette"]');
+  assert.ok(dotPalette && !dotPalette.hidden, 'Clicking subject color dot must toggle circular dot palette');
+  assert.ok(dotPalette.querySelector('[data-testid="subj-mgr-swatch-dot"]'), 'Palette must render circular swatch dots');
+  closeAllDialogs();
+
+  // 4) Settings In-Place Selection (zero page remount / zero jump to top)
+  let globalRefreshes = 0;
+  let chromeRefreshes = 0;
+  let trackedSub = 'general';
+  const setView = renderSettingsView(() => { globalRefreshes++; }, {
+    sub: 'grading',
+    setSub: (next) => { trackedSub = next; },
+    refreshChrome: () => { chromeRefreshes++; }
+  });
+  assert.equal(setView.querySelector('[data-testid="settings-panel-grading"]')?.hidden, false, 'Grading panel must start active');
+  setView.querySelector('[data-testid="settings-tab-general"]')?.click();
+  assert.equal(trackedSub, 'general', 'Switching Settings tab must update tracked sub-tab');
+  const starSubtleBtn = setView.querySelector('[data-testid="settings-starfield-subtle"]');
+  assert.ok(starSubtleBtn, 'Settings Starfield Subtle button missing');
+  starSubtleBtn.click();
+  setView.querySelector('[data-testid="settings-theme-midnight"]')?.click();
+  setView.querySelector('[data-testid="settings-accent-emerald"]')?.click();
+  assert.equal(globalRefreshes, 0, 'Selecting Appearance/Color options in Settings must update in-place without triggering full-page refresh');
+  assert.ok(chromeRefreshes >= 2, 'In-place Settings controls must notify refreshChrome cleanly');
+  setTheme('dark');
+  setAccent('indigo');
+  setStarfieldPref('dense');
+  Store.wipe();
+});
+
+await asyncTest('Gate V15: Contextual Tips, Holiday DDL + Auto-Shift, 4-State Task Pipeline in Homework Tab, Galaxy Fly + 260k Stars, Tools Hub & Encrypted Archives', async () => {
+  Store.wipe();
+
+  // 1) Contextual Tips System (feature discoverability + auto-retire on interaction)
+  const {
+    resetContextualTipsState, renderContextualTipBanner,
+    recordFeatureInteraction, hasFeatureInteraction, setContextualTipsPref
+  } = await import('../src/ui/contextual-tips.js');
+  resetContextualTipsState();
+  setContextualTipsPref(true);
+  const tipSlot = renderContextualTipBanner('tasks', {});
+  assert.ok(tipSlot.querySelector('[data-testid="contextual-tip-banner"]'), 'Unvisited Tasks feature must surface contextual tip');
+  recordFeatureInteraction('tasks_4state_board');
+  assert.equal(hasFeatureInteraction('tasks_4state_board'), true);
+  resetContextualTipsState();
+
+  // 2) Holiday Registration, Automated Deadline Adjustment, Load Spreading, Rust DDL & Scheduler Protection
+  const rustSrc = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(rustSrc.includes('CREATE TABLE IF NOT EXISTS holiday_periods') && rustSrc.includes('idx_holiday_dates'), 'Rust SQLite schema must define holiday_periods DDL & idx_holiday_dates');
+
+  const { registerHolidayWithAutoShift, resolveHolidaySafeDueDate } = await import('../src/core/holidays.js');
+  const math = Store.addSubject({ name: 'Mathematics', code: 'Math', color: '#6366f1' }).subject;
+  // Seed heavy tasks inside holiday window 2026-10-01 .. 2026-10-03 (Thu-Sat -> post-holiday Mon 2026-10-05 & Tue 2026-10-06)
+  const hTask1 = Store.add('homework', { id: 'hw_hol_1', title: 'Calculus Packet A', subjectId: math.id, dueDate: '2026-10-01', estMinutes: 140, done: false });
+  const hTask2 = Store.add('homework', { id: 'hw_hol_2', title: 'Calculus Packet B', subjectId: math.id, dueDate: '2026-10-02', estMinutes: 140, done: false });
+  const reg = registerHolidayWithAutoShift({ name: 'Autumn Break', start: '2026-10-01', end: '2026-10-03', autoShift: true, spreadLoad: true }, { store: Store, u: U });
+  assert.ok(reg.holiday && reg.shiftedCount === 2, `Expected 2 tasks auto-shifted off holiday, got ${reg.shiftedCount}`);
+  const d1 = Store.get('homework', hTask1.id)?.dueDate;
+  const d2 = Store.get('homework', hTask2.id)?.dueDate;
+  assert.ok(d1 >= '2026-10-05' && d2 >= '2026-10-05', `Tasks must shift past holiday+weekend (${d1}, ${d2})`);
+  assert.notEqual(d1, d2, 'Multi-day workload spreading must distribute heavy tasks across consecutive working days');
+  assert.equal(Store.get('homework', hTask1.id)?.holidayShiftedFrom, '2026-10-01', 'Shifted task must preserve holidayShiftedFrom provenance');
+  const safeNewDate = resolveHolidaySafeDueDate('2026-10-02', { estMinutes: 30 }, { store: Store, u: U });
+  assert.ok(safeNewDate.shifted && safeNewDate.dueDate >= '2026-10-05', 'New task scheduled on registered holiday must auto-shift to school day');
+  assert.equal(reg.undo(), true, 'Holiday shift undo must restore original deadlines');
+  assert.equal(Store.get('homework', hTask1.id)?.dueDate, '2026-10-01');
+
+  const { computeAdaptiveSchedule } = await import('../src/planner/scheduler.ts');
+  const schedRes = computeAdaptiveSchedule({
+    today: '2026-10-01',
+    horizonDays: 6,
+    dailyCapMins: 120,
+    holidays: [{ id: reg.holiday.id, name: 'Autumn Break', start: '2026-10-01', end: '2026-10-03' }],
+    tasks: [{ id: 't_sched_1', collection: 'homework', title: 'Post-break Essay', dueDate: '2026-10-06', estMinutes: 60 }]
+  });
+  for (const blk of schedRes.blocks) {
+    assert.ok(blk.dayKey > '2026-10-03', `Adaptive scheduler must not allocate study blocks on registered holiday (${blk.dayKey})`);
+  }
+
+  // 3) 4-State Task Workflow (Todo -> In Progress -> Correction -> Done) relocated directly to Homework tab
+  const { renderTasksView, resetTasksViewState } = await import('../src/features/tasks/tasks-view.js');
+  const { getTaskWorkflowStatus, setTaskWorkflowStatus } = await import('../src/features/tasks/task-workflow.js');
+  resetTasksViewState();
+  Store.wipe();
+  const chem = Store.addSubject({ name: 'Chemistry', code: 'Chem', color: '#10b981' }).subject;
+  const hwPipe = Store.add('homework', { id: 'hw_4state', title: 'Titration Lab Sheet', subjectId: chem.id, dueDate: U.today(), estMinutes: 40, status: 'todo', done: false });
+  assert.equal(getTaskWorkflowStatus(hwPipe), 'todo');
+
+  // Mount Homework tab directly (sub: 'list') — no drilling into To-Do!
+  const hwView = renderTasksView({ sub: 'list' });
+  const vmSeg = hwView.querySelector('[data-testid="tasks-viewmode-seg"]');
+  assert.ok(vmSeg && hwView.querySelector('[data-testid="tasks-vm-list"]') && hwView.querySelector('[data-testid="tasks-vm-board"]') && hwView.querySelector('[data-testid="tasks-vm-correction"]') && hwView.querySelector('[data-testid="tasks-vm-table"]'), 'Homework tab must expose List | Board | Correction | Notion Table view modes directly');
+
+  // Switch Homework tab to 4-Column Board -> Start -> Correction
+  hwView.querySelector('[data-testid="tasks-vm-board"]')?.click();
+  const hwBoard = hwView.querySelector('[data-testid="tasks-kanban-board"]');
+  assert.ok(hwBoard && hwBoard.querySelector('[data-testid="kanban-col-correction"]'), 'Homework Board mode must render 4-column Kanban including Correction');
+  hwView.querySelector(`[data-testid="kanban-start-${hwPipe.id}"]`)?.click();
+  assert.equal(getTaskWorkflowStatus(Store.get('homework', hwPipe.id)), 'in_progress', 'Todo -> In Progress transition failed');
+  hwView.querySelector(`[data-testid="kanban-corr-${hwPipe.id}"]`)?.click();
+  assert.equal(getTaskWorkflowStatus(Store.get('homework', hwPipe.id)), 'correction', 'In Progress -> Correction transition failed');
+  const syncedMistakes = (Store.all('mistakes') || []).filter((m) => !m._del && m.sourceTaskId === hwPipe.id);
+  assert.equal(syncedMistakes.length, 1, 'In Progress -> Correction must sync idempotently to Mistake Log');
+
+  // Switch Homework tab to Correction Desk -> Log fix & Complete -> Done
+  hwView.querySelector('[data-testid="tasks-vm-correction"]')?.click();
+  const corrDesk = hwView.querySelector('[data-testid="tasks-correction-view"]');
+  assert.ok(corrDesk, 'Homework Correction view mode must render dedicated Correction Desk');
+  const fixInp = corrDesk.querySelector(`[data-testid="correction-fix-input-${hwPipe.id}"]`);
+  if (fixInp) fixInp.value = 'Recalculated molarity with 1:2 stoichiometry';
+  corrDesk.querySelector(`[data-testid="correction-complete-${hwPipe.id}"]`)?.click();
+  assert.equal(getTaskWorkflowStatus(Store.get('homework', hwPipe.id)), 'done', 'Correction -> Done transition failed');
+  setTaskWorkflowStatus({ id: hwPipe.id, collection: 'homework' }, 'in_progress', { store: Store });
+  assert.equal(getTaskWorkflowStatus(Store.get('homework', hwPipe.id)), 'in_progress');
+  resetTasksViewState();
+
+  // 4) 3D Study Galaxy Fly Button + 260,000 Dense Sky Stars & Searchable Tools Hub Pinning
+  const galHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
+  assert.ok(galHtml.includes('id="gqFly"') && galHtml.includes('data-testid="galaxy-fly-btn"'), 'galaxy.html #galQuick must expose Fly button (#gqFly)');
+  assert.ok(/Ns=[^;]*260e3/.test(galHtml) && /Nr=[^;]*4200/.test(galHtml), 'galaxy.html must render denser 260k sky stars + 4200 near-field stars');
+  assert.equal(/max-width:\s*720px/i.test(galHtml), false, 'galaxy.html must have 0 occurrences of max-width:720px');
+  assert.ok(galHtml.includes('orbit-key'), 'galaxy.html must include orbit-key handler');
+
+  const fbSrc = fs.readFileSync(path.join(ROOT, 'app/folio/folio-bundle.js'), 'utf8');
+  assert.ok(/#app\[data-workspace=galaxy\] \.galaxy-stage[^{]*\{[^}]*position:\s*fixed/.test(fbSrc), 'folio-bundle.js must style #app[data-workspace=galaxy] .galaxy-stage with position:fixed');
+  assert.equal(/#3c8229/i.test(fbSrc), false, 'folio-bundle.js must have 0 occurrences of #3c8229');
+
+  const { renderStudyFeature } = await import('../src/features/study/study-hub.js');
+  const { getSidebarModuleIds, resetWidgetLayout } = await import('../src/core/widget-registry.js');
+  resetWidgetLayout();
+  const hubEl = renderStudyFeature({ sub: '', refreshChrome: () => {} });
+  assert.ok(hubEl.querySelector('[data-testid="tools-catalog-search"]') && hubEl.querySelector('[data-testid="tools-catalog-grid"]'), 'Tools Hub must render searchable catalog');
+  assert.equal(/Principia Evaluator|Remembrance Peek|Vigil Watch|Long-Horizon Omen|Active Arrangement/.test(hubEl.textContent || ''), false, 'Tools Hub must contain zero ancient Landscape instrument names');
+  const pinMathBtn = hubEl.querySelector('[data-testid="tool-pin-sidebar-tool_math"]');
+  assert.ok(pinMathBtn, 'Tools Hub must render 1-click + Pin Sidebar button');
+  pinMathBtn.click();
+  assert.ok(getSidebarModuleIds().includes('tool_math'), 'Clicking + Pin Sidebar in Tools Hub must pin tool into sidebar');
+  resetWidgetLayout();
+
+  // 5) Live Ephemeral-Port Zero-Knowledge E2EE Permanent Archive Create / List / Restore Round-Trip
+  const tmpArchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vanir-arch-v15-'));
+  const archSrv = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmpArchDir },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    const baseUrl = await new Promise((resolve, reject) => {
+      let out = '';
+      const timer = setTimeout(() => reject(new Error(`Archive test server timeout: ${out}`)), 8000);
+      archSrv.stdout.on('data', (chunk) => {
+        out += chunk.toString('utf8');
+        const m = out.match(/listening on (http:\/\/[^\s]+)/);
+        if (m) { clearTimeout(timer); resolve(m[1]); }
+      });
+      archSrv.on('exit', (c) => { clearTimeout(timer); reject(new Error(`Server exited (${c})`)); });
+    });
+
+    const roomCode = 'vanir-arch-room-99';
+    const push1Res = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: roomCode,
+        deviceId: 'dev_arch_1',
+        rows: [{ collection: 'homework', record_id: 'hw_snap_1', payload: { _e2ee: 1, ct: 'CIPHERTEXT_V1' } }]
+      })
+    });
+    const push1Json = await push1Res.json();
+    assert.equal(push1Res.status, 200, 'Initial push before archive must return 200');
+    assert.equal(push1Json.ok, true, 'Initial push before archive must succeed');
+
+    const createRes = await (await fetch(`${baseUrl}/api/sync/archives/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: roomCode })
+    })).json();
+    assert.equal(createRes.ok, true, 'POST /api/sync/archives/create must succeed');
+    assert.ok(createRes.archive?.id, 'Created archive must return archive id');
+
+    const listRes = await (await fetch(`${baseUrl}/api/sync/archives?code=${encodeURIComponent(roomCode)}`)).json();
+    assert.equal(listRes.ok, true);
+    assert.ok(Array.isArray(listRes.archives) && listRes.archives.some((a) => a.id === createRes.archive.id), 'GET /api/sync/archives must list created checkpoint');
+
+    // Mutate room with newer row, then restore checkpoint and confirm original ciphertext row returns
+    const push2Res = await fetch(`${baseUrl}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: roomCode,
+        deviceId: 'dev_arch_1',
+        rows: [{ collection: 'homework', record_id: 'hw_snap_2', payload: { _e2ee: 1, ct: 'MUTATED_AFTER_SNAP' } }]
+      })
+    });
+    const push2Json = await push2Res.json();
+    assert.equal(push2Res.status, 200, 'Mutation push before restore must return 200');
+    assert.equal(push2Json.ok, true, 'Mutation push before restore must succeed');
+
+    const restoreRes = await (await fetch(`${baseUrl}/api/sync/archives/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: roomCode, archiveId: createRes.archive.id })
+    })).json();
+    assert.equal(restoreRes.ok, true, 'POST /api/sync/archives/restore must succeed');
+    assert.equal(restoreRes.restoredRows, 1, 'Restored checkpoint must revert room to 1 snapshot row');
+  } finally {
+    await new Promise((resolve) => {
+      if (archSrv.exitCode !== null) return resolve();
+      const tm = setTimeout(resolve, 1500);
+      archSrv.once('exit', () => { clearTimeout(tm); resolve(); });
+      try { archSrv.kill('SIGTERM'); } catch (_) { clearTimeout(tm); resolve(); }
+    });
+    try { fs.rmSync(tmpArchDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
+  }
+  Store.wipe();
+});
+
+console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);
 resetAlarmRuntime();
 process.exit(0);

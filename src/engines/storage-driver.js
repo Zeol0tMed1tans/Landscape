@@ -42,40 +42,128 @@ function txDone(tx) {
   return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
 }
 
+const rSig = (r) => `${Number(r?.rev) || 0}:${r?.dirty ? 1 : 0}:${r?.del ? 1 : 0}`;
+const rKey = (r) => `${r.collection}\0${r.id}`;
+const RESCUE_KEYS = ['vanir.pre_sqlite_rescue.v1', 'landscape.pre_sqlite_rescue.v1', 'orbitnotes.v1'];
+
+let flushedRev = 0, prevRep = 0, spillActive = false, bootSt = null, lastDelta = 0, lastTotal = 0, lastWm = 0, spillT = null, guardTok = 0;
+
+const parseNum = (v) => { try { return Number(JSON.parse(String(v ?? '0'))) || 0; } catch (_) { return Number(v) || 0; } };
+
+function resetSt() {
+  flushedRev = prevRep = lastDelta = lastTotal = lastWm = 0;
+  spillActive = false;
+  bootSt = null;
+  if (spillT) { clearTimeout(spillT); spillT = null; }
+}
+
+function trackKv(kv, mr) {
+  for (const e of (kv || [])) {
+    if (!e?.key) continue;
+    if (e.key === '_replaced') prevRep = Math.max(prevRep, parseNum(e.value_json));
+    if (e.key === 'migration_v1_done' && String(e.value_json) === 'true' && bootSt) bootSt.mig = true;
+  }
+  const n = Number(mr) || 0;
+  if (n > flushedRev) flushedRev = n;
+}
+
+function trackBoot(name, b) {
+  const recs = b?.records || [], kvs = b?.kv || [], ok = b?.integrity_ok !== false;
+  let maxR = 0, mig = false;
+  for (const r of recs) maxR = Math.max(maxR, Number(r?.rev) || 0);
+  for (const e of kvs) {
+    if (!e?.key) continue;
+    if (e.key === 'migration_v1_done' && String(e.value_json) === 'true') mig = true;
+    if (e.key === '_replaced') prevRep = Math.max(prevRep, parseNum(e.value_json));
+    if (e.key === 'sp.v10.meta') try { maxR = Math.max(maxR, Number(JSON.parse(e.value_json)?.rev) || 0); } catch (_) {}
+  }
+  bootSt = { name, ok, mig, count: recs.length };
+  if (ok && maxR > flushedRev) flushedRev = maxR;
+}
+
+function makeWm(name) {
+  const rM = new Map(), kM = new Map();
+  return {
+    async upsert(rows = [], kv = [], mr = null, writeFn) {
+      const vR = rows.filter((r) => r?.collection && r?.id), vK = kv.filter((e) => e?.key);
+      const dR = [], dK = [], nR = [], nK = [];
+      for (const r of vR) {
+        const k = rKey(r), s = rSig(r);
+        if (rM.get(k) !== s) { dR.push(r); nR.push([k, s]); }
+      }
+      for (const e of vK) {
+        const vj = e.key === '_replaced' && spillActive ? String(Math.max(parseNum(e.value_json), prevRep)) : String(e.value_json ?? '');
+        const ent = vj === e.value_json ? e : { key: e.key, value_json: vj };
+        if (kM.get(ent.key) !== vj) { dK.push(ent); nK.push([ent.key, vj]); }
+      }
+      if (!dR.length && !dK.length) {
+        lastDelta = 0; lastTotal = vR.length; lastWm = rM.size; trackKv([], mr);
+        return { ok: true, upserted: vR.length, kv_written: vK.length, delta_rows: 0, delta_kv: 0 };
+      }
+      await writeFn(dR, dK);
+      for (const [k, s] of nR) rM.set(k, s);
+      for (const [k, v] of nK) kM.set(k, v);
+      lastDelta = dR.length; lastTotal = vR.length; lastWm = rM.size;
+      if (bootSt && vR.length > bootSt.count) bootSt.count = vR.length;
+      trackKv(dK, mr);
+      return { ok: true, upserted: vR.length, kv_written: vK.length, delta_rows: dR.length, delta_kv: dK.length };
+    },
+    boot(b) {
+      trackBoot(name, b); rM.clear(); kM.clear();
+      if (b?.integrity_ok !== false) {
+        for (const r of (b?.records || [])) if (r?.collection && r?.id) rM.set(rKey(r), rSig(r));
+        for (const e of (b?.kv || [])) if (e?.key) kM.set(String(e.key), String(e.value_json ?? ''));
+      }
+      lastWm = rM.size;
+      return b;
+    },
+    remote(evt) {
+      if (!evt || typeof evt !== 'object') return;
+      if (evt.wiped) { this.clear(); return; }
+      for (const r of (Array.isArray(evt.rows) ? evt.rows : [])) {
+        if (!r?.collection || !r?.id) continue;
+        const k = rKey(r), cur = rM.get(k);
+        if (Number(r.rev || 0) >= (cur ? Number(cur.split(':')[0]) : -1)) rM.set(k, rSig(r));
+      }
+      for (const e of (Array.isArray(evt.kv) ? evt.kv : [])) if (e?.key) kM.set(String(e.key), String(e.value_json ?? ''));
+      trackKv(evt.kv, evt.meta_rev);
+      lastWm = rM.size;
+    },
+    clear() { rM.clear(); kM.clear(); resetSt(); }
+  };
+}
+
 function createTauriDriver(tauri) {
-  const listeners = new Set();
+  const wm = makeWm('tauri-sqlite'), ls = new Set();
   let wired = false;
-  const emit = (p) => { if (p && typeof p === 'object') listeners.forEach((fn) => { try { fn(p); } catch (_) {} }); };
+  const emit = (p) => { if (p && typeof p === 'object') { wm.remote(p); ls.forEach((fn) => { try { fn(p); } catch (_) {} }); } };
   const hook = () => {
     if (wired) return;
-    wired = true;
-    g.__onTauriStoreCommitted = emit;
+    wired = true; g.__onTauriStoreCommitted = emit;
     try { (tauri.event || g.__TAURI__?.event)?.listen?.('store-rows-committed', (e) => emit(e?.payload)); } catch (_) {}
   };
   return {
-    name: 'tauri-sqlite',
-    bootstrap: () => tauri.invoke('storage_bootstrap', {}),
-    upsertBatch: (rows = [], kv = [], metaRev = null) => tauri.invoke('storage_upsert_batch', { rows, kv, meta_rev: metaRev }),
-    searchNotes: (query, limit = 30, fb = []) => tauri.invoke('storage_search_notes', { query: String(query || ''), limit }).catch(() => searchNotesMemory(fb, query, limit)),
-    saveSnapshot: (snap) => tauri.invoke('storage_save_snapshot', snap),
-    wipe: () => tauri.invoke('storage_wipe', {}),
-    onCommitted: (fn) => { hook(); listeners.add(fn); return () => listeners.delete(fn); }
+    name: 'tauri-sqlite', _wm: 1,
+    bootstrap: () => tauri.invoke('storage_bootstrap', {}).then((b) => wm.boot(b)),
+    upsertBatch: (r = [], kv = [], mr = null) => wm.upsert(r, kv, mr, (dR, dK) => tauri.invoke('storage_upsert_batch', { rows: dR, kv: dK, meta_rev: mr })),
+    searchNotes: (q, l = 30, fb = []) => tauri.invoke('storage_search_notes', { query: String(q || ''), limit: l }).catch(() => searchNotesMemory(fb, q, l)),
+    saveSnapshot: (s) => tauri.invoke('storage_save_snapshot', s),
+    wipe: () => tauri.invoke('storage_wipe', {}).then((r) => { wm.clear(); return r; }),
+    onCommitted: (fn) => { hook(); ls.add(fn); return () => ls.delete(fn); }
   };
 }
 
 function createIndexedDbDriver() {
-  const id = winId();
-  const listeners = new Set();
-  let dbP = null;
-  let bc = null;
+  const id = winId(), wm = makeWm('indexeddb'), ls = new Set();
+  let dbP = null, bc = null;
   const getDb = () => (dbP || (dbP = new Promise((res, rej) => {
     try {
       const req = g.indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains('records')) db.createObjectStore('records', { keyPath: ['collection', 'id'] });
-        if (!db.objectStoreNames.contains('kv_meta')) db.createObjectStore('kv_meta', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'id' });
+        ['records', ['collection', 'id'], 'kv_meta', 'key', 'snapshots', 'id'].forEach((_, i, a) => {
+          if (i % 2 === 0 && !db.objectStoreNames.contains(a[i])) db.createObjectStore(a[i], { keyPath: a[i + 1] });
+        });
       };
       req.onsuccess = () => res(req.result);
       req.onerror = () => rej(req.error || new Error('idb_open_failed'));
@@ -85,84 +173,55 @@ function createIndexedDbDriver() {
     if (bc || typeof g.BroadcastChannel !== 'function') return;
     try {
       bc = new g.BroadcastChannel('landscape.store.v1');
-      bc.onmessage = (e) => {
-        if (e?.data && e.data.source_window !== id) listeners.forEach((fn) => { try { fn(e.data); } catch (_) {} });
-      };
+      bc.onmessage = (e) => { if (e?.data && e.data.source_window !== id) { wm.remote(e.data); ls.forEach((fn) => { try { fn(e.data); } catch (_) {} }); } };
     } catch (_) { bc = null; }
   };
+  const postBc = (rows, kv, meta_rev, wiped) => { hookBc(); try { bc?.postMessage({ source_window: id, rows, kv, meta_rev, wiped }); } catch (_) {} };
   return {
-    name: 'indexeddb',
+    name: 'indexeddb', _wm: 1,
     async bootstrap() {
       try {
-        const db = await getDb();
-        const tx = db.transaction(['records', 'kv_meta', 'snapshots'], 'readonly');
+        const db = await getDb(), tx = db.transaction(['records', 'kv_meta', 'snapshots'], 'readonly');
         const [records, kv, snapshots] = await Promise.all(['records', 'kv_meta', 'snapshots'].map((s) => reqP(tx.objectStore(s).getAll())));
-        return { records: records || [], kv: kv || [], snapshots: snapshots || [], integrity_ok: true, integrity_error: null, quarantined_path: null };
+        return wm.boot({ records: records || [], kv: kv || [], snapshots: snapshots || [], integrity_ok: true, integrity_error: null, quarantined_path: null });
       } catch (e) {
-        return { records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: e?.message || 'indexeddb_corrupt', quarantined_path: 'indexeddb://landscape_idb_v1' };
+        return wm.boot({ records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: e?.message || 'indexeddb_corrupt', quarantined_path: 'indexeddb://landscape_idb_v1' });
       }
     },
-    async upsertBatch(rows = [], kv = [], metaRev = null) {
-      const db = await getDb();
-      const tx = db.transaction(['records', 'kv_meta'], 'readwrite');
-      const rs = tx.objectStore('records');
-      const ks = tx.objectStore('kv_meta');
-      const validRows = rows.filter((r) => r?.collection && r?.id);
+    upsertBatch: (rows = [], kv = [], mr = null) => wm.upsert(rows, kv, mr, async (validRows, dK) => {
+      const db = await getDb(), tx = db.transaction(['records', 'kv_meta'], 'readwrite'), rs = tx.objectStore('records'), ks = tx.objectStore('kv_meta');
       const existing = await Promise.all(validRows.map((row) => reqP(rs.get([row.collection, row.id]))));
-      validRows.forEach((row, i) => {
-        if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row);
-      });
-      for (const e of kv) if (e?.key) ks.put(e);
+      validRows.forEach((row, i) => { if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row); });
+      for (const e of dK) ks.put(e);
       await txDone(tx);
-      hookBc();
-      try { bc?.postMessage({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false }); } catch (_) {}
-      return { ok: true, upserted: rows.length, kv_written: kv.length };
-    },
+      postBc(validRows, dK, mr, false);
+    }),
     searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
-    async saveSnapshot(snap) {
-      const tx = (await getDb()).transaction(['snapshots'], 'readwrite');
-      tx.objectStore('snapshots').put(snap);
-      return txDone(tx);
-    },
+    saveSnapshot: async (snap) => { const tx = (await getDb()).transaction(['snapshots'], 'readwrite'); tx.objectStore('snapshots').put(snap); return txDone(tx); },
     async wipe() {
       const tx = (await getDb()).transaction(['records', 'kv_meta', 'snapshots'], 'readwrite');
       ['records', 'kv_meta', 'snapshots'].forEach((s) => tx.objectStore(s).clear());
-      await txDone(tx);
-      hookBc();
-      try { bc?.postMessage({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true }); } catch (_) {}
+      await txDone(tx); wm.clear(); postBc([], [], null, true);
     },
-    onCommitted(fn) { hookBc(); listeners.add(fn); return () => listeners.delete(fn); }
+    onCommitted(fn) { hookBc(); ls.add(fn); return () => ls.delete(fn); }
   };
 }
 
 export function createMemoryDriver() {
-  const recMap = new Map();
-  const kvMap = new Map();
-  const snapMap = new Map();
-  const listeners = new Set();
-  const id = winId();
-  const bcast = (evt) => listeners.forEach((fn) => { try { fn(evt); } catch (_) {} });
+  const rM = new Map(), kM = new Map(), sM = new Map(), wm = makeWm('memory'), ls = new Set(), id = winId();
+  const bcast = (evt) => ls.forEach((fn) => { try { fn(evt); } catch (_) {} });
   return {
-    name: 'memory',
-    bootstrap: async () => ({ records: [...recMap.values()], kv: [...kvMap.values()], snapshots: [...snapMap.values()], integrity_ok: true, integrity_error: null, quarantined_path: null }),
-    async upsertBatch(rows = [], kv = [], metaRev = null) {
-      for (const r of rows) {
-        if (!r?.collection || !r?.id) continue;
-        const k = `${r.collection}\0${r.id}`;
-        const prev = recMap.get(k);
-        if (!prev || Number(prev.rev || 0) <= Number(r.rev || 0)) recMap.set(k, r);
-      }
-      for (const e of kv) if (e?.key) kvMap.set(e.key, e);
-      bcast({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false });
-      return { ok: true, upserted: rows.length, kv_written: kv.length };
-    },
+    name: 'memory', _wm: 1,
+    bootstrap: async () => wm.boot({ records: [...rM.values()], kv: [...kM.values()], snapshots: [...sM.values()], integrity_ok: true, integrity_error: null, quarantined_path: null }),
+    upsertBatch: (r = [], kv = [], mr = null) => wm.upsert(r, kv, mr, (dR, dK) => {
+      for (const row of dR) { const k = rKey(row), p = rM.get(k); if (!p || Number(p.rev || 0) <= Number(row.rev || 0)) rM.set(k, row); }
+      for (const e of dK) kM.set(e.key, e);
+      bcast({ source_window: id, rows: dR, kv: dK, meta_rev: mr, wiped: false });
+    }),
     searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
-    saveSnapshot: async (snap) => { if (snap?.id) snapMap.set(snap.id, snap); },
-    async wipe() {
-      recMap.clear(); kvMap.clear(); snapMap.clear();
-      bcast({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true });
-    },
-    onCommitted: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }
+    saveSnapshot: async (s) => { if (s?.id) sM.set(s.id, s); },
+    async wipe() { rM.clear(); kM.clear(); sM.clear(); wm.clear(); bcast({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true }); },
+    onCommitted: (fn) => { ls.add(fn); return () => ls.delete(fn); }
   };
 }
 
@@ -173,4 +232,56 @@ export function createStorageDriver() {
   return createMemoryDriver();
 }
 export function getStorageDriver() { return activeDriver || (activeDriver = createStorageDriver()); }
-export function setStorageDriver(drv) { return (activeDriver = drv || createStorageDriver()); }
+export function setStorageDriver(drv) {
+  resetSt();
+  if (!drv) return (activeDriver = createStorageDriver());
+  if (drv._wm) return (activeDriver = drv);
+  return (activeDriver = {
+    ...drv, _wm: 1,
+    async bootstrap(...a) { const b = await drv.bootstrap?.(...a); if (b) trackBoot(drv.name || 'memory', b); return b; },
+    async upsertBatch(r = [], kv = [], mr = null) {
+      const res = await drv.upsertBatch?.(r, kv, mr);
+      if (res?.ok !== false) { trackKv(kv, mr); lastTotal = r.length; lastDelta = Number(res?.delta_rows ?? r.length); if (bootSt && lastTotal > bootSt.count) bootSt.count = lastTotal; }
+      return res;
+    },
+    async wipe(...a) { const r = await drv.wipe?.(...a); resetSt(); return r; },
+    onCommitted: (fn) => drv.onCommitted ? drv.onCommitted((e) => { if (e?.wiped) resetSt(); else if (e) trackKv(e.kv, e.meta_rev); fn(e); }) : () => {}
+  });
+}
+
+export function getDriverTelemetry() {
+  return { driver: getStorageDriver().name || 'memory', watermarkedRows: lastWm, lastDeltaRows: lastDelta, lastTotalRows: lastTotal, spillActive };
+}
+
+export function installStoreSpillGuard(store) {
+  if (!store || typeof store.on !== 'function') return () => {};
+  const tok = ++guardTok;
+  const cleanRescue = () => {
+    const n = store.storageDriverName?.() || getStorageDriver().name || 'memory';
+    if ((n !== 'tauri-sqlite' && n !== 'indexeddb') || store.dataHealth?.()?.syncBlocked || !bootSt?.ok || !bootSt?.mig || !(bootSt?.count > 0)) return;
+    for (const k of RESCUE_KEYS) try { g.localStorage?.removeItem?.(k); } catch (_) {}
+  };
+  const checkSpill = () => {
+    if (tok !== guardTok) return;
+    cleanRescue();
+    const n = store.storageDriverName?.() || getStorageDriver().name || 'memory';
+    if ((n !== 'tauri-sqlite' && n !== 'indexeddb') || store.dataHealth?.()?.syncBlocked) return;
+    if (spillT) clearTimeout(spillT);
+    spillT = setTimeout(async () => {
+      spillT = null;
+      if (tok !== guardTok || store.dataHealth?.()?.syncBlocked) return;
+      const rev = Number(store.meta?.()?.rev || 0);
+      if (rev > flushedRev) {
+        spillActive = true;
+        try { await store.flushDriverNow?.(); } catch (_) {}
+        prevRep = Math.max(Date.now(), prevRep + 1);
+        try { await getStorageDriver().upsertBatch([], [{ key: '_replaced', value_json: String(prevRep) }], rev); } catch (_) {}
+        if (rev > flushedRev) flushedRev = rev;
+        cleanRescue();
+      }
+    }, 260);
+  };
+  cleanRescue();
+  store.on((e) => { if (tok === guardTok && /^(change|settings|reload|wipe)$/.test(e?.type || '')) checkSpill(); });
+  return () => { if (tok === guardTok) guardTok += 1; if (spillT) { clearTimeout(spillT); spillT = null; } };
+}

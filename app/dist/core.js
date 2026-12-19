@@ -12,9 +12,103 @@ function __req(id) {
   fn(__req, exp);
   return exp;
 }
+__def("engines/server-adapters.js", function(__req, __exp) {
+const storageAdapters = new Map();
+const syncTransports = new Map();
+const authProviders = new Map();
+let activeStorage = 'local-storage-idb';
+let activeSync = 'vanir-relay-sse';
+let activeAuth = 'zero-knowledge-code';
+function registerStorageAdapter(name, adapter) {
+if (!name || !adapter) return false;
+storageAdapters.set(String(name), adapter);
+return true;
+}
+function getStorageAdapter(name) {
+const key = name || activeStorage;
+return storageAdapters.get(key) || storageAdapters.get('local-storage-idb') || null;
+}
+function registerSyncTransport(name, transport) {
+if (!name || !transport) return false;
+syncTransports.set(String(name), transport);
+return true;
+}
+function getSyncTransport(name) {
+const key = name || activeSync;
+return syncTransports.get(key) || syncTransports.get('vanir-relay-sse') || null;
+}
+function registerAuthProvider(name, provider) {
+if (!name || !provider) return false;
+authProviders.set(String(name), provider);
+return true;
+}
+function getAuthProvider(name) {
+const key = name || activeAuth;
+return authProviders.get(key) || authProviders.get('zero-knowledge-code') || null;
+}
+function setActiveAdapters(opts = {}) {
+if (opts.storage && storageAdapters.has(opts.storage)) activeStorage = opts.storage;
+if (opts.sync && syncTransports.has(opts.sync)) activeSync = opts.sync;
+if (opts.auth && authProviders.has(opts.auth)) activeAuth = opts.auth;
+}
+function getServerCapabilities() {
+return {
+localFirst: true,
+e2eeZeroKnowledge: true,
+permanentArchive: true,
+swappableBackends: true,
+originBoundAuthReady: true,
+active: { storage: activeStorage, sync: activeSync, auth: activeAuth },
+storage: Array.from(storageAdapters.keys()),
+sync: Array.from(syncTransports.keys()),
+auth: Array.from(authProviders.keys())
+};
+}
+registerStorageAdapter('local-storage-idb', {
+kind: 'local',
+persistent: true,
+supportsOpfsMirror: () => typeof navigator !== 'undefined' && !!(navigator.storage && navigator.storage.getDirectory)
+});
+registerSyncTransport('vanir-relay-sse', {
+kind: 'relay-sse',
+e2ee: true,
+supportsPermanentArchive: true
+});
+registerAuthProvider('zero-knowledge-code', {
+kind: 'split-key-room',
+originBound: false,
+serverSeesPlaintext: false
+});
+registerAuthProvider('webauthn-passkey', {
+kind: 'fido2-webauthn',
+originBound: true,
+serverSeesPlaintext: false,
+reserved: true
+});
+const VANIR_ADAPTERS = {
+registerStorageAdapter,
+getStorageAdapter,
+registerSyncTransport,
+getSyncTransport,
+registerAuthProvider,
+getAuthProvider,
+setActiveAdapters,
+getServerCapabilities
+};
+globalThis.VANIR_ADAPTERS = VANIR_ADAPTERS;
+Object.defineProperty(__exp, "registerStorageAdapter", { enumerable: true, get: () => registerStorageAdapter });
+Object.defineProperty(__exp, "getStorageAdapter", { enumerable: true, get: () => getStorageAdapter });
+Object.defineProperty(__exp, "registerSyncTransport", { enumerable: true, get: () => registerSyncTransport });
+Object.defineProperty(__exp, "getSyncTransport", { enumerable: true, get: () => getSyncTransport });
+Object.defineProperty(__exp, "registerAuthProvider", { enumerable: true, get: () => registerAuthProvider });
+Object.defineProperty(__exp, "getAuthProvider", { enumerable: true, get: () => getAuthProvider });
+Object.defineProperty(__exp, "setActiveAdapters", { enumerable: true, get: () => setActiveAdapters });
+Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: () => getServerCapabilities });
+Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
+});
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-13.274-landscape';
-const APP_VERSION = 'V10.1.10-XMAS';
+const APP_BUILD = '2026-12-19.317-vanir';
+const APP_VERSION = 'V11.1.0-vanir';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -47,6 +141,9 @@ node.addEventListener(evt, v, attrs.signal ? { signal: attrs.signal } : undefine
 const tip = String(v).trim();
 if (tip) node.setAttribute('data-tip', tip);
 } else if (k === 'signal') {
+} else if (k === 'value') {
+node.setAttribute('value', String(v));
+if ('value' in node) node.value = String(v);
 } else if (k in node && typeof v === 'boolean') {
 node[k] = v;
 } else if (v === true) {
@@ -124,31 +221,35 @@ __def("ui/icons.js", function(__req, __exp) {
 const NS = 'http://www.w3.org/2000/svg';
 const ICON_DEFS = {
 home: [
-['path', { d: 'M3 20h18M5 20V6h14v14M9 20V10h6v10M7 6V4h10v2' }]
+['path', { d: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z' }]
 ],
 valley: [
-['path', { d: 'M2 20h20M4 20v-7l4-4 4 4v7M14 20v-5l3-4 3 4v5M8 16v4' }]
+['path', { d: 'M3 19h18M4 19l5-8 4 5 3-4 4 7' }]
 ],
 today: [
-['path', { d: 'M6 4h12M6 20h12M7 4l5 8 5-8M7 20l5-8 5 8' }]
+['circle', { cx: 12, cy: 12, r: 4.5 }],
+['path', { d: 'M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]
 ],
 tasks: [
-['rect', { x: 4, y: 4, width: 16, height: 16 }],
-['path', { d: 'M8 9h8M8 13h6M8 17h4' }]
+['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }],
+['path', { d: 'M8 9.5l1.5 1.5L12 8.5M14 9.5h3M8 14.5h9' }]
 ],
 timetable: [
-['rect', { x: 3, y: 4, width: 18, height: 16 }],
+['rect', { x: 3, y: 4, width: 18, height: 16, rx: 3 }],
 ['path', { d: 'M3 10h18M9 4v16M15 4v16' }]
 ],
 notes: [
-['path', { d: 'M5 3h10l4 4v14H5z' }],
-['path', { d: 'M15 3v4h4M9 3v7l2-1.5L13 10V3M9 14h6M9 17h4' }]
+['path', { d: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z' }],
+['path', { d: 'M14 3v5h5M8.5 13h7M8.5 16.5h5' }]
 ],
 study: [
-['path', { d: 'M12 3v3M5 20l7-14 7 14M7.5 14h9M12 10v9M10 19h4' }]
+['rect', { x: 4, y: 4, width: 7, height: 7, rx: 2 }],
+['rect', { x: 13, y: 4, width: 7, height: 7, rx: 2 }],
+['rect', { x: 4, y: 13, width: 7, height: 7, rx: 2 }],
+['rect', { x: 13, y: 13, width: 7, height: 7, rx: 2 }]
 ],
 calendar: [
-['rect', { x: 3, y: 5, width: 18, height: 16 }],
+['rect', { x: 3, y: 5, width: 18, height: 16, rx: 3 }],
 ['path', { d: 'M8 3v4M16 3v4M3 10h18' }]
 ],
 clock: [
@@ -179,11 +280,11 @@ edit: [
 chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
 chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
 calc: [
-['rect', { x: 5, y: 3, width: 14, height: 18 }],
+['rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }],
 ['path', { d: 'M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01' }]
 ],
 cards: [
-['rect', { x: 3, y: 7, width: 14, height: 12 }],
+['rect', { x: 3, y: 7, width: 14, height: 12, rx: 2.5 }],
 ['path', { d: 'M7 7V3h13v12h-3' }]
 ],
 book: [
@@ -196,16 +297,16 @@ cloud: [['path', { d: 'M6 18h12V11h-3V7H9v4H6z' }]],
 menu: [['path', { d: 'M4 7h16M4 12h16M4 17h16' }]],
 close: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
 grid: [
-['rect', { x: 3, y: 3, width: 8, height: 8 }],
-['rect', { x: 13, y: 3, width: 8, height: 8 }],
-['rect', { x: 3, y: 13, width: 8, height: 8 }],
-['rect', { x: 13, y: 13, width: 8, height: 8 }]
+['rect', { x: 3, y: 3, width: 8, height: 8, rx: 2 }],
+['rect', { x: 13, y: 3, width: 8, height: 8, rx: 2 }],
+['rect', { x: 3, y: 13, width: 8, height: 8, rx: 2 }],
+['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
 ],
 command: [
-['rect', { x: 4, y: 4, width: 5, height: 5 }],
-['rect', { x: 15, y: 4, width: 5, height: 5 }],
-['rect', { x: 4, y: 15, width: 5, height: 5 }],
-['rect', { x: 15, y: 15, width: 5, height: 5 }],
+['rect', { x: 4, y: 4, width: 5, height: 5, rx: 1.5 }],
+['rect', { x: 15, y: 4, width: 5, height: 5, rx: 1.5 }],
+['rect', { x: 4, y: 15, width: 5, height: 5, rx: 1.5 }],
+['rect', { x: 15, y: 15, width: 5, height: 5, rx: 1.5 }],
 ['rect', { x: 9, y: 9, width: 6, height: 6 }]
 ],
 upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
@@ -230,6 +331,43 @@ decision: [
 ],
 silence: [
 ['path', { d: 'M4 12h16M7 7l10 10M17 7L7 17' }]
+],
+bell: [
+['path', { d: 'M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8' }],
+['path', { d: 'M10 19a2 2 0 0 0 4 0' }]
+],
+user: [
+['circle', { cx: 12, cy: 8, r: 4 }],
+['path', { d: 'M5 20a7 7 0 0 1 14 0' }]
+],
+sticky: [
+['path', { d: 'M5 4h14v11l-5 5H5z' }],
+['path', { d: 'M14 15v5M14 15h5' }]
+],
+popout: [
+['path', { d: 'M14 4h6v6M10 14L20 4' }],
+['path', { d: 'M18 13v6H5V6h6' }]
+],
+tag: [
+['path', { d: 'M4 12V4h8l8 8-8 8-8-8z' }],
+['circle', { cx: 8.5, cy: 8.5, r: 1.3, fill: 'currentColor', stroke: 'none' }]
+],
+sparkle: [
+['path', { d: 'M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z' }]
+],
+bolt: [
+['polygon', { points: '13,2 4,14 11,14 10,22 20,10 13,10' }]
+],
+hourglass: [
+['path', { d: 'M6 3h12M6 21h12' }],
+['path', { d: 'M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4' }]
+],
+flame: [
+['path', { d: 'M12 3c3 3.5 6 6.5 6 10.5a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.5.2 1.8 1.2 2.8 2 3.2-.5-2.6.2-5 1-7.2z' }]
+],
+orbit: [
+['circle', { cx: 12, cy: 12, r: 3.2 }],
+['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]
 ]
 };
 function icon(name, size = 18) {
@@ -240,8 +378,8 @@ svg.setAttribute('height', String(size));
 svg.setAttribute('fill', 'none');
 svg.setAttribute('stroke', 'currentColor');
 svg.setAttribute('stroke-width', '1.9');
-svg.setAttribute('stroke-linecap', 'square');
-svg.setAttribute('stroke-linejoin', 'miter');
+svg.setAttribute('stroke-linecap', 'round');
+svg.setAttribute('stroke-linejoin', 'round');
 svg.setAttribute('aria-hidden', 'true');
 const specs = ICON_DEFS[name] || ICON_DEFS.grid;
 for (const [tag, attrs] of specs) {
@@ -577,6 +715,56 @@ return Math.abs(v) === 1 ? one : other;
 U.countOf = function (n, one, other) {
 return String(n) + ' ' + U.plural(n, one, other);
 };
+U.normalizeTime = function (str) {
+var s = String(str || '').trim();
+if (!s) return '';
+var m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+var h, min;
+if (m) {
+h = Number(m[1]); min = Number(m[2]);
+} else if (/^\d{3,4}$/.test(s)) {
+var padded = s.length === 3 ? '0' + s : s;
+h = Number(padded.slice(0, 2)); min = Number(padded.slice(2, 4));
+} else {
+return '';
+}
+if (!Number.isInteger(h) || !Number.isInteger(min) || h < 0 || h > 23 || min < 0 || min > 59) return '';
+return U.pad(h) + ':' + U.pad(min);
+};
+U.holidayOn = function (dateKey, holidays) {
+var k = U.toKey(dateKey);
+if (!U.isValidDateKey(k) || !Array.isArray(holidays)) return null;
+for (var i = 0; i < holidays.length; i++) {
+var h = holidays[i];
+if (!h) continue;
+if (typeof h === 'string') {
+if (h === k) return { start: h, end: h, name: '' };
+continue;
+}
+var start = h.start || h.date || '';
+var end = h.end || start;
+if (start && k >= start && k <= end) return h;
+}
+return null;
+};
+U.isHoliday = function (dateKey, holidays) {
+return !!U.holidayOn(dateKey, holidays);
+};
+U.nextSchoolDay = function (fromKey, holidays) {
+var k = U.toKey(fromKey);
+for (var step = 1; step <= 60; step++) {
+var next = U.addDays(k, step);
+var dow = U.dayIndex(next);
+if (dow !== 0 && dow !== 6 && !U.isHoliday(next, holidays)) return next;
+}
+return U.addDays(k, 1);
+};
+U.workloadDay = function (nowOrKey, holidays) {
+var todayKey = U.today();
+var base = nowOrKey ? U.toKey(nowOrKey) : todayKey;
+if (!U.isValidDateKey(base) || base < todayKey) base = todayKey;
+return U.nextSchoolDay(base, holidays);
+};
 global.U = U;
 Object.defineProperty(__exp, "U", { enumerable: true, get: () => U });
 });
@@ -615,39 +803,120 @@ return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.on
 function txDone(tx) {
 return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
 }
+const rSig = (r) => `${Number(r?.rev) || 0}:${r?.dirty ? 1 : 0}:${r?.del ? 1 : 0}`;
+const rKey = (r) => `${r.collection}\0${r.id}`;
+const RESCUE_KEYS = ['vanir.pre_sqlite_rescue.v1', 'landscape.pre_sqlite_rescue.v1', 'orbitnotes.v1'];
+let flushedRev = 0, prevRep = 0, spillActive = false, bootSt = null, lastDelta = 0, lastTotal = 0, lastWm = 0, spillT = null, guardTok = 0;
+const parseNum = (v) => { try { return Number(JSON.parse(String(v ?? '0'))) || 0; } catch (_) { return Number(v) || 0; } };
+function resetSt() {
+flushedRev = prevRep = lastDelta = lastTotal = lastWm = 0;
+spillActive = false;
+bootSt = null;
+if (spillT) { clearTimeout(spillT); spillT = null; }
+}
+function trackKv(kv, mr) {
+for (const e of (kv || [])) {
+if (!e?.key) continue;
+if (e.key === '_replaced') prevRep = Math.max(prevRep, parseNum(e.value_json));
+if (e.key === 'migration_v1_done' && String(e.value_json) === 'true' && bootSt) bootSt.mig = true;
+}
+const n = Number(mr) || 0;
+if (n > flushedRev) flushedRev = n;
+}
+function trackBoot(name, b) {
+const recs = b?.records || [], kvs = b?.kv || [], ok = b?.integrity_ok !== false;
+let maxR = 0, mig = false;
+for (const r of recs) maxR = Math.max(maxR, Number(r?.rev) || 0);
+for (const e of kvs) {
+if (!e?.key) continue;
+if (e.key === 'migration_v1_done' && String(e.value_json) === 'true') mig = true;
+if (e.key === '_replaced') prevRep = Math.max(prevRep, parseNum(e.value_json));
+if (e.key === 'sp.v10.meta') try { maxR = Math.max(maxR, Number(JSON.parse(e.value_json)?.rev) || 0); } catch (_) {}
+}
+bootSt = { name, ok, mig, count: recs.length };
+if (ok && maxR > flushedRev) flushedRev = maxR;
+}
+function makeWm(name) {
+const rM = new Map(), kM = new Map();
+return {
+async upsert(rows = [], kv = [], mr = null, writeFn) {
+const vR = rows.filter((r) => r?.collection && r?.id), vK = kv.filter((e) => e?.key);
+const dR = [], dK = [], nR = [], nK = [];
+for (const r of vR) {
+const k = rKey(r), s = rSig(r);
+if (rM.get(k) !== s) { dR.push(r); nR.push([k, s]); }
+}
+for (const e of vK) {
+const vj = e.key === '_replaced' && spillActive ? String(Math.max(parseNum(e.value_json), prevRep)) : String(e.value_json ?? '');
+const ent = vj === e.value_json ? e : { key: e.key, value_json: vj };
+if (kM.get(ent.key) !== vj) { dK.push(ent); nK.push([ent.key, vj]); }
+}
+if (!dR.length && !dK.length) {
+lastDelta = 0; lastTotal = vR.length; lastWm = rM.size; trackKv([], mr);
+return { ok: true, upserted: vR.length, kv_written: vK.length, delta_rows: 0, delta_kv: 0 };
+}
+await writeFn(dR, dK);
+for (const [k, s] of nR) rM.set(k, s);
+for (const [k, v] of nK) kM.set(k, v);
+lastDelta = dR.length; lastTotal = vR.length; lastWm = rM.size;
+if (bootSt && vR.length > bootSt.count) bootSt.count = vR.length;
+trackKv(dK, mr);
+return { ok: true, upserted: vR.length, kv_written: vK.length, delta_rows: dR.length, delta_kv: dK.length };
+},
+boot(b) {
+trackBoot(name, b); rM.clear(); kM.clear();
+if (b?.integrity_ok !== false) {
+for (const r of (b?.records || [])) if (r?.collection && r?.id) rM.set(rKey(r), rSig(r));
+for (const e of (b?.kv || [])) if (e?.key) kM.set(String(e.key), String(e.value_json ?? ''));
+}
+lastWm = rM.size;
+return b;
+},
+remote(evt) {
+if (!evt || typeof evt !== 'object') return;
+if (evt.wiped) { this.clear(); return; }
+for (const r of (Array.isArray(evt.rows) ? evt.rows : [])) {
+if (!r?.collection || !r?.id) continue;
+const k = rKey(r), cur = rM.get(k);
+if (Number(r.rev || 0) >= (cur ? Number(cur.split(':')[0]) : -1)) rM.set(k, rSig(r));
+}
+for (const e of (Array.isArray(evt.kv) ? evt.kv : [])) if (e?.key) kM.set(String(e.key), String(e.value_json ?? ''));
+trackKv(evt.kv, evt.meta_rev);
+lastWm = rM.size;
+},
+clear() { rM.clear(); kM.clear(); resetSt(); }
+};
+}
 function createTauriDriver(tauri) {
-const listeners = new Set();
+const wm = makeWm('tauri-sqlite'), ls = new Set();
 let wired = false;
-const emit = (p) => { if (p && typeof p === 'object') listeners.forEach((fn) => { try { fn(p); } catch (_) {} }); };
+const emit = (p) => { if (p && typeof p === 'object') { wm.remote(p); ls.forEach((fn) => { try { fn(p); } catch (_) {} }); } };
 const hook = () => {
 if (wired) return;
-wired = true;
-g.__onTauriStoreCommitted = emit;
+wired = true; g.__onTauriStoreCommitted = emit;
 try { (tauri.event || g.__TAURI__?.event)?.listen?.('store-rows-committed', (e) => emit(e?.payload)); } catch (_) {}
 };
 return {
-name: 'tauri-sqlite',
-bootstrap: () => tauri.invoke('storage_bootstrap', {}),
-upsertBatch: (rows = [], kv = [], metaRev = null) => tauri.invoke('storage_upsert_batch', { rows, kv, meta_rev: metaRev }),
-searchNotes: (query, limit = 30, fb = []) => tauri.invoke('storage_search_notes', { query: String(query || ''), limit }).catch(() => searchNotesMemory(fb, query, limit)),
-saveSnapshot: (snap) => tauri.invoke('storage_save_snapshot', snap),
-wipe: () => tauri.invoke('storage_wipe', {}),
-onCommitted: (fn) => { hook(); listeners.add(fn); return () => listeners.delete(fn); }
+name: 'tauri-sqlite', _wm: 1,
+bootstrap: () => tauri.invoke('storage_bootstrap', {}).then((b) => wm.boot(b)),
+upsertBatch: (r = [], kv = [], mr = null) => wm.upsert(r, kv, mr, (dR, dK) => tauri.invoke('storage_upsert_batch', { rows: dR, kv: dK, meta_rev: mr })),
+searchNotes: (q, l = 30, fb = []) => tauri.invoke('storage_search_notes', { query: String(q || ''), limit: l }).catch(() => searchNotesMemory(fb, q, l)),
+saveSnapshot: (s) => tauri.invoke('storage_save_snapshot', s),
+wipe: () => tauri.invoke('storage_wipe', {}).then((r) => { wm.clear(); return r; }),
+onCommitted: (fn) => { hook(); ls.add(fn); return () => ls.delete(fn); }
 };
 }
 function createIndexedDbDriver() {
-const id = winId();
-const listeners = new Set();
-let dbP = null;
-let bc = null;
+const id = winId(), wm = makeWm('indexeddb'), ls = new Set();
+let dbP = null, bc = null;
 const getDb = () => (dbP || (dbP = new Promise((res, rej) => {
 try {
 const req = g.indexedDB.open(IDB_NAME, 1);
 req.onupgradeneeded = () => {
 const db = req.result;
-if (!db.objectStoreNames.contains('records')) db.createObjectStore('records', { keyPath: ['collection', 'id'] });
-if (!db.objectStoreNames.contains('kv_meta')) db.createObjectStore('kv_meta', { keyPath: 'key' });
-if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'id' });
+['records', ['collection', 'id'], 'kv_meta', 'key', 'snapshots', 'id'].forEach((_, i, a) => {
+if (i % 2 === 0 && !db.objectStoreNames.contains(a[i])) db.createObjectStore(a[i], { keyPath: a[i + 1] });
+});
 };
 req.onsuccess = () => res(req.result);
 req.onerror = () => rej(req.error || new Error('idb_open_failed'));
@@ -657,83 +926,54 @@ const hookBc = () => {
 if (bc || typeof g.BroadcastChannel !== 'function') return;
 try {
 bc = new g.BroadcastChannel('landscape.store.v1');
-bc.onmessage = (e) => {
-if (e?.data && e.data.source_window !== id) listeners.forEach((fn) => { try { fn(e.data); } catch (_) {} });
-};
+bc.onmessage = (e) => { if (e?.data && e.data.source_window !== id) { wm.remote(e.data); ls.forEach((fn) => { try { fn(e.data); } catch (_) {} }); } };
 } catch (_) { bc = null; }
 };
+const postBc = (rows, kv, meta_rev, wiped) => { hookBc(); try { bc?.postMessage({ source_window: id, rows, kv, meta_rev, wiped }); } catch (_) {} };
 return {
-name: 'indexeddb',
+name: 'indexeddb', _wm: 1,
 async bootstrap() {
 try {
-const db = await getDb();
-const tx = db.transaction(['records', 'kv_meta', 'snapshots'], 'readonly');
+const db = await getDb(), tx = db.transaction(['records', 'kv_meta', 'snapshots'], 'readonly');
 const [records, kv, snapshots] = await Promise.all(['records', 'kv_meta', 'snapshots'].map((s) => reqP(tx.objectStore(s).getAll())));
-return { records: records || [], kv: kv || [], snapshots: snapshots || [], integrity_ok: true, integrity_error: null, quarantined_path: null };
+return wm.boot({ records: records || [], kv: kv || [], snapshots: snapshots || [], integrity_ok: true, integrity_error: null, quarantined_path: null });
 } catch (e) {
-return { records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: e?.message || 'indexeddb_corrupt', quarantined_path: 'indexeddb://landscape_idb_v1' };
+return wm.boot({ records: [], kv: [], snapshots: [], integrity_ok: false, integrity_error: e?.message || 'indexeddb_corrupt', quarantined_path: 'indexeddb://landscape_idb_v1' });
 }
 },
-async upsertBatch(rows = [], kv = [], metaRev = null) {
-const db = await getDb();
-const tx = db.transaction(['records', 'kv_meta'], 'readwrite');
-const rs = tx.objectStore('records');
-const ks = tx.objectStore('kv_meta');
-const validRows = rows.filter((r) => r?.collection && r?.id);
+upsertBatch: (rows = [], kv = [], mr = null) => wm.upsert(rows, kv, mr, async (validRows, dK) => {
+const db = await getDb(), tx = db.transaction(['records', 'kv_meta'], 'readwrite'), rs = tx.objectStore('records'), ks = tx.objectStore('kv_meta');
 const existing = await Promise.all(validRows.map((row) => reqP(rs.get([row.collection, row.id]))));
-validRows.forEach((row, i) => {
-if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row);
-});
-for (const e of kv) if (e?.key) ks.put(e);
+validRows.forEach((row, i) => { if (!existing[i] || Number(existing[i].rev || 0) <= Number(row.rev || 0)) rs.put(row); });
+for (const e of dK) ks.put(e);
 await txDone(tx);
-hookBc();
-try { bc?.postMessage({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false }); } catch (_) {}
-return { ok: true, upserted: rows.length, kv_written: kv.length };
-},
+postBc(validRows, dK, mr, false);
+}),
 searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
-async saveSnapshot(snap) {
-const tx = (await getDb()).transaction(['snapshots'], 'readwrite');
-tx.objectStore('snapshots').put(snap);
-return txDone(tx);
-},
+saveSnapshot: async (snap) => { const tx = (await getDb()).transaction(['snapshots'], 'readwrite'); tx.objectStore('snapshots').put(snap); return txDone(tx); },
 async wipe() {
 const tx = (await getDb()).transaction(['records', 'kv_meta', 'snapshots'], 'readwrite');
 ['records', 'kv_meta', 'snapshots'].forEach((s) => tx.objectStore(s).clear());
-await txDone(tx);
-hookBc();
-try { bc?.postMessage({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true }); } catch (_) {}
+await txDone(tx); wm.clear(); postBc([], [], null, true);
 },
-onCommitted(fn) { hookBc(); listeners.add(fn); return () => listeners.delete(fn); }
+onCommitted(fn) { hookBc(); ls.add(fn); return () => ls.delete(fn); }
 };
 }
 function createMemoryDriver() {
-const recMap = new Map();
-const kvMap = new Map();
-const snapMap = new Map();
-const listeners = new Set();
-const id = winId();
-const bcast = (evt) => listeners.forEach((fn) => { try { fn(evt); } catch (_) {} });
+const rM = new Map(), kM = new Map(), sM = new Map(), wm = makeWm('memory'), ls = new Set(), id = winId();
+const bcast = (evt) => ls.forEach((fn) => { try { fn(evt); } catch (_) {} });
 return {
-name: 'memory',
-bootstrap: async () => ({ records: [...recMap.values()], kv: [...kvMap.values()], snapshots: [...snapMap.values()], integrity_ok: true, integrity_error: null, quarantined_path: null }),
-async upsertBatch(rows = [], kv = [], metaRev = null) {
-for (const r of rows) {
-if (!r?.collection || !r?.id) continue;
-const k = `${r.collection}\0${r.id}`;
-const prev = recMap.get(k);
-if (!prev || Number(prev.rev || 0) <= Number(r.rev || 0)) recMap.set(k, r);
-}
-for (const e of kv) if (e?.key) kvMap.set(e.key, e);
-bcast({ source_window: id, rows, kv, meta_rev: metaRev, wiped: false });
-return { ok: true, upserted: rows.length, kv_written: kv.length };
-},
+name: 'memory', _wm: 1,
+bootstrap: async () => wm.boot({ records: [...rM.values()], kv: [...kM.values()], snapshots: [...sM.values()], integrity_ok: true, integrity_error: null, quarantined_path: null }),
+upsertBatch: (r = [], kv = [], mr = null) => wm.upsert(r, kv, mr, (dR, dK) => {
+for (const row of dR) { const k = rKey(row), p = rM.get(k); if (!p || Number(p.rev || 0) <= Number(row.rev || 0)) rM.set(k, row); }
+for (const e of dK) kM.set(e.key, e);
+bcast({ source_window: id, rows: dR, kv: dK, meta_rev: mr, wiped: false });
+}),
 searchNotes: async (q, l = 30, fb = []) => searchNotesMemory(fb, q, l),
-saveSnapshot: async (snap) => { if (snap?.id) snapMap.set(snap.id, snap); },
-async wipe() {
-recMap.clear(); kvMap.clear(); snapMap.clear();
-bcast({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true });
-},
-onCommitted: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }
+saveSnapshot: async (s) => { if (s?.id) sM.set(s.id, s); },
+async wipe() { rM.clear(); kM.clear(); sM.clear(); wm.clear(); bcast({ source_window: id, rows: [], kv: [], meta_rev: null, wiped: true }); },
+onCommitted: (fn) => { ls.add(fn); return () => ls.delete(fn); }
 };
 }
 let activeDriver = null;
@@ -743,37 +983,90 @@ if (typeof g.indexedDB !== 'undefined') return createIndexedDbDriver();
 return createMemoryDriver();
 }
 function getStorageDriver() { return activeDriver || (activeDriver = createStorageDriver()); }
-function setStorageDriver(drv) { return (activeDriver = drv || createStorageDriver()); }
+function setStorageDriver(drv) {
+resetSt();
+if (!drv) return (activeDriver = createStorageDriver());
+if (drv._wm) return (activeDriver = drv);
+return (activeDriver = {
+...drv, _wm: 1,
+async bootstrap(...a) { const b = await drv.bootstrap?.(...a); if (b) trackBoot(drv.name || 'memory', b); return b; },
+async upsertBatch(r = [], kv = [], mr = null) {
+const res = await drv.upsertBatch?.(r, kv, mr);
+if (res?.ok !== false) { trackKv(kv, mr); lastTotal = r.length; lastDelta = Number(res?.delta_rows ?? r.length); if (bootSt && lastTotal > bootSt.count) bootSt.count = lastTotal; }
+return res;
+},
+async wipe(...a) { const r = await drv.wipe?.(...a); resetSt(); return r; },
+onCommitted: (fn) => drv.onCommitted ? drv.onCommitted((e) => { if (e?.wiped) resetSt(); else if (e) trackKv(e.kv, e.meta_rev); fn(e); }) : () => {}
+});
+}
+function getDriverTelemetry() {
+return { driver: getStorageDriver().name || 'memory', watermarkedRows: lastWm, lastDeltaRows: lastDelta, lastTotalRows: lastTotal, spillActive };
+}
+function installStoreSpillGuard(store) {
+if (!store || typeof store.on !== 'function') return () => {};
+const tok = ++guardTok;
+const cleanRescue = () => {
+const n = store.storageDriverName?.() || getStorageDriver().name || 'memory';
+if ((n !== 'tauri-sqlite' && n !== 'indexeddb') || store.dataHealth?.()?.syncBlocked || !bootSt?.ok || !bootSt?.mig || !(bootSt?.count > 0)) return;
+for (const k of RESCUE_KEYS) try { g.localStorage?.removeItem?.(k); } catch (_) {}
+};
+const checkSpill = () => {
+if (tok !== guardTok) return;
+cleanRescue();
+const n = store.storageDriverName?.() || getStorageDriver().name || 'memory';
+if ((n !== 'tauri-sqlite' && n !== 'indexeddb') || store.dataHealth?.()?.syncBlocked) return;
+if (spillT) clearTimeout(spillT);
+spillT = setTimeout(async () => {
+spillT = null;
+if (tok !== guardTok || store.dataHealth?.()?.syncBlocked) return;
+const rev = Number(store.meta?.()?.rev || 0);
+if (rev > flushedRev) {
+spillActive = true;
+try { await store.flushDriverNow?.(); } catch (_) {}
+prevRep = Math.max(Date.now(), prevRep + 1);
+try { await getStorageDriver().upsertBatch([], [{ key: '_replaced', value_json: String(prevRep) }], rev); } catch (_) {}
+if (rev > flushedRev) flushedRev = rev;
+cleanRescue();
+}
+}, 260);
+};
+cleanRescue();
+store.on((e) => { if (tok === guardTok && /^(change|settings|reload|wipe)$/.test(e?.type || '')) checkSpill(); });
+return () => { if (tok === guardTok) guardTok += 1; if (spillT) { clearTimeout(spillT); spillT = null; } };
+}
 Object.defineProperty(__exp, "buildFtsQueryTokens", { enumerable: true, get: () => buildFtsQueryTokens });
 Object.defineProperty(__exp, "createMemoryDriver", { enumerable: true, get: () => createMemoryDriver });
 Object.defineProperty(__exp, "createStorageDriver", { enumerable: true, get: () => createStorageDriver });
 Object.defineProperty(__exp, "getStorageDriver", { enumerable: true, get: () => getStorageDriver });
 Object.defineProperty(__exp, "setStorageDriver", { enumerable: true, get: () => setStorageDriver });
+Object.defineProperty(__exp, "getDriverTelemetry", { enumerable: true, get: () => getDriverTelemetry });
+Object.defineProperty(__exp, "installStoreSpillGuard", { enumerable: true, get: () => installStoreSpillGuard });
 });
 __def("engines/store.js", function(__req, __exp) {
 const { U } = __req("engines/util.js");
 const { getStorageDriver, setStorageDriver } = __req("engines/storage-driver.js");
 const global = globalThis;
-var LS_KEY = 'landscape.data.v1';
-var LS_META = 'landscape.meta.v1';
-var LS_SNAP = 'landscape.snapshots.v1';
-var LS_PRE_SQLITE_RESCUE = 'landscape.pre_sqlite_rescue.v1';
+var LS_KEY = 'vanir.v1';
+var LS_META = 'vanir.meta.v1';
+var LS_SNAP = 'vanir.snaps.v1';
+var LS_PRE_SQLITE_RESCUE = 'vanir.pre_sqlite_rescue.v1';
 var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
 var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
 var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
 var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
-var LS_RESCUE = 'landscape.rescue.v1';
-var LS_SAFE_A = 'landscape.safety.a.v1';
-var LS_SAFE_B = 'landscape.safety.b.v1';
+var LS_RESCUE = 'vanir.rescue.v1';
+var LS_SAFE_A = 'vanir.safety.a.v1';
+var LS_SAFE_B = 'vanir.safety.b.v1';
 var lastSafetyWrite = 0;
-var LS_LASTBUILD = 'landscape.lastBuild.v1';
-var SCHEMA = 1;
-var APP_ID = 'landscape';
+var LS_LASTBUILD = 'vanir.lastBuild.v1';
+var SCHEMA = 2;
+var APP_ID = 'vanir';
 var COLLECTIONS = [
 'subjects', 'periods', 'timetable', 'homework', 'todos', 'events',
 'studySessions', 'flashcards', 'notes', 'attendance', 'countdowns',
 'toolLayout', 'habits', 'reading', 'budget', 'vocab', 'plans',
-'mistakes', 'essays', 'folio_subject', 'folio_note', 'folio_review'
+'mistakes', 'essays', 'formulas', 'holidays', 'hwFiles',
+'folio_subject', 'folio_note', 'folio_review'
 ];
 var listeners = [];
 var revCounter = 0;
@@ -860,6 +1153,13 @@ greetingAlign: 'left',
 greetingPhrases: [],
 theme: 'dark',
 uiMode: 'auto',
+glassTier: 'auto',
+vanirSidebarModules: null,
+vanirHomeWidgets: null,
+v10Accent: 'indigo',
+syncNudgeDismissedAt: 0,
+autoLocalBackup: true,
+progressResetAt: '',
 weekStartMonday: true,
 cutoff: defaultCutoffDate(),
 method: 'mean',
@@ -875,14 +1175,17 @@ pomodoroFocus: 25,
 pomodoroBreak: 5,
 pomodoroLong: 15,
 pomodoroAuto: false,
-weights: { test: 15, homework: 10, project: 0, daily: 5, mid: 30, final: 40 },
+weights: { test: 15, homework: 10, project: 0, essay: 0, daily: 5, mid: 30, final: 40 },
+subjectWeights: {},
+customCategories: [],
+subjectPassports: {},
 dailyScore: 100,
 gpaLevels: {},
 gpaModel: null,
 e67: { active: false, buttonHidden: false },
 avgMode: 'number',
 letterValue: { mode: 'ask', custom: null },
-accent: { preset: 'cobalt', hex: '#2447f0', hex2: '#6f4ff2', hex2Manual: false, mode: 'solid', surface: 'glass', nav: 'float', glass: 'clear', blur: 18, opacity: 28, saturation: 160, radius: 26 },
+accent: { preset: 'indigo', hex: '#5850ec', hex2: '#7c5cff', hex2Manual: false, mode: 'solid', surface: 'glass', nav: 'float', glass: 'clear', blur: 22, opacity: 58, saturation: 172, radius: 24 },
 art: { backdrop: { preset: 'prismrain', dim: 0.22 }, banner: { preset: 'horizon' } },
 created: new Date().toISOString()
 };
@@ -923,6 +1226,9 @@ vocab: [],
 plans: [],
 mistakes: [],
 essays: [],
+formulas: [],
+holidays: [],
+hwFiles: [],
 folio_subject: [],
 folio_note: [],
 folio_review: []
@@ -947,7 +1253,7 @@ revCounter = Number(meta.rev) || 0;
 function looksLikeOldName(name) {
 var n = String(name || '').trim();
 if (!n) return true;
-if (/^(landscape|device|this device)$/i.test(n)) return true;
+if (/^(vanir|landscape|sams? planner|s-planner|device|this device)$/i.test(n)) return true;
 if (/^sam['\u2019]s?\s/i.test(n)) return true;
 return false;
 }
@@ -1067,6 +1373,15 @@ st.weights = merged;
 if (typeof st.dailyScore !== 'number') st.dailyScore = def.dailyScore;
 if (st.examMethod !== 'points' && st.examMethod !== 'midpoint') st.examMethod = def.examMethod;
 if (!st.gpaLevels || typeof st.gpaLevels !== 'object') st.gpaLevels = {};
+if (!st.subjectWeights || typeof st.subjectWeights !== 'object' || Array.isArray(st.subjectWeights)) st.subjectWeights = {};
+if (!Array.isArray(st.customCategories)) st.customCategories = [];
+if (!st.subjectPassports || typeof st.subjectPassports !== 'object' || Array.isArray(st.subjectPassports)) st.subjectPassports = {};
+if (st.glassTier !== 'auto' && st.glassTier !== 'full' && st.glassTier !== 'lite' && st.glassTier !== 'solid') st.glassTier = 'auto';
+if (st.vanirSidebarModules !== null && !Array.isArray(st.vanirSidebarModules)) st.vanirSidebarModules = null;
+if (st.vanirHomeWidgets !== null && !Array.isArray(st.vanirHomeWidgets)) st.vanirHomeWidgets = null;
+if (typeof st.syncNudgeDismissedAt !== 'number' || !isFinite(st.syncNudgeDismissedAt)) st.syncNudgeDismissedAt = 0;
+if (typeof st.autoLocalBackup !== 'boolean') st.autoLocalBackup = true;
+if (typeof st.progressResetAt !== 'string') st.progressResetAt = '';
 if (global.SHSIDGPA) st.gpaModel = global.SHSIDGPA.sanitizeState(st.gpaModel);
 var oldE67 = st.e67;
 st.e67 = {
@@ -1260,14 +1575,17 @@ if (c !== 'periods' && Array.isArray(d[c]) && d[c].length) return true;
 }
 return false;
 }
+var ACCEPTED_APPS = ['vanir', 'landscape', 'sams-planner'];
+var ACCEPTED_SAFETY_KINDS = ['vanir-safety', 'landscape-safety', 'sams-planner-safety'];
+var ACCEPTED_BACKUP_KINDS = ['vanir-backup', 'landscape-backup', 'sams-planner-backup'];
 function readSafetyBackups() {
 var out = [];
-[LS_SAFE_A, LS_SAFE_B].forEach(function (key) {
+[LS_SAFE_A, LS_SAFE_B, 'landscape.safety.a.v1', 'landscape.safety.b.v1'].forEach(function (key) {
 try {
 var raw = localStorage.getItem(key);
 if (!raw) return;
 var env = JSON.parse(raw);
-if (!env || env.app !== APP_ID || env.kind !== 'landscape-safety' ||
+if (!env || ACCEPTED_APPS.indexOf(env.app) === -1 || ACCEPTED_SAFETY_KINDS.indexOf(env.kind) === -1 ||
 !env.data || typeof env.data !== 'object' || Array.isArray(env.data)) return;
 out.push({ day: env.at && !isNaN(new Date(env.at)) ? global.U.toKey(new Date(env.at)) : String(env.at || '').slice(0, 10), at: env.at || '',
 reason: env.reason || 'safety', build: env.build || '', slot: key, data: env.data });
@@ -1285,7 +1603,7 @@ var existing = readSafetyBackups();
 if (!dataHasUserRecords(data) && existing.some(function (s) { return dataHasUserRecords(s.data); })) return null;
 var slot = existing.length && existing[0].slot === LS_SAFE_A ? LS_SAFE_B : LS_SAFE_A;
 var env = {
-app: APP_ID, kind: 'landscape-safety', schema: SCHEMA,
+app: APP_ID, kind: 'vanir-safety', schema: SCHEMA,
 at: new Date(now).toISOString(), build: String(global.APP_BUILD || ''),
 reason: reason || 'autosave', data: global.U.deepClone(data)
 };
@@ -1302,7 +1620,18 @@ var build = String(global.APP_BUILD || '');
 var lastBuild = '';
 try { lastBuild = localStorage.getItem(LS_LASTBUILD) || ''; } catch (e) {}
 var raw = null;
-try { raw = localStorage.getItem(LS_KEY); } catch (e) {}
+var migratedFrom = '';
+try {
+raw = localStorage.getItem(LS_KEY);
+if (!raw) {
+var leg = localStorage.getItem('landscape.v1') || localStorage.getItem('landscape.data.v1');
+if (leg) { raw = leg; migratedFrom = 'landscape'; }
+else {
+var sp = localStorage.getItem('samsplanner.v1') || localStorage.getItem('samsplanner.data.v1');
+if (sp) { raw = sp; migratedFrom = 'sams-planner'; }
+}
+}
+} catch (e) {}
 var parsed = null;
 if (raw) {
 try {
@@ -1363,7 +1692,8 @@ normalize();
 var rotationRecovery = { restored: 0 };
 if (!loadState.status) rotationRecovery = Store.recoverRotationData();
 loadState.rotationRecovered = rotationRecovery.restored || 0;
-if (loadState.status === 'recovered') saveNow();
+loadState.migratedFrom = migratedFrom;
+if (loadState.status === 'recovered' || (migratedFrom && parsed && !loadState.status)) saveNow();
 if (build) { try { localStorage.setItem(LS_LASTBUILD, build); } catch (e) {} }
 var maxRev = 0;
 eachRecord(function (rec) { if (rec._rev && rec._rev > maxRev) maxRev = rec._rev; });
@@ -1853,7 +2183,7 @@ loadState.status = '';
 loadState.bytes = 0;
 };
 Store.storageStatus = function () {
-var k = 'landscape.probe.v1';
+var k = 'vanir.probe.v1';
 try {
 var ls = global.localStorage;
 ls.setItem(k, '1');
@@ -2394,7 +2724,7 @@ Store.exportEnvelope = function () {
 return {
 app: APP_ID,
 schema: SCHEMA,
-kind: 'landscape-backup',
+kind: 'vanir-backup',
 exportedAt: new Date().toISOString(),
 device: meta.deviceName,
 deviceId: meta.deviceId,
@@ -2417,7 +2747,11 @@ return JSON.stringify(Store.exportEnvelope(), null, 2);
 };
 Store.validate = function (obj) {
 if (!obj || typeof obj !== 'object') return false;
-if (obj.app !== APP_ID && obj.kind !== 'landscape-backup' && !(obj.schema === SCHEMA && Array.isArray(obj.data && obj.data.subjects))) return false;
+var okApp = ACCEPTED_APPS.indexOf(obj.app) !== -1;
+var okKind = ACCEPTED_BACKUP_KINDS.indexOf(obj.kind) !== -1;
+var okSchema = obj.schema === 1 || obj.schema === SCHEMA;
+if (!okApp && !okKind && !(okSchema && Array.isArray(obj.data && obj.data.subjects))) return false;
+if (obj.schema !== undefined && !okSchema) return false;
 if (!obj.data || typeof obj.data !== 'object') return false;
 return true;
 };
@@ -3309,7 +3643,7 @@ return loadSealsSafe();
 }
 function formatDiagnosticSeal() {
 return JSON.stringify({
-app: 'Landscape',
+app: 'Vanir',
 build: APP_BUILD,
 entries: loadSealsSafe().slice(-5)
 }, null, 2);
@@ -4242,7 +4576,7 @@ return fetch(base + '/api/sync/health', opts)
 .then(function (r) {
 if (!r.ok) return { base: base, reason: 'status', status: r.status };
 return r.json().then(function (j) {
-return (j && j.ok && (j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
+return (j && j.ok && (j.app === 'Vanir relay' || j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
 ? { base: base, reason: 'ok' }
 : { base: base, reason: 'not-relay' };
 }, function () { return { base: base, reason: 'not-relay' }; });
@@ -4523,19 +4857,21 @@ __def("core/i18n.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const DICT = {
 en: {
-app_name: 'Landscape',
-app_tag: 'Winter Solstice Folio',
-nav_today: 'Decisions',
-nav_tasks: 'Burdens',
-nav_timetable: 'Hours',
-nav_notes: 'Memories',
-nav_study: 'Atelier',
+app_name: 'Vanir',
+app_tag: '',
+nav_home: 'Home',
+nav_today: 'Today',
+nav_tasks: 'Tasks',
+nav_timetable: 'Timetable',
+nav_notes: 'Notes',
+nav_study: 'Tools',
 nav_settings: 'Settings',
+nav_customize: 'Customize Sidebar',
 menu: 'Menu',
 close: 'Close',
-save: 'Preserve',
-cancel: 'Leave As Is',
-delete: 'Forget',
+save: 'Save',
+cancel: 'Cancel',
+delete: 'Delete',
 edit: 'Edit',
 add: 'Add',
 undo: 'Undo',
@@ -4545,13 +4881,13 @@ all: 'All',
 today: 'Today',
 tomorrow: 'Tomorrow',
 overdue: 'Overdue',
-cmd_placeholder: 'Jump to tasks, notes, subjects, or studios…',
+cmd_placeholder: 'Jump to tasks, notes, subjects, or tools…',
 cmd_empty: 'No matching results.',
 cmd_hint: 'Type to search or press Esc to close',
-quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
+quick_ph: 'Quick add: e.g. Phy ws3 tmw 40m !! #exam',
 quick_todo: 'To-Do',
 quick_hw: 'Homework',
-task_empty: 'Nothing remains here. Silence holds.',
+task_empty: 'All clear. Nothing due here.',
 task_defer: 'Tomorrow',
 task_new: 'New task',
 task_title_req: 'Please enter a title.',
@@ -4575,28 +4911,28 @@ pri_low: 'Low priority',
 focus_btn: 'Focus',
 focus_pause: 'Pause',
 focus_resume: 'Resume',
-focus_done: '✓ Done',
+focus_done: 'Done',
 focus_logged: 'Logged {m}m & completed: {title}',
 breath_inhale: 'Inhale slowly…',
 breath_hold: 'Hold gently…',
 breath_exhale: 'Exhale & begin',
-breath_skip: 'Skip → Start now',
-notes_to_galaxy: 'The Hollow',
+breath_skip: 'Skip',
+notes_to_galaxy: '3D Galaxy',
 notes_to_list: 'Fast List',
-study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
+study_hub_sub: 'Study tools organized in one place.',
 set_theme: 'Theme',
+set_glass: 'Glass Effect',
+glass_auto: 'Auto',
+glass_full: 'Full',
+glass_lite: 'Lite',
+glass_solid: 'Solid',
 theme_auto: 'Auto',
 theme_light: 'Light',
 theme_dark: 'Dark',
+theme_midnight: 'Midnight',
 theme_oled: 'OLED Black',
 density_comfortable: 'Comfortable',
 density_compact: 'Compact',
-seasonal_on: 'On',
-seasonal_off: 'Off',
-snow_hide: 'Hide snow',
-snow_show: 'Show snow',
-santa_hint: 'Winter Vigil',
-valley_title: 'The Hollow',
 set_sync: 'Sync & Backup',
 set_pair_confirm_title: 'Connect Sync Room?',
 set_pair_confirm_msg: 'Pair this device with room "{code}" on {host}? Local data will merge with this room.',
@@ -4604,20 +4940,20 @@ storage_full: 'Browser storage is full. Export a JSON backup to prevent data los
 storage_full_fix: 'Open Settings',
 focus_finished: 'Focus session complete: {title}',
 set_connect: 'Connect',
-toast_saved: 'Preserved.',
-toast_deleted: 'Left to be forgotten.',
-toast_restored: 'Recalled from memory.',
+toast_saved: 'Saved.',
+toast_deleted: 'Deleted.',
+toast_restored: 'Restored.',
 toast_error: 'Action failed — try again.',
 dev_default_phone: 'Phone',
 dev_default_tablet: 'Tablet',
 dev_default_computer: 'Computer',
 dev_default_device: 'Device',
-alarm_title: 'Alarms & Study Bell',
+alarm_title: 'Alarms',
 alarm_time_label: 'Time',
-nav_home: 'Threshold',
-nav_valley: 'The Hollow',
-home_sub: 'Inscribe a thought — burden, exam, memory, or bell (Tab to complete)',
-home_ph: 'Inscribe anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
+home_sub: 'Quick capture for homework, tasks, notes, alarms, or events',
+home_ph: 'Add anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
+home_widgets_title: 'Widgets',
+home_customize: 'Customize',
 omni_homework: 'Homework',
 omni_todo: 'Task',
 omni_note: 'Note',
@@ -4625,34 +4961,36 @@ omni_alarm: 'Alarm',
 omni_event: 'Event',
 omni_next_step: 'Next ->',
 omni_back: '<- Edit text',
-omni_review_title: 'Step 2 · Weigh & Decide',
-omni_ai_local: 'Local AI',
-omni_save_focus: 'Preserve & Keep Vigil',
-omni_save_open: 'Preserve & Open',
-omni_step_hint: 'Enter preserves now · Shift+Enter or Next inspects tags',
+omni_review_title: 'Step 2 · Review Tags',
+omni_ai_local: 'Local Parser',
+omni_save_focus: 'Save & Focus',
+omni_save_open: 'Save & Open',
+omni_step_hint: 'Enter saves now · Shift+Enter or Next reviews tags',
 omni_tags_label: 'Tags',
 omni_disambig_q: 'Do you mean "{phrase}" as duration for your {item}, or {mins}m later ({time})?',
 omni_disambig_dur: '{mins}m duration',
 omni_disambig_later: 'Later ({time})',
 note_popout: 'Pop Out',
-instant_btn_tip: 'Instant Note (Auto-saved)',
-sw_update_ready: 'A new Landscape update is ready.',
+instant_btn_tip: 'Quick Note (Auto-saved)',
+sw_update_ready: 'A new Vanir update is ready.',
 sw_reload_now: 'Reload Now'
 },
 zh: {
-app_name: 'Landscape',
-app_tag: '冬至静录',
-nav_today: '抉择',
-nav_tasks: '负重',
-nav_timetable: '时序',
-nav_notes: '记忆',
-nav_study: '研习斋',
+app_name: 'Vanir',
+app_tag: '',
+nav_home: '首页',
+nav_today: '今日',
+nav_tasks: '任务',
+nav_timetable: '课表',
+nav_notes: '笔记',
+nav_study: '工具',
 nav_settings: '设置',
+nav_customize: '自定义侧边栏',
 menu: '菜单',
 close: '关闭',
-save: '留存',
-cancel: '作罢',
-delete: '遗忘',
+save: '保存',
+cancel: '取消',
+delete: '删除',
 edit: '编辑',
 add: '添加',
 undo: '撤销',
@@ -4661,29 +4999,29 @@ search: '搜索',
 all: '全部',
 today: '今天',
 tomorrow: '明天',
-overdue: '已逾期',
-cmd_placeholder: '快速跳转任务、笔记、科目或研习工具…',
-cmd_empty: '没有匹配结果。',
-cmd_hint: '输入关键词搜索，按 Esc 关闭',
-quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
+overdue: '逾期',
+cmd_placeholder: '跳转任务、笔记、学科或工具…',
+cmd_empty: '没有找到匹配项。',
+cmd_hint: '输入关键词搜索，或按 Esc 关闭',
+quick_ph: '快速添加：例如 物理 卷3 明天 40m !! #考试',
 quick_todo: '待办',
 quick_hw: '作业',
-task_empty: '此处已空，唯有静默。',
-task_defer: '明天再做',
+task_empty: '当前没有待处理事项。',
+task_defer: '明天',
 task_new: '新建任务',
-task_title_req: '请输入任务名称。',
+task_title_req: '请输入标题。',
 title_label: '标题',
-subject_label: '科目',
+subject_label: '学科',
 unfiled: '通用 / 未分类',
 due_label: '截止日期',
-est_label: '预计耗时 (分钟)',
-cat_label: '类别',
+est_label: '预计耗时（分钟）',
+cat_label: '分类',
 pri_label: '优先级',
 cat_homework: '作业',
-cat_test: '测验',
+cat_test: '测验 / 考试',
 cat_project: '项目',
-cat_exam: '期中/期末',
-pri_ui: '重要且紧急',
+cat_exam: '期中 / 期末',
+pri_ui: '紧急且重要',
 pri_i: '重要',
 pri_u: '紧急',
 pri_high: '高优先级',
@@ -4692,304 +5030,134 @@ pri_low: '低优先级',
 focus_btn: '专注',
 focus_pause: '暂停',
 focus_resume: '继续',
-focus_done: '✓ 完成',
+focus_done: '完成',
 focus_logged: '已记录 {m} 分钟并完成：{title}',
-breath_inhale: '缓缓吸气…',
-breath_hold: '轻停片刻…',
-breath_exhale: '慢慢呼气，开始专注',
-breath_skip: '跳过 → 立即开始',
-notes_to_galaxy: '寂谷',
-notes_to_list: '静录列表',
-study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
-set_theme: '主题模式',
+breath_inhale: '缓慢吸气…',
+breath_hold: '轻柔屏息…',
+breath_exhale: '呼气并开始',
+breath_skip: '跳过',
+notes_to_galaxy: '3D 星系',
+notes_to_list: '列表',
+study_hub_sub: '常用学习工具合集。',
+set_theme: '主题',
+set_glass: '毛玻璃效果',
+glass_auto: '自动',
+glass_full: '完整',
+glass_lite: '轻量',
+glass_solid: '纯色',
 theme_auto: '跟随系统',
-theme_light: '浅色纸感',
-theme_dark: '深色护眼',
-theme_oled: '纯黑 OLED',
+theme_light: '浅色',
+theme_dark: '深色',
+theme_midnight: '星夜深蓝',
+theme_oled: 'OLED 纯黑',
 density_comfortable: '舒适',
 density_compact: '紧凑',
-seasonal_on: '开启',
-seasonal_off: '关闭',
-snow_hide: '关闭飘雪',
-snow_show: '开启飘雪',
-santa_hint: '冬夜守灯',
-valley_title: '寂谷',
 set_sync: '同步与备份',
-set_pair_confirm_title: '加入同步房间？',
-set_pair_confirm_msg: '确定将本机与 {host} 上的房间“{code}”配对吗？本机数据将与该房间合并同步。',
-storage_full: '浏览器存储空间已满，请先导出 JSON 备份以免数据丢失。',
-storage_full_fix: '前往设置',
-focus_finished: '专注时段已完成：{title}',
-set_connect: '连接同步',
-toast_saved: '已留存。',
-toast_deleted: '已付诸遗忘。',
-toast_restored: '已自记忆召回。',
+set_pair_confirm_title: '连接同步房间？',
+set_pair_confirm_msg: '将本设备连接到 {host} 上的房间 “{code}”？本地数据将与房间合并。',
+storage_full: '浏览器存储空间已满，请导出 JSON 备份以防数据丢失。',
+storage_full_fix: '打开设置',
+focus_finished: '专注结束：{title}',
+set_connect: '连接',
+toast_saved: '已保存。',
+toast_deleted: '已删除。',
+toast_restored: '已恢复。',
 toast_error: '操作失败，请重试。',
 dev_default_phone: '手机',
 dev_default_tablet: '平板',
 dev_default_computer: '电脑',
 dev_default_device: '设备',
-alarm_title: '学习闹钟与提醒',
+alarm_title: '闹钟提醒',
 alarm_time_label: '时间',
-nav_home: '静阈',
-nav_valley: '寂谷',
-home_sub: '落笔任何念头 —— 负重、大考、记忆或响铃（Tab 补全）',
-home_ph: '记下任何事…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
+home_sub: '快速记录作业、任务、笔记、闹钟或日程',
+home_ph: '输入任意内容…（如 物理 卷3 明天 30m、笔记: 实验要点、闹钟 07:30）',
+home_widgets_title: '小组件',
+home_customize: '自定义',
 omni_homework: '作业',
-omni_todo: '待办',
+omni_todo: '任务',
 omni_note: '笔记',
 omni_alarm: '闹钟',
 omni_event: '日程',
 omni_next_step: '下一步 ->',
-omni_back: '<- 返回修改',
-omni_review_title: '第二步 · 权衡与抉择',
-omni_ai_local: '本地AI',
-omni_save_focus: '留存并守夜',
-omni_save_open: '留存并打开',
-omni_step_hint: 'Enter 直接留存 · Shift+Enter 或“下一步”核对标签',
-omni_tags_label: '智能标签',
-omni_disambig_q: '你说的“{phrase}”是指这个{item}的预计耗时，还是 {mins} 分钟后 ({time})？',
-omni_disambig_dur: '预计耗时 {mins}m',
-omni_disambig_later: '{mins} 分钟后 ({time})',
-note_popout: '独立窗口',
-instant_btn_tip: '随手悬浮记（自动保存）',
-sw_update_ready: 'Landscape 有新版本可用。',
+omni_back: '<- 编辑原文',
+omni_review_title: '第二步 · 检查标签',
+omni_ai_local: '本地解析',
+omni_save_focus: '保存并专注',
+omni_save_open: '保存并打开',
+omni_step_hint: 'Enter 直接保存 · Shift+Enter 或“下一步”检查标签',
+omni_tags_label: '标签',
+omni_disambig_q: '“{phrase}”是指{item}的耗时，还是 {mins} 分钟后（{time}）？',
+omni_disambig_dur: '耗时 {mins} 分钟',
+omni_disambig_later: '{time} 提醒',
+note_popout: '新窗口打开',
+instant_btn_tip: '随手记（自动保存）',
+sw_update_ready: 'Vanir 有新版本可用。',
 sw_reload_now: '立即更新'
 }
 };
 let currentLang = 'en';
-function lang() {
+function getLang() {
 return currentLang;
 }
 function isZh() {
 return currentLang === 'zh';
 }
-function setLang(next) {
-currentLang = next === 'zh' ? 'zh' : 'en';
+function initLang() {
 try {
+const saved = getStore()?.settings?.()?.lang;
+if (saved === 'zh' || saved === 'en') {
+currentLang = saved;
+return currentLang;
+}
+const nav = String(globalThis.navigator?.language || '').toLowerCase();
+currentLang = nav.startsWith('zh') ? 'zh' : 'en';
+} catch {
+currentLang = 'en';
+}
+return currentLang;
+}
+function setLang(lang, persist = true) {
+currentLang = lang === 'zh' ? 'zh' : 'en';
 if (globalThis.document?.documentElement) {
 globalThis.document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
 }
+if (persist) {
+try {
+const store = getStore();
+if (store?.settings?.()?.lang !== currentLang) store?.setSettings?.({ lang: currentLang });
 } catch (_) {}
 }
-function initLang() {
-const s = getStore()?.settings?.();
-if (s?.lang === 'zh' || s?.lang === 'en') {
-setLang(s.lang);
-return;
+return currentLang;
 }
-const nav = (globalThis.navigator?.language || '').toLowerCase();
-setLang(nav.startsWith('zh') ? 'zh' : 'en');
-}
-function t(key, vars) {
-const table = DICT[currentLang] || DICT.en;
-let str = Object.prototype.hasOwnProperty.call(table, key)
-? table[key]
-: (Object.prototype.hasOwnProperty.call(DICT.en, key) ? DICT.en[key] : key);
-if (vars) {
-for (const k of Object.keys(vars)) {
-str = str.split('{' + k + '}').join(String(vars[k]));
-}
+function t(key, vars = null) {
+const dict = DICT[currentLang] || DICT.en;
+let str = dict[key] !== undefined ? dict[key] : (DICT.en[key] !== undefined ? DICT.en[key] : key);
+if (vars && typeof vars === 'object') {
+Object.keys(vars).forEach((k) => {
+str = str.replaceAll(`{${k}}`, String(vars[k]));
+});
 }
 return str;
 }
 function installLegacyI18nBridge() {
+globalThis.I18N = { t, getLang, setLang, isZh };
 globalThis.T = t;
-globalThis.I18N = {
-t,
-g: (a) => a,
-sep: (a) => a,
-colon: (a) => a,
-getLang: () => currentLang,
-setLang,
-skin: () => false
-};
 }
-Object.defineProperty(__exp, "lang", { enumerable: true, get: () => lang });
+Object.defineProperty(__exp, "getLang", { enumerable: true, get: () => getLang });
 Object.defineProperty(__exp, "isZh", { enumerable: true, get: () => isZh });
-Object.defineProperty(__exp, "setLang", { enumerable: true, get: () => setLang });
 Object.defineProperty(__exp, "initLang", { enumerable: true, get: () => initLang });
+Object.defineProperty(__exp, "setLang", { enumerable: true, get: () => setLang });
 Object.defineProperty(__exp, "t", { enumerable: true, get: () => t });
 Object.defineProperty(__exp, "installLegacyI18nBridge", { enumerable: true, get: () => installLegacyI18nBridge });
 Object.defineProperty(__exp, "DICT", { enumerable: true, get: () => DICT });
 });
-__def("core/audio.js", function(__req, __exp) {
-const LS_SFX_ON = 'sp.v10.sfx';
-let audioCtx = null;
-let unlocked = false;
-let hookBound = false;
-function getSoundPref() {
-try {
-return localStorage.getItem(LS_SFX_ON) !== '0';
-} catch (_) {
-return true;
-}
-}
-function setSoundPref(enabled) {
-const on = Boolean(enabled);
-try { localStorage.setItem(LS_SFX_ON, on ? '1' : '0'); } catch (_) {}
-return on;
-}
-function getOrCreateCtx() {
-const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-if (typeof Ctx !== 'function') return null;
-if (!audioCtx || audioCtx.state === 'closed') {
-try {
-audioCtx = new Ctx();
-} catch (_) {
-return null;
-}
-}
-return audioCtx;
-}
-function tryUnlockFromGesture() {
-const ctx = getOrCreateCtx();
-if (!ctx) return;
-if (ctx.state === 'suspended') {
-try {
-const p = ctx.resume?.();
-if (p && typeof p.then === 'function') {
-p.then(() => {
-if (ctx.state === 'running') markUnlocked();
-}).catch(() => {});
-}
-} catch (_) {}
-}
-try {
-if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
-const buf = ctx.createBuffer(1, 1, 22050);
-const src = ctx.createBufferSource();
-src.buffer = buf;
-src.connect(ctx.destination);
-src.start(0);
-}
-} catch (_) {}
-if (ctx.state === 'running') markUnlocked();
-}
-function markUnlocked() {
-if (unlocked) return;
-unlocked = true;
-if (typeof globalThis.removeEventListener === 'function') {
-for (const evt of ['pointerdown', 'click', 'touchstart', 'keydown']) {
-globalThis.removeEventListener(evt, tryUnlockFromGesture, true);
-}
-}
-}
-function initAudioUnlock() {
-if (hookBound || typeof globalThis.addEventListener !== 'function') return;
-hookBound = true;
-for (const evt of ['pointerdown', 'click', 'touchstart', 'keydown']) {
-globalThis.addEventListener(evt, tryUnlockFromGesture, true);
-}
-}
-function withAudio(fn) {
-const ctx = getOrCreateCtx();
-if (!ctx || ctx.state === 'closed') return false;
-if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-try {
-const p = ctx.resume();
-if (p && typeof p.then === 'function') {
-p.then(() => {
-if (ctx.state !== 'closed') fn(ctx);
-}).catch(() => {});
-return true;
-}
-} catch (_) {}
-}
-try {
-fn(ctx);
-return true;
-} catch (_) {
-return false;
-}
-}
-function playTone(ctx, freq, startOffset, duration, type, peakGain, endFreq) {
-const t0 = (ctx.currentTime || 0) + startOffset;
-const osc = ctx.createOscillator?.();
-const gain = ctx.createGain?.();
-if (!osc || !gain) return;
-osc.type = type || 'triangle';
-osc.frequency?.setValueAtTime?.(freq, t0);
-if (endFreq && osc.frequency?.exponentialRampToValueAtTime) {
-osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + duration);
-}
-gain.gain?.setValueAtTime?.(0.0001, t0);
-gain.gain?.linearRampToValueAtTime?.(peakGain, t0 + Math.min(0.015, duration * 0.3));
-gain.gain?.exponentialRampToValueAtTime?.(0.0001, t0 + duration);
-osc.connect?.(gain);
-gain.connect?.(ctx.destination);
-osc.start?.(t0);
-osc.stop?.(t0 + duration + 0.02);
-}
-function playAlarmChime() {
-return withAudio((ctx) => {
-const notes = [523.25, 659.25, 783.99, 1046.5];
-notes.forEach((freq, idx) => {
-playTone(ctx, freq, 0.02 + idx * 0.11, 0.34, idx % 2 === 0 ? 'triangle' : 'square', idx % 2 === 0 ? 0.22 : 0.10);
-});
-});
-}
-function playUiTick() {
-if (!getSoundPref()) return false;
-return withAudio((ctx) => {
-playTone(ctx, 680, 0.005, 0.045, 'triangle', 0.08, 920);
-});
-}
-function playSuccessChime() {
-if (!getSoundPref()) return false;
-return withAudio((ctx) => {
-const notes = [659.25, 783.99, 1046.5];
-notes.forEach((f, idx) => playTone(ctx, f, 0.01 + idx * 0.08, 0.2, 'triangle', 0.16));
-});
-}
-function playFanfare() {
-if (!getSoundPref()) return false;
-return withAudio((ctx) => {
-const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
-notes.forEach((f, idx) => playTone(ctx, f, 0.02 + idx * 0.085, idx === 4 ? 0.38 : 0.16, 'triangle', 0.18));
-});
-}
-function playKairiosBoop(step = 1) {
-if (!getSoundPref()) return false;
-return withAudio((ctx) => {
-const base = 360 + Math.min(20, Math.max(1, step)) * 28;
-playTone(ctx, base, 0.005, 0.09, 'square', 0.11, base * 1.32);
-});
-}
-function playKairiosBoom() {
-if (!getSoundPref()) return false;
-return withAudio((ctx) => {
-playTone(ctx, 220, 0.01, 0.42, 'square', 0.18, 38);
-if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
-const len = Math.max(1024, Math.floor((ctx.sampleRate || 44100) * 0.36));
-const buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
-const data = buf.getChannelData?.(0);
-if (data) {
-for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-}
-const src = ctx.createBufferSource();
-const gain = ctx.createGain?.();
-src.buffer = buf;
-if (gain) {
-const t0 = ctx.currentTime || 0;
-gain.gain?.setValueAtTime?.(0.18, t0);
-gain.gain?.exponentialRampToValueAtTime?.(0.0001, t0 + 0.36);
-src.connect?.(gain);
-gain.connect?.(ctx.destination);
-}
-src.start?.(ctx.currentTime || 0);
-}
-});
-}
-Object.defineProperty(__exp, "getSoundPref", { enumerable: true, get: () => getSoundPref });
-Object.defineProperty(__exp, "setSoundPref", { enumerable: true, get: () => setSoundPref });
+__def("core/audio-stub.js", function(__req, __exp) {
+function initAudioUnlock() { return globalThis.__VANIR_AUDIO__?.initAudioUnlock?.(); }
+function playUiTick() { return globalThis.__VANIR_AUDIO__?.playUiTick?.() || false; }
+function playSuccessChime() { return globalThis.__VANIR_AUDIO__?.playSuccessChime?.() || false; }
 Object.defineProperty(__exp, "initAudioUnlock", { enumerable: true, get: () => initAudioUnlock });
-Object.defineProperty(__exp, "playAlarmChime", { enumerable: true, get: () => playAlarmChime });
 Object.defineProperty(__exp, "playUiTick", { enumerable: true, get: () => playUiTick });
 Object.defineProperty(__exp, "playSuccessChime", { enumerable: true, get: () => playSuccessChime });
-Object.defineProperty(__exp, "playFanfare", { enumerable: true, get: () => playFanfare });
-Object.defineProperty(__exp, "playKairiosBoop", { enumerable: true, get: () => playKairiosBoop });
-Object.defineProperty(__exp, "playKairiosBoom", { enumerable: true, get: () => playKairiosBoom });
 });
 __def("core/chunks.js", function(__req, __exp) {
 function getChunks() {
@@ -5015,866 +5183,519 @@ Object.defineProperty(__exp, "getChunks", { enumerable: true, get: () => getChun
 Object.defineProperty(__exp, "registerChunk", { enumerable: true, get: () => registerChunk });
 Object.defineProperty(__exp, "getChunk", { enumerable: true, get: () => getChunk });
 });
-__def("core/theme.js", function(__req, __exp) {
-const { getFolioHost, getStore, safeStorage } = __req("core/env.js");
-const THEMES = ['auto', 'light', 'dark', 'oled'];
-const ACCENTS = [
-{ id: 'amber', hex: '#f5b82e', hex2: '#e12d39', en: 'Gold Lantern', zh: '暖灯金' },
-{ id: 'rose', hex: '#e12d39', hex2: '#f5b82e', en: 'Holly Red', zh: '圣诞红' },
-{ id: 'sage', hex: '#2e8b57', hex2: '#f5b82e', en: 'Pine Green', zh: '冷杉绿' },
-{ id: 'cobalt', hex: '#3b82f6', hex2: '#38bdf8', en: 'Frost Blue', zh: '冰晶蓝' },
-{ id: 'violet', hex: '#9333ea', hex2: '#f472b6', en: 'Sugar Plum', zh: '糖霜紫' },
-{ id: 'slate', hex: '#64748b', hex2: '#94a3b8', en: 'Snow Slate', zh: '霜雪灰' }
-];
-const PIXEL_STYLES = [
-{ id: 'hearth', en: 'Hearth', zh: '炉火' },
-{ id: 'pine', en: 'Evergreen', zh: '寒松' },
-{ id: 'ginger', en: 'Gingerbread', zh: '陶褐' },
-{ id: 'frost', en: 'Frostbite', zh: '霜灰' },
-{ id: 'obsidian', en: 'Obsidian', zh: '寒曜' }
-];
-const LS_THEME = 'sp.theme';
-const LS_ACCENT = 'sp.v10.accent';
-const LS_DENSITY = 'sp.v10.density';
-const LS_PIXEL = 'sp.v10.pixel';
-const LS_SEASONAL = 'sp.v10.seasonal';
-const LS_SNOW = 'sp.v10.snow';
-const themeHooks = new Set();
-function registerThemeHook(fn) {
-if (typeof fn === 'function') themeHooks.add(fn);
-return () => themeHooks.delete(fn);
+__def("core/glass-tier-core.js", function(__req, __exp) {
+const GLASS_TIERS = ['auto', 'full', 'lite', 'solid'];
+function isLegacyMacWkWebView(ua) {
+const m = /Mac OS X 10_(\d+)|Mac OS X 11[_.](\d+)/i.exec(String(ua || ''));
+return m ? (m[1] ? Number(m[1]) <= 15 : true) : false;
 }
-const mkMode = (a) => ({
-bg: a[0], panel: a[1], panel2: a[2], panel3: a[3],
-sidebar: a[4], topbar: a[5], edge: a[6], border: a[7], hi: a[8], lo: a[9], drop: a[10]
-});
-const mkCandy = (a, b, c, d) => `repeating-linear-gradient(90deg,${a} 0 8px,${b} 8px 16px,${c} 16px 24px,${d} 24px 32px)`;
-const W_LIGHTS = 'repeating-linear-gradient(90deg,#7a1c24 0 6px,transparent 6px 12px,#b89047 12px 18px,transparent 18px 24px,#1e3f2d 24px 30px,transparent 30px 36px,#475569 36px 42px,transparent 42px 48px)';
-const PIXEL_PALETTES = {
-hearth: {
-oled: mkMode(['#000000', '#120e0c', '#1d1613', '#281f1a', '#080605', '#0b0807', '#5a4334', '#34271e', '#4c382b', '#050403', '#201711']),
-dark: mkMode(['#15100e', '#201815', '#2c211c', '#382a23', '#191311', '#1b1412', '#684d3b', '#3f2f25', '#523d2f', '#0c0908', '#070504']),
-light: mkMode(['#f6efe4', '#fffaf2', '#efe3d1', '#e3d2bb', '#f1e6d5', '#f6efe4', '#4b3425', '#c4ad90', '#ffffff', '#cbb69b', '#8d7255']),
-candy: mkCandy('#7a1c24', '#cbd5e1', '#1e3f2d', '#b89047'),
-lights: W_LIGHTS
-},
-pine: {
-oled: mkMode(['#000000', '#0a120d', '#121f17', '#1a2c21', '#050907', '#070c09', '#2f523d', '#1d3426', '#284735', '#030604', '#0f1e15']),
-dark: mkMode(['#0d1511', '#14211a', '#1c2e24', '#253c2f', '#101a15', '#111d17', '#3d664e', '#274332', '#325641', '#080e0a', '#050906']),
-light: mkMode(['#ecf4ed', '#f8fcf8', '#deece0', '#cde0d0', '#e3efe4', '#ecf4ed', '#23422f', '#a6c6ac', '#ffffff', '#b2ceb6', '#5b8065']),
-candy: mkCandy('#1e3f2d', '#cbd5e1', '#7a1c24', '#b89047'),
-lights: W_LIGHTS
-},
-ginger: {
-oled: mkMode(['#000000', '#140e09', '#21170e', '#2e2014', '#0a0704', '#0d0906', '#634329', '#3e2919', '#523722', '#060402', '#23170d']),
-dark: mkMode(['#18110b', '#241a11', '#312317', '#402e1e', '#1d140d', '#20160f', '#775234', '#4e3521', '#62432a', '#0f0a06', '#080503']),
-light: mkMode(['#f7ece0', '#fff8f0', '#f0dec9', '#e4cab0', '#f3e4d2', '#f7ece0', '#5a381e', '#caa684', '#ffffff', '#cfb090', '#8c613f']),
-candy: mkCandy('#7a1c24', '#e6dfd1', '#8f5633', '#b89047'),
-lights: W_LIGHTS
-},
-frost: {
-oled: mkMode(['#000000', '#091018', '#101a26', '#182636', '#05080d', '#070b11', '#2f4e6d', '#1d3247', '#294561', '#03060a', '#101c2a']),
-dark: mkMode(['#0d1520', '#142030', '#1c2c40', '#253952', '#101926', '#121c2a', '#3e658c', '#28425e', '#35577a', '#080d14', '#05080d']),
-light: mkMode(['#edf3fa', '#f8fbff', '#deeaf6', '#cdddee', '#e3eef8', '#edf3fa', '#24405c', '#a8c2dc', '#ffffff', '#b5cbe0', '#5d7b99']),
-candy: mkCandy('#475569', '#cbd5e1', '#1e3f2d', '#b89047'),
-lights: W_LIGHTS
-},
-obsidian: {
-oled: mkMode(['#000000', '#0b0c10', '#14161d', '#1d2029', '#050608', '#08090c', '#474c5c', '#262933', '#353947', '#030305', '#101218']),
-dark: mkMode(['#0b0c10', '#13151c', '#1c1f29', '#262a37', '#0e1015', '#101218', '#4f5568', '#2c303c', '#3c4152', '#060709', '#040406']),
-light: mkMode(['#eceef2', '#f7f8fa', '#dde1e8', '#cdd3dd', '#e3e6ed', '#eceef2', '#2f3440', '#a9b1bf', '#ffffff', '#b8c0cd', '#5c6473']),
-candy: mkCandy('#475569', '#e6dfd1', '#7a1c24', '#b89047'),
-lights: W_LIGHTS
-}
+function resolveGlassTier(pref = 'auto', env = null) {
+const p = String(pref || 'auto').toLowerCase();
+if (p === 'full' || p === 'lite' || p === 'solid') return p;
+const w = globalThis, mm = typeof w.matchMedia === 'function' ? w.matchMedia.bind(w) : null;
+const e = env || {
+userAgent: String(w.navigator?.userAgent || ''),
+hardwareConcurrency: Number(w.navigator?.hardwareConcurrency || 8),
+innerWidth: Number(w.innerWidth || 1280),
+reducedTransparency: !!mm?.('(prefers-reduced-transparency: reduce)').matches,
+reducedMotion: !!mm?.('(prefers-reduced-motion: reduce)').matches,
+fluxMode: w.document?.documentElement?.getAttribute?.('data-flux') === '1'
 };
-const SNOW_DOTS = {
-light: [[14, 16, 'rgba(36,64,92,.09)'], [42, 28, 'rgba(180,83,9,.08)'], [74, 12, 'rgba(36,64,92,.08)'], [88, 58, 'rgba(36,64,92,.09)'], [26, 74, 'rgba(36,64,92,.08)'], [62, 84, 'rgba(180,83,9,.07)']],
-dark: [[12, 14, 'rgba(255,250,240,.22)'], [34, 26, 'rgba(245,184,46,.2)'], [68, 10, 'rgba(255,255,255,.18)'], [86, 32, 'rgba(125,211,252,.18)'], [22, 68, 'rgba(255,255,255,.14)'], [56, 54, 'rgba(245,184,46,.16)'], [78, 78, 'rgba(255,250,240,.18)'], [92, 88, 'rgba(255,255,255,.14)']]
-};
-function buildPixelSnowBg(eff, seasonalOn) {
-if (!seasonalOn) return 'none';
-return (eff === 'light' ? SNOW_DOTS.light : SNOW_DOTS.dark)
-.map(([x, y, c]) => `radial-gradient(2px 2px at ${x}% ${y}%,${c} 99%,transparent 100%)`)
-.join(',');
+if (e.fluxMode || e.reducedTransparency || e.reducedMotion || isLegacyMacWkWebView(e.userAgent)) return 'solid';
+return (Number(e.innerWidth || 1280) <= 768 || (e.hardwareConcurrency > 0 && e.hardwareConcurrency <= 4)) ? 'lite' : 'full';
 }
-function getThemePref() {
-const s = getStore()?.settings?.()?.theme;
-if (THEMES.includes(s)) return s;
-const ls = safeStorage()?.getItem(LS_THEME);
-if (THEMES.includes(ls)) return ls;
-return 'dark';
-}
-function resolveEffectiveTheme(pref = getThemePref()) {
-if (pref === 'light' || pref === 'dark' || pref === 'oled') return pref;
-const dark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches;
-return dark ? 'dark' : 'light';
-}
-function getAccentPref() {
-const s = getStore()?.settings?.()?.v10Accent;
-if (ACCENTS.some((a) => a.id === s)) return s;
-const ls = safeStorage()?.getItem(LS_ACCENT);
-if (ACCENTS.some((a) => a.id === ls)) return ls;
-return 'amber';
-}
-function getDensityPref() {
-const s = getStore()?.settings?.()?.v10Density;
-if (s === 'compact' || s === 'comfortable') return s;
-const ls = safeStorage()?.getItem(LS_DENSITY);
-if (ls === 'compact' || ls === 'comfortable') return ls;
-return 'compact';
-}
-function getPixelPref() {
-const s = getStore()?.settings?.()?.v10Pixel;
-if (PIXEL_STYLES.some((p) => p.id === s)) return s;
-const ls = safeStorage()?.getItem(LS_PIXEL);
-if (PIXEL_STYLES.some((p) => p.id === ls)) return ls;
-return 'hearth';
-}
-function getSeasonalPref() {
-const s = getStore()?.settings?.()?.v10Seasonal;
-if (typeof s === 'boolean') return s;
-const ls = safeStorage()?.getItem(LS_SEASONAL);
-if (ls === '0') return false;
-if (ls === '1') return true;
-return true;
-}
-function getSnowPref() {
-const s = getStore()?.settings?.()?.v10Snow;
-if (typeof s === 'boolean') return s;
-const ls = safeStorage()?.getItem(LS_SNOW);
-if (ls === '0') return false;
-if (ls === '1') return true;
-return true;
-}
-function applyPixelTheme(
-root = globalThis.document?.documentElement,
-eff = resolveEffectiveTheme(),
-accentObj = ACCENTS.find((a) => a.id === getAccentPref()) || ACCENTS[0],
-pixelStyle = getPixelPref()
-) {
-if (!root || typeof root.style?.setProperty !== 'function') return;
-const set = (k, v) => root.style.setProperty(k, v);
-const mode = (eff === 'light' || eff === 'dark' || eff === 'oled') ? eff : 'dark';
-const styleId = typeof pixelStyle === 'string' ? pixelStyle : pixelStyle?.id;
-const family = PIXEL_PALETTES[styleId] || PIXEL_PALETTES.hearth;
-const pal = family[mode] || family.dark;
-const acHex = accentObj?.hex || '#f5b82e';
-const acHex2 = accentObj?.hex2 || '#e12d39';
-const seasonalOn = getSeasonalPref();
-const snowBg = buildPixelSnowBg(mode, seasonalOn);
-set('--px-bg', pal.bg);
-set('--px-panel', pal.panel);
-set('--px-panel-2', pal.panel2);
-set('--px-sidebar', pal.sidebar);
-set('--px-topbar', pal.topbar);
-set('--px-edge', pal.edge);
-set('--px-hi', pal.hi);
-set('--px-lo', pal.lo);
-set('--px-drop', pal.drop);
-set('--px-candy', family.candy);
-set('--px-lights', seasonalOn ? family.lights : 'none');
-set('--px-snow-bg', snowBg);
-set('--bg', pal.bg);
-set('--surface', pal.panel);
-set('--surface-2', pal.panel2);
-set('--surface-3', pal.panel3);
-set('--border', pal.border);
-set('--border-strong', pal.edge);
-set('--topbar-bg', pal.topbar);
-set('--accent-2', acHex2);
-set('--grad-brand', `linear-gradient(135deg, ${acHex} 0%, ${acHex2} 100%)`);
-set('--bg-grad', snowBg);
-}
-function getSilencePref() {
-return Boolean(getStore()?.settings?.()?.silenceMode);
-}
-function setSilencePref(on) {
-getStore()?.setSettings?.({ silenceMode: Boolean(on) });
-applyThemeAttributes();
-}
-function getScoreVeilPref() {
-return getStore()?.settings?.()?.showStandingNumbers === 'veiled';
-}
-function setScoreVeilPref(mode) {
-getStore()?.setSettings?.({ showStandingNumbers: mode === 'veiled' ? 'veiled' : 'visible' });
-applyThemeAttributes();
-}
-function applyThemeAttributes() {
+function applyGlassTier(pref = 'auto', env = null) {
+const tier = resolveGlassTier(pref, env);
 const root = globalThis.document?.documentElement;
-if (!root) return;
-const eff = resolveEffectiveTheme();
-const accentId = getAccentPref();
-const accentObj = ACCENTS.find((a) => a.id === accentId) || ACCENTS[0];
-const density = getDensityPref();
-const pixelId = getPixelPref();
-const pixelPreset = PIXEL_STYLES.find((p) => p.id === pixelId) || PIXEL_STYLES[0];
-const seasonal = getSeasonalPref();
-const snow = getSnowPref();
-root.setAttribute('data-theme', eff);
-root.setAttribute('data-accent', accentId);
-root.setAttribute('data-density', density);
-root.setAttribute('data-surface', 'pixel');
-root.setAttribute('data-pixel', pixelPreset.id);
-root.setAttribute('data-seasonal', seasonal ? '1' : '0');
-root.setAttribute('data-snow', snow ? '1' : '0');
-root.setAttribute('data-silence', getSilencePref() ? '1' : '0');
-root.setAttribute('data-score-veil', getScoreVeilPref() ? '1' : '0');
-applyPixelTheme(root, eff, accentObj, pixelPreset);
-const ls = safeStorage();
-if (ls) {
+if (root?.setAttribute) {
+root.setAttribute('data-glass-tier', tier);
+root.setAttribute('data-glass-pref', GLASS_TIERS.includes(pref) ? pref : 'auto');
+}
+return tier;
+}
+let bound = false;
+function initGlassTierWatcher(getPref) {
+if (bound) return;
+bound = true;
+const fn = () => { try { applyGlassTier(typeof getPref === 'function' ? getPref() : 'auto'); } catch (_) {} };
 try {
-ls.setItem(LS_THEME, getThemePref());
-ls.setItem(LS_ACCENT, accentId);
-ls.setItem(LS_DENSITY, density);
-ls.setItem(LS_PIXEL, pixelPreset.id);
-ls.setItem(LS_SEASONAL, seasonal ? '1' : '0');
-ls.setItem(LS_SNOW, snow ? '1' : '0');
+globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)')?.addEventListener?.('change', fn);
+globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change', fn);
+globalThis.addEventListener?.('resize', fn, { passive: true });
 } catch (_) {}
 }
-for (const hook of themeHooks) {
-try { hook(); } catch (_) {}
+Object.defineProperty(__exp, "isLegacyMacWkWebView", { enumerable: true, get: () => isLegacyMacWkWebView });
+Object.defineProperty(__exp, "resolveGlassTier", { enumerable: true, get: () => resolveGlassTier });
+Object.defineProperty(__exp, "applyGlassTier", { enumerable: true, get: () => applyGlassTier });
+Object.defineProperty(__exp, "initGlassTierWatcher", { enumerable: true, get: () => initGlassTierWatcher });
+Object.defineProperty(__exp, "GLASS_TIERS", { enumerable: true, get: () => GLASS_TIERS });
+});
+__def("core/theme.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const { applyGlassTier, initGlassTierWatcher } = __req("core/glass-tier-core.js");
+const GLASS_PRESET_IDS = ['clear', 'frosted', 'deep', 'prism', 'liquid'];
+const GLASS_PRESETS = Object.fromEntries(
+'clear:Clear:澄澈|frosted:Frosted:雾面|deep:Deep:深邃|prism:Prism:棱镜|liquid:Liquid:液态高反'
+.split('|').map((s) => { const [id, en, zh] = s.split(':'); return [id, { id, en, zh }]; })
+);
+const THEME_MODES = ['auto', 'light', 'dark', 'midnight', 'oled'];
+const THEMES = THEME_MODES;
+const NAV_STYLES = ['float', 'rail'];
+const STARFIELD_MODES = ['dense', 'subtle', 'off'];
+const AMBIENT_GLOW_MODES = ['rich', 'balanced', 'minimal'];
+const ACCENT_PRESETS = (
+'indigo:#5850ec:#7c5cff:Indigo:靛紫|cobalt:#2447f0:#6f4ff2:Cobalt:钴蓝|ocean:#0284c7:#2563eb:Ocean:海蓝|'
++ 'cyan:#0891b2:#0284c7:Cyan:青蓝|teal:#0d9488:#059669:Teal:松石|emerald:#059669:#10b981:Emerald:翠绿|'
++ 'lime:#4d7c0f:#16a34a:Forest:森绿|amber:#c2590a:#d97706:Amber:琥珀|gold:#b45309:#eab308:Gold:流金|'
++ 'coral:#e04f33:#f97316:Coral:珊瑚|crimson:#be123c:#e11d48:Crimson:绯红|rose:#d11f4c:#9333ea:Rose:玫红|'
++ 'magenta:#a21caf:#db2777:Magenta:品红|violet:#7c3aed:#4f46e5:Violet:紫罗兰|plum:#6d28d9:#9333ea:Nebula:星云紫|'
++ 'slate:#475569:#334155:Slate:岩灰'
+).split('|').map((r) => { const [id, hex, hex2, en, zh] = r.split(':'); return { id, hex, hex2, en, zh }; });
+const ACCENTS = ACCENT_PRESETS;
+const kLs = (k) => `vanir.${k}.v1`;
+const LS_THEME = kLs('theme'), LS_ACCENT = kLs('accent'), LS_CUSTOM_ACCENT = kLs('custom_accent'),
+LS_STARFIELD = kLs('starfield'), LS_GLOW = kLs('ambient_glow'), LS_GLASS = kLs('glass_tier'),
+LS_PRESET = kLs('glass_preset'), LS_NAV_STYLE = kLs('nav_style'), LS_DENSITY = kLs('density'), LS_VEIL = kLs('score_veil');
+let watcherBound = false;
+function safeLs() {
+try { return globalThis.localStorage || null; } catch { return null; }
 }
-const fh = getFolioHost();
-if (fh?.syncTheme) {
-try { fh.syncTheme(); } catch (_) {}
+function readEnumPref(storeKey, lsKey, list, fb, explicitKey, legacySeed) {
+const st = getStore()?.settings?.();
+const s = st?.[storeKey];
+const c = safeLs()?.getItem(lsKey);
+if (explicitKey) {
+if (st?.[explicitKey] === true && list.includes(s)) return s;
+if (list.includes(c)) return c;
+if (s !== legacySeed && list.includes(s)) return s;
+return fb;
 }
+if (list.includes(s)) return s;
+return list.includes(c) ? c : fb;
+}
+function getThemePref() { return readEnumPref('theme', LS_THEME, THEME_MODES, 'light', 'vanirThemeExplicit', 'dark'); }
+function normHex6(raw, fb = '#b4b6fd') {
+const s = String(raw || '').trim().replace(/^#/, '');
+const f = s.length === 3 ? s[0] + s[0] + s[1] + s[1] + s[2] + s[2] : s;
+return /^[0-9a-f]{6}$/i.test(f) ? `#${f.toLowerCase()}` : fb;
+}
+function shiftHex(hex) {
+const n = parseInt(hex.slice(1), 16);
+const clamp = (v, lo) => Math.min(255, Math.max(lo, v));
+return `#${((1 << 24) | (clamp(((n >> 16) & 255) + 28, 24) << 16) | (clamp(((n >> 8) & 255) - 10, 20) << 8) | clamp((n & 255) + 34, 36)).toString(16).slice(1)}`;
+}
+function getCustomAccentHex() {
+const st = getStore()?.settings?.()?.customAccentHex || safeLs()?.getItem(LS_CUSTOM_ACCENT) || '';
+return /^#[0-9a-f]{6}$/i.test(st) ? st.toLowerCase() : '#b4b6fd';
+}
+function getAccentPref() {
+const valid = ['custom', ...ACCENT_PRESETS.map((a) => a.id)];
+return readEnumPref('v10Accent', LS_ACCENT, valid, 'custom', 'vanirAccentExplicit', 'indigo');
+}
+function getStarfieldPref() { return readEnumPref('starfieldMode', LS_STARFIELD, STARFIELD_MODES, 'dense'); }
+function getAmbientGlowPref() { return readEnumPref('ambientGlow', LS_GLOW, AMBIENT_GLOW_MODES, 'balanced'); }
+function getGlassPref() { return readEnumPref('glassTier', LS_GLASS, ['auto', 'full', 'lite', 'solid'], 'auto'); }
+function getGlassPresetPref() { return readEnumPref('glassPreset', LS_PRESET, GLASS_PRESET_IDS, 'clear'); }
+function getNavStylePref() { return readEnumPref('navStyle', LS_NAV_STYLE, NAV_STYLES, 'float'); }
+function resolveEffectiveTheme(pref = getThemePref()) {
+if (pref === 'light' || pref === 'dark' || pref === 'midnight' || pref === 'oled') return pref;
+const isDark = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
+return isDark ? 'dark' : 'light';
+}
+function applyThemeAttributes(overrides = {}) {
+const root = globalThis.document?.documentElement;
+if (!root?.setAttribute) return;
+const pref = overrides.theme || getThemePref();
+const mode = resolveEffectiveTheme(pref);
+const accentId = overrides.accent || getAccentPref();
+const glassPref = overrides.glassTier || getGlassPref();
+const presetId = overrides.glassPreset || getGlassPresetPref();
+const navStyle = overrides.navStyle || getNavStylePref();
+const starfield = overrides.starfield || getStarfieldPref();
+const ambientGlow = overrides.ambientGlow || getAmbientGlowPref();
+const customHex = normHex6(overrides.customHex || getCustomAccentHex());
+const accent = accentId === 'custom'
+? { id: 'custom', hex: customHex, hex2: shiftHex(customHex) }
+: (ACCENT_PRESETS.find((a) => a.id === accentId) || ACCENT_PRESETS[0]);
+const glowScale = ambientGlow === 'minimal' ? 0.35 : (ambientGlow === 'balanced' ? 0.85 : 1.22);
+root.setAttribute('data-theme', (mode === 'oled' || mode === 'midnight') ? 'dark' : mode);
+root.setAttribute('data-oled', mode === 'oled' ? '1' : '0');
+root.setAttribute('data-midnight', mode === 'midnight' ? '1' : '0');
+root.setAttribute('data-theme-pref', pref);
+root.setAttribute('data-accent', accent.id);
+root.setAttribute('data-nav-style', navStyle);
+root.setAttribute('data-glass-preset', presetId);
+root.setAttribute('data-starfield', starfield);
+root.setAttribute('data-ambient-glow', ambientGlow);
+root.style?.setProperty?.('--accent', accent.hex);
+root.style?.setProperty?.('--accent-2', accent.hex2);
+const fx = globalThis.__VANIR_GLASS_FX__;
+const optics = fx?.applyOpticalTokens?.({
+mode,
+accentHex: accent.hex,
+accent2Hex: accent.hex2,
+presetId,
+glassPref,
+glowScale
+});
+const tier = optics?.tier || applyGlassTier(glassPref);
+fx?.syncStarfield?.();
+const metaTheme = globalThis.document?.querySelector?.('meta[name="theme-color"]');
+if (metaTheme?.setAttribute) {
+metaTheme.setAttribute('content', mode === 'oled' ? '#000000' : mode === 'midnight' ? '#060913' : mode === 'dark' ? '#101421' : '#dde5f1');
+}
+const ls = safeLs();
+if (ls) {
+try {
+ls.setItem(LS_THEME, pref);
+ls.setItem(LS_ACCENT, accent.id);
+if (accent.id === 'custom') ls.setItem(LS_CUSTOM_ACCENT, customHex);
+ls.setItem(LS_STARFIELD, starfield);
+ls.setItem(LS_GLOW, ambientGlow);
+ls.setItem(LS_GLASS, glassPref);
+ls.setItem(LS_PRESET, presetId);
+ls.setItem(LS_NAV_STYLE, navStyle);
+} catch (_) {}
+}
+return { mode, pref, accent: accent.id, glassTier: tier, glassPreset: presetId, navStyle, starfield, ambientGlow };
+}
+function writeEnumPref(storeKey, ovKey, list, val, fb) {
+const next = list.includes(val) ? val : fb;
+try { getStore()?.setSettings?.({ [storeKey]: next }); } catch (_) {}
+return applyThemeAttributes({ [ovKey]: next });
 }
 function setTheme(pref) {
-if (!THEMES.includes(pref)) return;
-try { safeStorage()?.setItem(LS_THEME, pref); } catch (_) {}
-getStore()?.setSettings?.({ theme: pref });
-applyThemeAttributes();
+const next = THEME_MODES.includes(pref) ? pref : 'light';
+try { getStore()?.setSettings?.({ theme: next, vanirThemeExplicit: true }); } catch (_) {}
+return applyThemeAttributes({ theme: next });
 }
-function setAccent(accentId) {
-if (!ACCENTS.some((a) => a.id === accentId)) return;
-try { safeStorage()?.setItem(LS_ACCENT, accentId); } catch (_) {}
-getStore()?.setSettings?.({ v10Accent: accentId });
-applyThemeAttributes();
+function setAccent(accentId, customHex) {
+if (accentId === 'custom') {
+const clean = normHex6(customHex || getCustomAccentHex());
+try { safeLs()?.setItem(LS_CUSTOM_ACCENT, clean); } catch (_) {}
+try { getStore()?.setSettings?.({ v10Accent: 'custom', customAccentHex: clean, vanirAccentExplicit: true }); } catch (_) {}
+return applyThemeAttributes({ accent: 'custom', customHex: clean });
 }
-function setDensity(density) {
-if (density !== 'compact' && density !== 'comfortable') return;
-try { safeStorage()?.setItem(LS_DENSITY, density); } catch (_) {}
-getStore()?.setSettings?.({ v10Density: density });
-applyThemeAttributes();
+const valid = ACCENT_PRESETS.map((a) => a.id);
+const next = valid.includes(accentId) ? accentId : 'indigo';
+try { getStore()?.setSettings?.({ v10Accent: next, vanirAccentExplicit: true }); } catch (_) {}
+return applyThemeAttributes({ accent: next });
 }
-function setPixel(pixelId) {
-if (!PIXEL_STYLES.some((p) => p.id === pixelId)) return;
-try { safeStorage()?.setItem(LS_PIXEL, pixelId); } catch (_) {}
-getStore()?.setSettings?.({ v10Pixel: pixelId });
-applyThemeAttributes();
+function setCustomAccent(hex) { return setAccent('custom', hex); }
+function setStarfieldPref(m) { return writeEnumPref('starfieldMode', 'starfield', STARFIELD_MODES, m, 'dense'); }
+function setAmbientGlowPref(m) { return writeEnumPref('ambientGlow', 'ambientGlow', AMBIENT_GLOW_MODES, m, 'balanced'); }
+function setGlassPref(p) { return writeEnumPref('glassTier', 'glassTier', ['auto', 'full', 'lite', 'solid'], p, 'auto'); }
+function setGlassPreset(p) { return writeEnumPref('glassPreset', 'glassPreset', GLASS_PRESET_IDS, p, 'clear'); }
+function setNavStyle(s) { return writeEnumPref('navStyle', 'navStyle', NAV_STYLES, s, 'float'); }
+function getDensityPref() {
+const cached = safeLs()?.getItem(LS_DENSITY);
+return cached === 'compact' ? 'compact' : 'comfortable';
 }
-function setSeasonal(enabled) {
-const on = Boolean(enabled);
-try { safeStorage()?.setItem(LS_SEASONAL, on ? '1' : '0'); } catch (_) {}
-getStore()?.setSettings?.({ v10Seasonal: on });
-applyThemeAttributes();
+function setDensity(pref) {
+const next = pref === 'compact' ? 'compact' : 'comfortable';
+try { safeLs()?.setItem(LS_DENSITY, next); } catch (_) {}
+globalThis.document?.documentElement?.setAttribute?.('data-density', next);
+return next;
 }
-function setSnow(enabled) {
-const on = Boolean(enabled);
-try { safeStorage()?.setItem(LS_SNOW, on ? '1' : '0'); } catch (_) {}
-getStore()?.setSettings?.({ v10Snow: on });
-applyThemeAttributes();
+function getScoreVeilPref() {
+return safeLs()?.getItem(LS_VEIL) === '1';
 }
-let watcherInstalled = false;
+function setScoreVeilPref(on) {
+const v = Boolean(on);
+try { safeLs()?.setItem(LS_VEIL, v ? '1' : '0'); } catch (_) {}
+globalThis.document?.documentElement?.setAttribute?.('data-score-veil', v ? '1' : '0');
+return v;
+}
+function getSilencePref() {
+return safeLs()?.getItem('vanir.silence.v1') === '1';
+}
+function setSilencePref(on) {
+const v = Boolean(on);
+try { safeLs()?.setItem('vanir.silence.v1', v ? '1' : '0'); } catch (_) {}
+return v;
+}
+const PIXEL_STYLES = [];
+const getPixelPref = () => 'default';
+const setPixel = () => applyThemeAttributes();
+const getSeasonalPref = () => false;
+const getSnowPref = () => false;
+const setSeasonal = () => applyThemeAttributes();
+const setSnow = () => applyThemeAttributes();
 function initThemeWatcher() {
 applyThemeAttributes();
-if (watcherInstalled) return;
+initGlassTierWatcher(getGlassPref);
+if (watcherBound) return;
+watcherBound = true;
 try {
-const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
-if (mq?.addEventListener) {
-watcherInstalled = true;
-mq.addEventListener('change', () => {
+if (typeof globalThis.matchMedia === 'function') {
+const m = globalThis.matchMedia('(prefers-color-scheme: dark)');
+m?.addEventListener?.('change', () => {
 if (getThemePref() === 'auto') applyThemeAttributes();
 });
 }
 } catch (_) {}
 }
-Object.defineProperty(__exp, "registerThemeHook", { enumerable: true, get: () => registerThemeHook });
 Object.defineProperty(__exp, "getThemePref", { enumerable: true, get: () => getThemePref });
-Object.defineProperty(__exp, "resolveEffectiveTheme", { enumerable: true, get: () => resolveEffectiveTheme });
+Object.defineProperty(__exp, "getCustomAccentHex", { enumerable: true, get: () => getCustomAccentHex });
 Object.defineProperty(__exp, "getAccentPref", { enumerable: true, get: () => getAccentPref });
-Object.defineProperty(__exp, "getDensityPref", { enumerable: true, get: () => getDensityPref });
-Object.defineProperty(__exp, "getPixelPref", { enumerable: true, get: () => getPixelPref });
-Object.defineProperty(__exp, "getSeasonalPref", { enumerable: true, get: () => getSeasonalPref });
-Object.defineProperty(__exp, "getSnowPref", { enumerable: true, get: () => getSnowPref });
-Object.defineProperty(__exp, "applyPixelTheme", { enumerable: true, get: () => applyPixelTheme });
-Object.defineProperty(__exp, "getSilencePref", { enumerable: true, get: () => getSilencePref });
-Object.defineProperty(__exp, "setSilencePref", { enumerable: true, get: () => setSilencePref });
-Object.defineProperty(__exp, "getScoreVeilPref", { enumerable: true, get: () => getScoreVeilPref });
-Object.defineProperty(__exp, "setScoreVeilPref", { enumerable: true, get: () => setScoreVeilPref });
+Object.defineProperty(__exp, "getStarfieldPref", { enumerable: true, get: () => getStarfieldPref });
+Object.defineProperty(__exp, "getAmbientGlowPref", { enumerable: true, get: () => getAmbientGlowPref });
+Object.defineProperty(__exp, "getGlassPref", { enumerable: true, get: () => getGlassPref });
+Object.defineProperty(__exp, "getGlassPresetPref", { enumerable: true, get: () => getGlassPresetPref });
+Object.defineProperty(__exp, "getNavStylePref", { enumerable: true, get: () => getNavStylePref });
+Object.defineProperty(__exp, "resolveEffectiveTheme", { enumerable: true, get: () => resolveEffectiveTheme });
 Object.defineProperty(__exp, "applyThemeAttributes", { enumerable: true, get: () => applyThemeAttributes });
 Object.defineProperty(__exp, "setTheme", { enumerable: true, get: () => setTheme });
 Object.defineProperty(__exp, "setAccent", { enumerable: true, get: () => setAccent });
+Object.defineProperty(__exp, "setCustomAccent", { enumerable: true, get: () => setCustomAccent });
+Object.defineProperty(__exp, "setStarfieldPref", { enumerable: true, get: () => setStarfieldPref });
+Object.defineProperty(__exp, "setAmbientGlowPref", { enumerable: true, get: () => setAmbientGlowPref });
+Object.defineProperty(__exp, "setGlassPref", { enumerable: true, get: () => setGlassPref });
+Object.defineProperty(__exp, "setGlassPreset", { enumerable: true, get: () => setGlassPreset });
+Object.defineProperty(__exp, "setNavStyle", { enumerable: true, get: () => setNavStyle });
+Object.defineProperty(__exp, "getDensityPref", { enumerable: true, get: () => getDensityPref });
 Object.defineProperty(__exp, "setDensity", { enumerable: true, get: () => setDensity });
-Object.defineProperty(__exp, "setPixel", { enumerable: true, get: () => setPixel });
-Object.defineProperty(__exp, "setSeasonal", { enumerable: true, get: () => setSeasonal });
-Object.defineProperty(__exp, "setSnow", { enumerable: true, get: () => setSnow });
+Object.defineProperty(__exp, "getScoreVeilPref", { enumerable: true, get: () => getScoreVeilPref });
+Object.defineProperty(__exp, "setScoreVeilPref", { enumerable: true, get: () => setScoreVeilPref });
+Object.defineProperty(__exp, "getSilencePref", { enumerable: true, get: () => getSilencePref });
+Object.defineProperty(__exp, "setSilencePref", { enumerable: true, get: () => setSilencePref });
 Object.defineProperty(__exp, "initThemeWatcher", { enumerable: true, get: () => initThemeWatcher });
+Object.defineProperty(__exp, "GLASS_PRESET_IDS", { enumerable: true, get: () => GLASS_PRESET_IDS });
+Object.defineProperty(__exp, "GLASS_PRESETS", { enumerable: true, get: () => GLASS_PRESETS });
+Object.defineProperty(__exp, "THEME_MODES", { enumerable: true, get: () => THEME_MODES });
 Object.defineProperty(__exp, "THEMES", { enumerable: true, get: () => THEMES });
+Object.defineProperty(__exp, "NAV_STYLES", { enumerable: true, get: () => NAV_STYLES });
+Object.defineProperty(__exp, "STARFIELD_MODES", { enumerable: true, get: () => STARFIELD_MODES });
+Object.defineProperty(__exp, "AMBIENT_GLOW_MODES", { enumerable: true, get: () => AMBIENT_GLOW_MODES });
+Object.defineProperty(__exp, "ACCENT_PRESETS", { enumerable: true, get: () => ACCENT_PRESETS });
 Object.defineProperty(__exp, "ACCENTS", { enumerable: true, get: () => ACCENTS });
 Object.defineProperty(__exp, "PIXEL_STYLES", { enumerable: true, get: () => PIXEL_STYLES });
+Object.defineProperty(__exp, "getPixelPref", { enumerable: true, get: () => getPixelPref });
+Object.defineProperty(__exp, "setPixel", { enumerable: true, get: () => setPixel });
+Object.defineProperty(__exp, "getSeasonalPref", { enumerable: true, get: () => getSeasonalPref });
+Object.defineProperty(__exp, "getSnowPref", { enumerable: true, get: () => getSnowPref });
+Object.defineProperty(__exp, "setSeasonal", { enumerable: true, get: () => setSeasonal });
+Object.defineProperty(__exp, "setSnow", { enumerable: true, get: () => setSnow });
+});
+__def("core/widget-registry.js", function(__req, __exp) {
+const { getStore } = __req("core/env.js");
+const WIDGET_MANIFESTS = [
+{ id: 'home', kind: 'core', view: 'home', sub: '', icon: 'home', labelEn: 'Home', labelZh: '首页', pinned: true, homeWidget: false },
+{ id: 'today', kind: 'core', view: 'today', sub: '', icon: 'today', labelEn: 'Today', labelZh: '今日', pinned: false, homeWidget: true },
+{ id: 'tasks', kind: 'core', view: 'tasks', sub: '', icon: 'tasks', labelEn: 'Tasks', labelZh: '任务', pinned: false, homeWidget: true },
+{ id: 'timetable', kind: 'core', view: 'timetable', sub: '', icon: 'timetable', labelEn: 'Timetable', labelZh: '课表', pinned: false, homeWidget: true },
+{ id: 'notes', kind: 'core', view: 'notes', sub: '', icon: 'notes', labelEn: 'Notes', labelZh: '笔记', pinned: false, homeWidget: true },
+{ id: 'study', kind: 'core', view: 'study', sub: '', icon: 'study', labelEn: 'Tools', labelZh: '工具', pinned: false, homeWidget: false },
+{ id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
+{ id: 'tool_focus', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Focus Timer', labelZh: '专注计时', pinned: false, homeWidget: true },
+{ id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'study', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
+{ id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'notes', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
+{ id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'notes', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
+{ id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'study', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
+{ id: 'tool_formulas', kind: 'tool', view: 'study', sub: 'utilities:formulas', icon: 'notes', labelEn: 'Formulas', labelZh: '公式表', pinned: false, homeWidget: true },
+{ id: 'tool_countdown', kind: 'tool', view: 'study', sub: 'utilities:countdown', icon: 'calendar', labelEn: 'Countdowns', labelZh: '倒计时', pinned: false, homeWidget: true },
+{ id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'tasks', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
+{ id: 'calendar', kind: 'core', view: 'today', sub: 'calendar', icon: 'calendar', labelEn: 'Calendar', labelZh: '日历', pinned: false, homeWidget: true },
+{ id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'tasks', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
+{ id: 'tool_studylog', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Study Log', labelZh: '学习记录', pinned: false, homeWidget: true },
+{ id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'notes', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
+{ id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
+];
+const BY_ID = new Map(WIDGET_MANIFESTS.map((m) => [m.id, m]));
+const DEFAULT_SIDEBAR_IDS = ['home', 'today', 'tasks', 'timetable', 'notes', 'study'];
+const DEFAULT_HOME_WIDGET_IDS = ['today', 'tasks', 'timetable', 'notes', 'tool_gpa', 'tool_focus'];
+function getManifest(id) {
+return BY_ID.get(id) || null;
+}
+function getManifestLabel(manifest, zh) {
+if (!manifest) return '';
+return zh ? manifest.labelZh : manifest.labelEn;
+}
+function sanitizeIds(raw, fallback, ensurePinned = false) {
+const arr = Array.isArray(raw) ? raw : fallback;
+const seen = new Set();
+const out = [];
+for (const id of arr) {
+if (BY_ID.has(id) && !seen.has(id)) {
+seen.add(id);
+out.push(id);
+}
+}
+if (ensurePinned && !seen.has('home')) {
+out.unshift('home');
+}
+return out;
+}
+function getSidebarModuleIds(store = getStore()) {
+const raw = store?.settings?.()?.vanirSidebarModules;
+return sanitizeIds(raw, DEFAULT_SIDEBAR_IDS, true);
+}
+function getSidebarModules(store) {
+return getSidebarModuleIds(store).map((id) => BY_ID.get(id)).filter(Boolean);
+}
+function setSidebarModules(store, ids) {
+const clean = sanitizeIds(ids, DEFAULT_SIDEBAR_IDS, true);
+store?.setSettings?.({ vanirSidebarModules: clean });
+return clean;
+}
+function toggleSidebarModule(store, id) {
+const m = BY_ID.get(id);
+if (!m || m.pinned) return getSidebarModuleIds(store);
+const cur = getSidebarModuleIds(store);
+const idx = cur.indexOf(id);
+const next = idx >= 0 ? cur.filter((x) => x !== id) : [...cur, id];
+return setSidebarModules(store, next);
+}
+function moveSidebarModule(store, id, dir) {
+const cur = getSidebarModuleIds(store);
+const idx = cur.indexOf(id);
+if (idx < 0) return cur;
+const target = idx + (dir < 0 ? -1 : 1);
+if (target < 0 || target >= cur.length) return cur;
+const next = cur.slice();
+const tmp = next[idx];
+next[idx] = next[target];
+next[target] = tmp;
+return setSidebarModules(store, next);
+}
+function getHomeWidgetIds(store) {
+const raw = store?.settings?.()?.vanirHomeWidgets;
+return sanitizeIds(raw, DEFAULT_HOME_WIDGET_IDS, false).filter((id) => BY_ID.get(id)?.homeWidget);
+}
+function getHomeWidgets(store) {
+return getHomeWidgetIds(store).map((id) => BY_ID.get(id)).filter(Boolean);
+}
+function toggleHomeWidget(store, id) {
+const m = BY_ID.get(id);
+if (!m || !m.homeWidget) return getHomeWidgetIds(store);
+const cur = getHomeWidgetIds(store);
+const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+store?.setSettings?.({ vanirHomeWidgets: next });
+return next;
+}
+function resetWidgetLayout(store = getStore()) {
+store?.setSettings?.({
+vanirSidebarModules: DEFAULT_SIDEBAR_IDS.slice(),
+vanirHomeWidgets: DEFAULT_HOME_WIDGET_IDS.slice()
+});
+return {
+sidebar: DEFAULT_SIDEBAR_IDS.slice(),
+home: DEFAULT_HOME_WIDGET_IDS.slice()
+};
+}
+Object.defineProperty(__exp, "getManifest", { enumerable: true, get: () => getManifest });
+Object.defineProperty(__exp, "getManifestLabel", { enumerable: true, get: () => getManifestLabel });
+Object.defineProperty(__exp, "getSidebarModuleIds", { enumerable: true, get: () => getSidebarModuleIds });
+Object.defineProperty(__exp, "getSidebarModules", { enumerable: true, get: () => getSidebarModules });
+Object.defineProperty(__exp, "setSidebarModules", { enumerable: true, get: () => setSidebarModules });
+Object.defineProperty(__exp, "toggleSidebarModule", { enumerable: true, get: () => toggleSidebarModule });
+Object.defineProperty(__exp, "moveSidebarModule", { enumerable: true, get: () => moveSidebarModule });
+Object.defineProperty(__exp, "getHomeWidgetIds", { enumerable: true, get: () => getHomeWidgetIds });
+Object.defineProperty(__exp, "getHomeWidgets", { enumerable: true, get: () => getHomeWidgets });
+Object.defineProperty(__exp, "toggleHomeWidget", { enumerable: true, get: () => toggleHomeWidget });
+Object.defineProperty(__exp, "resetWidgetLayout", { enumerable: true, get: () => resetWidgetLayout });
+Object.defineProperty(__exp, "WIDGET_MANIFESTS", { enumerable: true, get: () => WIDGET_MANIFESTS });
+Object.defineProperty(__exp, "DEFAULT_SIDEBAR_IDS", { enumerable: true, get: () => DEFAULT_SIDEBAR_IDS });
+Object.defineProperty(__exp, "DEFAULT_HOME_WIDGET_IDS", { enumerable: true, get: () => DEFAULT_HOME_WIDGET_IDS });
 });
 __def("ui/pixel-icons.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const PIXEL_PALETTE = {
-K: '#121318',
-W: '#e6dfd1',
-Y: '#d4b06a',
-O: '#b57b45',
-R: '#9e2a35',
-P: '#8f4f56',
-L: '#cbd5e1',
-G: '#245239',
-M: '#163826',
-C: '#7d96ad',
-B: '#2b445e',
-I: '#b8cadb',
-N: '#6e4930',
-T: '#c2a682',
-V: '#7c6a96',
-S: '#64748b'
-};
-const SPRITES = {
-spring: {
-size: 12,
-rows: [
-'....KKKK....',
-'...KPPLPK...',
-'..KPWWWWPK..',
-'.KPWKKKKWPK.',
-'KPWKKYYKKWPK',
-'KPWKYYYYKWPK',
-'.KPWKKKKWPK.',
-'..KPPYYPPK..',
-'...KPKKPK...',
-'....KGGK....',
-'...KGMGGK...',
-'....KKKK....'
-]
-},
-summer: {
-size: 12,
-rows: [
-'.....YY.....',
-'.Y...YY...Y.',
-'..Y.KKKK.Y..',
-'...KYYYYK...',
-'..KYYWWYYK..',
-'YYKYWWWWYKYY',
-'YYKYYYYYYKYY',
-'..KYYYYYYK..',
-'...KYYYYK...',
-'..Y.KKKK.Y..',
-'.Y...YY...Y.',
-'.....YY.....'
-]
-},
-autumn: {
-size: 12,
-rows: [
-'.....KK.....',
-'....KORK....',
-'..KKORROKK..',
-'.KORRYYRROK.',
-'..KKORRROKK.',
-'KKOORYYRROOK',
-'KROOOYYOOORK',
-'.KKROYYORKK.',
-'...KROORK...',
-'....KORK....',
-'....KNNK....',
-'.....KK.....'
-]
-},
-winter: {
-size: 12,
-rows: [
-'....W..W....',
-'..I..CC..I..',
-'...ICWWCI...',
-'W.ICWKKWCI.W',
-'.CCWCIICWCC.',
-'..KCIWWICK..',
-'..KCIWWICK..',
-'.CCWCIICWCC.',
-'W.ICWKKWCI.W',
-'...ICWWCI...',
-'..I..CC..I..',
-'....W..W....'
-]
-},
-auto: {
-size: 12,
-rows: [
-'....KKKK....',
-'...KPPCGK...',
-'..KPPCCGGK..',
-'.KPPCCCCGGK.',
-'KKYYCCCCYYKK',
-'KYYYY..YYYYK',
-'KOYY....YYYK',
-'KKOORRRRYYKK',
-'.KOORRRRROK.',
-'..KOORRRROK.',
-'...KOOOOOK..',
-'....KKKK....'
-]
-},
-book: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KNNNNNNK.',
-'.KNYWWWNK.',
-'.KNNNNNNK.',
-'.KNWWWWWK.',
-'.KNTTTTTK.',
-'.KNWWWTWK.',
-'.KNTTTTTK.',
-'.KNNNNNNK.',
-'..KKKKKK..'
-]
-},
-calendar: {
-size: 10,
-rows: [
-'..KK..KK..',
-'.KRRRRRRK.',
-'.KRRRRRRK.',
-'.KWWWWWWK.',
-'.KWCCWCCK.',
-'.KWWWWWWK.',
-'.KWCCWYYK.',
-'.KWWWWWWK.',
-'.KSSSSSSK.',
-'..KKKKKK..'
-]
-},
-hourglass: {
-size: 10,
-rows: [
-'.KKKKKKKK.',
-'.KTTTTTTK.',
-'..KWWWWK..',
-'...KYYK...',
-'....KK....',
-'....KK....',
-'...KYYK...',
-'..KYYYYK..',
-'.KTTTTTTK.',
-'.KKKKKKKK.'
-]
-},
-flame: {
-size: 10,
-rows: [
-'.....KK...',
-'....KORK..',
-'...KORK...',
-'..KORYOK..',
-'.KORYYYOK.',
-'.KORWWWWK.',
-'.KORYYYOK.',
-'..KOOOOK..',
-'...KKKK...',
-'..........'
-]
-},
-tag: {
-size: 10,
-rows: [
-'.....KKKK.',
-'....KVVWWK',
-'...KVVVWK.',
-'..KVVVVVK.',
-'.KVVVVVK..',
-'.KVVVVVK..',
-'..KVVVK...',
-'...KVK....',
-'....K.....',
-'..........'
-]
-},
-sparkle: {
-size: 10,
-rows: [
-'....KK....',
-'....YY....',
-'...YWWY...',
-'..YYWWYY..',
-'KYWWWWWWYK',
-'.YYWWWWYY.',
-'..YYWWYY..',
-'...YWWY...',
-'....YY....',
-'....KK....'
-]
-},
-bolt: {
-size: 10,
-rows: [
-'.....KKKK.',
-'....KYYYK.',
-'...KYYWK..',
-'..KYYWKK..',
-'.KYYYYYYK.',
-'.KKKKYYYK.',
-'....KYYK..',
-'...KYYK...',
-'..KYKK....',
-'..KK......'
-]
-},
-village: {
-size: 10,
-rows: [
-'.......KK.',
-'....KK.SK.',
-'...KRRKSK.',
-'..KRRRRRK.',
-'.KRRRRRRRK',
-'KKTTTTTTTKK',
-'.KTYYKNNK.',
-'.KTTTKNNK.',
-'.KTTTTTTK.',
-'.KKKKKKKK.'
-]
-},
-confetti: {
-size: 10,
-rows: [
-'.I..Y...L.',
-'..Y..I..Y.',
-'.L.KYWK.I.',
-'..KYWWYK..',
-'.IYWWWWYI.',
-'..KYWWYK..',
-'.I.KYWK.L.',
-'..Y..I..Y.',
-'.S....I...',
-'..L....S..'
-]
-},
-preserve: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KRRRRRRK.',
-'KRRYYYYRRK',
-'KRYWWWWYRK',
-'KRYWKKWYRK',
-'KRYWWWWYRK',
-'KRRYYYYRRK',
-'.KRRRRRRK.',
-'..KRKKRK..',
-'..KK..KK..'
-]
-},
-notifBell: {
-size: 16,
-rows: [
-'......KKKK......',
-'.....KYYYYK.....',
-'....KKWYYYKK....',
-'...KKWYOOYYKK...',
-'...KYWYYYYOYK...',
-'..KKYWWYYYOYKK..',
-'..KYWWYYYYYOYK..',
-'..KYYYYYYYYOYK..',
-'..KYYYYYYYOOYK..',
-'.KKYYYYYYOOYYKK.',
-'.KYYYYYYOOOYYOK.',
-'KKWWWWWWWWOOOOKK',
-'KOOOOOOOOOOOOONK',
-'.KKKKKKKKKKKKKK.',
-'.....KKYYKK.....',
-'......KKKK......'
-]
-},
-avatarMale: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KBBBBBBK.',
-'.KBBTTBBK.',
-'.KTTTTTTK.',
-'.KTKTTKTK.',
-'..KTTTTK..',
-'.KBBBBBBK.',
-'KBBWYYWBBK',
-'KBBWWWWBBK',
-'.KKKKKKKK.'
-]
-},
-avatarFemale: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KNRRRRNK.',
-'KNNTTTTNNK',
-'KNTTTTTTNK',
-'KNTKTTKTNK',
-'KNNTTTTNNK',
-'.KRRRRRRK.',
-'KRRWWWRRRK',
-'KRRWWRRRRK',
-'.KKKKKKKK.'
-]
-},
-avatarUser: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KSSSSSSK.',
-'.KSTTTTSK.',
-'.KSTKKTSK.',
-'.KTTTTTTK.',
-'..KTTTTK..',
-'.KCCCCCCK.',
-'KCCCCCCCCK',
-'KCCWWWWCCK',
-'.KKKKKKKK.'
-]
-},
-forgotten: {
-size: 10,
-rows: [
-'..SSSS....',
-'.SS..SS...',
-'..S..SSS..',
-'...SSS..S.',
-'..SS..SS..',
-'.S..SSS...',
-'...SS..SS.',
-'....SSSS..',
-'.I...S..I.',
-'......S...'
-]
-},
-decision: {
-size: 10,
-rows: [
-'.YY....TT.',
-'.YYY..TTT.',
-'..KKK.KK..',
-'..KYYKTK..',
-'...KYKK...',
-'...KYYK...',
-'...KYYK...',
-'...KYYK...',
-'..KTTTTK..',
-'..KKKKKK..'
-]
-},
-scroll: {
-size: 10,
-rows: [
-'..KKKKKKK.',
-'.KTTTTTTWK',
-'.KTPPPPWWK',
-'.KTPWWPPWK',
-'.KTWWWWWWK',
-'.KTPPPPWWK',
-'.KTTTTTTK.',
-'KWWWWWWK..',
-'.KKKKKK...',
-'..........'
-]
-},
-play: {
-size: 10,
-rows: [
-'..KK......',
-'..KGGK....',
-'..KGGWK...',
-'..KGGGGK..',
-'..KGGGGWK.',
-'..KGGGGWK.',
-'..KGGGGK..',
-'..KGGWK...',
-'..KGGK....',
-'..KK......'
-]
-},
-quest: {
-size: 10,
-rows: [
-'..KKKKKK..',
-'.KYYYYYYK.',
-'.KYKKKKYK.',
-'.KYKWWKYK.',
-'.KYKWWKYK.',
-'.KYKWWKYK.',
-'.KYKKKKYK.',
-'.KYKWWKYK.',
-'.KYYYYYYK.',
-'..KKKKKK..'
-]
-},
-alarm: {
-size: 12,
-rows: [
-'.KK......KK.',
-'KYYK.KK.KYYK',
-'KYYKKKKKKYYK',
-'.KKYYYYYYKK.',
-'..KYYYYYYK..',
-'.KYWWKKWWYK.',
-'.KYWWKWWWYK.',
-'.KYWWKWWWYK.',
-'.KYWWWWKWYK.',
-'..KYYYYYYK..',
-'..KYYKKYYK..',
-'.KK......KK.'
-]
-},
-alarmRing: {
-size: 12,
-rows: [
-'OKK......KKO',
-'KRRK.KK.KRRK',
-'.KKYYYYYYKK.',
-'OKYYYYYYYYKO',
-'.KYYYYYYYYK.',
-'OKYWWKKWWYKO',
-'.KYWWKWWWYK.',
-'OKYWWKWKWYKO',
-'.KYWWWWWWYK.',
-'..KYYYYYYK..',
-'.KKYYKKYYKK.',
-'KK........KK'
-]
-},
-instantNote: {
-size: 12,
-rows: [
-'.KKKKKKKK...',
-'KYYYYYYYK...',
-'KYWKKWYYKWK.',
-'KYYYYYYKWOK.',
-'KYKKKKKWOK..',
-'KYYYYYKWOK..',
-'KYKKKWWOK...',
-'KYYYYNOK....',
-'KYYYNOKKKKK.',
-'KYTTKK....K.',
-'.KKKKKKKKKK.',
-'............'
-]
-},
-popout: {
-size: 10,
-rows: [
-'....KKKKKK',
-'....KWWWWK',
-'..KKKK.KWK',
-'.KWWKKWKWK',
-'KWKWWKWK..',
-'KWKWWK....',
-'KWKKKK.KK.',
-'KWWWWWWWK.',
-'.KKKKKKKK.',
-'..........'
-]
+function svgEl(tag, attrs = {}) {
+const n = document.createElementNS(SVG_NS, tag);
+Object.keys(attrs).forEach((k) => n.setAttribute(k, String(attrs[k])));
+return n;
 }
+const NAME_MAP = {
+home: 'home',
+today: 'today',
+tasks: 'tasks',
+timetable: 'timetable',
+notes: 'notes',
+study: 'study',
+settings: 'settings',
+alarm: 'clock',
+alarmring: 'bell',
+bell: 'bell',
+notifbell: 'bell',
+clock: 'clock',
+focus: 'clock',
+fire: 'flame',
+flame: 'flame',
+bolt: 'bolt',
+hourglass: 'hourglass',
+sparkle: 'sparkle',
+confetti: 'sparkle',
+quest: 'sparkle',
+tag: 'tag',
+popout: 'popout',
+instantnote: 'sticky',
+avataruser: 'user',
+avatarmale: 'user',
+avatarfemale: 'user',
+decision: 'tasks',
+village: 'grid',
+star: 'check',
+check: 'check',
+preserve: 'check',
+plus: 'plus',
+search: 'search',
+book: 'notes',
+note: 'notes',
+hw: 'tasks',
+task: 'tasks',
+event: 'calendar',
+calendar: 'calendar',
+play: 'play',
+pause: 'pause',
+snowflake: 'settings',
+sliders: 'settings'
 };
-const PIXEL_ICON_NAMES = Object.keys(SPRITES);
-const LANDSCAPE_MARK_PALETTE = {
-a: '#21140e',
-b: '#e9d8a6',
-c: '#15100e',
-d: '#241b17',
-e: '#f5b841',
-f: '#d68c2f',
-g: '#38261e',
-h: '#543628',
-i: '#fff4d4',
-j: '#824226',
-k: '#b36229',
-l: '#7d9458',
-m: '#516942',
-n: '#334730',
-o: '#1f2b1f'
-};
-const LANDSCAPE_MARK_32X32 = [
-'................................',
-'................................',
-'................................',
-'........aaaaaaaaaaaaaaaa........',
-'......aabbbbbbbbbbbbbbbbaa......',
-'.....abbccccccccccccccccbba.....',
-'....abccddddddddddddddddccba....',
-'....abcdddbddddddddddddddcba....',
-'...aecddddddddddddddfefdddcea...',
-'...aeddddgdddddddddfeeefdddea...',
-'...aedddddhdddddddfebbiefddea...',
-'...aegggggggggggggeebiibeggea...',
-'...aeggggggjggggggfebbbbfggea...',
-'...aegggggjjkkkkfhhfeeefhhhea...',
-'...aehhhhjjjkkkkffhhfefhhhhea...',
-'...aehhhjjjkkkkkkffllllllhhea...',
-'...aehhhhagggggggahllmmmmmlea...',
-'...aellllageiieegalmmmmmmmmea...',
-'...aemmmmageeeiegammmmmmnmmea...',
-'...afmmmmaggfffggammmmmnnnmfa...',
-'...afmmmmmlllllllmmmmmmnnnmfa...',
-'...afmmllmmmmmmmmlllllnnnnnfa...',
-'...afnnnnmmmmmmmmmmmmmmmommfa...',
-'...afnnnnnnnnnnnnnnnnnnnnnnfa...',
-'....afnnnnoooooooooooonnnnfa....',
-'....affooooooooooooooooooffa....',
-'.....affooooooooooooooooffa.....',
-'......aaffffffffffffffffaa......',
-'........aaaaaaaaaaaaaaaa........',
-'................................',
-'................................',
-'................................'
-];
-function renderPixelMatrixSvg(rows, sizePx, palette, cls) {
-const n = rows.length;
-const doc = globalThis.document;
-const svg = doc.createElementNS(SVG_NS, 'svg');
-const sa = (o, k, v) => o.setAttribute(k, String(v));
-sa(svg, 'viewBox', `0 0 ${n} ${n}`);
-sa(svg, 'width', sizePx);
-sa(svg, 'height', sizePx);
-sa(svg, 'shape-rendering', 'crispEdges');
-sa(svg, 'aria-hidden', 'true');
-sa(svg, 'class', cls);
-for (let y = 0; y < n; y++) {
-const row = rows[y];
-let x = 0;
-while (x < row.length) {
-const ch = row[x];
-const fill = palette[ch];
-if (!fill) { x++; continue; }
-let span = 1;
-while (x + span < row.length && row[x + span] === ch) span++;
-const rect = doc.createElementNS(SVG_NS, 'rect');
-sa(rect, 'x', x);
-sa(rect, 'y', y);
-sa(rect, 'width', span);
-sa(rect, 'height', 1);
-sa(rect, 'fill', fill);
-svg.appendChild(rect);
-x += span;
-}
-}
+const PIXEL_ICON_NAMES = Object.keys(NAME_MAP);
+function createVanirMark(sizePx = 28) {
+const svg = svgEl('svg', {
+width: sizePx,
+height: sizePx,
+viewBox: '0 0 32 32',
+fill: 'none',
+'aria-hidden': 'true',
+class: 'vanir-mark'
+});
+const defs = svgEl('defs');
+const grad = svgEl('linearGradient', { id: 'vanirPrismG', x1: '0', y1: '0', x2: '32', y2: '32', gradientUnits: 'userSpaceOnUse' });
+grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': 'var(--accent, #5850ec)' }));
+grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': 'var(--accent-2, #7c5cff)' }));
+defs.appendChild(grad);
+svg.appendChild(defs);
+svg.appendChild(svgEl('rect', { x: 2, y: 2, width: 28, height: 28, rx: 9, fill: 'url(#vanirPrismG)' }));
+svg.appendChild(svgEl('path', {
+d: 'M9.5 11.2L16 22.4L22.5 11.2',
+stroke: '#ffffff',
+'stroke-width': '2.6',
+'stroke-linecap': 'round',
+'stroke-linejoin': 'round'
+}));
+svg.appendChild(svgEl('path', {
+d: 'M12.8 11.2L16 16.8L19.2 11.2',
+stroke: 'rgba(255,255,255,0.55)',
+'stroke-width': '1.6',
+'stroke-linecap': 'round',
+'stroke-linejoin': 'round'
+}));
 return svg;
 }
-function createPixelLandscapeMark(sizePx = 32) {
-return el('span', { className: 'brand__icon', 'data-testid': 'brand-landscape-mark', 'aria-hidden': 'true' },
-renderPixelMatrixSvg(LANDSCAPE_MARK_32X32, sizePx, LANDSCAPE_MARK_PALETTE, 'brand__icon-svg')
-);
+const createPixelLandscapeMark = createVanirMark;
+function createPixelIcon(name, size = 14) {
+const mapped = NAME_MAP[String(name || '').toLowerCase()] || 'check';
+const node = icon(mapped, Math.max(12, Number(size) || 14));
+if (node) return node;
+return el('span', { className: 'vanir-ico-fallback', 'aria-hidden': 'true' });
 }
-function createPixelIcon(name, size = 10) {
-const spec = SPRITES[name] || SPRITES.sparkle;
-return renderPixelMatrixSvg(spec.rows, size, PIXEL_PALETTE, `px-ico px-ico--${name}`);
-}
-Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
+Object.defineProperty(__exp, "createVanirMark", { enumerable: true, get: () => createVanirMark });
 Object.defineProperty(__exp, "createPixelIcon", { enumerable: true, get: () => createPixelIcon });
 Object.defineProperty(__exp, "PIXEL_ICON_NAMES", { enumerable: true, get: () => PIXEL_ICON_NAMES });
+Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
 });
 __def("core/loader.js", function(__req, __exp) {
 const { getFolioHost, withRelayUrl } = __req("core/env.js");
@@ -5935,6 +5756,7 @@ function isStudyLoaded() {
 return Boolean(getChunk('study') || globalThis.__SP_V10_STUDY__);
 }
 function ensureStudyLoaded() {
+loadStylesheetOnce('study-css', 'dist/study-tools.css');
 return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
 }
 function withStudy(fn) {
@@ -6036,7 +5858,7 @@ Object.defineProperty(__exp, "maybeLaunchOnboardingLazy", { enumerable: true, ge
 Object.defineProperty(__exp, "startOnboardingLazy", { enumerable: true, get: () => startOnboardingLazy });
 });
 __def("core/router.js", function(__req, __exp) {
-const VALID_VIEWS = new Set(['home', 'today', 'tasks', 'timetable', 'notes', 'valley', 'study', 'settings']);
+const VALID_VIEWS = new Set(['home', 'today', 'tasks', 'timetable', 'notes', 'study', 'settings']);
 const TOOL_TO_STUDIO = {
 calc: 'math', solver: 'math', ftable: 'math', graph: 'math', units: 'math', percent: 'math', basen: 'math', complex: 'math', stats: 'math',
 gpacalc: 'records', report: 'records',
@@ -6055,6 +5877,7 @@ try { raw = decodeURIComponent(raw); } catch (_) {}
 const parts = raw.split('/');
 const head = parts[0].toLowerCase();
 const arg = (parts[1] || '').trim();
+if (head === 'valley') return { view: 'home', sub: '' };
 if (head === 'calendar') return { view: 'today', sub: arg };
 if (head === 'homework') return { view: 'tasks', sub: arg === 'finished' ? 'done' : 'list' };
 if (head === 'finished') return { view: 'tasks', sub: 'done' };
@@ -6076,13 +5899,12 @@ function formatHash(view, sub = '') {
 return sub ? `#${view}/${encodeURIComponent(sub)}` : `#${view}`;
 }
 const VIEW_COLLECTIONS = {
-home: new Set(['homework', 'todos', 'events', 'folio_note', 'plans', 'subjects', 'settings']),
-today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'folio_note', 'settings']),
-tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'folio_note', 'settings']),
-timetable: new Set(['timetable', 'periods', 'subjects', 'settings']),
-notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'homework', 'todos', 'subjects', 'settings']),
-valley: new Set(['homework', 'todos', 'timetable', 'periods', 'subjects', 'studySessions', 'folio_note', 'folio_subject', 'settings']),
-study: new Set(['homework', 'studySessions', 'flashcards', 'vocab', 'mistakes', 'essays', 'habits', 'countdowns', 'attendance', 'reading', 'subjects', 'periods', 'timetable', 'settings']),
+home: new Set(['homework', 'todos', 'events', 'folio_note', 'plans', 'subjects', 'holidays', 'hwFiles', 'settings']),
+today: new Set(['homework', 'todos', 'events', 'timetable', 'periods', 'subjects', 'studySessions', 'plans', 'flashcards', 'countdowns', 'folio_note', 'holidays', 'hwFiles', 'settings']),
+tasks: new Set(['homework', 'todos', 'subjects', 'studySessions', 'plans', 'folio_note', 'hwFiles', 'settings']),
+timetable: new Set(['timetable', 'periods', 'subjects', 'holidays', 'settings']),
+notes: new Set(['notes', 'folio_note', 'folio_subject', 'folio_review', 'homework', 'todos', 'subjects', 'formulas', 'hwFiles', 'settings']),
+study: new Set(['homework', 'studySessions', 'flashcards', 'vocab', 'mistakes', 'essays', 'formulas', 'habits', 'countdowns', 'attendance', 'reading', 'subjects', 'periods', 'timetable', 'holidays', 'settings']),
 settings: new Set(['subjects', 'settings'])
 };
 function shouldRefreshView(view, collections) {
@@ -6119,9 +5941,25 @@ Object.defineProperty(__exp, "VALID_VIEWS", { enumerable: true, get: () => VALID
 });
 __def("ui/toast.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
+let lastUndo = null;
+let undoKeyBound = false;
+function ensureUndoKey() {
+if (undoKeyBound || typeof globalThis.addEventListener !== 'function') return;
+undoKeyBound = true;
+globalThis.addEventListener('keydown', (e) => {
+if (!lastUndo || (!e.metaKey && !e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+const tag = String(e.target?.tagName || '').toLowerCase();
+if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+e.preventDefault();
+const fn = lastUndo;
+lastUndo = null;
+try { fn(); } catch (_) {}
+});
+}
 function showToast(msg, kind = '', opts = {}) {
 const root = document.getElementById('toastRoot');
 if (!root || !msg) return;
+ensureUndoKey();
 const hasAction = Boolean(opts.label && typeof opts.onClick === 'function');
 if (!hasAction) {
 for (const prev of Array.from(root.children)) {
@@ -6136,19 +5974,23 @@ role: 'status',
 'data-has-action': hasAction ? '1' : '0'
 }, el('span', { text: msg }));
 let timer = null;
+let undoRef = null;
 const dismiss = () => {
 if (timer) clearTimeout(timer);
+if (undoRef && lastUndo === undoRef) lastUndo = null;
 if (toast.parentNode) toast.parentNode.removeChild(toast);
 };
 if (hasAction) {
+undoRef = () => {
+dismiss();
+try { opts.onClick(); } catch (_) {}
+};
+if (/undo|撤销/i.test(String(opts.label))) lastUndo = undoRef;
 const btn = el('button', {
 type: 'button',
 className: 'toast__action',
 text: opts.label,
-onClick: () => {
-dismiss();
-try { opts.onClick(); } catch (_) {}
-}
+onClick: undoRef
 });
 toast.appendChild(btn);
 }
@@ -6218,6 +6060,9 @@ body.appendChild(opts.body);
 }
 dlg.appendChild(head);
 dlg.appendChild(body);
+let isDirty = false;
+let primaryBtnRef = null;
+body.addEventListener('input', () => { isDirty = true; }, { signal: ac.signal });
 const actions = Array.isArray(opts.actions) ? opts.actions : [];
 if (actions.length) {
 const foot = el('div', 'dlg__foot');
@@ -6242,6 +6087,7 @@ close();
 }
 });
 if (act.submit) submitBtn = btn;
+if (act.kind === 'primary') primaryBtnRef = btn;
 foot.appendChild(btn);
 }
 dlg.appendChild(foot);
@@ -6253,7 +6099,14 @@ submitBtn.click();
 }, { signal: ac.signal });
 }
 backdrop.addEventListener('click', (e) => {
-if (e.target === backdrop) close();
+if (e.target !== backdrop) return;
+if (isDirty && primaryBtnRef && !opts.allowDirtyBackdropClose) {
+primaryBtnRef.classList?.remove?.('is-nudge');
+void primaryBtnRef.offsetWidth;
+primaryBtnRef.classList?.add?.('is-nudge');
+return;
+}
+close();
 }, { signal: ac.signal });
 globalThis.addEventListener('keydown', (e) => {
 const ch = root.children;
@@ -6323,7 +6176,7 @@ Object.defineProperty(__exp, "confirmDialog", { enumerable: true, get: () => con
 });
 __def("ui/pixel-controls.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
-const { playUiTick } = __req("core/audio.js");
+const { playUiTick } = __req("core/audio-stub.js");
 const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 let initialized = false;
@@ -6388,9 +6241,12 @@ pos = 'top';
 top = Math.max(8, Math.min(vh - ph - 8, top));
 }
 const rawLeft = center ? (rect?.left || 0) + ((rect?.width || 0) - pw) * 0.5 : (rect?.left || 8);
-pop.style.left = `${Math.max(8, Math.min(vw - pw - 8, Math.round(rawLeft)))}px`;
+const left = Math.max(8, Math.min(vw - pw - 8, Math.round(rawLeft)));
+pop.style.left = `${left}px`;
 pop.style.top = `${top}px`;
 pop.setAttribute?.('data-pos', pos);
+const anchorX = Math.round((rect?.left || 0) + (rect?.width || 0) * 0.5 - left);
+pop.style.transformOrigin = `${Math.max(0, Math.min(pw, anchorX))}px ${pos === 'top' ? '100%' : '0'}`;
 }
 function showTooltipFor(host) {
 const text = readTipText(host);
@@ -6487,7 +6343,7 @@ className: `px-menu__opt${isSel ? ' is-selected is-active' : ''}`,
 disabled: item.disabled,
 onMousedown: (e) => { e.preventDefault(); },
 onClick: (e) => { e.preventDefault(); e.stopPropagation(); commitSelectOption(idx); }
-}, el('span', { className: 'px-menu__mark', text: '>' }), el('span', { className: 'px-menu__label', text: item.label }));
+}, el('span', { className: 'px-menu__mark', 'aria-hidden': 'true', text: '\u2713' }), el('span', { className: 'px-menu__label', text: item.label }));
 menuOpts.push({ value: item.value, label: item.label, disabled: item.disabled, btn });
 menuEl.appendChild(btn);
 }
@@ -6497,7 +6353,10 @@ const rect = sel.getBoundingClientRect?.() || { left: 16, top: 64, bottom: 100, 
 const minW = Math.max(152, Math.round(rect.width || 152));
 menuEl.style.minWidth = `${minW}px`;
 menuEl.hidden = false;
-placePop(menuEl, rect, minW, 4, false);
+placePop(menuEl, rect, minW, 6, false);
+menuEl.style.animation = 'none';
+void menuEl.offsetWidth;
+menuEl.style.animation = '';
 menuOpts[activeIdx]?.btn?.scrollIntoView?.({ block: 'nearest' });
 return true;
 }
@@ -6782,17 +6641,233 @@ ambiguity,
 badges
 };
 }
+function clockToMin(hhmm) {
+const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+if (!m) return -1;
+return Number(m[1]) * 60 + Number(m[2]);
+}
+function likelySubject(store, now = new Date()) {
+try {
+if (!store?.lessonsFor) return null;
+const u = globalThis.U;
+const dayKey = u?.today ? u.today() : now.toISOString().slice(0, 10);
+const lessons = store.lessonsFor(dayKey) || [];
+if (!lessons.length) return null;
+const nowMin = now.getHours() * 60 + now.getMinutes();
+for (const l of lessons) {
+if (!l.subjectId) continue;
+const st = clockToMin(l.start);
+const en = clockToMin(l.end);
+if (st >= 0 && en >= 0 && nowMin >= st && nowMin <= en) {
+return { subjectId: l.subjectId, reason: 'in_class', start: l.start, end: l.end };
+}
+if (en >= 0 && nowMin > en && nowMin - en <= 35) {
+return { subjectId: l.subjectId, reason: 'recent', start: l.start, end: l.end };
+}
+}
+const first = lessons.find((l) => l.subjectId);
+if (first) return { subjectId: first.subjectId, reason: 'today', start: first.start || '', end: first.end || '' };
+} catch (_) {}
+return null;
+}
+function suggestNextClassDueDate(store, subjectId, uOverride = null) {
+try {
+const u = uOverride || globalThis.U;
+if (!store?.lessonsFor || !subjectId || !u?.addDays || !u?.today) return '';
+const today = u.today();
+for (let i = 1; i <= 21; i++) {
+const day = u.addDays(today, i);
+const lessons = store.lessonsFor(day) || [];
+if (lessons.some((l) => l && l.subjectId === subjectId)) {
+return day;
+}
+}
+} catch (_) {}
+return '';
+}
 Object.defineProperty(__exp, "normalizePriority", { enumerable: true, get: () => normalizePriority });
 Object.defineProperty(__exp, "catLabel", { enumerable: true, get: () => catLabel });
 Object.defineProperty(__exp, "guessSubjectId", { enumerable: true, get: () => guessSubjectId });
 Object.defineProperty(__exp, "parseQuickLine", { enumerable: true, get: () => parseQuickLine });
+Object.defineProperty(__exp, "likelySubject", { enumerable: true, get: () => likelySubject });
+Object.defineProperty(__exp, "suggestNextClassDueDate", { enumerable: true, get: () => suggestNextClassDueDate });
 Object.defineProperty(__exp, "HW_PRIORITIES", { enumerable: true, get: () => HW_PRIORITIES });
 Object.defineProperty(__exp, "TODO_PRIORITIES", { enumerable: true, get: () => TODO_PRIORITIES });
 Object.defineProperty(__exp, "CATEGORIES", { enumerable: true, get: () => CATEGORIES });
 });
+__def("ui/alarm-stub.js", function(__req, __exp) {
+const { el } = __req("ui/dom.js");
+const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { isZh, t } = __req("core/i18n.js");
+const { getStore } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
+const { initAudioUnlock } = __req("core/audio-stub.js");
+let pollTimer = 0;
+let storeUnsub = null;
+function formatCountdownBadge(alarm, study, now = new Date()) {
+if (!alarm) return '';
+const mins = Math.max(0, Math.round(((alarm.triggerAt || 0) - now.getTime()) / 60000));
+const todayKey = study?.formatDayKeyLocal?.(now) || '';
+if (alarm.dayKey && todayKey && alarm.dayKey !== todayKey) return isZh() ? '明日' : 'Tmrw';
+if (mins <= 1) return isZh() ? '即将' : 'Now';
+if (mins < 60) return `${mins}m`;
+const h = Math.floor(mins / 60);
+const m = mins % 60;
+return m ? `${h}h${m}m` : `${h}h`;
+}
+function openAlarmPanelLazy() {
+initAudioUnlock();
+return withStudy((s) => Boolean(s.openAlarmPanel?.()));
+}
+function showRingingAlarmLazy(alarm, options = {}) {
+return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
+}
+function openNotificationCenterLazy(navigate) {
+initAudioUnlock();
+return withStudy((s) => Boolean(s.toggleNotificationCenter?.(navigate)));
+}
+function updateNotifBadge() {
+const btn = globalThis.document?.getElementById('notif-btn');
+if (!btn) return;
+const badge = btn.querySelector('[data-testid="notif-badge"]');
+if (!badge) return;
+const count = getChunk('study')?.getUnreadNotificationCount?.() || 0;
+badge.hidden = count <= 0;
+badge.textContent = count > 9 ? '9+' : (count > 0 ? String(count) : '');
+btn.classList.toggle('is-armed', count > 0);
+}
+function createTopbarNotifButton(navigate) {
+const count = getChunk('study')?.getUnreadNotificationCount?.() || 0;
+const badge = el('span', {
+className: 'notif-badge mono',
+'data-testid': 'notif-badge',
+hidden: count <= 0,
+text: count > 9 ? '9+' : (count > 0 ? String(count) : '')
+});
+return el('button', {
+type: 'button',
+id: 'notif-btn',
+'data-testid': 'notif-center-btn',
+className: `iconbtn notif-topbtn${count > 0 ? ' is-armed' : ''}`,
+'aria-label': isZh() ? '通知中心' : 'Notifications',
+title: isZh() ? '通知中心' : 'Notification Center',
+onClick: () => openNotificationCenterLazy(navigate)
+}, createPixelIcon('notifBell', 16), badge);
+}
+function updateAlarmBadge() {
+const study = getChunk('study');
+const now = new Date();
+study?.syncOverdueNotifications?.(now);
+updateNotifBadge();
+const btn = globalThis.document?.getElementById('alarm-btn');
+if (!btn) return;
+const badge = btn.querySelector('[data-testid="alarm-badge"]');
+const next = study?.getNextUpcomingAlarm?.(now) || null;
+if (!badge) return;
+if (!next) {
+badge.hidden = true;
+badge.textContent = '';
+btn.classList.remove('is-alarm-hot');
+btn.setAttribute('data-tip', t('alarm_title'));
+return;
+}
+const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
+badge.hidden = !showQuick;
+badge.textContent = showQuick ? formatCountdownBadge(next, study, now) : '';
+btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
+btn.setAttribute('data-tip', `${next.time} · ${next.shortTitle || next.title}`);
+}
+function createTopbarAlarmButton() {
+const study = getChunk('study');
+const now = new Date();
+const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
+const next = study?.getNextUpcomingAlarm?.(now) || null;
+const hot = Boolean(next && next.minsUntil <= 30);
+if (next) {
+const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
+if (showQuick) {
+badge.hidden = false;
+badge.textContent = formatCountdownBadge(next, study, now);
+}
+}
+return el('button', {
+type: 'button',
+id: 'alarm-btn',
+'data-testid': 'alarm-btn',
+className: `iconbtn alarm-topbtn${hot ? ' is-alarm-hot is-armed' : ''}`,
+'aria-label': t('alarm_title'),
+title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
+onClick: () => openAlarmPanelLazy()
+}, createPixelIcon('alarm', 12), badge);
+}
+function initAlarmEngine() {
+destroyAlarmEngine();
+initAudioUnlock();
+const tick = () => {
+updateAlarmBadge();
+const due = getChunk('study')?.checkDueAlarms?.(new Date()) || [];
+if (due.length) {
+showRingingAlarmLazy(due[0]);
+}
+};
+tick();
+withStudy(() => tick());
+if (typeof globalThis.setInterval === 'function') {
+pollTimer = setInterval(tick, 15000);
+}
+const stRef = getStore();
+if (typeof stRef?.on === 'function') {
+storeUnsub = stRef.on(() => updateAlarmBadge());
+}
+}
+function destroyAlarmEngine() {
+if (pollTimer) {
+clearInterval(pollTimer);
+pollTimer = 0;
+}
+if (typeof storeUnsub === 'function') {
+try { storeUnsub(); } catch (_) {}
+storeUnsub = null;
+}
+try {
+getChunk('study')?.closeRingingAlarm?.();
+} catch (_) {}
+}
+Object.defineProperty(__exp, "openAlarmPanelLazy", { enumerable: true, get: () => openAlarmPanelLazy });
+Object.defineProperty(__exp, "showRingingAlarmLazy", { enumerable: true, get: () => showRingingAlarmLazy });
+Object.defineProperty(__exp, "openNotificationCenterLazy", { enumerable: true, get: () => openNotificationCenterLazy });
+Object.defineProperty(__exp, "updateNotifBadge", { enumerable: true, get: () => updateNotifBadge });
+Object.defineProperty(__exp, "createTopbarNotifButton", { enumerable: true, get: () => createTopbarNotifButton });
+Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
+Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
+Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
+Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
+});
 __def("core/tasks.js", function(__req, __exp) {
 const { getStore, getSync, getU } = __req("core/env.js");
 const { normalizePriority } = __req("core/parser.js");
+function resolveHolidaySafeDueDate(dueDate, opts = {}) {
+if (typeof globalThis.__VANIR_HOLIDAY_SAFE__ === 'function') {
+return globalThis.__VANIR_HOLIDAY_SAFE__(dueDate, opts);
+}
+const store = opts.store || getStore();
+const u = opts.u || getU();
+if (!dueDate || !store?.all || !u?.isValidDateKey?.(dueDate)) return { dueDate: dueDate || '', shifted: false };
+const hols = (store.all('holidays') || []).filter((h) => h && !h._del && h.autoShift !== false && (h.start || h.date));
+const hit = hols.find((h) => {
+const s = String(h.start || h.date || '').slice(0, 10);
+return s && dueDate >= s && dueDate <= String(h.end || s).slice(0, 10);
+});
+if (!hit) return { dueDate, shifted: false };
+const inHolOrWknd = (d) => hols.some((h) => {
+const s = String(h.start || h.date || '').slice(0, 10);
+return s && d >= s && d <= String(h.end || s).slice(0, 10);
+}) || (hit.skipWeekends !== false && [0, 6].includes(u.dayIndex?.(d)));
+let cand = u.addDays(String(hit.end || hit.start || dueDate).slice(0, 10), 1);
+for (let i = 0; i < 90 && inHolOrWknd(cand); i++) cand = u.addDays(cand, 1);
+return { dueDate: cand, shifted: cand !== dueDate };
+}
 function getUnifiedTasks(filter = {}, deps = {}) {
 const store = deps.store || getStore();
 if (!store) return [];
@@ -6812,27 +6887,45 @@ if (triggerSync) getSync()?.now?.();
 }
 function setTaskDone(task, done, deps = {}) {
 const store = deps.store || getStore();
+if (!store || !task) return () => {};
 const isTodo = task.kind === 'todo';
 const col = isTodo ? 'todos' : 'homework';
-const key = isTodo ? 'done' : 'status';
-const prev = isTodo ? !!task.raw?.done : (task.raw?.status || 'todo');
-const prevAt = task.raw?.completedAt || '';
-const next = isTodo ? !!done : (done ? 'done' : 'todo');
-store.patch(col, task.id, { [key]: next, completedAt: done ? new Date().toISOString() : '' });
+const live = store.get?.(col, task.id) || task.raw || {};
+const prev = isTodo
+? { done: Boolean(live.done), status: live.status || 'todo', inProgress: Boolean(live.inProgress), completedAt: live.completedAt || '' }
+: { status: live.status || 'todo', inProgress: Boolean(live.inProgress), completedAt: live.completedAt || '' };
+const next = {
+...(isTodo ? { done: Boolean(done) } : {}),
+status: done ? 'done' : 'todo',
+inProgress: false,
+completedAt: done ? new Date().toISOString() : ''
+};
+store.patch(col, task.id, next);
 invalidateAdaptivePlans(store);
 return () => {
-store.patch(col, task.id, { [key]: prev, completedAt: prevAt });
+store.patch(col, task.id, prev);
 invalidateAdaptivePlans(store);
 };
 }
 function deferTask(task, targetDay, deps = {}) {
 const store = deps.store || getStore();
+const u = deps.u || getU();
 const col = task.kind === 'todo' ? 'todos' : 'homework';
 const prevDue = task.raw?.dueDate || '';
-store.patch(col, task.id, { dueDate: targetDay });
+const prevShifted = task.raw?.holidayShiftedFrom || '';
+const safe = resolveHolidaySafeDueDate(targetDay, {
+store,
+u,
+estMinutes: task.estMinutes || 30,
+excludeKey: `${col}:${task.id}`
+});
+store.patch(col, task.id, {
+dueDate: safe.dueDate,
+...(safe.shifted ? { holidayShiftedFrom: targetDay } : {})
+});
 invalidateAdaptivePlans(store);
 return () => {
-store.patch(col, task.id, { dueDate: prevDue });
+store.patch(col, task.id, { dueDate: prevDue, holidayShiftedFrom: prevShifted });
 invalidateAdaptivePlans(store);
 };
 }
@@ -6888,37 +6981,36 @@ const u = deps.u || getU();
 const title = (overrides.title || parsed.title || parsed.raw || '').trim();
 if (!title) return null;
 const subjectId = overrides.subjectId !== undefined ? overrides.subjectId : (parsed.subjectId || '');
-const dueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
+const rawDueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
+const estMins = overrides.estMinutes || parsed.estMinutes || (kind === 'todo' ? 20 : (store.settings().defaultEstimate || 30));
+const safeDue = rawDueDate
+? resolveHolidaySafeDueDate(rawDueDate, { store, u, estMinutes: estMins })
+: { dueDate: '', shifted: false };
+const dueDate = safeDue.dueDate;
 const rawPri = overrides.priority || (kind === 'homework' ? parsed.hwPriority : parsed.priority) || 'normal';
-let created;
-if (kind === 'todo') {
-created = store.add('todos', {
+const shared = {
 title,
 subjectId,
 dueDate,
-priority: normalizePriority(rawPri, 'todo'),
-estMinutes: overrides.estMinutes || parsed.estMinutes || 20,
-done: false,
+...(safeDue.shifted ? { holidayShiftedFrom: rawDueDate } : {}),
+priority: normalizePriority(rawPri, kind === 'todo' ? 'todo' : 'homework'),
+estMinutes: estMins,
+status: 'todo',
+inProgress: false,
 createdAt: new Date().toISOString()
-});
-} else {
-created = store.add('homework', {
-title,
+};
+const created = kind === 'todo'
+? store.add('todos', { ...shared, done: false })
+: store.add('homework', {
+...shared,
 desc: '',
-subjectId,
 category: overrides.category || parsed.category || 'homework',
 assignedDate: u.today(),
-dueDate,
 dueTime: '',
-priority: normalizePriority(rawPri, 'homework'),
 tags: [],
 labels: [],
-estMinutes: overrides.estMinutes || parsed.estMinutes || store.settings().defaultEstimate || 30,
-subtasks: [],
-status: 'todo',
-createdAt: new Date().toISOString()
+subtasks: []
 });
-}
 if (created) invalidateAdaptivePlans(store);
 return created;
 }
@@ -6992,954 +7084,20 @@ Object.defineProperty(__exp, "parseCustomCapDuration", { enumerable: true, get: 
 Object.defineProperty(__exp, "formatCapLabel", { enumerable: true, get: () => formatCapLabel });
 Object.defineProperty(__exp, "computeEffortBudget", { enumerable: true, get: () => computeEffortBudget });
 });
-__def("core/alarms.js", function(__req, __exp) {
-const { getStore, getU, safeStorage } = __req("core/env.js");
-const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
-const LS_ALARMS = 'sp.v10.alarms';
-const LS_PREFS = 'sp.v10.alarmPrefs';
-const LS_NOTIFS = 'sp.v10.notifs';
-const LS_NOTIF_DISMISSED = 'sp.v10.notifDismissed';
-const DEFAULT_ALARM_PREFS = Object.freeze({
-enabled: true,
-hwLeadMins: 20,
-ictaEveTime: '20:00',
-ictaPreMins: 30,
-sound: true,
-mutedKeys: {}
-});
-const EXAM_RE = /\b(icta|test|quiz|exam|midterm|final)\b|测验|考试|小测/i;
-const firedKeys = new Set();
-let activeSnoozes = [];
-function resetAlarmRuntime() {
-firedKeys.clear();
-activeSnoozes = [];
-try {
-safeStorage()?.removeItem(LS_NOTIFS);
-safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
-} catch (_) {}
-}
-function pad2(n) {
-return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-}
-function parseHm(hhmm) {
-const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-if (!m) return null;
-const h = Number(m[1]);
-const min = Number(m[2]);
-if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
-}
-function shiftHm(hhmm, deltaMins) {
-const p = parseHm(hhmm);
-if (!p) return null;
-const clamped = Math.max(0, Math.min(23 * 60 + 59, p.totalMins + Math.round(deltaMins)));
-return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
-}
-function formatDayKeyLocal(d) {
-const dt = d instanceof Date ? d : new Date(d);
-return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
-}
-function timestampForDayHm(dayKey, hhmm) {
-const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-const hm = parseHm(hhmm);
-if (!m || !hm) return NaN;
-return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hm.h, hm.m, 0, 0).getTime();
-}
-function getAlarmPrefs(deps = {}) {
-const store = deps.store || getStore();
-let raw = store?.settings?.()?.v10AlarmPrefs;
-if (!raw || typeof raw !== 'object') {
-try {
-const ls = safeStorage()?.getItem(LS_PREFS);
-if (ls) raw = JSON.parse(ls);
-} catch (_) {}
-}
-const src = raw && typeof raw === 'object' ? raw : {};
-const ictaHm = parseHm(src.ictaEveTime)?.str || DEFAULT_ALARM_PREFS.ictaEveTime;
-const lead = Number(src.hwLeadMins);
-const pre = Number(src.ictaPreMins);
-return {
-enabled: src.enabled !== false,
-hwLeadMins: Number.isFinite(lead) && lead >= 5 && lead <= 120 ? Math.round(lead) : DEFAULT_ALARM_PREFS.hwLeadMins,
-ictaEveTime: ictaHm,
-ictaPreMins: Number.isFinite(pre) && pre >= 5 && pre <= 120 ? Math.round(pre) : DEFAULT_ALARM_PREFS.ictaPreMins,
-sound: src.sound !== false,
-mutedKeys: src.mutedKeys && typeof src.mutedKeys === 'object' ? { ...src.mutedKeys } : {}
-};
-}
-function setAlarmPrefs(patch = {}, deps = {}) {
-const store = deps.store || getStore();
-const next = { ...getAlarmPrefs({ store }), ...patch };
-if (patch.mutedKeys) next.mutedKeys = { ...patch.mutedKeys };
-try { safeStorage()?.setItem(LS_PREFS, JSON.stringify(next)); } catch (_) {}
-try { store?.setSettings?.({ v10AlarmPrefs: next }); } catch (_) {}
-return next;
-}
-function getCustomAlarms(deps = {}) {
-const store = deps.store || getStore();
-let raw = store?.settings?.()?.v10Alarms;
-if (!Array.isArray(raw)) {
-try {
-const ls = safeStorage()?.getItem(LS_ALARMS);
-if (ls) raw = JSON.parse(ls);
-} catch (_) {}
-}
-if (!Array.isArray(raw)) return [];
-return raw
-.filter((a) => a && typeof a === 'object' && parseHm(a.time))
-.map((a) => ({
-id: String(a.id || ''),
-time: parseHm(a.time).str,
-label: String(a.label || 'Alarm').slice(0, 120),
-enabled: a.enabled !== false,
-days: Array.isArray(a.days) ? a.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [],
-subjectId: String(a.subjectId || ''),
-kind: 'custom'
-}));
-}
-function writeCustomAlarms(list, deps = {}) {
-const store = deps.store || getStore();
-const clean = (Array.isArray(list) ? list : []).slice(0, 60);
-try { safeStorage()?.setItem(LS_ALARMS, JSON.stringify(clean)); } catch (_) {}
-try { store?.setSettings?.({ v10Alarms: clean }); } catch (_) {}
-return clean;
-}
-function saveCustomAlarm(input, deps = {}) {
-const hm = parseHm(input?.time);
-if (!hm) return null;
-const list = getCustomAlarms(deps).slice();
-const id = input.id ? String(input.id) : `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-const entry = {
-id,
-time: hm.str,
-label: String(input.label || 'Study Bell').trim().slice(0, 120) || 'Study Bell',
-enabled: input.enabled !== false,
-days: Array.isArray(input.days) ? [...new Set(input.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
-subjectId: String(input.subjectId || ''),
-kind: 'custom'
-};
-const idx = list.findIndex((x) => x.id === id);
-if (idx >= 0) list[idx] = entry;
-else list.push(entry);
-writeCustomAlarms(list, deps);
-return entry;
-}
-function toggleCustomAlarm(id, enabled, deps = {}) {
-const list = getCustomAlarms(deps).map((a) => (a.id === id ? { ...a, enabled: typeof enabled === 'boolean' ? enabled : !a.enabled } : a));
-writeCustomAlarms(list, deps);
-return list.find((a) => a.id === id) || null;
-}
-function deleteCustomAlarm(id, deps = {}) {
-const next = getCustomAlarms(deps).filter((a) => a.id !== id);
-writeCustomAlarms(next, deps);
-return next;
-}
-function toggleSyncedAlarmMute(muteKey, muted, deps = {}) {
-const prefs = getAlarmPrefs(deps);
-const nextMuted = { ...prefs.mutedKeys };
-const willMute = typeof muted === 'boolean' ? muted : !nextMuted[muteKey];
-if (willMute) nextMuted[muteKey] = true;
-else delete nextMuted[muteKey];
-return setAlarmPrefs({ mutedKeys: nextMuted }, deps);
-}
-function isExamOrIctaTask(task) {
-if (!task) return false;
-const raw = task.raw || {};
-const cat = String(raw.category || '').toLowerCase();
-if (cat === 'exam' || cat === 'test' || cat === 'quiz' || cat === 'icta') return true;
-const tags = Array.isArray(raw.tags) ? raw.tags.map((x) => String(x).toLowerCase()) : [];
-if (tags.some((tg) => tg === 'exam' || tg === 'test' || tg === 'quiz' || tg === 'icta')) return true;
-return EXAM_RE.test(String(task.title || ''));
-}
-function isHighPriorityTask(task) {
-if (!task) return false;
-const p = String(task.priority || '').toLowerCase();
-const rp = String(task.raw?.priority || '').toLowerCase();
-return p === 'high' || p === 'urgent' || rp === 'ui' || rp === 'high' || rp === 'urgent';
-}
-function addDaysLocal(dayKey, delta) {
-const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-if (!m) return '';
-const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta);
-return formatDayKeyLocal(dt);
-}
-function diffDaysLocal(dayKeyA, dayKeyB) {
-const ma = String(dayKeyA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-const mb = String(dayKeyB || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-if (!ma || !mb) return 0;
-const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
-const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
-return Math.round((ub - ua) / 86400000);
-}
-function computeSyncedAlarms(now = new Date(), deps = {}) {
-const store = deps.store || getStore();
-const u = deps.u || getU();
-const prefs = getAlarmPrefs({ store });
-if (!store || !prefs.enabled) return [];
-const dt = now instanceof Date ? now : new Date(now);
-const todayKey = formatDayKeyLocal(dt);
-const tomorrowKey = addDaysLocal(todayKey, 1);
-const nowHm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
-const todayLessons = typeof store.lessonsFor === 'function' ? (store.lessonsFor(todayKey) || []) : [];
-const tasks = getUnifiedTasks({ includeDone: false }, { store });
-const findSubjectLessonToday = (subjectId) => {
-if (!subjectId) return null;
-for (const l of todayLessons) {
-const lSid = l?.subjectId || l?.entry?.subjectId || '';
-if (lSid === subjectId && parseHm(l.start || l.period?.start)) return l;
-}
-return null;
-};
-const subjNameOf = (task) => {
-if (!task?.subjectId) return '';
-return (store.subjectName?.(task.subjectId) || store.subjectById?.(task.subjectId)?.name || '').trim();
-};
-const out = [];
-for (const task of tasks) {
-if (!task || task.done) continue;
-const exam = isExamOrIctaTask(task);
-const high = isHighPriorityTask(task);
-const due = task.dueDate || '';
-const subj = subjNameOf(task);
-const subjPrefix = subj ? `${subj} — ` : '';
-if (due && due < todayKey) {
-const daysOver = diffDaysLocal(due, todayKey);
-if (daysOver >= 1 && daysOver <= 2) {
-const muteKey = `overdue:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'overdue',
-time: nowHm,
-dayKey: todayKey,
-dueDate: due,
-daysOverdue: daysOver,
-triggerAt: dt.getTime(),
-title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
-notes: String(task.raw?.notes || ''),
-estMinutes: Number(task.estMinutes) || 25,
-subjectName: subj,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: `OVERDUE ${daysOver}D`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-continue;
-}
-if (exam && due === tomorrowKey) {
-const muteKey = `icta_eve:${task.kind}:${task.id}`;
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_eve',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `${subj ? subj + ' · ' : ''}Review tonight for tomorrow`,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'ICTA TMRW',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (exam && due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const time = lessonStart ? shiftHm(lessonStart, -prefs.ictaPreMins) : '07:30';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `icta_day:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_day',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Today · ${subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart
-? `${prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
-: 'Exam / ICTA readiness check',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.ictaPreMins : 0,
-badgeText: 'ICTA TODAY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `handin:${task.kind}:${task.id}`;
-let time;
-let meta;
-if (lessonStart) {
-time = shiftHm(lessonStart, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
-} else if (explicitDueHm) {
-time = shiftHm(explicitDueHm, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${explicitDueHm}`;
-} else {
-time = nowHm < '08:00' ? '08:00' : '19:30';
-meta = 'Due today · Hand-in check';
-}
-out.push({
-id: muteKey,
-muteKey,
-category: 'handin',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Hand in in ${prefs.hwLeadMins}m · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta,
-room,
-subjectId: task.subjectId || '',
-leadMins: prefs.hwLeadMins,
-badgeText: room ? `RM ${room}` : `${prefs.hwLeadMins}M PRE`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (high) {
-const muteKey = `high:${task.kind}:${task.id}`;
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-if (due === tomorrowKey) {
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: 'High-priority check for tomorrow',
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'IMPORTANT',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-} else {
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const time = lessonStart ? shiftHm(lessonStart, -prefs.hwLeadMins) : (nowHm < '08:00' ? '08:00' : '19:30');
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart ? `${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.hwLeadMins : 0,
-badgeText: 'PRIORITY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-}
-}
-out.sort((a, b) => (a.triggerAt || 0) - (b.triggerAt || 0));
-return out;
-}
-function getAllArmedAlarms(now = new Date(), deps = {}) {
-const dt = now instanceof Date ? now : new Date(now);
-const todayKey = formatDayKeyLocal(dt);
-const monIdx = (dt.getDay() + 6) % 7;
-const synced = computeSyncedAlarms(dt, deps);
-const custom = getCustomAlarms(deps).map((ca) => {
-const matchesToday = ca.days.length === 0 || ca.days.includes(monIdx);
-let triggerAt = timestampForDayHm(todayKey, ca.time);
-let targetDay = todayKey;
-if (!matchesToday || triggerAt < dt.getTime() - 60000) {
-for (let d = 1; d <= 7; d++) {
-const dKey = addDaysLocal(todayKey, d);
-const w = (monIdx + d) % 7;
-if (ca.days.length === 0 || ca.days.includes(w)) {
-targetDay = dKey;
-triggerAt = timestampForDayHm(dKey, ca.time);
-break;
-}
-}
-}
-return {
-...ca,
-dayKey: targetDay,
-triggerAt,
-title: ca.label,
-shortTitle: ca.label,
-meta: ca.days.length ? `${ca.days.length}d repeat` : 'Once',
-badgeText: 'CUSTOM'
-};
-});
-return { synced, custom };
-}
-function getNextUpcomingAlarm(now = new Date(), deps = {}) {
-const dt = now instanceof Date ? now : new Date(now);
-const nowMs = dt.getTime();
-const { synced, custom } = getAllArmedAlarms(dt, deps);
-const all = [...synced, ...custom].filter((a) => a.enabled && Number.isFinite(a.triggerAt) && a.triggerAt >= nowMs - 60000);
-if (!all.length) return null;
-all.sort((a, b) => a.triggerAt - b.triggerAt);
-const first = all[0];
-const minsUntil = Math.max(0, Math.round((first.triggerAt - nowMs) / 60000));
-return { ...first, minsUntil };
-}
-function checkDueAlarms(now = new Date(), deps = {}) {
-const dt = now instanceof Date ? now : new Date(now);
-const nowMs = dt.getTime();
-const todayKey = formatDayKeyLocal(dt);
-const monIdx = (dt.getDay() + 6) % 7;
-const due = [];
-const remainingSnoozes = [];
-for (const sn of activeSnoozes) {
-if (sn.triggerAt <= nowMs && nowMs - sn.triggerAt < 180000) {
-const occ = `snooze:${sn.occurrenceKey}@${sn.snoozeSeq}`;
-if (!firedKeys.has(occ)) {
-firedKeys.add(occ);
-due.push({ ...sn, occurrenceKey: occ, isSnoozed: true });
-}
-} else if (sn.triggerAt > nowMs) {
-remainingSnoozes.push(sn);
-}
-}
-activeSnoozes = remainingSnoozes;
-const synced = computeSyncedAlarms(dt, deps);
-for (const a of synced) {
-if (!a.enabled) continue;
-const occ = a.category === 'overdue'
-? `${a.id}@${a.dayKey}`
-: `${a.id}@${a.dayKey}@${a.time}`;
-const inWindow = a.category === 'overdue' || (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000);
-if (inWindow && !firedKeys.has(occ)) {
-firedKeys.add(occ);
-const item = { ...a, occurrenceKey: occ };
-due.push(item);
-pushNotification(item, { store: deps.store, now: dt });
-}
-}
-const custom = getCustomAlarms(deps);
-for (const ca of custom) {
-if (!ca.enabled) continue;
-const matchesToday = ca.days.length === 0 || ca.days.includes(monIdx);
-if (!matchesToday) continue;
-const trig = timestampForDayHm(todayKey, ca.time);
-if (trig <= nowMs && nowMs - trig < 120000) {
-const occ = `${ca.id}@${todayKey}@${ca.time}`;
-if (!firedKeys.has(occ)) {
-firedKeys.add(occ);
-const item = { ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ };
-due.push(item);
-pushNotification(item, { store: deps.store, now: dt });
-}
-}
-}
-return due;
-}
-function readRawNotifStore(key, lsKey, fallback, store) {
-const st = store || getStore();
-let raw = st?.settings?.()?.[key];
-if (raw === undefined) {
-try {
-const s = safeStorage()?.getItem(lsKey);
-if (s) raw = JSON.parse(s);
-} catch (_) {}
-}
-return raw !== undefined ? raw : fallback;
-}
-function writeRawNotifStore(key, lsKey, val, store) {
-const st = store || getStore();
-try { safeStorage()?.setItem(lsKey, JSON.stringify(val)); } catch (_) {}
-try {
-if (st?.setSettings && JSON.stringify(st.settings?.()?.[key]) !== JSON.stringify(val)) {
-st.setSettings({ [key]: val });
-}
-} catch (_) {}
-}
-function serializeNotif(entry, nowMs) {
-const tRef = entry.taskRef;
-const kind = String(entry.kind === 'synced' && tRef ? tRef.kind : (entry.taskKind || tRef?.kind || ''));
-const taskId = String(tRef?.id || entry.taskId || '');
-const taskKey = entry.taskKey || (kind && taskId ? `${kind}:${taskId}` : '');
-const id = String(entry.id || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : entry.occurrenceKey || `ntf_${nowMs}`));
-return {
-id,
-category: String(entry.category || 'custom'),
-muteKey: String(entry.muteKey || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : '')),
-taskKey,
-taskKind: kind,
-taskId,
-occurrenceKey: String(entry.occurrenceKey || ''),
-badgeText: String(entry.badgeText || (entry.category === 'overdue' ? 'OVERDUE' : 'BELL')),
-title: String(entry.shortTitle || entry.title || 'Reminder').slice(0, 120),
-fullTitle: String(entry.title || entry.shortTitle || '').slice(0, 160),
-meta: String(entry.meta || '').slice(0, 180),
-time: String(entry.time || ''),
-dueDate: String(entry.dueDate || tRef?.dueDate || ''),
-daysOverdue: Number(entry.daysOverdue) || 0,
-estMinutes: Number(entry.estMinutes) || Number(tRef?.estMinutes) || 0,
-subjectName: String(entry.subjectName || ''),
-notes: String(entry.notes || tRef?.raw?.notes || '').slice(0, 300),
-createdAt: Number(entry.createdAt) || nowMs
-};
-}
-function getNotifications(deps = {}) {
-const store = deps.store || getStore();
-const prefs = getAlarmPrefs({ store });
-const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
-const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
-const list = Array.isArray(rawList) ? rawList : [];
-const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
-const todayKey = formatDayKeyLocal(deps.now || new Date());
-const openMap = new Map();
-if (store) {
-for (const tk of getUnifiedTasks({ includeDone: false }, { store })) {
-openMap.set(`${tk.kind}:${tk.id}`, tk);
-}
-}
-return list.filter((n) => {
-if (!n || !n.id || dMap[n.id]) return false;
-if (n.muteKey && prefs.mutedKeys[n.muteKey]) return false;
-if (n.taskKey && store) {
-const tk = openMap.get(n.taskKey);
-if (!tk) return false;
-if (n.category === 'overdue') {
-const d = tk.dueDate ? diffDaysLocal(tk.dueDate, todayKey) : 0;
-if (d < 1 || d > 2) return false;
-}
-}
-return true;
-}).slice(0, 50);
-}
-function getUnreadNotificationCount(deps = {}) {
-return getNotifications(deps).length;
-}
-function pushNotification(entry, deps = {}) {
-if (!entry) return null;
-const store = deps.store || getStore();
-const nowMs = (deps.now instanceof Date ? deps.now : new Date(deps.now || Date.now())).getTime();
-const item = serializeNotif(entry, nowMs);
-const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
-const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
-const prefs = getAlarmPrefs({ store });
-if (dMap[item.id] || (item.muteKey && prefs.mutedKeys[item.muteKey])) return null;
-const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
-const cur = Array.isArray(rawList) ? rawList.slice() : [];
-const idx = cur.findIndex((x) => x && x.id === item.id);
-if (idx >= 0) {
-const prev = cur[idx];
-if (prev.title === item.title && prev.meta === item.meta && prev.daysOverdue === item.daysOverdue) return prev;
-cur[idx] = { ...prev, ...item, createdAt: prev.createdAt || item.createdAt };
-} else {
-cur.unshift(item);
-}
-writeRawNotifStore('v10Notifications', LS_NOTIFS, cur.slice(0, 50), store);
-return item;
-}
-function syncOverdueNotifications(now = new Date(), deps = {}) {
-const store = deps.store || getStore();
-if (!store) return [];
-const dt = now instanceof Date ? now : new Date(now);
-const synced = computeSyncedAlarms(dt, { store });
-for (const a of synced) {
-if (a.category === 'overdue' && a.enabled) pushNotification(a, { store, now: dt });
-}
-return getNotifications({ store, now: dt });
-}
-function dismissNotification(id, deps = {}) {
-if (!id) return false;
-const store = deps.store || getStore();
-const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
-const dMap = { ...(dismissed && typeof dismissed === 'object' ? dismissed : {}), [id]: true };
-writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, dMap, store);
-const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
-const next = (Array.isArray(rawList) ? rawList : []).filter((n) => n && n.id !== id);
-writeRawNotifStore('v10Notifications', LS_NOTIFS, next, store);
-return true;
-}
-function clearAllNotifications(deps = {}) {
-const store = deps.store || getStore();
-const prevList = Array.isArray(readRawNotifStore('v10Notifications', LS_NOTIFS, [], store))
-? readRawNotifStore('v10Notifications', LS_NOTIFS, [], store)
-: [];
-const prevDismissed = { ...(readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store) || {}) };
-const active = getNotifications({ store });
-const nextDismissed = { ...prevDismissed };
-for (const n of active) nextDismissed[n.id] = true;
-writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, nextDismissed, store);
-writeRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
-return {
-count: active.length,
-undo: () => {
-writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, prevDismissed, store);
-writeRawNotifStore('v10Notifications', LS_NOTIFS, prevList, store);
-}
-};
-}
-function ignoreAlarm(alarmOrNotif, deps = {}) {
-if (!alarmOrNotif) return false;
-const store = deps.store || getStore();
-const taskKey = alarmOrNotif.taskKey || (alarmOrNotif.taskRef ? `${alarmOrNotif.taskRef.kind}:${alarmOrNotif.taskRef.id}` : '');
-const muteKey = alarmOrNotif.muteKey || (taskKey ? `overdue:${taskKey}` : '');
-if (muteKey) toggleSyncedAlarmMute(muteKey, true, { store });
-if (alarmOrNotif.occurrenceKey) dismissAlarm(alarmOrNotif.occurrenceKey);
-if (alarmOrNotif.id) dismissNotification(alarmOrNotif.id, { store });
-if (muteKey && muteKey !== alarmOrNotif.id) dismissNotification(muteKey, { store });
-if (taskKey) {
-activeSnoozes = activeSnoozes.filter((s) => `${s.taskRef?.kind}:${s.taskRef?.id}` !== taskKey);
-}
-return true;
-}
-function completeNotificationTask(notif, deps = {}) {
-if (!notif) return false;
-const store = deps.store || getStore();
-const kind = notif.taskKind || notif.taskRef?.kind;
-const id = notif.taskId || notif.taskRef?.id;
-if (!kind || !id) return false;
-const ok = setTaskDone({ kind, id }, true, { store });
-if (notif.id) dismissNotification(notif.id, { store });
-if (notif.occurrenceKey) dismissAlarm(notif.occurrenceKey);
-return ok;
-}
-function snoozeAlarm(alarm, mins = 5, now = new Date()) {
-if (!alarm) return null;
-const baseMs = (now instanceof Date ? now : new Date(now)).getTime();
-const wake = baseMs + Math.max(1, Number(mins) || 5) * 60000;
-const wakeDt = new Date(wake);
-const seq = Date.now();
-const entry = {
-...alarm,
-time: `${pad2(wakeDt.getHours())}:${pad2(wakeDt.getMinutes())}`,
-triggerAt: wake,
-snoozeSeq: seq
-};
-activeSnoozes.push(entry);
-return entry;
-}
-function dismissAlarm(occurrenceKey) {
-if (!occurrenceKey) return;
-firedKeys.add(String(occurrenceKey));
-activeSnoozes = activeSnoozes.filter((s) => s.occurrenceKey !== occurrenceKey);
-}
-function completeAlarmTask(alarm, deps = {}) {
-if (!alarm?.taskRef) return false;
-setTaskDone(alarm.taskRef, true, deps);
-if (alarm.occurrenceKey) dismissAlarm(alarm.occurrenceKey);
-if (alarm.id) dismissNotification(alarm.id, deps);
-return true;
-}
-Object.defineProperty(__exp, "resetAlarmRuntime", { enumerable: true, get: () => resetAlarmRuntime });
-Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
-Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
-Object.defineProperty(__exp, "shiftHm", { enumerable: true, get: () => shiftHm });
-Object.defineProperty(__exp, "formatDayKeyLocal", { enumerable: true, get: () => formatDayKeyLocal });
-Object.defineProperty(__exp, "timestampForDayHm", { enumerable: true, get: () => timestampForDayHm });
-Object.defineProperty(__exp, "getAlarmPrefs", { enumerable: true, get: () => getAlarmPrefs });
-Object.defineProperty(__exp, "setAlarmPrefs", { enumerable: true, get: () => setAlarmPrefs });
-Object.defineProperty(__exp, "getCustomAlarms", { enumerable: true, get: () => getCustomAlarms });
-Object.defineProperty(__exp, "saveCustomAlarm", { enumerable: true, get: () => saveCustomAlarm });
-Object.defineProperty(__exp, "toggleCustomAlarm", { enumerable: true, get: () => toggleCustomAlarm });
-Object.defineProperty(__exp, "deleteCustomAlarm", { enumerable: true, get: () => deleteCustomAlarm });
-Object.defineProperty(__exp, "toggleSyncedAlarmMute", { enumerable: true, get: () => toggleSyncedAlarmMute });
-Object.defineProperty(__exp, "isExamOrIctaTask", { enumerable: true, get: () => isExamOrIctaTask });
-Object.defineProperty(__exp, "isHighPriorityTask", { enumerable: true, get: () => isHighPriorityTask });
-Object.defineProperty(__exp, "diffDaysLocal", { enumerable: true, get: () => diffDaysLocal });
-Object.defineProperty(__exp, "computeSyncedAlarms", { enumerable: true, get: () => computeSyncedAlarms });
-Object.defineProperty(__exp, "getAllArmedAlarms", { enumerable: true, get: () => getAllArmedAlarms });
-Object.defineProperty(__exp, "getNextUpcomingAlarm", { enumerable: true, get: () => getNextUpcomingAlarm });
-Object.defineProperty(__exp, "checkDueAlarms", { enumerable: true, get: () => checkDueAlarms });
-Object.defineProperty(__exp, "getNotifications", { enumerable: true, get: () => getNotifications });
-Object.defineProperty(__exp, "getUnreadNotificationCount", { enumerable: true, get: () => getUnreadNotificationCount });
-Object.defineProperty(__exp, "pushNotification", { enumerable: true, get: () => pushNotification });
-Object.defineProperty(__exp, "syncOverdueNotifications", { enumerable: true, get: () => syncOverdueNotifications });
-Object.defineProperty(__exp, "dismissNotification", { enumerable: true, get: () => dismissNotification });
-Object.defineProperty(__exp, "clearAllNotifications", { enumerable: true, get: () => clearAllNotifications });
-Object.defineProperty(__exp, "ignoreAlarm", { enumerable: true, get: () => ignoreAlarm });
-Object.defineProperty(__exp, "completeNotificationTask", { enumerable: true, get: () => completeNotificationTask });
-Object.defineProperty(__exp, "snoozeAlarm", { enumerable: true, get: () => snoozeAlarm });
-Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dismissAlarm });
-Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
-Object.defineProperty(__exp, "DEFAULT_ALARM_PREFS", { enumerable: true, get: () => DEFAULT_ALARM_PREFS });
-});
-__def("ui/alarm-stub.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
-const { initAudioUnlock } = __req("core/audio.js");
-const { checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm, getUnreadNotificationCount, syncOverdueNotifications } = __req("core/alarms.js");
-let pollTimer = 0;
-let storeUnsub = null;
-let onGlobalRefresh = null;
-function formatCountdownBadge(alarm, now = new Date()) {
-if (!alarm) return '';
-const mins = Math.max(0, Math.round(((alarm.triggerAt || 0) - now.getTime()) / 60000));
-if (alarm.dayKey && alarm.dayKey !== formatDayKeyLocal(now)) return isZh() ? '明日' : 'Tmrw';
-if (mins <= 1) return isZh() ? '即将' : 'Now';
-if (mins < 60) return `${mins}m`;
-const h = Math.floor(mins / 60);
-const m = mins % 60;
-return m ? `${h}h${m}m` : `${h}h`;
-}
-function openAlarmPanelLazy() {
-initAudioUnlock();
-return withStudy((s) => Boolean(s.openAlarmPanel?.()));
-}
-function showRingingAlarmLazy(alarm, options = {}) {
-return withStudy((s) => s.showRingingAlarm?.(alarm, options) || null);
-}
-function openNotificationCenterLazy(navigate) {
-initAudioUnlock();
-return withStudy((s) => Boolean(s.toggleNotificationCenter?.(navigate)));
-}
-function updateNotifBadge() {
-const btn = globalThis.document?.getElementById('notif-btn');
-if (!btn) return;
-const badge = btn.querySelector('[data-testid="notif-badge"]');
-if (!badge) return;
-const count = getUnreadNotificationCount();
-badge.hidden = count <= 0;
-badge.textContent = count > 9 ? '9+' : (count > 0 ? String(count) : '');
-btn.classList.toggle('is-armed', count > 0);
-}
-function createTopbarNotifButton(navigate) {
-const count = getUnreadNotificationCount();
-const badge = el('span', {
-className: 'notif-badge mono',
-'data-testid': 'notif-badge',
-hidden: count <= 0,
-text: count > 9 ? '9+' : (count > 0 ? String(count) : '')
-});
-return el('button', {
-type: 'button',
-id: 'notif-btn',
-'data-testid': 'notif-center-btn',
-className: `iconbtn notif-topbtn${count > 0 ? ' is-armed' : ''}`,
-'aria-label': isZh() ? '通知中心' : 'Notifications',
-title: isZh() ? '通知中心' : 'Notification Center',
-onClick: () => openNotificationCenterLazy(navigate)
-}, createPixelIcon('notifBell', 16), badge);
-}
-function updateAlarmBadge() {
-syncOverdueNotifications(new Date());
-updateNotifBadge();
-const btn = globalThis.document?.getElementById('alarm-btn');
-if (!btn) return;
-const badge = btn.querySelector('[data-testid="alarm-badge"]');
-const next = getNextUpcomingAlarm(new Date());
-if (!badge) return;
-if (!next) {
-badge.hidden = true;
-badge.textContent = '';
-btn.classList.remove('is-alarm-hot');
-btn.setAttribute('data-tip', t('alarm_title'));
-return;
-}
-const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
-badge.hidden = !showQuick;
-badge.textContent = showQuick ? formatCountdownBadge(next) : '';
-btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
-btn.setAttribute('data-tip', `${next.time} · ${next.shortTitle || next.title}`);
-}
-function createTopbarAlarmButton() {
-const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
-const next = getNextUpcomingAlarm(new Date());
-const hot = Boolean(next && next.minsUntil <= 30);
-if (next) {
-const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
-if (showQuick) {
-badge.hidden = false;
-badge.textContent = formatCountdownBadge(next);
-}
-}
-return el('button', {
-type: 'button',
-id: 'alarm-btn',
-'data-testid': 'alarm-btn',
-className: `iconbtn alarm-topbtn${hot ? ' is-alarm-hot is-armed' : ''}`,
-'aria-label': t('alarm_title'),
-title: next ? `${next.time} · ${next.shortTitle || next.title}` : t('alarm_title'),
-onClick: () => openAlarmPanelLazy()
-}, createPixelIcon('alarm', 12), badge);
-}
-function initAlarmEngine() {
-destroyAlarmEngine();
-initAudioUnlock();
-const tick = () => {
-updateAlarmBadge();
-const due = checkDueAlarms(new Date());
-if (due.length) {
-showRingingAlarmLazy(due[0]);
-}
-};
-tick();
-if (typeof globalThis.setInterval === 'function') {
-pollTimer = setInterval(tick, 15000);
-}
-const stRef = getStore();
-if (typeof stRef?.on === 'function') {
-storeUnsub = stRef.on(() => updateAlarmBadge());
-}
-}
-function destroyAlarmEngine() {
-if (pollTimer) {
-clearInterval(pollTimer);
-pollTimer = 0;
-}
-if (typeof storeUnsub === 'function') {
-try { storeUnsub(); } catch (_) {}
-storeUnsub = null;
-}
-try {
-getChunk('study')?.closeRingingAlarm?.();
-} catch (_) {}
-}
-Object.defineProperty(__exp, "openAlarmPanelLazy", { enumerable: true, get: () => openAlarmPanelLazy });
-Object.defineProperty(__exp, "showRingingAlarmLazy", { enumerable: true, get: () => showRingingAlarmLazy });
-Object.defineProperty(__exp, "openNotificationCenterLazy", { enumerable: true, get: () => openNotificationCenterLazy });
-Object.defineProperty(__exp, "updateNotifBadge", { enumerable: true, get: () => updateNotifBadge });
-Object.defineProperty(__exp, "createTopbarNotifButton", { enumerable: true, get: () => createTopbarNotifButton });
-Object.defineProperty(__exp, "updateAlarmBadge", { enumerable: true, get: () => updateAlarmBadge });
-Object.defineProperty(__exp, "createTopbarAlarmButton", { enumerable: true, get: () => createTopbarAlarmButton });
-Object.defineProperty(__exp, "initAlarmEngine", { enumerable: true, get: () => initAlarmEngine });
-Object.defineProperty(__exp, "destroyAlarmEngine", { enumerable: true, get: () => destroyAlarmEngine });
-});
-__def("core/valley-pref.js", function(__req, __exp) {
-const { getStore } = __req("core/env.js");
-const LS_VALLEY_ON = 'sp.v10.valley';
-function getValleyPref() {
-try {
-const ls = localStorage.getItem(LS_VALLEY_ON);
-if (ls === '0') return false;
-if (ls === '1') return true;
-} catch (_) {}
-const st = getStore()?.settings?.()?.v10Valley;
-return st !== false;
-}
-function setValleyPref(enabled) {
-const on = Boolean(enabled);
-try { localStorage.setItem(LS_VALLEY_ON, on ? '1' : '0'); } catch (_) {}
-try { getStore()?.setSettings?.({ v10Valley: on }); } catch (_) {}
-return on;
-}
-Object.defineProperty(__exp, "getValleyPref", { enumerable: true, get: () => getValleyPref });
-Object.defineProperty(__exp, "setValleyPref", { enumerable: true, get: () => setValleyPref });
-});
 __def("ui/ambient-bridge.js", function(__req, __exp) {
-const { getStore } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { ensureStudyLoaded, withStudy } = __req("core/loader.js");
-const { getSeasonalPref, getSnowPref } = __req("core/theme.js");
-const { getValleyPref } = __req("core/valley-pref.js");
-function applyPerchMount(study, hostEl, opts) {
-if (!study?.mountNpcPerch || !hostEl || !getValleyPref()) return null;
-const merged = { ...opts };
-if (opts.withValleyState && study.computeValleyState) {
-const vState = study.computeValleyState(getStore());
-merged.state = vState;
-if (opts.withMiloScarf && vState?.companions?.milo?.scarfColor) {
-merged.accentColor = vState.companions.milo.scarfColor;
-}
-}
-return study.mountNpcPerch(hostEl, merged);
-}
-function mountNpcPerchLazy(hostEl, opts = {}) {
-if (!hostEl || !getValleyPref()) return null;
-withStudy((s) => { if (hostEl.isConnected !== false) applyPerchMount(s, hostEl, opts); });
-return null;
-}
-function mountSeasonalTraceLazy(hostEl, season) {
-if (!hostEl || !getValleyPref()) return null;
-withStudy((s) => { if (hostEl.isConnected !== false) s.mountSeasonalTrace?.(hostEl, season); });
-return null;
-}
-function destroyNpcPerchesLazy(preserveFocus = false) {
-getChunk('study')?.destroyNpcPerches?.(preserveFocus);
-}
-function appendSeasonalKind(study, hostEl, kind) {
-if (!study || !hostEl) return;
-if (hostEl.querySelector?.(`[data-seasonal-mounted="${kind}"]`)) return;
-let node = null;
-if (kind === 'hat') node = study.createPixelSantaHat?.();
-else if (kind === 'holly') node = study.createPixelHolly?.();
-else if (kind === 'santa') node = study.createPixelSantaWidget?.();
-if (!node) return;
-node.setAttribute?.('data-seasonal-mounted', kind);
-if (kind === 'holly') {
-const sub = hostEl.querySelector?.('#topbar-sub');
-if (sub) {
-hostEl.insertBefore(node, sub);
-return;
-}
-}
-hostEl.appendChild(node);
-}
-function mountSeasonalSlot(hostEl, kind) {
-if (!hostEl || !getSeasonalPref()) return;
-const s = getChunk('study');
-if (s) { appendSeasonalKind(s, hostEl, kind); return; }
-ensureStudyLoaded().then((ok) => { if (ok && hostEl.isConnected !== false && getSeasonalPref()) appendSeasonalKind(getChunk('study'), hostEl, kind); });
-}
-function destroySeasonalLoopLazy() {
-getChunk('study')?.destroySeasonalLoop?.();
-}
-function syncSnowLazy() {
-const study = getChunk('study');
-if (study?.syncPixelSnow) {
-if (!globalThis.document?.getElementById?.('pixel-snow-canvas')) study.initPixelSnow?.();
-else study.syncPixelSnow();
-return;
-}
-if (getSnowPref()) withStudy((s) => s.initPixelSnow?.());
-}
-function hydrateAmbientStudy() {
-if (!getSeasonalPref() && !getSnowPref()) return;
-setTimeout(() => withStudy((study) => {
-if (getSnowPref() || globalThis.document?.getElementById?.('pixel-snow-canvas')) study?.initPixelSnow?.();
-if (getSeasonalPref()) {
-const doc = globalThis.document;
-appendSeasonalKind(study, doc?.querySelector?.('#sidebar .brand__mark'), 'hat');
-appendSeasonalKind(study, doc?.getElementById?.('sidebar'), 'santa');
-appendSeasonalKind(study, doc?.querySelector?.('#topbar .topbar__titles'), 'holly');
-}
-}), 0);
-}
+function mountSeasonalSlot() {}
+function mountNpcSlot() {}
+function mountNpcPerchLazy() {}
+function mountSeasonalTraceLazy() {}
+function destroyNpcPerchesLazy() {}
+function destroySeasonalLoopLazy() {}
+function syncSnowLazy() {}
+function hydrateAmbientStudy() {}
+Object.defineProperty(__exp, "mountSeasonalSlot", { enumerable: true, get: () => mountSeasonalSlot });
+Object.defineProperty(__exp, "mountNpcSlot", { enumerable: true, get: () => mountNpcSlot });
 Object.defineProperty(__exp, "mountNpcPerchLazy", { enumerable: true, get: () => mountNpcPerchLazy });
 Object.defineProperty(__exp, "mountSeasonalTraceLazy", { enumerable: true, get: () => mountSeasonalTraceLazy });
 Object.defineProperty(__exp, "destroyNpcPerchesLazy", { enumerable: true, get: () => destroyNpcPerchesLazy });
-Object.defineProperty(__exp, "mountSeasonalSlot", { enumerable: true, get: () => mountSeasonalSlot });
 Object.defineProperty(__exp, "destroySeasonalLoopLazy", { enumerable: true, get: () => destroySeasonalLoopLazy });
 Object.defineProperty(__exp, "syncSnowLazy", { enumerable: true, get: () => syncSnowLazy });
 Object.defineProperty(__exp, "hydrateAmbientStudy", { enumerable: true, get: () => hydrateAmbientStudy });
@@ -7951,7 +7109,7 @@ const { getStore, getU } = __req("core/env.js");
 const { showToast } = __req("ui/toast.js");
 const { setTaskDone } = __req("core/tasks.js");
 const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
-const { playSuccessChime } = __req("core/audio.js");
+const { playSuccessChime } = __req("core/audio-stub.js");
 const SS_KEY = 'sp.v10.focus';
 const state = {
 task: null,
@@ -8605,67 +7763,73 @@ Object.defineProperty(__exp, "pulseNavLanding", { enumerable: true, get: () => p
 Object.defineProperty(__exp, "flyCapsuleToTarget", { enumerable: true, get: () => flyCapsuleToTarget });
 });
 __def("core/omnibar.js", function(__req, __exp) {
-const { getStore, getU } = __req("core/env.js");
+const { getStore, getU, safeStorage } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { parseQuickLine } = __req("core/parser.js");
-const { pad2, parseHm, saveCustomAlarm } = __req("core/alarms.js");
 const { isZh } = __req("core/i18n.js");
+const pad2 = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+function parseHm(hhmm) {
+const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+if (!m) return null;
+const h = Number(m[1]), min = Number(m[2]);
+if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
+}
+function saveAlarmCore(input, store) {
+const fn = getChunk('study')?.saveCustomAlarm;
+if (fn) return fn(input, { store });
+const hm = parseHm(input?.time);
+if (!hm) return null;
+let list = store?.settings?.()?.v10Alarms;
+if (!Array.isArray(list)) {
+try { list = JSON.parse(safeStorage()?.getItem('sp.v10.alarms') || '[]'); } catch (_) { list = []; }
+}
+const next = Array.isArray(list) ? list.filter((a) => a && parseHm(a.time)) : [];
+const entry = {
+id: input.id ? String(input.id) : `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+time: hm.str, label: String(input.label || 'Study Bell').trim().slice(0, 120) || 'Study Bell',
+enabled: input.enabled !== false,
+days: Array.isArray(input.days) ? [...new Set(input.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+subjectId: String(input.subjectId || ''), kind: 'custom'
+};
+const i = next.findIndex((x) => x.id === entry.id);
+if (i >= 0) next[i] = entry; else next.push(entry);
+const clean = next.slice(0, 60);
+try { safeStorage()?.setItem('sp.v10.alarms', JSON.stringify(clean)); } catch (_) {}
+try { store?.setSettings?.({ v10Alarms: clean }); } catch (_) {}
+return entry;
+}
 const OMNIBAR_TARGETS = ['homework', 'todo', 'note', 'alarm', 'event'];
 const WILDCARD_GREETINGS = {
-en: [
-'Preserve what matters, {name}',
-'Measured hours, {name}',
-'What will you keep against oblivion, {name}?',
-'A quiet decision awaits, {name}'
-],
-zh: [
-'留存值得之物，{name}',
-'静守此时此刻，{name}',
-'何物将免于遗忘，{name}？',
-'唯有安静的抉择，{name}'
-]
+en: ['Welcome back, {name}', 'Ready when you are, {name}', 'What are we working on, {name}?'],
+zh: ['欢迎回来，{name}', '准备好了吗，{name}', '今天先完成哪一项，{name}？']
 };
 const ANON_GREETINGS = {
-en: [
-'The ledger keeps your work, and forgets your name.',
-'Unnamed, uncounted — only this hour is yours.'
-],
-zh: [
-'账册只认笔墨，不问姓名。',
-'无名无署，唯此时辰归你所有。'
-]
+en: ['Welcome back', 'Ready to start'],
+zh: ['欢迎回来', '准备开始']
 };
 const GREETINGS = {
 morning: {
-en: ['Seek truth quietly, {name}', 'Pale frost on the sill — one decision, {name}', 'No haste owed to the bell, {name}'],
-zh: ['于静默中求索，{name}', '晨霜微冷，先定一事，{name}', '不必仓皇，自守节律，{name}']
+en: ['Good morning, {name}'],
+zh: ['早上好，{name}']
 },
 afternoon: {
-en: ['Seek truth quietly, {name}', 'Midday stillness holds, {name}', 'Half the day remains — decide cleanly, {name}'],
-zh: ['于静默中求索，{name}', '午后尘嚣自散，守此一事，{name}', '余日尚宽，安静落笔，{name}']
+en: ['Good afternoon, {name}'],
+zh: ['下午好，{name}']
 },
 evening: {
-en: ['At dusk, keep only what endures, {name}', 'Twilight descends — light one quiet lamp, {name}', 'Let unchosen burdens be forgotten tonight, {name}'],
-zh: ['暮色既落，只留存能经久者，{name}', '点灯观夜，不必兼顾一切，{name}', '不选之事，可令其归于遗忘，{name}']
+en: ['Good evening, {name}'],
+zh: ['晚上好，{name}']
 },
 night: {
-en: ['Stillness holds through winter night, {name}', 'Keep your lantern steady, {name}', 'Darkness asks no hurry, {name}'],
-zh: ['冬夜深沉，唯静默可依，{name}', '守一盏微灯，勿惊扰心绪，{name}', '寒夜长明，你自行其决，{name}']
+en: ['Good evening, {name}'],
+zh: ['晚上好，{name}']
 }
 };
 const CHRISTMAS_GREETINGS = {
-eve: {
-en: ['Silent winter night — quiet Christmas Eve, {name}', 'Midwinter frost this Christmas Eve, {name}', 'Snow falls softly on Christmas Eve, {name}'],
-zh: ['平安夜寒霜微灯，静度今宵，{name}', '冬雪落窗前，平安夜安稳，{name}', '今宵平安夜，围炉守灯，{name}']
-},
-day: {
-en: ['Winter solstice stillness this Christmas day, {name}', 'Quiet Yuletide hours, {name} — preserve what rests', 'Still pine and lantern light this Christmas, {name}'],
-zh: ['圣诞冬日静好，{name}', '圣诞佳节，愿静默与微光相伴，{name}', '雪落无声，圣诞吉安，{name}']
-},
-days: {
-en: ['Quiet Yuletide days, {name} — let noise recede', 'Midwinter Christmas days pass gently, {name}', 'Keep the solstice lantern lit through Yuletide, {name}'],
-zh: ['圣诞余寒静好，慢守此刻，{name}', '岁末冬日微灯长明，{name}', '圣诞冬夜从容相伴，{name}']
-}
+eve: { en: ['Good evening, {name}'], zh: ['晚上好，{name}'] },
+day: { en: ['Good morning, {name}'], zh: ['早上好，{name}'] },
+days: { en: ['Welcome back, {name}'], zh: ['欢迎回来，{name}'] }
 };
 function getPoeticGreeting(name = '', now = new Date(), zh = isZh(), opts = {}) {
 const dt = now instanceof Date ? now : new Date(now);
@@ -8716,7 +7880,8 @@ store,
 u,
 zh,
 now: deps.now,
-disambigChoice: deps.disambigChoice || ''
+disambigChoice: deps.disambigChoice || '',
+suppressedSlots: deps.suppressedSlots
 });
 }
 const text = String(rawText || '').trim();
@@ -8759,6 +7924,10 @@ confidence: 0.72, aiSource: explicit ? 'explicit' : 'heuristic', modelName: 'Fal
 function computeOmnibarGhost(rawText, deps = {}) {
 const store = deps.store || getStore();
 const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
+const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
+if (nlp?.computeSmartGhost) {
+return nlp.computeSmartGhost(rawText, { store, zh, overrideTarget: deps.overrideTarget || '' });
+}
 const raw = String(rawText || '');
 const subjects = store?.activeSubjects?.() || [];
 const firstSub = subjects[0];
@@ -8818,7 +7987,8 @@ let outEst = estMinutes;
 let ok = true;
 if (target === 'alarm') {
 outTitle = title || (zh ? '学习提醒' : 'Study Bell');
-const res = saveCustomAlarm({ time: timeStr || '08:00', label: outTitle, subjectId, days: [], enabled: true }, { store });
+const days = Array.isArray(draft?.repeatDays) ? draft.repeatDays : [];
+const res = saveAlarmCore({ time: timeStr || '08:00', label: outTitle, subjectId, days, enabled: true }, store);
 ok = Boolean(res);
 outId = res?.id || '';
 outTime = res?.time || timeStr || '08:00';
@@ -8831,7 +8001,7 @@ outDue = ''; outTime = ''; outEst = 0;
 } else if (target === 'event') {
 outId = `ev_${id}`;
 outDue = dueDate || u?.today?.() || '';
-store.add('events', { id: outId, title: outTitle || (zh ? '日程' : 'Event'), date: outDue, time: timeStr, repeat: 'none', created: iso });
+store.add('events', { id: outId, title: outTitle || (zh ? '日程' : 'Event'), date: outDue, time: timeStr, repeat: draft?.repeat || 'none', created: iso });
 outEst = 0;
 } else if (target === 'todo') {
 outId = `td_${id}`;
@@ -8851,7 +8021,7 @@ const store = deps.store || getStore();
 const u = deps.u || getU();
 const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
 if (!store) return { ok: false, reason: 'no_store' };
-const cls = classifyOmnibarInput(rawText, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
+const cls = classifyOmnibarInput(rawText, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice, suppressedSlots: deps.suppressedSlots });
 if (!cls.cleanTitle && !String(rawText || '').trim()) return { ok: false, reason: 'empty' };
 const target = OMNIBAR_TARGETS.includes(overrideTarget) ? overrideTarget : cls.target;
 const dismissed = new Set(Array.isArray(deps.dismissedTags) ? deps.dismissedTags : []);
@@ -8866,6 +8036,8 @@ timeStr: cls.timeStr,
 estMinutes: cls.estMinutes,
 priority: cls.priority,
 category: cls.category,
+repeat: cls.repeat || 'none',
+repeatDays: cls.repeatDays || [],
 tags: finalTags
 }, { store, u, zh });
 }
@@ -8891,7 +8063,7 @@ const { showToast } = __req("ui/toast.js");
 const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { flyCapsuleToTarget, mountModularTagShelf } = __req("ui/tag-drag.js");
-const { playSuccessChime, playUiTick } = __req("core/audio.js");
+const { playSuccessChime, playUiTick } = __req("core/audio-stub.js");
 const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost } = __req("core/omnibar.js");
 function renderOmnibarWidget(opts = {}) {
 const mode = opts.mode || 'home';
@@ -8899,22 +8071,45 @@ const isCapture = mode === 'capture';
 const store = opts.store || getStore();
 const u = opts.u || getU();
 const zh = opts.zh !== undefined ? opts.zh : isZh();
+const loadNlp = opts.loadNlp || ensureNlpLoaded;
 let overrideTarget = '';
 let disambigChoice = '';
 let lastAmbigPhrase = '';
 const dismissedAiTags = new Set();
+const suppressedSlots = new Set();
 let step2Open = false;
+let step2Draft = null;
 let lastCommit = null;
+let composing = false;
+let isSubmitting = false;
+let stayOpenPinned = false;
+let popoverFocused = false;
+let batchDismissed = false;
+let lastSentHeight = 0;
+let lastPinned = false;
+let rafId = 0;
+let fallbackLastRaw = '';
+let undoMgr = null;
+const getNlp = () => getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
+const getUndoMgr = () => {
+if (!undoMgr && getNlp()?.createCaptureUndoManager) undoMgr = getNlp().createCaptureUndoManager(10);
+return undoMgr;
+};
+const recordCommitted = (entries, raw) => {
+if (raw) fallbackLastRaw = raw;
+getUndoMgr()?.recordBatch(entries, raw);
+};
 const ghostTyped = el('span', { className: 'omni-ghost__typed' });
 const ghostSuffix = el('span', { className: 'omni-ghost__suffix' });
 const ghostEl = el('div', { className: 'omni-ghost', 'data-testid': 'omnibar-ghost', 'aria-hidden': 'true' }, ghostTyped, ghostSuffix);
-const inp = el('input', {
-type: 'text',
+const inp = el('textarea', {
+rows: 1,
 className: 'input omni-input',
 'data-testid': isCapture ? 'quickcap-win-input' : 'omnibar-input',
 placeholder: '',
 'aria-label': t('home_ph'),
-autocomplete: 'off'
+autocomplete: 'off',
+style: { resize: 'none', overflow: 'hidden', minHeight: '38px', maxHeight: '140px', boxSizing: 'border-box' }
 });
 const nextStepBtn = el('button', {
 type: 'button',
@@ -8929,26 +8124,22 @@ className: 'btn btn--sm btn--primary',
 'data-testid': 'omnibar-submit',
 text: t('add')
 });
-const captureInstantNote = () => {
+const captureInstantNote = async () => {
 const body = inp.value.trim();
-if (isCapture && body) {
-const id = u.uid('inst');
-const now = Date.now();
-let list = [];
-try {
-const raw = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
-list = raw ? JSON.parse(raw) : [];
-if (!Array.isArray(list)) list = [];
-} catch (_) { list = []; }
-const item = { id, title: body.slice(0, 48), body, x: 48, y: 84, open: true, updated: now };
-list.push(item);
-try {
-globalThis.localStorage?.setItem?.('sp.v10.instant_notes.v1', JSON.stringify(list));
-} catch (_) {}
-Promise.resolve(getStorageDriver().upsertBatch([], [{ key: 'sp.v10.instant_notes.v1', value_json: JSON.stringify(list) }], store?.meta?.()?.rev || 0)).catch(() => {});
+if (isCapture) {
+if (!body) {
+statusEl.textContent = zh ? '请先输入内容再保存便签' : 'Type a note first';
+try { inp.focus(); } catch (_) {}
+return;
+}
+if (!getNlp()) await Promise.race([loadNlp().catch(() => false), new Promise((r) => setTimeout(() => r(false), 250))]);
+const fn = getNlp()?.saveCaptureInstantNote;
+const res = fn
+? await fn(body, { u, store, storageDriver: getStorageDriver(), recordCommitted })
+: { ok: true, target: 'instant_note', title: body.slice(0, 48) };
 playSuccessChime();
 inp.value = '';
-opts.onCommitted?.({ ok: true, target: 'instant_note', title: item.title });
+opts.onCommitted?.(res);
 return;
 }
 const loaded = getChunk('notes');
@@ -8979,6 +8170,8 @@ el('option', { value: '', text: zh ? '自动' : 'Auto' }),
 );
 const disambigBox = el('div', { className: 'row row--between row--wrap omni-step2', 'data-testid': 'omni-disambig' });
 disambigBox.hidden = true;
+const batchBox = el('div', { className: 'row row--between row--wrap omni-step2' });
+batchBox.hidden = true;
 const targetRow = el('div', { className: 'chips', 'data-testid': 'omni-bottom-selector', style: { flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 } });
 const previewRow = el('div', { className: 'chips', 'data-testid': 'omnibar-preview' });
 const isMacPlat = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
@@ -9001,7 +8194,16 @@ input: inp,
 onChange: () => syncBar(),
 testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
 });
-const finishCommitEffects = (res, srcRect) => {
+let layoutObs = null;
+const syncPin = () => {
+if (!isCapture || !opts.onPinChange) return;
+const pinned = Boolean(step2Open || stayOpenPinned || popoverFocused || !batchBox.hidden || !disambigBox.hidden);
+if (pinned !== lastPinned) {
+lastPinned = pinned;
+opts.onPinChange(pinned);
+}
+};
+const finishCommitEffects = (res, srcRect, stayOpen = false) => {
 getSync()?.now?.();
 lastCommit = res;
 inp.value = '';
@@ -9009,13 +8211,19 @@ overrideTarget = '';
 disambigChoice = '';
 lastAmbigPhrase = '';
 dismissedAiTags.clear();
+suppressedSlots.clear();
 step2Open = false;
+step2Draft = null;
+batchDismissed = false;
 step2Panel.hidden = true;
+batchBox.hidden = true;
 syncBar();
 playSuccessChime();
 if (isCapture) {
 Promise.resolve(store?.flushDriverNow?.()).then(() => {
-opts.onCommitted?.(res);
+if (!stayOpen) stayOpenPinned = false;
+syncPin();
+opts.onCommitted?.({ ...res, stayOpen });
 });
 return;
 }
@@ -9034,8 +8242,13 @@ opts.onCommitted?.(res);
 };
 const notifyHeight = () => {
 if (!isCapture || !opts.onHeightChange) return;
-const expanded = step2Open || (!disambigBox.hidden);
-opts.onHeightChange(expanded ? 430 : 250);
+syncPin();
+if (layoutObs) { layoutObs.schedule(); return; }
+const nextH = (step2Open || !disambigBox.hidden || !batchBox.hidden) ? 430 : 250;
+if (nextH !== lastSentHeight) {
+lastSentHeight = nextH;
+opts.onHeightChange(nextH);
+}
 };
 syncBar = () => {
 const val = inp.value;
@@ -9043,10 +8256,17 @@ if (!val.trim()) {
 disambigChoice = '';
 lastAmbigPhrase = '';
 dismissedAiTags.clear();
+suppressedSlots.clear();
 step2Open = false;
+step2Draft = null;
 step2Panel.hidden = true;
 }
-const cls = classifyOmnibarInput(val, { store, u, zh, disambigChoice });
+if (!val.includes('\n')) batchDismissed = false;
+if (inp.style) {
+inp.style.height = 'auto';
+if (inp.scrollHeight) inp.style.height = `${Math.min(140, Math.max(38, inp.scrollHeight))}px`;
+}
+const cls = classifyOmnibarInput(val, { store, u, zh, disambigChoice, suppressedSlots });
 if (cls.ambiguity) {
 if (cls.ambiguity.rawPhrase !== lastAmbigPhrase) lastAmbigPhrase = cls.ambiguity.rawPhrase;
 } else if (disambigChoice && !val.includes(lastAmbigPhrase)) {
@@ -9054,13 +8274,22 @@ disambigChoice = '';
 lastAmbigPhrase = '';
 }
 const activeTarget = overrideTarget || cls.target;
-lastGhost = computeOmnibarGhost(val, { store });
+lastGhost = computeOmnibarGhost(val, { store, overrideTarget });
 sideSelect.value = overrideTarget;
+ghostEl.hidden = val.includes('\n');
 ghostTyped.textContent = val;
-ghostSuffix.textContent = lastGhost.suffix || (val ? '' : lastGhost.full);
+ghostSuffix.textContent = val.includes('\n') ? '' : (lastGhost.suffix || (val ? '' : lastGhost.full));
 nextStepBtn.disabled = !val.trim();
 tagShelf.syncActive(val);
-const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
+const nlp = getNlp();
+if (isCapture && !layoutObs && nlp?.attachCaptureLayoutObserver && card) {
+layoutObs = nlp.attachCaptureLayoutObserver({
+card,
+onHeightChange: opts.onHeightChange,
+onPopoverPin: (p) => { popoverFocused = p; syncPin(); },
+getExpandedHeight: () => (step2Open || !disambigBox.hidden || !batchBox.hidden) ? 430 : 250
+});
+}
 if (nlp?.renderDisambig) {
 nlp.renderDisambig(disambigBox, {
 el, clear, t, activeTarget, cls, disambigChoice,
@@ -9069,6 +8298,17 @@ onChoose: (choice) => { disambigChoice = choice; playUiTick(); syncBar(); }
 } else {
 clear(disambigBox);
 disambigBox.hidden = true;
+}
+if (nlp?.syncBatchCaptureBox) {
+nlp.syncBatchCaptureBox(batchBox, val, {
+el, clear, zh, batchDismissed, commitEntry: commitOmnibarEntry,
+overrideTarget, store, u, recordCommitted, finishCommitEffects, inp,
+onDismiss: () => { batchDismissed = true; },
+onHeightChange: notifyHeight
+});
+} else {
+clear(batchBox);
+batchBox.hidden = true;
 }
 clear(targetRow);
 for (const tgt of OMNIBAR_TARGETS) {
@@ -9079,6 +8319,7 @@ className: `chip${activeTarget === tgt ? ' is-active' : ''}`,
 text: t(`omni_${tgt}`),
 onClick: () => {
 overrideTarget = overrideTarget === tgt ? '' : tgt;
+if (step2Draft) step2Draft.target = overrideTarget || cls.target;
 syncBar();
 inp.focus();
 }
@@ -9088,11 +8329,27 @@ if (nlp?.renderPreview) {
 nlp.renderPreview(previewRow, {
 el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags,
 hasText: Boolean(val.trim()),
-onToggleAiTag: (v) => { if (dismissedAiTags.has(v)) dismissedAiTags.delete(v); else dismissedAiTags.add(v); syncBar(); }
+onToggleAiTag: (v) => { if (dismissedAiTags.has(v)) dismissedAiTags.delete(v); else dismissedAiTags.add(v); syncBar(); },
+onToggleSlot: (slot) => { if (suppressedSlots.has(slot)) suppressedSlots.delete(slot); else suppressedSlots.add(slot); playUiTick(); syncBar(); }
 });
 } else {
 clear(previewRow);
-if (val.trim()) for (const b of cls.badges) previewRow.appendChild(el('span', { className: 'chip', text: b }));
+if (val.trim()) {
+cls.badges.forEach((b, idx) => {
+previewRow.appendChild(el('button', {
+type: 'button',
+className: 'chip',
+'data-testid': `omni-chip-${idx}`,
+text: b,
+onClick: () => {
+const slot = idx === 0 ? 'subject' : idx === 1 ? 'due' : 'duration';
+if (suppressedSlots.has(slot)) suppressedSlots.delete(slot);
+else suppressedSlots.add(slot);
+syncBar();
+}
+}));
+});
+}
 }
 if (step2Open && val.trim() && nlp?.renderStep2) {
 nlp.renderStep2(step2Panel, {
@@ -9100,13 +8357,16 @@ el, clear, t, zh, storeRef: store, dateUtil: u,
 categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITIES,
 catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget,
 rawInput: val, dismissedAiTags,
+existingDraft: step2Draft,
+onDraftMutate: (d) => { step2Draft = d; },
 onOverrideTarget: (tgt) => { overrideTarget = tgt; sideSelect.value = tgt; },
-onBack: () => { step2Open = false; step2Panel.hidden = true; notifyHeight(); inp.focus(); },
+onBack: () => { step2Open = false; step2Draft = null; step2Panel.hidden = true; notifyHeight(); inp.focus(); },
 onCommit: (draft, andGo) => {
 const srcRect = inp.getBoundingClientRect?.() || null;
 const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
 if (!res?.ok) return;
-finishCommitEffects(res, srcRect);
+recordCommitted([{ target: res.target, id: res.id, title: res.title }], val);
+finishCommitEffects(res, srcRect, false);
 if (!andGo || isCapture) return;
 if (res.target === 'homework' || res.target === 'todo') {
 startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
@@ -9129,14 +8389,15 @@ onNavigate: (v) => opts.navigate?.(v)
 notifyHeight();
 };
 const kickNlp = () => {
-if (getChunk('nlp') || globalThis.__LANDSCAPE_NLP__) return Promise.resolve(true);
-return ensureNlpLoaded().then((ok) => {
+if (getNlp()) return Promise.resolve(true);
+return loadNlp().then((ok) => {
 if (ok && inp.isConnected !== false) syncBar();
 return ok;
 });
 };
 sideSelect.addEventListener('change', () => {
 overrideTarget = sideSelect.value;
+if (step2Draft) step2Draft.target = overrideTarget || step2Draft.target;
 syncBar();
 inp.focus();
 });
@@ -9144,24 +8405,53 @@ nextStepBtn.addEventListener('click', () => {
 if (!inp.value.trim()) return;
 step2Open = true;
 playUiTick();
-if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) { kickNlp(); return; }
+if (!getNlp()) { kickNlp(); return; }
 syncBar();
 });
-const handleSubmit = () => {
-if (!inp.value.trim()) return;
+const commitCurrentInput = (rawText, stayOpen) => {
 const srcRect = inp.getBoundingClientRect?.() || null;
-const res = commitOmnibarEntry(inp.value, overrideTarget, {
-store, u, zh, disambigChoice, dismissedTags: Array.from(dismissedAiTags)
+const res = commitOmnibarEntry(rawText, overrideTarget, {
+store, u, zh, disambigChoice, suppressedSlots, dismissedTags: Array.from(dismissedAiTags)
 });
 if (!res?.ok) return;
-finishCommitEffects(res, srcRect);
+recordCommitted([{ target: res.target, id: res.id, title: res.title }], rawText);
+finishCommitEffects(res, srcRect, stayOpen);
 };
+const handleSubmit = (stayOpen = false) => {
+const rawText = inp.value;
+if (isSubmitting || !rawText.trim()) return;
+isSubmitting = true;
+if (getNlp()) {
+try {
+commitCurrentInput(rawText, stayOpen);
+} finally {
+isSubmitting = false;
+}
+return;
+}
+Promise.race([
+loadNlp().catch(() => false),
+new Promise((r) => setTimeout(() => r(false), 250))
+]).then(() => {
+commitCurrentInput(rawText, stayOpen);
+}).finally(() => {
+isSubmitting = false;
+});
+};
+inp.addEventListener('compositionstart', () => { composing = true; });
+inp.addEventListener('compositionend', () => { setTimeout(() => { composing = false; }, 0); });
 inp.addEventListener('focus', () => kickNlp());
 inp.addEventListener('input', () => {
-if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) kickNlp();
+if (!getNlp()) kickNlp();
 syncBar();
 });
 inp.addEventListener('keydown', (e) => {
+const imeBusy = Boolean(e.isComposing || e.keyCode === 229 || composing);
+if (getNlp()?.handleExtendedOmnibarKey?.(e, {
+inp, targets: OMNIBAR_TARGETS, undoMgr: getUndoMgr(), fallbackLastRaw, store,
+storageDriver: getStorageDriver(), syncNow: () => getSync()?.now?.(), zh, showToast,
+statusEl, onSelectTarget: (tgt) => { overrideTarget = tgt; }, syncBar, imeBusy
+})) return;
 if (e.key === 'Tab' && lastGhost.suffix) {
 e.preventDefault();
 inp.value = lastGhost.full;
@@ -9175,25 +8465,30 @@ e.preventDefault();
 captureInstantNote();
 } else if (e.key === 'Escape') {
 e.preventDefault();
-if (step2Open) { step2Open = false; syncBar(); return; }
+if (step2Open) { step2Open = false; step2Draft = null; syncBar(); return; }
 if (inp.value) { inp.value = ''; syncBar(); return; }
+stayOpenPinned = false;
+syncPin();
 opts.onEscape?.();
-} else if (e.key === 'Enter' && e.shiftKey) {
+} else if (e.key === 'Enter' && e.shiftKey && !imeBusy) {
 e.preventDefault();
 if (inp.value.trim()) {
 step2Open = true;
-if (!getChunk('nlp') && !globalThis.__LANDSCAPE_NLP__) kickNlp();
+if (!getNlp()) kickNlp();
 else syncBar();
 }
-} else if (e.key === 'Enter' && !e.isComposing) {
+} else if (e.key === 'Enter' && !imeBusy) {
 e.preventDefault();
-handleSubmit();
+const stay = Boolean(e.metaKey || e.ctrlKey);
+if (stay) stayOpenPinned = true;
+handleSubmit(stay);
 }
 });
-submitBtn.addEventListener('click', handleSubmit);
-const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden' } },
+submitBtn.addEventListener('click', () => handleSubmit(false));
+const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' } },
 el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '120px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
 disambigBox,
+batchBox,
 isCapture ? null : tagShelf.el,
 previewRow,
 step2Panel,
@@ -9205,10 +8500,17 @@ setTimeout(() => kickNlp(), 0);
 return {
 el: card,
 input: inp,
+refresh() { syncBar(); },
+focusPreserveDraft() {
+syncBar();
+setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
+},
 focusAndReset() {
 step2Open = false;
+step2Draft = null;
 overrideTarget = '';
 disambigChoice = '';
+suppressedSlots.clear();
 syncBar();
 setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
 }
@@ -9217,61 +8519,91 @@ setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
 Object.defineProperty(__exp, "renderOmnibarWidget", { enumerable: true, get: () => renderOmnibarWidget });
 });
 __def("features/home/home-view.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { withStudy } = __req("core/loader.js");
-const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { getPoeticGreeting } = __req("core/omnibar.js");
+const { getHomeWidgets, getManifestLabel } = __req("core/widget-registry.js");
 const { renderOmnibarWidget } = __req("ui/omnibar-widget.js");
 function renderHomeView(ctx = {}) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-const name = store?.settings?.()?.displayName || '';
+const store = getStore(), u = getU(), zh = isZh();
 const root = el('div', { className: 'home-launchpad', 'data-testid': 'home-launchpad' });
 const greetingEl = el('h2', {
-className: 'home-greeting',
+className: 'editorial-cover__hello home-greeting',
 'data-testid': 'home-greeting',
-text: getPoeticGreeting(name)
+text: getPoeticGreeting(store?.settings?.()?.displayName || '')
 });
-const belowSlot = el('div', {
-className: 'stack',
-'data-testid': 'home-desk-slot',
-style: { width: '100%' }
-});
-const refreshDesk = () => {
+const chipsEl = el('div', { className: 'editorial-cover__chips', 'data-testid': 'home-cover-chips' },
+el('button', { type: 'button', className: 'cover-chip', 'data-testid': 'cover-chip-today', text: zh ? '今日待办' : 'Today', onClick: () => ctx.navigate?.('tasks') })
+);
+const kpiEl = el('div', { className: 'kpi-grid', 'data-testid': 'home-kpi-grid' });
+const tipSlot = el('div');
+const nextCardBody = el('div', { className: 'stack', style: { gap: '4px' } });
+const belowSlot = el('div', { className: 'stack', 'data-testid': 'home-desk-slot', style: { width: '100%' } });
+const widgetsGrid = el('div', { className: 'home-widgets-grid', 'data-testid': 'home-widgets-grid' });
+const omniWidget = renderOmnibarWidget({ mode: 'home', store, u, zh, navigate: ctx.navigate, onCommitted: () => refreshAll() });
+const railSlots = { chipsEl, kpiEl, nextCardBody, tipSlot };
+const railCtx = { navigate: ctx.navigate, onMutate: () => refreshAll(), focusOmni: () => omniWidget.el.querySelector('textarea')?.focus?.() };
+const renderFallbackWidgets = () => {
+clear(widgetsGrid);
+for (const m of getHomeWidgets(store)) {
+widgetsGrid.appendChild(el('button', {
+type: 'button',
+className: 'home-widget-card',
+'data-testid': `home-widget-${m.id}`,
+onClick: () => ctx.navigate?.(m.view, m.sub || '')
+}, el('div', 'home-widget-card__head', el('span', { className: 'home-widget-card__ico' }, icon(m.icon, 15)), el('span', { className: 'home-widget-card__title', text: getManifestLabel(m, zh) }))));
+}
+};
+const refreshAll = () => {
 const study = getChunk('study');
-const deskCtx = { navigate: ctx.navigate, onMutate: refreshDesk };
-if (study?.renderHomeDesk) {
-study.renderHomeDesk(belowSlot, deskCtx);
+const deskCtx = { navigate: ctx.navigate, onMutate: refreshAll };
+if (study?.renderLiveHomeWidgets) {
+study.renderHomeRail?.(railSlots, railCtx);
+study.renderLiveHomeWidgets(widgetsGrid, deskCtx);
+study.renderHomeDesk?.(belowSlot, deskCtx);
 return;
 }
+renderFallbackWidgets();
 withStudy((s) => {
+s.renderHomeRail?.(railSlots, railCtx);
+s.renderLiveHomeWidgets?.(widgetsGrid, deskCtx);
 s.renderHomeDesk?.(belowSlot, deskCtx);
 });
 };
-const omniWidget = renderOmnibarWidget({
-mode: 'home',
-store,
-u,
-zh,
-navigate: ctx.navigate,
-onCommitted: () => refreshDesk()
-});
-const navBar = el('div', 'row row--center row--wrap',
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_today'), onClick: () => ctx.navigate?.('today') }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate?.('valley') }, createPixelIcon('village', 10), el('span', { text: t('nav_valley') })),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: t('nav_notes'), onClick: () => ctx.navigate?.('notes') }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => openAlarmPanelLazy() }, createPixelIcon('alarm', 12), el('span', { text: t('alarm_title') }))
+const todayLabel = u?.formatDateLong ? u.formatDateLong(u.today(), zh ? 'zh' : 'en') : '';
+const cover = el('section', { className: 'editorial-cover', 'data-testid': 'home-editorial-cover' },
+todayLabel ? el('span', { className: 'eyebrow', text: todayLabel }) : null,
+greetingEl,
+chipsEl
 );
-root.appendChild(greetingEl);
-root.appendChild(omniWidget.el);
-root.appendChild(belowSlot);
-root.appendChild(navBar);
-refreshDesk();
+const widgetsHead = el('div', 'home-widgets__head',
+el('span', { className: 'home-widgets__title', text: t('home_widgets_title') }),
+el('div', 'row row--wrap',
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'home-progress-reset-btn', text: zh ? '重置进度' : 'Reset', onClick: () => { store?.setSettings?.({ progressResetAt: u?.today?.() || '' }); refreshAll(); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'home-customize-widgets-btn', text: t('home_customize'), onClick: () => withStudy((s) => s.openWidgetCustomizer?.(store, refreshAll, 'home')) })
+)
+);
+const nextCard = el('div', { className: 'card', style: { padding: '14px 16px' } },
+el('div', { className: 'row row--between', style: { marginBottom: '8px' } },
+el('span', { className: 'eyebrow', text: zh ? '下节课程' : 'Up Next' }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: zh ? '课表' : 'Schedule', onClick: () => ctx.navigate?.('timetable') })
+),
+nextCardBody
+);
+const durBtn = el('button', {
+type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'home-durability-pill',
+style: { alignSelf: 'flex-start' },
+text: zh ? '耐久备份：本地 + 安全副本' : 'Backups: Local + Safety Copies',
+onClick: () => ctx.navigate?.('settings', 'data')
+});
+root.appendChild(cover);
+root.appendChild(tipSlot);
+root.appendChild(el('div', 'home-layout', el('div', 'home-main', omniWidget.el, belowSlot, widgetsHead, widgetsGrid), el('aside', 'home-rail', kpiEl, nextCard, durBtn)));
+refreshAll();
 return root;
 }
 Object.defineProperty(__exp, "renderHomeView", { enumerable: true, get: () => renderHomeView });
@@ -9316,14 +8648,16 @@ Object.defineProperty(__exp, "resetNotesFilterStateLazy", { enumerable: true, ge
 Object.defineProperty(__exp, "renderFastNotesListShell", { enumerable: true, get: () => renderFastNotesListShell });
 });
 __def("main.js", function(__req, __exp) {
+__req("engines/server-adapters.js");
 const { APP_BUILD, APP_VERSION, IS_RELEASE_BUILD } = __req("engines/build.js");
 const { clear, el } = __req("ui/dom.js");
 const { icon } = __req("ui/icons.js");
 const { initLang, isZh, setLang, t, installLegacyI18nBridge } = __req("core/i18n.js");
-const { initAudioUnlock } = __req("core/audio.js");
+const { initAudioUnlock } = __req("core/audio-stub.js");
 const { getFolioHost, getStore, getSync, getU, withRelayUrl } = __req("core/env.js");
 const { getChunk, registerChunk } = __req("core/chunks.js");
-const { applyThemeAttributes, getSeasonalPref, getSnowPref, getThemePref, initThemeWatcher, setSnow, setTheme } = __req("core/theme.js");
+const { applyThemeAttributes, getThemePref, initThemeWatcher, setTheme } = __req("core/theme.js");
+const { getManifestLabel, getSidebarModules } = __req("core/widget-registry.js");
 const { createPixelIcon, createPixelLandscapeMark } = __req("ui/pixel-icons.js");
 const { maybeLaunchOnboardingLazy } = __req("ui/onboarding-shell.js");
 const { ViewScope, formatHash, parseHash, shouldRefreshView } = __req("core/router.js");
@@ -9338,14 +8672,11 @@ const { createTopbarAlarmButton, createTopbarNotifButton, initAlarmEngine, updat
 const { destroyNpcPerchesLazy, destroySeasonalLoopLazy, hydrateAmbientStudy, mountSeasonalSlot, syncSnowLazy } = __req("ui/ambient-bridge.js");
 const { renderHomeView } = __req("features/home/home-view.js");
 const { activateGalaxyStageShell, getNotesModePref, renderFastNotesListShell, setNotesModePref } = __req("features/notes/notes-shell.js");
-const NAV_TABS = [
+const MOBILE_PRIMARY_TABS = [
 ['home', 'home', 'nav_home'],
 ['today', 'today', 'nav_today'],
 ['tasks', 'tasks', 'nav_tasks'],
-['timetable', 'timetable', 'nav_timetable'],
-['notes', 'notes', 'nav_notes'],
-['valley', 'valley', 'nav_valley'],
-['study', 'study', 'nav_study']
+['timetable', 'timetable', 'nav_timetable']
 ];
 const platStr = () => String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
 const isMacOs = () => /Mac/i.test(platStr());
@@ -9359,6 +8690,7 @@ const route = { view: 'home', sub: '' };
 let activeScope = null;
 let drawerOpen = false;
 let folioStageEl = null;
+let galaxyFlightActive = false;
 function installCompatibilityGlobals() {
 installLegacyI18nBridge();
 globalThis.UI = {
@@ -9375,7 +8707,6 @@ go: (v, sub) => navigate(v, sub, 'push'),
 refresh: () => renderCurrentView(),
 startFocusTask
 };
-globalThis.__computeValleyState = () => getChunk('study')?.computeValleyState?.(getStore(), getFocusState()) || null;
 }
 const tauri = (cmd, args) => { try { globalThis.__TAURI_INTERNALS__?.invoke?.(cmd, args); } catch (_) {} };
 function openCommandPaletteLazy(navFn) { return withStudy((s) => s.openCommandPalette?.(navFn)); }
@@ -9397,20 +8728,39 @@ return;
 }
 if (globalThis.__V10_VILLAGE_NOTE_DIRTY__) {
 confirmDialog({
-title: isZh() ? '离开而未留存？' : 'Leave without preserving?',
-message: isZh() ? '寂谷笔记编辑器中尚有未留存的文字。若离开，这些改动将归于遗忘。' : 'Unpreserved edits remain in The Hollow note editor. Leaving will let them be forgotten.',
-confirmLabel: isZh() ? '任其遗忘' : 'Let It Be Forgotten',
+title: isZh() ? '有未保存的更改' : 'Unsaved changes',
+message: isZh() ? '笔记编辑器中尚有未保存的内容，离开将放弃这些更改。' : 'Unsaved edits remain in the note editor. Leaving will discard them.',
+confirmLabel: isZh() ? '放弃更改' : 'Discard',
 kind: 'danger'
 }).then((ok) => {
 if (!ok) return;
 globalThis.__V10_VILLAGE_NOTE_DIRTY__ = false;
 tauri('set_window_dirty', { dirty: false });
-try { document.querySelector('#folio-stage iframe')?.contentWindow?.postMessage?.({ type: 'orbit-close-noteview-discard' }, globalThis.location?.origin || '*'); } catch (_) {}
+postGalaxyMessage({ type: 'orbit-close-noteview-discard' });
 onProceed?.();
 });
 return;
 }
 onProceed?.();
+}
+function postGalaxyMessage(msg) {
+try {
+const frame = document.querySelector('#folio-host')?.shadowRoot?.querySelector('iframe')
+|| document.querySelector('#folio-stage iframe');
+frame?.contentWindow?.postMessage?.(msg, globalThis.location?.origin || '*');
+if (msg?.type === 'orbit-flight-core') {
+frame?.focus?.();
+frame?.contentWindow?.focus?.();
+}
+} catch (_) {}
+}
+function syncFlyBtn() {
+const btn = document.getElementById('notes-fly-btn');
+if (!btn) return;
+btn.setAttribute('aria-pressed', String(galaxyFlightActive));
+btn.className = `btn btn--xs ${galaxyFlightActive ? 'btn--soft is-armed' : 'btn--primary'}`;
+const sp = btn.querySelector('span');
+if (sp) sp.textContent = galaxyFlightActive ? (isZh() ? '退出飞行' : 'Exit Fly') : (isZh() ? '星际飞行' : 'Fly');
 }
 function navigate(view, sub = '', historyMode = 'push') {
 if (hasAnyDirtyNote()) {
@@ -9449,14 +8799,12 @@ if (!sb) return;
 destroySeasonalLoopLazy();
 clear(sb);
 const [openTasks, overdueTasks] = taskCounts();
-const seasonalOn = getSeasonalPref();
 if (document.documentElement.getAttribute('data-tauri') === '1') {
 sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
 }
 const brandMark = el('span', { className: 'brand__mark' },
-createPixelLandscapeMark(32)
+createPixelLandscapeMark(28)
 );
-if (seasonalOn) mountSeasonalSlot(brandMark, 'hat');
 sb.appendChild(el('div', 'row row--between',
 el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
 brandMark,
@@ -9479,36 +8827,48 @@ const profName = String(profSt.displayName || '').trim() || (zh ? '个人档案'
 const profSub = profG === 'female' ? (zh ? '女生形象 · 头像设置' : 'Female · Edit Profile')
 : (profG === 'male' ? (zh ? '男生形象 · 头像设置' : 'Male · Edit Profile') : (zh ? '设置头像与性别' : 'Avatar & Gender'));
 const profThumb = profAv
-? el('img', { src: profAv, alt: profName, style: { width: '24px', height: '24px', border: '1px solid var(--px-edge)', objectFit: 'cover', imageRendering: 'pixelated', flex: '0 0 auto' } })
-: createPixelIcon(profG === 'female' ? 'avatarFemale' : (profG === 'male' ? 'avatarMale' : 'avatarUser'), 22);
+? el('img', { src: profAv, alt: profName, style: { width: '26px', height: '26px', borderRadius: '8px', border: '1px solid var(--border)', objectFit: 'cover', flex: '0 0 auto' } })
+: createPixelIcon(profG === 'female' ? 'avatarFemale' : (profG === 'male' ? 'avatarMale' : 'avatarUser'), 20);
 sb.appendChild(el('button', {
 type: 'button',
 className: 'navitem',
 'data-testid': 'sidebar-user-btn',
-style: { padding: '6px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
+'data-tip': profName,
+style: { padding: '7px 8px', border: '1px solid var(--border)', marginBottom: '4px' },
 onClick: () => withStudy((stMod) => stMod.openUserProfileModal?.(() => renderShell()))
 },
 profThumb,
-el('div', { className: 'stack', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
+el('div', { className: 'stack user-chip__text', style: { gap: '0px', minWidth: '0', textAlign: 'left' } },
 el('span', { className: 'navitem__label truncate', text: profName }),
-el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10px' }, text: profSub })
+el('span', { className: 'cmdk__meta truncate', style: { fontSize: '10.5px' }, text: profSub })
 )));
 const list = el('div', 'navlist');
-for (const [id, ic, key] of NAV_TABS) {
-if (id === 'notes') list.appendChild(el('div', { className: 'navlist__sep', 'aria-hidden': 'true' }));
-const badge = id === 'tasks' && openTasks > 0
+const mods = getSidebarModules(getStore());
+for (const mod of mods) {
+const isActive = route.view === mod.view && (mod.kind === 'tool' ? route.sub === mod.sub : !route.sub || mod.view !== 'study');
+const badge = mod.id === 'tasks' && openTasks > 0
 ? el('span', { className: `navitem__badge${overdueTasks ? ' is-alert' : ''}`, text: String(openTasks) })
 : null;
 list.appendChild(el('button', {
 type: 'button',
-className: `navitem${route.view === id ? ' is-active' : ''}`,
-dataset: { view: id },
-onClick: () => onNavTabClick(id)
-}, icon(ic, 16), el('span', { className: 'navitem__label', text: t(key) }), badge));
+className: `navitem${isActive ? ' is-active' : ''}`,
+dataset: { view: mod.view, module: mod.id },
+'data-testid': `sidebar-mod-${mod.id}`,
+onClick: () => {
+if (mod.kind === 'tool') { setDrawer(false); navigate(mod.view, mod.sub); }
+else onNavTabClick(mod.view);
+}
+}, icon(mod.icon, 16), el('span', { className: 'navitem__label', text: getManifestLabel(mod, zh) }), badge));
 }
 sb.appendChild(list);
 sb.appendChild(el('div', 'sidebar__spacer'));
 sb.appendChild(el('div', 'sidebar__footer',
+el('button', {
+type: 'button',
+className: 'navitem sidebar__customize',
+'data-testid': 'sidebar-customize-btn',
+onClick: () => withStudy((s) => s.openWidgetCustomizer?.(getStore(), () => renderShell(), 'sidebar'))
+}, icon('plus', 15), el('span', { className: 'navitem__label', text: t('nav_customize') })),
 el('button', {
 type: 'button',
 className: `navitem${route.view === 'settings' ? ' is-active' : ''}`,
@@ -9516,15 +8876,12 @@ dataset: { view: 'settings' },
 onClick: () => navigate('settings')
 }, icon('settings', 16), el('span', { className: 'navitem__label', text: t('nav_settings') }))
 ));
-if (seasonalOn) {
-mountSeasonalSlot(sb, 'santa');
-}
 }
 function renderTabbar() {
 const tb = document.getElementById('tabbar');
 if (!tb) return;
 clear(tb);
-for (const [id, ic, key] of NAV_TABS) {
+for (const [id, ic, key] of MOBILE_PRIMARY_TABS) {
 tb.appendChild(el('button', {
 type: 'button',
 className: `tabbar__btn${route.view === id ? ' is-active' : ''}`,
@@ -9533,13 +8890,19 @@ dataset: { view: id },
 onClick: () => onNavTabClick(id)
 }, icon(ic, 18), el('span', { className: 'tabbar__label', text: t(key) })));
 }
+tb.appendChild(el('button', {
+type: 'button',
+className: 'tabbar__btn',
+'data-testid': 'tabbar-more-btn',
+'aria-label': t('menu'),
+onClick: () => setDrawer(!drawerOpen)
+}, icon('menu', 18), el('span', { className: 'tabbar__label', text: t('menu') })));
 }
 function viewSubtitle() {
 const u = getU();
 if (route.view === 'home') return t('home_sub');
 if (route.view === 'today') return u.formatDateLong(u.today(), isZh() ? 'zh' : 'en');
 if (route.view === 'tasks') return t('quick_ph');
-if (route.view === 'valley') return t('valley_title');
 if (route.view === 'study') return t('study_hub_sub');
 return '';
 }
@@ -9561,9 +8924,19 @@ setNotesModePref(notesMode === 'list' ? 'galaxy' : 'list');
 renderShell();
 });
 }
-}, notesMode === 'list' ? createPixelIcon('village', 10) : null, el('span', {
+}, notesMode === 'list' ? icon('orbit', 15) : null, el('span', {
 text: notesMode === 'list' ? t('notes_to_galaxy') : t('notes_to_list')
 }))
+: null;
+const flyBtn = (route.view === 'notes' && notesMode === 'galaxy')
+? el('button', {
+type: 'button',
+id: 'notes-fly-btn',
+'data-testid': 'notes-topbar-fly-btn',
+'aria-pressed': String(galaxyFlightActive),
+className: `btn btn--xs ${galaxyFlightActive ? 'btn--soft is-armed' : 'btn--primary'}`,
+onClick: () => postGalaxyMessage({ type: 'orbit-flight-core' })
+}, icon('orbit', 15), el('span', { text: galaxyFlightActive ? (isZh() ? '退出飞行' : 'Exit Fly') : (isZh() ? '星际飞行' : 'Fly') }))
 : null;
 const qWarn = syncSt.phase === 'quarantined' || Boolean(getStore()?.dataHealth?.()?.syncBlocked);
 const syncBtn = el('button', {
@@ -9579,7 +8952,7 @@ type: 'button',
 className: 'iconbtn',
 'aria-label': t('set_theme'),
 onClick: () => {
-const order = ['auto', 'light', 'dark', 'oled'];
+const order = ['auto', 'light', 'dark', 'midnight', 'oled'];
 const cur = getThemePref();
 const idx = order.indexOf(cur);
 setTheme(order[(idx + 1) % order.length]);
@@ -9592,40 +8965,23 @@ className: 'iconbtn',
 title: isMacOs() ? '⌘K' : 'Ctrl+K',
 onClick: () => openCommandPaletteLazy((v, sub) => navigate(v, sub))
 }, icon('search', 16));
-const snowOn = getSnowPref();
-const snowBtn = el('button', {
-type: 'button',
-id: 'snow-toggle-btn',
-'data-testid': 'snow-toggle-btn',
-'aria-pressed': String(snowOn),
-'aria-label': snowOn ? t('snow_hide') : t('snow_show'),
-title: snowOn ? t('snow_hide') : t('snow_show'),
-className: `iconbtn${snowOn ? ' is-snow-on' : ''}`,
-onClick: () => {
-setSnow(!getSnowPref());
-syncSnowLazy();
-renderTopbar();
-if (route.view === 'settings') renderCurrentView();
-}
-}, icon('snow', 16));
-bar.appendChild(el('button', {
-type: 'button',
-id: 'sidebar-toggle',
-className: 'iconbtn topbar__menu',
-'aria-label': t('menu'),
-onClick: () => setDrawer(!drawerOpen)
-}, icon('menu', 18)));
 const titlesEl = el('div', 'topbar__titles',
 el('h1', { id: 'topbar-title', className: 'topbar__title', text: t(`nav_${route.view}`) }),
 el('span', { id: 'topbar-sub', className: 'topbar__sub', text: viewSubtitle() })
 );
-if (getSeasonalPref()) {
-mountSeasonalSlot(titlesEl, 'holly');
-}
 bar.appendChild(titlesEl);
 const alarmBtn = createTopbarAlarmButton();
 const notifBtn = createTopbarNotifButton(navigate);
-bar.appendChild(el('div', 'topbar__actions', modeBtn, notifBtn, alarmBtn, snowBtn, cmdBtn, syncBtn, themeBtn));
+const fluxOn = document.documentElement.getAttribute('data-flux') === '1';
+const fluxBtn = el('button', {
+type: 'button',
+'data-testid': fluxOn ? 'flux-restore-btn' : 'flux-toggle-btn',
+className: `btn btn--xs${fluxOn ? ' btn--soft is-armed' : ''}`,
+'aria-label': fluxOn ? (isZh() ? '恢复特效' : 'Restore Effects') : (isZh() ? '省电模式' : 'Flux Mode'),
+onClick: () => withStudy((s) => s.setFluxMode?.(!fluxOn, { store: getStore(), onRefresh: () => renderShell() })),
+text: fluxOn ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '省电' : 'Flux')
+});
+bar.appendChild(el('div', 'topbar__actions', flyBtn, modeBtn, fluxBtn, notifBtn, alarmBtn, cmdBtn, syncBtn, themeBtn));
 }
 function renderCurrentView(keepScroll) {
 const root = document.getElementById('view-root');
@@ -9645,9 +9001,6 @@ const notesMode = route.view === 'notes' ? getNotesModePref() : '';
 document.body.setAttribute('data-view', route.view);
 if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
 else document.body.removeAttribute('data-notes-mode');
-syncSnowLazy();
-destroyNpcPerchesLazy(true);
-if (route.view !== 'valley') getChunk('study')?.destroyValley?.();
 for (const ch of Array.from(root.children)) {
 if (ch !== folioStageEl) root.removeChild(ch);
 }
@@ -9661,6 +9014,7 @@ folioStageEl.inert = false;
 activateGalaxyStageShell(folioStageEl);
 return;
 }
+galaxyFlightActive = false;
 if (folioStageEl) {
 folioStageEl.classList.add('folio-stage--hidden');
 folioStageEl.setAttribute('aria-hidden', 'true');
@@ -9674,7 +9028,9 @@ const inner = el('div', 'main__inner');
 const ctx = {
 sub: route.sub,
 scope: activeScope,
-navigate: (v, sub) => navigate(v, sub)
+navigate: (v, sub) => navigate(v, sub),
+setSub: (nextSub) => { route.sub = String(nextSub || ''); },
+refreshChrome: () => { renderSidebar(); renderTopbar(); renderTabbar(); }
 };
 let viewEl;
 try {
@@ -9684,9 +9040,13 @@ today: (c) => renderStudySlot((s) => s.renderToday?.(c), c),
 tasks: (c) => renderStudySlot((s) => s.renderTasks?.(c), c),
 timetable: (c) => renderStudySlot((s) => s.renderTimetable?.(c), c),
 notes: (c) => renderFastNotesListShell(() => { setNotesModePref('galaxy'); renderShell(); }, c),
-valley: (c) => renderStudySlot((s) => s.renderValley?.({ ...c, refresh: () => renderShell() }), c),
 study: (c) => renderStudySlot((s) => s.renderStudy?.(c), c),
-settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => renderShell(), c), c)
+settings: (c) => renderStudySlot((s) => s.renderSettings?.(() => {
+renderSidebar();
+renderTopbar();
+renderTabbar();
+renderCurrentView(true);
+}, c), c)
 };
 viewEl = (map[route.view] || renderHomeView)(ctx);
 } catch (err) {
@@ -9757,7 +9117,7 @@ if (had && okReload) { okReload = false; globalThis.location.reload(); }
 const onWait = (reg) => {
 const w = reg?.waiting;
 if (!w || prompted) return;
-if (performance.now() < 2500 && !getFocusState()?.running && canRefreshView()) {
+if (performance.now() < 12000 && !getFocusState()?.running && canRefreshView()) {
 okReload = true;
 w.postMessage({ type: 'SKIP_WAITING' });
 return;
@@ -9796,6 +9156,9 @@ winMode = winParams.get('window') || '';
 installCompatibilityGlobals();
 const docEl = document.documentElement;
 docEl.setAttribute('data-platform', isMacOs() ? 'macos' : (isWinOs() ? 'windows' : 'linux'));
+try {
+if (globalThis.localStorage?.getItem?.('landscape.flux_mode.v1') === '1') docEl.setAttribute('data-flux', '1');
+} catch (_) {}
 if (globalThis.__TAURI_INTERNALS__) {
 docEl.setAttribute('data-tauri', '1');
 tauri('set_window_dirty', { dirty: false });
@@ -9867,23 +9230,46 @@ mode: 'capture',
 store,
 u: getU(),
 zh: isZh(),
-onCommitted: () => tauri('hide_quick_capture', {}),
+onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
 onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
 onEscape: () => tauri('hide_quick_capture', {})
 });
-const qcShell = el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window' },
+const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
+const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
+const qcShell = el('div', {
+className: 'qc-win stack',
+'data-testid': 'quick-capture-window',
+style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }
+},
 el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
 el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
 createPixelLandscapeMark(20),
-el('strong', { text: isZh() ? 'Landscape · 随手速记' : 'Landscape Quick Capture', 'data-tauri-drag-region': 'true' })
+titleStrong
 ),
-el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) })
+shortcutBadge
 ),
 qcWidget.el
 );
 viewRoot.appendChild(qcShell);
-globalThis.__onQuickCaptureSummoned = () => qcWidget.focusAndReset();
-qcWidget.focusAndReset();
+const syncCaptureMeta = () => {
+const st = store.settings();
+setLang(st.lang || 'en', false);
+titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
+shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
+qcWidget.refresh?.();
+};
+let syncTimer = null;
+store.on?.((evt) => {
+if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
+if (syncTimer) clearTimeout(syncTimer);
+syncTimer = setTimeout(syncCaptureMeta, 50);
+});
+globalThis.__onQuickCaptureSummoned = () => {
+syncCaptureMeta();
+qcWidget.focusPreserveDraft();
+};
+qcWidget.focusPreserveDraft();
 }
 sync.init();
 ensureNlpLoaded();
@@ -9905,7 +9291,7 @@ return;
 let scrim = document.getElementById('sidebar-scrim');
 if (!scrim) {
 scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
-document.body.appendChild(scrim);
+(document.getElementById('app') || document.body).appendChild(scrim);
 }
 try {
 const here = new URL(globalThis.location.href);
@@ -9927,7 +9313,7 @@ syncBadge();
 if (!canRefreshView()) { pendView = true; return; }
 const cols = pendAll ? null : pendCols;
 pendCols = null; pendAll = false; pendView = false;
-setLang(store.settings().lang || 'en');
+setLang(store.settings().lang || 'en', false);
 applyThemeAttributes();
 renderSidebar();
 renderTopbar();
@@ -9954,7 +9340,7 @@ if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge();
 withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
 renderShell();
 } else if (evt?.type === 'settings') {
-setLang(store.settings().lang || 'en');
+setLang(store.settings().lang || 'en', false);
 applyThemeAttributes();
 }
 });
@@ -9990,12 +9376,33 @@ route.view = next.view;
 route.sub = next.sub;
 renderShell();
 });
+globalThis.addEventListener?.('message', (ev) => {
+const origin = globalThis.location?.origin;
+if (ev.origin !== origin && ev.origin !== 'null') return;
+if (ev.data?.type === 'orbit-engine-state') {
+galaxyFlightActive = Boolean(ev.data.flightActive);
+syncFlyBtn();
+}
+});
+const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+const forwardGalaxyKey = (phase, e) => {
+if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+const tgt = e.target;
+if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
+const kl = String(e.key || '').toLowerCase();
+if (!GALAXY_KEYS.has(kl)) return;
+if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
+postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
+};
 globalThis.addEventListener('keydown', (e) => {
 if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 e.preventDefault();
 openCommandPaletteLazy((v, sub) => navigate(v, sub));
+return;
 }
+forwardGalaxyKey('down', e);
 });
+globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
 globalThis.addEventListener?.('contextmenu', (e) => {
 if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {

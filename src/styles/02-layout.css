@@ -1,20 +1,19 @@
 @layer layout {
   .app {
-    display: grid;
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-    grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+    display: block;
+    position: relative;
     min-height: 100vh;
     min-height: 100dvh;
-    background: var(--bg);
+    background: transparent;
   }
 
   .sidebar {
-    grid-column: 1;
-    grid-row: 1 / 3;
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    height: 100dvh;
+    position: fixed;
+    top: var(--chrome-inset);
+    left: var(--chrome-inset);
+    bottom: var(--chrome-inset);
+    width: var(--sidebar-w);
+    margin: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -23,30 +22,54 @@
     overflow-y: auto;
   }
 
+  html[data-tauri="1"] .sidebar {
+    padding-top: 34px;
+  }
+
+  html[data-nav-style="rail"] .brand__text,
+  html[data-nav-style="rail"] .navitem__label,
+  html[data-nav-style="rail"] .user-chip__text,
+  html[data-nav-style="rail"] .sidebar__customize-label {
+    display: none;
+  }
+
+  html[data-nav-style="rail"] .sidebar {
+    padding-inline: 10px;
+    align-items: center;
+  }
+
+  html[data-nav-style="rail"] .navitem {
+    justify-content: center;
+    padding-inline: 0;
+    width: 44px;
+  }
+
   .topbar {
-    grid-column: 2;
-    grid-row: 1;
-    position: sticky;
-    top: 0;
+    position: fixed;
+    top: var(--chrome-inset);
+    left: calc(var(--sidebar-w) + var(--chrome-inset) + var(--pad-page));
+    right: var(--pad-page);
+    margin: 0;
     z-index: 25;
     display: flex;
     align-items: center;
     gap: 10px;
     height: var(--topbar-h);
-    padding: 0 var(--pad-page);
+    padding: 0 18px;
     min-width: 0;
   }
 
   .main {
-    grid-column: 2;
-    grid-row: 2;
     min-width: 0;
-    padding: 20px var(--pad-page) 56px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: transparent;
+    padding: calc(var(--topbar-h) + var(--chrome-inset) + 20px) var(--pad-page) 56px calc(var(--sidebar-w) + var(--chrome-inset) + var(--pad-page));
   }
 
   .main__inner {
     width: 100%;
-    max-width: 960px;
+    max-width: 1120px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -60,7 +83,9 @@
 
   .main--folio {
     padding: 0;
-    position: relative;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: transparent;
   }
 
   .tabbar {
@@ -132,7 +157,7 @@
   }
 
   .navlist__sep {
-    border-top: 2px solid var(--px-edge);
+    border-top: 1px solid var(--border);
     margin: 4px 6px;
   }
 
@@ -148,17 +173,6 @@
     text-align: left;
   }
 
-  .navitem:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-
-  .navitem.is-active {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-weight: 650;
-  }
-
   .navitem__label {
     flex: 1 1 auto;
     min-width: 0;
@@ -170,7 +184,8 @@
   .navitem__badge {
     flex: 0 0 auto;
     min-width: 20px;
-    padding: 1px 6px;
+    padding: 1px 7px;
+    border-radius: var(--r-pill);
     background: var(--surface-2);
     color: var(--text-dim);
     font-size: 11px;
@@ -185,7 +200,8 @@
   }
 
   .sidebar__spacer {
-    display: none;
+    flex: 1 1 auto;
+    min-height: 8px;
   }
 
   .sidebar__footer {
@@ -240,7 +256,7 @@
 
   /* Non-maximized MacBook window tuning (900px-1120px) */
   @media (min-width: 900px) and (max-width: 1120px) {
-    :root {
+    :root:not([data-nav-style="rail"]) {
       --sidebar-w: 202px;
       --pad-page: 14px;
     }
@@ -248,17 +264,13 @@
 
   /* Tablet & Mobile (< 900px) */
   @media (max-width: 899px) {
-    .app {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .topbar,
-    .main {
-      grid-column: 1;
-    }
-
     .topbar {
+      top: 8px;
+      left: 10px;
+      right: 10px;
+      margin: 0;
       padding: 0 12px;
+      border-radius: 20px;
     }
 
     .topbar__sub {
@@ -270,25 +282,32 @@
     }
 
     .main {
-      padding: 14px 12px calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom, 0px));
+      padding: calc(var(--topbar-h) + 20px) 12px calc(var(--tabbar-h) + 34px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .main--folio {
+      padding: 0;
     }
 
     body[data-focus-open="1"] .main:not(.main--folio) {
-      padding-bottom: calc(var(--tabbar-h) + 96px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(var(--tabbar-h) + 102px + env(safe-area-inset-bottom, 0px));
     }
 
     .sidebar {
       position: fixed;
-      inset: 0 auto 0 0;
+      inset: 10px auto 10px 10px;
+      margin: 0;
+      height: calc(100dvh - 20px);
       width: min(284px, 84vw);
-      z-index: 90;
-      transform: translateX(-106%);
-      transition: transform 0.22s ease;
-      box-shadow: var(--px-bevel);
+      z-index: 95;
+      pointer-events: none;
+      transform: translateX(-112%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .sidebar.is-open {
       transform: translateX(0);
+      pointer-events: auto;
     }
 
     .sidebar__close {
@@ -300,11 +319,13 @@
       position: fixed;
       inset: 0;
       z-index: 85;
-      background: rgba(8, 12, 24, 0.45);
+      background: rgba(8, 12, 24, 0.44);
+      pointer-events: none;
     }
 
     .sidebar-scrim.is-open {
       display: block;
+      pointer-events: auto;
     }
 
     .tabbar {
@@ -312,12 +333,13 @@
       grid-auto-flow: column;
       grid-auto-columns: minmax(0, 1fr);
       position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      left: 10px;
+      right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       z-index: 40;
-      height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
-      padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+      height: var(--tabbar-h);
+      padding: 4px 6px;
+      border-radius: 22px;
     }
 
     .tabbar__btn {
@@ -329,7 +351,9 @@
       min-width: 0;
       color: var(--text-faint);
       padding: 4px 2px;
+      border-radius: 16px;
       position: relative;
+      transition: background-color 140ms ease, color 140ms ease;
     }
 
     .tabbar__btn.is-active {
@@ -348,18 +372,14 @@
     }
   }
 
-  /* 3D Galaxy Fullscreen Stage */
+  /* 3D Galaxy Fullscreen Edge-to-Edge Stage (floats behind translucent sidebar & topbar) */
   #folio-stage {
-    position: relative;
-    width: 100%;
-    height: calc(100vh - var(--topbar-h));
-    height: calc(100dvh - var(--topbar-h));
-  }
-
-  @media (max-width: 899px) {
-    #folio-stage {
-      height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-bottom, 0px));
-    }
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    z-index: 1;
   }
 
   .folio-host {

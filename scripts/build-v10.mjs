@@ -11,9 +11,9 @@ const SRC = path.join(ROOT, 'src');
 const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
-export const VERSION = 'V10.1.10-XMAS';
-export const BUILD = '2026-12-13.274-landscape';
-export const SW_VERSION = 'ls-v10110-pixel-20261213274';
+export const VERSION = 'V11.1.0-vanir';
+export const BUILD = '2026-12-19.317-vanir';
+export const SW_VERSION = 'vanir-v1110-20261219317';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -88,13 +88,20 @@ function buildCss() {
   const notesDeskRaw = fs.readFileSync(path.join(SRC, 'notes-desk/notes-desk.css'), 'utf8');
   const notesCss = minifyCss(notesDeskRaw) + '\n';
   assert.equal(/!important\b/i.test(notesCss), false, 'notes-desk.css must contain 0 !important declarations');
-  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(notesCss), false, 'notes-desk.css must contain 0 backdrop-filter blur');
   const ndOpens = (notesCss.match(/\{/g) || []).length;
   const ndCloses = (notesCss.match(/\}/g) || []).length;
   assert.equal(ndOpens, ndCloses, `Balanced braces check failed in notes-desk.css: ${ndOpens} vs ${ndCloses}`);
   fs.writeFileSync(path.join(DIST, 'notes-desk.css'), notesCss, 'utf8');
 
-  return { css: combined, notesCss };
+  const studyToolsRaw = fs.readFileSync(path.join(SRC, 'styles/lazy/study-tools.css'), 'utf8');
+  const studyToolsCss = minifyCss(studyToolsRaw) + '\n';
+  assert.equal(/!important\b/i.test(studyToolsCss), false, 'study-tools.css must contain 0 !important declarations');
+  const stOpens = (studyToolsCss.match(/\{/g) || []).length;
+  const stCloses = (studyToolsCss.match(/\}/g) || []).length;
+  assert.equal(stOpens, stCloses, `Balanced braces check failed in study-tools.css: ${stOpens} vs ${stCloses}`);
+  fs.writeFileSync(path.join(DIST, 'study-tools.css'), studyToolsCss, 'utf8');
+
+  return { css: combined, notesCss, studyToolsCss };
 }
 
 /* ------------------------------------------------------------------ */
@@ -602,12 +609,12 @@ function updateAppShell() {
   fs.writeFileSync(path.join(APP, 'version.json'), JSON.stringify({
     build: BUILD,
     version: VERSION,
-    published: '2026-12-12',
+    published: '2026-12-19',
     notes: [
-      'Landscape V10.1.10-XMAS (16-Bit Pixel Edition): custom 16-bit pixel UI controls across tooltips, dropdowns, checkboxes, and pickers with zero OS overrides.'
+      'Vanir V11.0.0: adaptive glass UI, schema v2 (25 collections), customizable sidebar and home widgets, permanent server archives.'
     ],
     notesZh: [
-      'Landscape V10.1.10-XMAS（16位像素版）：全自绘像素提示框、下拉菜单、复选框与日期时间选择器，告别系统原生弹窗。'
+      'Vanir V11.0.0：自适应毛玻璃界面、Schema v2（25 集合）、可自定义侧边栏与首页小组件、服务端永久归档。'
     ]
   }, null, 2) + '\n', 'utf8');
 
@@ -622,6 +629,7 @@ function updateAppShell() {
   'manifest.webmanifest',
   'dist/v10.css',
   'dist/notes-desk.css',
+  'dist/study-tools.css',
   'dist/nlp.js',
   'dist/notes-desk.js',
   'dist/compute-worker.js',
@@ -629,20 +637,9 @@ function updateAppShell() {
   'dist/study.js',
   'folio/folio-bundle.js',
   'folio/galaxy.html',
-  'folio/sprites/pip-walk.png',
-  'folio/sprites/pip-portrait.png',
-  'folio/sprites/milo-walk.png',
-  'folio/sprites/milo-portrait.png',
-  'folio/sprites/nori-walk.png',
-  'folio/sprites/nori-portrait.png',
-  'folio/sprites/mayor-walk.png',
-  'folio/sprites/mayor-portrait.png',
+  'folio/galaxy-engine.js',
   'fonts/atkinson-hyperlegible-next.woff2',
   'fonts/atkinson-hyperlegible-mono.woff2',
-  'fonts/pixelify-sans.woff2',
-  'fonts/silkscreen-400.woff2',
-  'fonts/silkscreen-700.woff2',
-  'fonts/pixel-zh.woff2',
   'js/vendor/pdf.min.js',
   'js/vendor/pdf.worker.js',
   'icons/icon.svg',
@@ -657,8 +654,8 @@ function updateAppShell() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Landscape</title>
-<meta name="theme-color" content="#15100e">
+<title>Vanir</title>
+<meta name="theme-color" content="#dde5f1">
 <link rel="manifest" href="manifest.webmanifest?v=${BUILD}">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${BUILD}">
 <link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=${BUILD}">
@@ -666,29 +663,30 @@ function updateAppShell() {
 <link rel="preload" href="dist/core.js?v=${BUILD}" as="script">
 <link rel="stylesheet" href="dist/v10.css?v=${BUILD}">
 <style>
-  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#15100e;color:#eef0f4;z-index:9999;font-family:"Pixelify Sans","Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
-  html[data-theme="oled"] #boot{background:#000;color:#f3f3ef}
-  html[data-theme="light"] #boot{background:#f6efe4;color:#16181d}
+  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
+  html[data-theme="dark"] #boot{background:#090b10;color:#e6ecf8}
+  html[data-oled="1"] #boot{background:#000;color:#f4f6fb}
   #boot.is-gone{opacity:0;pointer-events:none}
 </style>
 <script>
 try{
-  var _t=localStorage.getItem('sp.theme')||'dark';
-  var _eff=(_t==='light'||_t==='dark'||_t==='oled')?_t:(matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
-  document.documentElement.setAttribute('data-theme',_eff);
-  var _a=localStorage.getItem('sp.v10.accent')||'amber'; document.documentElement.setAttribute('data-accent',_a);
-  var _d=localStorage.getItem('sp.v10.density')||'compact'; document.documentElement.setAttribute('data-density',_d);
-  document.documentElement.setAttribute('data-surface','pixel');
-  var _p=localStorage.getItem('sp.v10.pixel')||'hearth'; document.documentElement.setAttribute('data-pixel',_p);
-  var _s=localStorage.getItem('sp.v10.seasonal'); document.documentElement.setAttribute('data-seasonal',_s==='0'?'0':'1');
-  var _sn=localStorage.getItem('sp.v10.snow'); document.documentElement.setAttribute('data-snow',_sn==='0'?'0':'1');
+  var _t=localStorage.getItem('vanir.theme.v1')||'light';
+  var _eff=(_t==='light'||_t==='dark'||_t==='midnight'||_t==='oled')?_t:(matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  document.documentElement.setAttribute('data-theme',(_eff==='oled'||_eff==='midnight')?'dark':_eff);
+  document.documentElement.setAttribute('data-oled',_eff==='oled'?'1':'0');
+  document.documentElement.setAttribute('data-midnight',_eff==='midnight'?'1':'0');
+  var _a=localStorage.getItem('vanir.accent.v1')||'custom'; document.documentElement.setAttribute('data-accent',_a);
+  if(_a==='custom'){var _c=localStorage.getItem('vanir.custom_accent.v1')||'#b4b6fd';document.documentElement.style.setProperty('--accent',_c);}
+  var _d=localStorage.getItem('vanir.density.v1')||'comfortable'; document.documentElement.setAttribute('data-density',_d);
+  var _g=localStorage.getItem('vanir.glass_tier.v1')||'auto';
+  var _gt=(_g==='full'||_g==='lite'||_g==='solid')?_g:(innerWidth<=768?'lite':'full');
+  document.documentElement.setAttribute('data-glass-tier',_gt);
 }catch(e){}
 </script>
 </head>
 <body>
 <div id="boot">
-  <strong>Landscape</strong>
-  <span style="font-size:12px;opacity:.65">Landscape · 16-Bit Pixel Edition</span>
+  <strong>Vanir</strong>
 </div>
 <div id="app" class="app">
   <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>
@@ -714,11 +712,12 @@ try{
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   updateAppShell();
-  const { css, notesCss } = buildCss();
+  const { css, notesCss, studyToolsCss } = buildCss();
   const { coreBundle, studyBundle, nlpBundle, notesBundle, workerBundle } = buildBundles();
 
   const cssGz = zlib.gzipSync(css, { level: 9 }).length;
   const notesCssGz = zlib.gzipSync(notesCss, { level: 9 }).length;
+  const studyToolsCssGz = zlib.gzipSync(studyToolsCss, { level: 9 }).length;
   const nlpGz = zlib.gzipSync(nlpBundle, { level: 9 }).length;
   const notesJsGz = zlib.gzipSync(notesBundle, { level: 9 }).length;
   const workerGz = zlib.gzipSync(workerBundle, { level: 9 }).length;
@@ -728,6 +727,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   console.log(`Built ${VERSION} (${BUILD}):`);
   console.log(`  app/dist/v10.css:           ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
   console.log(`  app/dist/notes-desk.css:    ${notesCss.length} bytes (${notesCssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/study-tools.css:   ${studyToolsCss.length} bytes (${studyToolsCssGz} bytes gz), 0 !important`);
   console.log(`  app/dist/nlp.js:            ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
   console.log(`  app/dist/notes-desk.js:     ${notesBundle.length} bytes (${notesJsGz} bytes gz) + notes-desk.js.map`);
   console.log(`  app/dist/compute-worker.js: ${workerBundle.length} bytes (${workerGz} bytes gz) + compute-worker.js.map`);

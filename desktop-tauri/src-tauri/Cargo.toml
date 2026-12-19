@@ -1,8 +1,8 @@
 [package]
-name = "landscape"
-version = "10.1.10"
-description = "Landscape — Offline Pixel Academic Workspace"
-authors = ["Sam Jiang"]
+name = "vanir"
+version = "11.1.0"
+description = "Vanir"
+authors = ["Kairos"]
 edition = "2021"
 
 [build-dependencies]

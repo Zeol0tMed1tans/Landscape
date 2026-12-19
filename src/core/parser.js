@@ -201,3 +201,57 @@ export function parseQuickLine(rawText, deps = {}) {
     badges
   };
 }
+
+function clockToMin(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/**
+ * Context-aware subject suggestion based on the running/recent timetable lesson.
+ */
+export function likelySubject(store, now = new Date()) {
+  try {
+    if (!store?.lessonsFor) return null;
+    const u = globalThis.U;
+    const dayKey = u?.today ? u.today() : now.toISOString().slice(0, 10);
+    const lessons = store.lessonsFor(dayKey) || [];
+    if (!lessons.length) return null;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
+    for (const l of lessons) {
+      if (!l.subjectId) continue;
+      const st = clockToMin(l.start);
+      const en = clockToMin(l.end);
+      if (st >= 0 && en >= 0 && nowMin >= st && nowMin <= en) {
+        return { subjectId: l.subjectId, reason: 'in_class', start: l.start, end: l.end };
+      }
+      if (en >= 0 && nowMin > en && nowMin - en <= 35) {
+        return { subjectId: l.subjectId, reason: 'recent', start: l.start, end: l.end };
+      }
+    }
+    const first = lessons.find((l) => l.subjectId);
+    if (first) return { subjectId: first.subjectId, reason: 'today', start: first.start || '', end: first.end || '' };
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Scan up to 21 days ahead for the next scheduled class of `subjectId`.
+ */
+export function suggestNextClassDueDate(store, subjectId, uOverride = null) {
+  try {
+    const u = uOverride || globalThis.U;
+    if (!store?.lessonsFor || !subjectId || !u?.addDays || !u?.today) return '';
+    const today = u.today();
+    for (let i = 1; i <= 21; i++) {
+      const day = u.addDays(today, i);
+      const lessons = store.lessonsFor(day) || [];
+      if (lessons.some((l) => l && l.subjectId === subjectId)) {
+        return day;
+      }
+    }
+  } catch (_) {}
+  return '';
+}

@@ -15,6 +15,8 @@ import {
   deleteAttachmentBlob,
   getAttachmentBlob,
   getAttachmentStorageQuota,
+  hasAttachmentBlob,
+  listAttachmentBlobMeta,
   putAttachmentBlob,
   requestPersistentAttachmentQuota
 } from './attachment-blob-store.js';
@@ -22,7 +24,7 @@ import {
 export const MAX_ATTACHMENT_BYTES = Infinity; // No artificial cap per synced attachment
 export const INLINE_ATTACHMENT_MAX_BYTES = 128 * 1024; // 128 KB inline threshold; larger files live in IDB Vault
 
-export { clearAllAttachmentBlobs, getAttachmentStorageQuota, requestPersistentAttachmentQuota };
+export { clearAllAttachmentBlobs, getAttachmentStorageQuota, hasAttachmentBlob, listAttachmentBlobMeta, requestPersistentAttachmentQuota };
 
 let activeViewerBlobUrl = '';
 
@@ -210,13 +212,14 @@ export function syncAttachmentNote(taskSpec, att, storeOverride) {
   const now = Date.now();
   const sizeNum = Number(att.size) || 0;
   const storageMode = att.storage || (sizeNum > INLINE_ATTACHMENT_MAX_BYTES ? 'idb' : 'inline');
-  const noteDataUrl = storageMode !== 'idb' && sizeNum <= INLINE_ATTACHMENT_MAX_BYTES ? (att.dataUrl || '') : '';
+  // Task-owned folio_note mirrors never duplicate inline dataUrl (resolveAttachmentDataUrl resolves from task)
+  const noteDataUrl = taskSpec?.id ? '' : (storageMode !== 'idb' && sizeNum <= INLINE_ATTACHMENT_MAX_BYTES ? (att.dataUrl || '') : '');
   const payload = {
     ...(existing && !existing._del ? existing : {}),
     id: noteId,
     _del: false,
-    title: `[${att.name}] ${taskSpec?.title || 'Burden'}`,
-    body: `Attached to ${taskSpec?.title || 'burden'} (${formatFileSize(sizeNum)})`,
+    title: `[${att.name}] ${taskSpec?.title || 'Task'}`,
+    body: `Attached to ${taskSpec?.title || 'task'} (${formatFileSize(sizeNum)})`,
     subjectId: subId,
     tags: ['attachment', 'burden'],
     starred: Boolean(existing?.starred),
@@ -337,33 +340,43 @@ export function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachmen
 }
 
 /**
- * Migrate any legacy inline base64 attachments > 128 KB out of Store (`localStorage`) into
- * the IndexedDB Attachment Vault (`landscape_att_blobs_v1`), freeing origin quota immediately.
+ * Migrate inline base64 attachments exceeding `maxInlineBytes` (default 128 KB) out of Store into
+ * the IndexedDB Attachment Vault (`landscape_att_blobs_v1`), and deduplicate legacy `folio_note` mirrors.
  * @param {any} [storeOverride]
- * @returns {Promise<{ migrated: number }>}
+ * @param {{ maxInlineBytes?: number }} [opts]
+ * @returns {Promise<{ migrated: number, bytesFreed: number }>}
  */
-export async function migrateInlineAttachmentsToBlobStore(storeOverride) {
+export async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = {}) {
   const store = storeOverride || getStore();
-  if (!store) return { migrated: 0 };
+  if (!store) return { migrated: 0, bytesFreed: 0 };
+  const maxInlineBytes = Number.isFinite(Number(opts?.maxInlineBytes)) ? Math.max(0, Number(opts.maxInlineBytes)) : INLINE_ATTACHMENT_MAX_BYTES;
   let migrated = 0;
+  let bytesFreed = 0;
+  const synced = Boolean(getSync()?.state?.()?.code);
 
   for (const col of ['homework', 'todos']) {
+    const kind = col === 'todos' ? 'todo' : 'homework';
     for (const rec of (store.all?.(col) || [])) {
       if (!rec || rec._del || !Array.isArray(rec.attachments) || !rec.attachments.length) continue;
       let changed = false;
       const nextAtts = [];
       for (const att of rec.attachments) {
         const sizeNum = Number(att?.size) || 0;
-        if (att?.id && att.dataUrl && (sizeNum > INLINE_ATTACHMENT_MAX_BYTES || att.dataUrl.length > INLINE_ATTACHMENT_MAX_BYTES)) {
+        const overCap = Boolean(att?.id && att.dataUrl && (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes));
+        if (overCap) {
           const blob = dataUrlToBlob(att.dataUrl, att.mime);
           if (blob) {
-            await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-            const stripped = { ...att, storage: 'idb', dataUrl: '', size: sizeNum || blob.size };
-            nextAtts.push(stripped);
-            syncAttachmentNote({ id: rec.id, kind: col === 'todos' ? 'todo' : 'homework', title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
-            changed = true;
-            migrated++;
-            continue;
+            const ok = await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+            if (ok) {
+              bytesFreed += att.dataUrl.length;
+              const stripped = { ...att, storage: 'idb', dataUrl: '', size: sizeNum || blob.size };
+              nextAtts.push(stripped);
+              syncAttachmentNote({ id: rec.id, kind, title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
+              if (synced && !stripped.remoteFileId) uploadAttachmentBlobToRelay({ id: rec.id, kind }, stripped, store, blob).catch(() => {});
+              changed = true;
+              migrated++;
+              continue;
+            }
           }
         }
         nextAtts.push(att);
@@ -376,12 +389,30 @@ export async function migrateInlineAttachmentsToBlobStore(storeOverride) {
     if (!n || n._del || !n.attachment?.id || !n.attachment.dataUrl) continue;
     const att = n.attachment;
     const sizeNum = Number(att.size) || 0;
-    if (sizeNum > INLINE_ATTACHMENT_MAX_BYTES || att.dataUrl.length > INLINE_ATTACHMENT_MAX_BYTES) {
-      const existing = await getAttachmentBlob(att.id);
-      if (!existing?.blob) {
+    if (att.taskId) {
+      const ownerCol = att.taskKind === 'todo' ? 'todos' : 'homework';
+      const owner = store.get?.(ownerCol, att.taskId);
+      const ownerAtt = owner && !owner._del && Array.isArray(owner.attachments) ? owner.attachments.find((x) => x && x.id === att.id) : null;
+      const hasOwnerData = Boolean(ownerAtt?.dataUrl) || await hasAttachmentBlob(att.id);
+      if (!hasOwnerData) {
         const blob = dataUrlToBlob(att.dataUrl, att.mime);
         if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
       }
+      bytesFreed += att.dataUrl.length;
+      store.put('folio_note', {
+        ...n,
+        attachment: { ...att, storage: ownerAtt?.storage || att.storage || 'idb', dataUrl: '' },
+        updated: Date.now()
+      });
+      migrated++;
+      continue;
+    }
+    if (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes) {
+      if (!(await hasAttachmentBlob(att.id))) {
+        const blob = dataUrlToBlob(att.dataUrl, att.mime);
+        if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+      }
+      bytesFreed += att.dataUrl.length;
       store.put('folio_note', {
         ...n,
         attachment: { ...att, storage: 'idb', dataUrl: '' },
@@ -392,7 +423,7 @@ export async function migrateInlineAttachmentsToBlobStore(storeOverride) {
   }
 
   if (migrated > 0) store.flush?.();
-  return { migrated };
+  return { migrated, bytesFreed };
 }
 
 /**
@@ -782,4 +813,149 @@ export function openAttachment(att, storeOverride) {
     const txt = isText ? await decodeBlobTextPreview(resolved.blob) : '';
     return renderViewerDialog(att, storeOverride, mime, blobUrl || '', txt);
   });
+}
+
+function encodeBytesChunksToParts(bytes, parts) {
+  const CHUNK = 49152; // Multiple of 3 bytes so intermediate base64 chunks never emit padding
+  for (let off = 0; off < bytes.length; off += CHUNK) {
+    const slice = bytes.subarray(off, Math.min(bytes.length, off + CHUNK));
+    if (typeof globalThis.btoa === 'function') {
+      let bin = '';
+      for (let i = 0; i < slice.length; i++) bin += String.fromCharCode(slice[i]);
+      parts.push(globalThis.btoa(bin));
+    } else if (typeof Buffer === 'function') {
+      parts.push(Buffer.from(slice).toString('base64'));
+    }
+  }
+}
+
+function strictDecodeBase64(b64) {
+  if (typeof b64 !== 'string') return null;
+  const clean = b64.replace(/\s+/g, '');
+  if (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) return null;
+  try {
+    if (typeof globalThis.atob === 'function') {
+      const bin = globalThis.atob(clean);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    if (typeof Buffer === 'function') {
+      return new Uint8Array(Buffer.from(clean, 'base64'));
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Stream-assemble a composite backup `Blob` including Store JSON and all Attachment Vault binary Blobs.
+ * Encodes one Blob at a time in 48 KB chunks to avoid V8/JSC max-string-length RangeErrors.
+ * @param {any} [storeOverride]
+ * @returns {Promise<{ blob: Blob, attachmentCount: number, vaultBytes: number }>}
+ */
+export async function buildVaultBackupBlob(storeOverride) {
+  const store = storeOverride || getStore();
+  if (!store) throw new Error('missing_store');
+  const rawEnv = store.exportEnvelope?.() || {};
+  const env = {
+    ...rawEnv,
+    app: 'landscape',
+    kind: 'landscape-backup',
+    schema: 1,
+    exportedAt: rawEnv.exportedAt || new Date().toISOString(),
+    build: String(globalThis.APP_BUILD || '')
+  };
+  const baseJson = JSON.stringify(env);
+  const parts = [baseJson.slice(0, -1), ',"_attachmentVault":{"version":1,"entries":{'];
+
+  const refs = getAllBurdenAttachments(store);
+  const seen = new Set();
+  let attachmentCount = 0;
+  let vaultBytes = 0;
+  let wroteEntry = false;
+
+  for (const ref of refs) {
+    const id = ref?.att?.id;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const rec = await getAttachmentBlob(id);
+    if (!rec?.blob) continue;
+    const buf = await rec.blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (wroteEntry) parts.push(',');
+    wroteEntry = true;
+    const metaHead = `${JSON.stringify(String(id))}:{"name":${JSON.stringify(String(rec.name || ref.att.name || 'attachment'))},"mime":${JSON.stringify(String(rec.mime || ref.att.mime || 'application/octet-stream'))},"size":${Number(bytes.byteLength) || 0},"base64":"`;
+    parts.push(metaHead);
+    encodeBytesChunksToParts(bytes, parts);
+    parts.push('"}');
+    attachmentCount += 1;
+    vaultBytes += bytes.byteLength;
+    if (bytes.byteLength > 1024 * 1024) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  parts.push('}}}');
+  const blob = new Blob(parts, { type: 'application/json' });
+  return { blob, attachmentCount, vaultBytes };
+}
+
+/**
+ * Parse and validate a backup JSON + optional `_attachmentVault` before mutating local state.
+ * @param {string} rawText
+ * @param {'merge'|'replace'} [mode]
+ * @param {any} [storeOverride]
+ * @returns {Promise<{ ok: boolean, error?: string, restoredBlobs: number }>}
+ */
+export async function importVaultBackupJson(rawText, mode = 'replace', storeOverride) {
+  const store = storeOverride || getStore();
+  if (!store || typeof rawText !== 'string') return { ok: false, error: 'invalid', restoredBlobs: 0 };
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (_) {
+    return { ok: false, error: 'invalid', restoredBlobs: 0 };
+  }
+  if (!store.validate?.(parsed)) {
+    return { ok: false, error: 'invalid', restoredBlobs: 0 };
+  }
+
+  const decoded = [];
+  if (parsed._attachmentVault !== undefined) {
+    const vault = parsed._attachmentVault;
+    if (!vault || typeof vault !== 'object' || vault.version !== 1 || !vault.entries || typeof vault.entries !== 'object' || Array.isArray(vault.entries)) {
+      return { ok: false, error: 'invalid_vault', restoredBlobs: 0 };
+    }
+    for (const [id, ent] of Object.entries(vault.entries)) {
+      if (!id || !ent || typeof ent !== 'object' || typeof ent.base64 !== 'string') {
+        return { ok: false, error: 'invalid_vault', restoredBlobs: 0 };
+      }
+      const bytes = strictDecodeBase64(ent.base64);
+      if (!bytes) {
+        return { ok: false, error: 'invalid_vault', restoredBlobs: 0 };
+      }
+      const mime = String(ent.mime || 'application/octet-stream');
+      const blob = typeof Blob === 'function' ? new Blob([bytes], { type: mime }) : null;
+      if (!blob) return { ok: false, error: 'blob_unsupported', restoredBlobs: 0 };
+      decoded.push({
+        id: String(id),
+        blob,
+        name: String(ent.name || 'attachment'),
+        mime,
+        size: Number(bytes.byteLength) || 0
+      });
+    }
+  }
+
+  const normalizedMode = mode === 'merge' ? 'merge' : 'replace';
+  const prevBlobsHadToWait = normalizedMode === 'replace' ? clearAllAttachmentBlobs() : Promise.resolve(true);
+  await prevBlobsHadToWait;
+  if (decoded.length) {
+    await Promise.all(decoded.map((d) => putAttachmentBlob(d.id, d.blob, { name: d.name, mime: d.mime, size: d.size })));
+  }
+  const res = store.importEnvelope?.(parsed, normalizedMode);
+  if (res && res.ok === false) {
+    return { ok: false, error: res.error || 'invalid', restoredBlobs: 0 };
+  }
+  return { ok: true, restoredBlobs: decoded.length };
 }

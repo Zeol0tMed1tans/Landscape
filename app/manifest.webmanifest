@@ -1,8 +1,8 @@
 {
-  "id": "landscape",
-  "name": "Landscape",
-  "short_name": "Landscape",
-  "description": "Landscape — local-first 16-bit pixel academic workspace: timetable, tasks, notes village, focus dock, and study studios.",
+  "id": "vanir",
+  "name": "Vanir",
+  "short_name": "Vanir",
+  "description": "Vanir student planner",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -15,8 +15,8 @@
     "browser"
   ],
   "orientation": "any",
-  "background_color": "#15100e",
-  "theme_color": "#15100e",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
   "categories": [
     "education",
     "productivity"

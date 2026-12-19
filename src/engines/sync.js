@@ -1040,7 +1040,7 @@ const global = globalThis;
       .then(function (r) {
         if (!r.ok) return { base: base, reason: 'status', status: r.status };
         return r.json().then(function (j) {
-          return (j && j.ok && (j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
+          return (j && j.ok && (j.app === 'Vanir relay' || j.app === 'Landscape relay' || /relay$/i.test(String(j.app || ''))))
             ? { base: base, reason: 'ok' }
             : { base: base, reason: 'not-relay' };
         }, function () { return { base: base, reason: 'not-relay' }; });

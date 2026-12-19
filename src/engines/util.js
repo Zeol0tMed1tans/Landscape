@@ -407,5 +407,64 @@ const global = globalThis;
     return String(n) + ' ' + U.plural(n, one, other);
   };
 
+  /* Normalize flexible time strings ('9:5', '09:05', '930') to 'HH:MM', or ''. */
+  U.normalizeTime = function (str) {
+    var s = String(str || '').trim();
+    if (!s) return '';
+    var m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+    var h, min;
+    if (m) {
+      h = Number(m[1]); min = Number(m[2]);
+    } else if (/^\d{3,4}$/.test(s)) {
+      var padded = s.length === 3 ? '0' + s : s;
+      h = Number(padded.slice(0, 2)); min = Number(padded.slice(2, 4));
+    } else {
+      return '';
+    }
+    if (!Number.isInteger(h) || !Number.isInteger(min) || h < 0 || h > 23 || min < 0 || min > 59) return '';
+    return U.pad(h) + ':' + U.pad(min);
+  };
+
+  /* Return matching holiday entry for YYYY-MM-DD, or null. */
+  U.holidayOn = function (dateKey, holidays) {
+    var k = U.toKey(dateKey);
+    if (!U.isValidDateKey(k) || !Array.isArray(holidays)) return null;
+    for (var i = 0; i < holidays.length; i++) {
+      var h = holidays[i];
+      if (!h) continue;
+      if (typeof h === 'string') {
+        if (h === k) return { start: h, end: h, name: '' };
+        continue;
+      }
+      var start = h.start || h.date || '';
+      var end = h.end || start;
+      if (start && k >= start && k <= end) return h;
+    }
+    return null;
+  };
+
+  U.isHoliday = function (dateKey, holidays) {
+    return !!U.holidayOn(dateKey, holidays);
+  };
+
+  /* Next school day strictly after fromKey, skipping weekends and holidays. */
+  U.nextSchoolDay = function (fromKey, holidays) {
+    var k = U.toKey(fromKey);
+    for (var step = 1; step <= 60; step++) {
+      var next = U.addDays(k, step);
+      var dow = U.dayIndex(next);
+      if (dow !== 0 && dow !== 6 && !U.isHoliday(next, holidays)) return next;
+    }
+    return U.addDays(k, 1);
+  };
+
+  /* 1-day-ahead workload forecast target, clamped >= today. */
+  U.workloadDay = function (nowOrKey, holidays) {
+    var todayKey = U.today();
+    var base = nowOrKey ? U.toKey(nowOrKey) : todayKey;
+    if (!U.isValidDateKey(base) || base < todayKey) base = todayKey;
+    return U.nextSchoolDay(base, holidays);
+  };
+
   global.U = U;
 

@@ -63,14 +63,6 @@
     font-size: var(--fs-xs);
   }
 
-  .btn--primary:hover {
-    filter: brightness(1.06);
-  }
-
-  .btn--soft {
-    color: var(--accent-ink);
-  }
-
   .btn--soft:hover {
     background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
@@ -85,10 +77,6 @@
     background: var(--surface-2);
     border-color: transparent;
     color: var(--text);
-  }
-
-  .btn--danger {
-    color: var(--danger);
   }
 
   .btn--focus {
@@ -133,6 +121,20 @@
     white-space: nowrap;
   }
 
+  .tab__short {
+    display: none;
+  }
+
+  @media (max-width: 699px) {
+    .tab__long {
+      display: none;
+    }
+
+    .tab__short {
+      display: inline;
+    }
+  }
+
   .chips {
     display: flex;
     flex-wrap: wrap;
@@ -161,31 +163,6 @@
     font-weight: 600;
     color: var(--text-dim);
     white-space: nowrap;
-  }
-
-  .chip.is-active,
-  .chip--accent {
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 32%, transparent);
-    color: var(--accent-ink);
-  }
-
-  .chip--danger {
-    background: var(--danger-soft);
-    border-color: transparent;
-    color: var(--danger);
-  }
-
-  .chip--warn {
-    background: var(--warn-soft);
-    border-color: transparent;
-    color: var(--warn);
-  }
-
-  .chip--ok {
-    background: var(--ok-soft);
-    border-color: transparent;
-    color: var(--ok);
   }
 
   /* Forms & Inputs */
@@ -380,7 +357,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    background: var(--surface);
   }
 
   .focusdock__info {

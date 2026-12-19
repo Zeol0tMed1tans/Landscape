@@ -88,6 +88,57 @@ function renderGpaPane() {
       onClick: () => { state.activeSemester = k; saveGpaState(state); draw(); }
     })));
 
+    const uwSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'gpa-unweighted-seg' },
+      ...[['simple', isZh() ? '按课程' : 'By Course'], ['credit', isZh() ? '按学分' : 'By Credit']].map(([mode, lbl]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String((state.unweightedMode || 'simple') === mode),
+        className: `seg__btn${(state.unweightedMode || 'simple') === mode ? ' is-active' : ''}`,
+        text: lbl,
+        onClick: () => {
+          state.unweightedMode = mode;
+          saveGpaState(state);
+          draw();
+        }
+      }))
+    );
+
+    const syncGradesBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--soft',
+      'data-testid': 'gpa-sync-grades-btn',
+      text: isZh() ? '从我的成绩同步' : 'Sync from My Grades',
+      onClick: () => {
+        const calc = getCalc();
+        const store = getStore();
+        if (!calc || !store) return;
+        const hw = (store.all('homework') || []).filter((x) => x && !x._del);
+        const computed = calc.compute(hw, { cutoff: store.settings().cutoff || '' });
+        let updated = 0;
+        for (const slotDef of schedule.slots) {
+          const sTitle = String(locText(slotDef.label) || slotDef.id).toLowerCase();
+          const subj = store.activeSubjects().find((s) => {
+            const nm = String(store.subjectName(s.id) || '').toLowerCase();
+            return nm && (sTitle.includes(nm) || nm.includes(sTitle));
+          });
+          if (!subj) continue;
+          const avg = computed.bySubject?.[subj.id]?.numberAverage;
+          if (avg === null || avg === undefined) continue;
+          const curInp = semInputs[slotDef.id] || { level: slotDef.levels[0].id, score: '', credit: '', customGpa: '', offset: '' };
+          curInp.score = String(Math.round(avg * 10) / 10);
+          const wanted = String(curInp.level || '');
+          const hasLv = slotDef.levels.some((l) => l.id === wanted);
+          if (!hasLv) {
+            const fallbackLv = wanted === 'H+' ? 'H' : wanted === 'S+' ? 'S' : slotDef.levels[0].id;
+            curInp.level = slotDef.levels.some((l) => l.id === fallbackLv) ? fallbackLv : slotDef.levels[0].id;
+          }
+          semInputs[slotDef.id] = curInp;
+          updated++;
+        }
+        if (updated > 0) { saveGpaState(state); draw(); }
+      }
+    });
+
     const toggleVeil = (e) => e.currentTarget?.classList?.toggle('is-revealed');
     const veilAttrs = (text) => ({
       className: 'stat-tile__val score-veil',
@@ -138,13 +189,14 @@ function renderGpaPane() {
       }
     };
 
-    const gridCols = { gridTemplateColumns: 'minmax(115px, 1.3fr) minmax(70px, 0.7fr) minmax(78px, 0.8fr) minmax(66px, 0.6fr) minmax(82px, 0.75fr)' };
+    const gridCols = { gridTemplateColumns: 'minmax(115px, 1.25fr) minmax(66px, 0.65fr) minmax(72px, 0.72fr) minmax(58px, 0.55fr) minmax(64px, 0.58fr) minmax(78px, 0.72fr)', minWidth: '520px' };
     const rowsEl = el('div', 'stack');
     rowsEl.appendChild(el('div', { className: 'gpa-slot', style: gridCols },
       el('span', { className: 'field__label', text: isZh() ? '课程' : 'Subject' }),
       el('span', { className: 'field__label', text: isZh() ? '等级' : 'Level' }),
       el('span', { className: 'field__label', text: isZh() ? '分数' : 'Score' }),
       el('span', { className: 'field__label', text: isZh() ? '学分' : 'Credits' }),
+      el('span', { className: 'field__label', text: isZh() ? '加权偏移' : 'Offset' }),
       el('span', { className: 'field__label', text: isZh() ? '自定义总评' : 'Overall GPA' })
     ));
 
@@ -227,6 +279,26 @@ function renderGpaPane() {
       customGpaInp.addEventListener('input', () => { applyCustomGpa(); refreshLiveTotals(); });
       customGpaInp.addEventListener('change', () => { applyCustomGpa(); draw(); });
 
+      const offInp = el('input', {
+        type: 'number',
+        className: 'input',
+        'data-testid': `gpa-row-offset-${slotDef.id}`,
+        min: -1.5,
+        max: 1.5,
+        step: 0.05,
+        value: inp.offset !== '' && inp.offset !== undefined ? String(inp.offset) : '',
+        placeholder: String(lvlObj.offset ?? 0),
+        'aria-label': `${slotTitle} offset`
+      });
+      const applyOffset = () => {
+        const rawO = offInp.value.trim();
+        const vO = Number(rawO);
+        inp.offset = (!rawO || !isFinite(vO) || vO < -1.5 || vO > 1.5) ? '' : Math.round(vO * 1000) / 1000;
+        saveGpaState(state);
+      };
+      offInp.addEventListener('input', () => { applyOffset(); refreshLiveTotals(); });
+      offInp.addEventListener('change', () => { applyOffset(); draw(); });
+
       rowsEl.appendChild(el('div', { className: 'gpa-slot', style: gridCols },
         el('div', null,
           el('strong', { text: slotTitle }),
@@ -235,14 +307,18 @@ function renderGpaPane() {
         lvlSel,
         scoreInp,
         credInp,
+        offInp,
         customGpaInp
       ));
     }
 
     root.appendChild(el('div', 'card card--pad stack',
-      el('div', 'row row--wrap row--between', gradeSel, schSel, semSeg),
+      el('div', 'row row--wrap row--between',
+        el('div', 'row row--wrap', gradeSel, schSel, semSeg),
+        el('div', 'row row--wrap', uwSeg, syncGradesBtn)
+      ),
       hero,
-      rowsEl
+      el('div', 'vanir-study-table-wrap', rowsEl)
     ));
   };
 
@@ -363,6 +439,96 @@ function renderGradesPane() {
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_weighted_gpa') }), el('div', { className: 'stat-tile__val', 'data-testid': 'grades-overall-gpa', text: sum.overallGpa !== null ? sum.overallGpa.toFixed(3) : '—' })),
       el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: st('rec_scored_items') }), el('div', { className: 'stat-tile__val', text: String(sum.res.counted ?? sum.done.length) }))
     ));
+
+    // Pure-SVG Grade Trend Line Chart (0 innerHTML)
+    const ns = 'http://www.w3.org/2000/svg';
+    const mkSvg = (tag, attrs = {}) => {
+      const n = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      return n;
+    };
+    const pts = sum.done
+      .map((it) => ({
+        date: String(it.completedAt || it.dueDate || '').slice(0, 10),
+        pct: calc?.itemPercent ? calc.itemPercent(it, sum.s.letterValue) : null
+      }))
+      .filter((p) => p.pct !== null && isFinite(p.pct))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const trendSvg = mkSvg('svg', { viewBox: '0 0 360 110', class: 'vanir-grade-trend-svg', 'data-testid': 'grades-trend-svg', role: 'img', 'aria-label': 'Grade trend' });
+    trendSvg.appendChild(mkSvg('line', { x1: 28, y1: 12, x2: 28, y2: 92, stroke: 'currentColor', 'stroke-opacity': '0.25' }));
+    trendSvg.appendChild(mkSvg('line', { x1: 28, y1: 92, x2: 348, y2: 92, stroke: 'currentColor', 'stroke-opacity': '0.25' }));
+    if (pts.length >= 1) {
+      const coords = pts.map((p, i) => {
+        const x = pts.length === 1 ? 188 : 34 + (i / (pts.length - 1)) * 308;
+        const y = 92 - Math.max(0, Math.min(100, p.pct)) * 0.78;
+        return [Math.round(x * 10) / 10, Math.round(y * 10) / 10, p];
+      });
+      if (coords.length >= 2) {
+        trendSvg.appendChild(mkSvg('polyline', {
+          fill: 'none',
+          stroke: 'var(--accent)',
+          'stroke-width': '2.2',
+          points: coords.map((c) => `${c[0]},${c[1]}`).join(' ')
+        }));
+      }
+      for (const [cx, cy] of coords) {
+        trendSvg.appendChild(mkSvg('circle', { cx, cy, r: 3.5, fill: 'var(--accent)' }));
+      }
+    }
+    const yLbl100 = mkSvg('text', { x: 4, y: 16, 'font-size': '9', fill: 'currentColor', opacity: '0.6' });
+    yLbl100.textContent = '100';
+    const yLbl0 = mkSvg('text', { x: 10, y: 94, 'font-size': '9', fill: 'currentColor', opacity: '0.6' });
+    yLbl0.textContent = '0';
+    trendSvg.appendChild(yLbl100);
+    trendSvg.appendChild(yLbl0);
+    root.appendChild(el('div', 'card card--quiet card--pad stack',
+      el('strong', { text: isZh() ? '成绩趋势' : 'Grade Trend' }),
+      trendSvg
+    ));
+
+    // Per-subject formula weights editor (backed by CALC.weightsForSubject)
+    const activeSubs = store.activeSubjects();
+    if (activeSubs.length && calc?.weightsForSubject) {
+      const weightsBox = el('div', 'stack');
+      weightsBox.hidden = true;
+      const wToggle = el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'grades-subject-weights-btn',
+        text: isZh() ? '分科权重设置' : 'Per-Subject Weights',
+        onClick: () => { weightsBox.hidden = !weightsBox.hidden; }
+      });
+      for (const sub of activeSubs) {
+        const w = calc.weightsForSubject(sub.id, store.settings());
+        const saveW = (cat, val) => {
+          const allSw = { ...(store.settings().subjectWeights || {}) };
+          const cur = { ...(allSw[sub.id] || w) };
+          const n = Math.max(0, Math.min(100, Number(val) || 0));
+          cur[cat] = n;
+          allSw[sub.id] = cur;
+          store.setSettings({ subjectWeights: allSw });
+        };
+        weightsBox.appendChild(el('div', 'kv-row',
+          el('span', { text: store.subjectName(sub.id) }),
+          el('div', 'row row--wrap',
+            ...(calc.CATEGORIES || ['homework', 'test', 'project', 'exam', 'essay']).map((cat) => {
+              const inp = el('input', {
+                type: 'number',
+                className: 'input mono',
+                min: 0, max: 100, step: 5,
+                value: String(w[cat] ?? 0),
+                'aria-label': `${store.subjectName(sub.id)} ${cat} weight`,
+                style: { width: '52px', padding: '2px 4px', fontSize: '11px' }
+              });
+              inp.addEventListener('change', () => saveW(cat, inp.value));
+              return el('label', 'row', el('span', { className: 'cmdk__meta', text: cat.slice(0, 2).toUpperCase() }), inp);
+            })
+          )
+        ));
+      }
+      root.appendChild(el('div', 'stack', el('div', 'row', wToggle), weightsBox));
+    }
+
     root.appendChild(el('p', { className: 'cmdk__meta', text: isZh() ? '可输入各科自定义总评（百分制、等第或 0–5 绩点）覆盖自动计算；留空则自动计算。' : 'Enter a custom subject overall score (%, letter, or 0–5 GPA) to override, or leave blank for auto.' }));
     for (const row of (list.length ? list : [el('div', { className: 'empty', text: t('task_empty') })])) {
       root.appendChild(row);

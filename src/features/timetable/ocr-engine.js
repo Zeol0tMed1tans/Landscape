@@ -9,10 +9,30 @@
  *             and targeted 1.5x padded per-cell crop refinement for small room codes.
  */
 import { withRelayUrl } from '../../core/env.js';
+import { detectColoredCellGrid } from './chroma-grid.js';
 import { dayOf, parsePages } from './layout-parser.js';
+import { resolveTesseractLang } from './ocr-backend.js';
+import { prepareTimetableCanvas } from './wasm-cleaner.js';
 
 let workerPromise = null;
+let workerLang = '';
 let idleTimer = null;
+
+function checkAbort(signal) {
+  if (signal?.aborted) {
+    const err = new Error('Operation aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+}
+
+function zeroCanvas(c) {
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch (_) {}
+}
 
 function createCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -26,7 +46,7 @@ function releaseWorkerLater() {
   idleTimer = setTimeout(() => {
     idleTimer = null;
     closeOcrWorker();
-  }, 90000);
+  }, 60000);
 }
 
 export function closeOcrWorker() {
@@ -36,12 +56,19 @@ export function closeOcrWorker() {
   }
   const p = workerPromise;
   workerPromise = null;
+  workerLang = '';
   return p ? p.then((w) => w.terminate(), () => {}) : Promise.resolve();
 }
 
-function loadOcrWorker(onProgress) {
-  if (workerPromise) return workerPromise;
+async function loadOcrWorker(onProgress, opts = {}) {
+  checkAbort(opts?.signal);
+  const requestedLang = resolveTesseractLang(opts);
+  if (workerPromise && workerLang === requestedLang) return workerPromise;
+  if (workerPromise && workerLang !== requestedLang) {
+    await closeOcrWorker();
+  }
 
+  workerLang = requestedLang;
   workerPromise = new Promise((resolve, reject) => {
     if (globalThis.Tesseract) {
       resolve(globalThis.Tesseract);
@@ -57,10 +84,11 @@ function loadOcrWorker(onProgress) {
     sc.onerror = () => reject(new Error('The offline recognition engine could not load.'));
     document.head.appendChild(sc);
   }).then((Tesseract) => {
+    checkAbort(opts?.signal);
     const base = new URL('js/vendor/tesseract/', document.baseURI).href;
-    return Tesseract.createWorker('eng+chi_sim', 1, {
+    return Tesseract.createWorker(requestedLang, 1, {
       workerPath: `${base}worker.min.js`,
-      corePath: base.replace(/\/$/, ''),
+      corePath: `${base}tesseract-core-lstm.wasm.js`,
       langPath: `${base}lang`,
       workerBlobURL: false,
       cacheMethod: 'none',
@@ -71,6 +99,7 @@ function loadOcrWorker(onProgress) {
     });
   }).catch((err) => {
     workerPromise = null;
+    workerLang = '';
     throw err;
   });
 
@@ -208,24 +237,86 @@ function estimateDeskewAngle(canvas) {
     return energy;
   };
 
-  const zeroScore = scoreAngle(0);
-  let bestDeg = 0;
-  let bestScore = zeroScore;
-  for (let d = -5.0; d <= 5.001; d += 0.75) {
-    const sc = scoreAngle(d);
-    if (sc > bestScore) {
-      bestScore = sc;
-      bestDeg = d;
+  try {
+    const zeroScore = scoreAngle(0);
+    let bestDeg = 0;
+    let bestScore = zeroScore;
+    for (let d = -5.0; d <= 5.001; d += 0.75) {
+      const sc = scoreAngle(d);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestDeg = d;
+      }
     }
-  }
-  for (let f = bestDeg - 0.5; f <= bestDeg + 0.501; f += 0.25) {
-    const sf = scoreAngle(f);
-    if (sf > bestScore) {
-      bestScore = sf;
-      bestDeg = f;
+    for (let f = bestDeg - 0.5; f <= bestDeg + 0.501; f += 0.25) {
+      const sf = scoreAngle(f);
+      if (sf > bestScore) {
+        bestScore = sf;
+        bestDeg = f;
+      }
     }
+    return Math.abs(bestDeg) >= 0.45 && bestScore > zeroScore * 1.06 ? bestDeg : 0;
+  } finally {
+    zeroCanvas(tmp);
   }
-  return Math.abs(bestDeg) >= 0.45 && bestScore > zeroScore * 1.06 ? bestDeg : 0;
+}
+
+function rotatePoint(x, y, deg, cx, cy, ncx, ncy) {
+  const rad = (deg * Math.PI) / 180;
+  const dx = x - cx;
+  const dy = y - cy;
+  const cs = Math.cos(rad);
+  const sn = Math.sin(rad);
+  return [ncx + dx * cs - dy * sn, ncy + dx * sn + dy * cs];
+}
+
+function transformChromaGrid(grid, deg, oldW, oldH, newW, newH) {
+  if (!grid || !deg) return grid;
+  const cx = oldW * 0.5;
+  const cy = oldH * 0.5;
+  const ncx = newW * 0.5;
+  const ncy = newH * 0.5;
+  const coloredCells = (grid.coloredCells || []).map((c) => {
+    const p0 = rotatePoint(c.x0, c.y0, deg, cx, cy, ncx, ncy);
+    const p1 = rotatePoint(c.x1, c.y1, deg, cx, cy, ncx, ncy);
+    return {
+      x0: Math.min(p0[0], p1[0]),
+      y0: Math.min(p0[1], p1[1]),
+      x1: Math.max(p0[0], p1[0]),
+      y1: Math.max(p0[1], p1[1]),
+      hex: c.hex
+    };
+  });
+  const isOrtho = Math.abs(deg) % 180 === 90;
+  const hSegments = isOrtho
+    ? (grid.vSegments || []).map((s) => {
+        const p0 = rotatePoint(s.x, s.y0, deg, cx, cy, ncx, ncy);
+        const p1 = rotatePoint(s.x, s.y1, deg, cx, cy, ncx, ncy);
+        return { y: (p0[1] + p1[1]) * 0.5, x0: Math.min(p0[0], p1[0]), x1: Math.max(p0[0], p1[0]) };
+      })
+    : (grid.hSegments || []).map((s) => {
+        const p0 = rotatePoint(s.x0, s.y, deg, cx, cy, ncx, ncy);
+        const p1 = rotatePoint(s.x1, s.y, deg, cx, cy, ncx, ncy);
+        return { y: (p0[1] + p1[1]) * 0.5, x0: Math.min(p0[0], p1[0]), x1: Math.max(p0[0], p1[0]) };
+      });
+  const vSegments = isOrtho
+    ? (grid.hSegments || []).map((s) => {
+        const p0 = rotatePoint(s.x0, s.y, deg, cx, cy, ncx, ncy);
+        const p1 = rotatePoint(s.x1, s.y, deg, cx, cy, ncx, ncy);
+        return { x: (p0[0] + p1[0]) * 0.5, y0: Math.min(p0[1], p1[1]), y1: Math.max(p0[1], p1[1]) };
+      })
+    : (grid.vSegments || []).map((s) => {
+        const p0 = rotatePoint(s.x, s.y0, deg, cx, cy, ncx, ncy);
+        const p1 = rotatePoint(s.x, s.y1, deg, cx, cy, ncx, ncy);
+        return { x: (p0[0] + p1[0]) * 0.5, y0: Math.min(p0[1], p1[1]), y1: Math.max(p0[1], p1[1]) };
+      });
+  return {
+    hSegments,
+    vSegments,
+    hLines: hSegments.map((s) => s.y).sort((a, b) => a - b),
+    vLines: vSegments.map((s) => s.x).sort((a, b) => a - b),
+    coloredCells
+  };
 }
 
 export function preprocessCanvas(source) {
@@ -247,12 +338,17 @@ export function preprocessCanvas(source) {
   ctx.drawImage(source, 0, 0, w, h);
 
   const img = ctx.getImageData(0, 0, w, h);
+  // Run chrominance grid detection BEFORE luminance/grayscale conversion
+  const chromaGrid = detectColoredCellGrid(img.data, w, h);
   normalizeImagePixels(img.data, w, h);
   ctx.putImageData(img, 0, 0);
   if (typeof source.close === 'function') source.close();
 
   const deg = estimateDeskewAngle(c);
-  if (!deg) return c;
+  if (!deg) {
+    c.__chromaGrid = chromaGrid;
+    return c;
+  }
 
   const out = createCanvas(c.width, c.height);
   const octx = out.getContext('2d', { willReadFrequently: true });
@@ -264,6 +360,8 @@ export function preprocessCanvas(source) {
   octx.imageSmoothingQuality = 'high';
   octx.drawImage(c, -c.width / 2, -c.height / 2);
   out.__deskewDeg = deg;
+  out.__chromaGrid = transformChromaGrid(chromaGrid, deg, c.width, c.height, out.width, out.height);
+  zeroCanvas(c);
   return out;
 }
 
@@ -440,7 +538,8 @@ function inkRatioOfBox(ctx, x0, y0, w, h) {
  * Targeted per-cell 1.5x crop refinement for low-confidence or missed ink cells.
  * Runs completely offline inside the already loaded worker.
  */
-async function refineGridCells(worker, readingCanvas, page) {
+async function refineGridCells(worker, readingCanvas, page, signal) {
+  checkAbort(signal);
   const { hLines, vLines } = page;
   if (!hLines || hLines.length < 4 || !vLines || vLines.length < 4) return;
 
@@ -477,38 +576,44 @@ async function refineGridCells(worker, readingCanvas, page) {
   const pad = 12;
   const zoom = 1.5;
   for (const cell of candidates.slice(0, 24)) {
+    checkAbort(signal);
     const crop = createCanvas(cell.w * zoom + pad * 2, cell.h * zoom + pad * 2);
-    const cctx = crop.getContext('2d', { willReadFrequently: true });
-    cctx.fillStyle = '#ffffff';
-    cctx.fillRect(0, 0, crop.width, crop.height);
-    cctx.imageSmoothingEnabled = true;
-    cctx.imageSmoothingQuality = 'high';
-    cctx.drawImage(readingCanvas, cell.x0, cell.y0, cell.w, cell.h, pad, pad, cell.w * zoom, cell.h * zoom);
+    try {
+      const cctx = crop.getContext('2d', { willReadFrequently: true });
+      cctx.fillStyle = '#ffffff';
+      cctx.fillRect(0, 0, crop.width, crop.height);
+      cctx.imageSmoothingEnabled = true;
+      cctx.imageSmoothingQuality = 'high';
+      cctx.drawImage(readingCanvas, cell.x0, cell.y0, cell.w, cell.h, pad, pad, cell.w * zoom, cell.h * zoom);
 
-    const res = await worker.recognize(crop, { rotateAuto: false, rotateRadians: 0 }, { tsv: true, text: true });
-    const parsed = itemsFromTsv(res.data.tsv, crop.width, crop.height, []);
-    const cellConf = Number(res.data.confidence) || 0;
-    if (!parsed.items.length) continue;
-    if (cell.existing.length && cellConf <= cell.avgConf + 4) continue;
+      const res = await worker.recognize(crop, { rotateAuto: false, rotateRadians: 0 }, { tsv: true, text: true });
+      checkAbort(signal);
+      const parsed = itemsFromTsv(res.data.tsv, crop.width, crop.height, []);
+      const cellConf = Number(res.data.confidence) || 0;
+      if (!parsed.items.length) continue;
+      if (cell.existing.length && cellConf <= cell.avgConf + 4) continue;
 
-    // Remove superseded items in this cell box and inject upscaled tokens
-    const existingSet = new Set(cell.existing);
-    page.items = page.items.filter((it) => !existingSet.has(it));
-    for (const it of parsed.items) {
-      page.items.push({
-        s: it.s,
-        x: cell.x0 + (it.x - pad) / zoom,
-        y: cell.y0 + (it.y - pad) / zoom,
-        w: it.w / zoom,
-        h: it.h / zoom,
-        confidence: Math.max(it.confidence, cellConf),
-        line: `cell_${it.line}`
-      });
+      const existingSet = new Set(cell.existing);
+      page.items = page.items.filter((it) => !existingSet.has(it));
+      for (const it of parsed.items) {
+        page.items.push({
+          s: it.s,
+          x: cell.x0 + (it.x - pad) / zoom,
+          y: cell.y0 + (it.y - pad) / zoom,
+          w: it.w / zoom,
+          h: it.h / zoom,
+          confidence: Math.max(it.confidence, cellConf),
+          line: `cell_${it.line}`
+        });
+      }
+    } finally {
+      zeroCanvas(crop);
     }
   }
 }
 
-async function runOcrPass(worker, readingCanvas, canvas, hLines, vLines, psm, opts) {
+async function runOcrPass(worker, readingCanvas, canvas, gridInfo, psm, opts) {
+  checkAbort(opts?.signal);
   await worker.setParameters({ tessedit_pageseg_mode: String(psm), preserve_interword_spaces: '1' });
   const out = await worker.recognize(readingCanvas, { rotateAuto: false, rotateRadians: 0 }, {
     text: true,
@@ -520,13 +625,17 @@ async function runOcrPass(worker, readingCanvas, canvas, hLines, vLines, psm, op
     osd: false,
     pdf: false
   });
-  const page = itemsFromTsv(out.data.tsv, canvas.width, canvas.height, vLines);
-  page.hLines = hLines;
-  page.vLines = vLines;
+  checkAbort(opts?.signal);
+  const page = itemsFromTsv(out.data.tsv, canvas.width, canvas.height, gridInfo.vLines);
+  page.page = Number(opts?.pageNum) || 1;
+  page.hLines = gridInfo.hLines;
+  page.vLines = gridInfo.vLines;
+  page.hSegments = gridInfo.hSegments;
+  page.vSegments = gridInfo.vSegments;
+  page.coloredCells = gridInfo.coloredCells;
   page.confidence = Number(out.data.confidence) || 0;
   page.text = out.data.text || '';
   page.preview = canvas;
-  page.readingPreview = readingCanvas;
   page.psm = psm;
   page.rows = parsePages([page], { ...opts, isOcr: true });
   return page;
@@ -567,6 +676,9 @@ function rotateCanvas(source, deg) {
   ctx.translate(c.width / 2, c.height / 2);
   ctx.rotate((deg * Math.PI) / 180);
   ctx.drawImage(source, -source.width / 2, -source.height / 2);
+  if (source.__chromaGrid) {
+    c.__chromaGrid = transformChromaGrid(source.__chromaGrid, deg, source.width, source.height, c.width, c.height);
+  }
   return c;
 }
 
@@ -576,87 +688,125 @@ function scaledCanvas(source, k) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, c.width, c.height);
+  if (source.__chromaGrid) {
+    const g = source.__chromaGrid;
+    c.__chromaGrid = {
+      hSegments: (g.hSegments || []).map((s) => ({ y: s.y * k, x0: s.x0 * k, x1: s.x1 * k })),
+      vSegments: (g.vSegments || []).map((s) => ({ x: s.x * k, y0: s.y0 * k, y1: s.y1 * k })),
+      hLines: (g.hLines || []).map((v) => v * k),
+      vLines: (g.vLines || []).map((v) => v * k),
+      coloredCells: (g.coloredCells || []).map((b) => ({ x0: b.x0 * k, y0: b.y0 * k, x1: b.x1 * k, y1: b.y1 * k, hex: b.hex }))
+    };
+  }
   return c;
 }
 
-function profileContrast(c) {
-  const sw = Math.min(360, c.width);
-  const sh = Math.max(16, Math.round((c.height * sw) / Math.max(1, c.width)));
-  const t = createCanvas(sw, sh);
-  const ctx = t.getContext('2d', { willReadFrequently: true });
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, sw, sh);
-  ctx.drawImage(c, 0, 0, sw, sh);
-  const d = ctx.getImageData(0, 0, sw, sh).data;
-  const rows = new Float64Array(sh);
-  const cols = new Float64Array(sw);
-  for (let y = 0; y < sh; y++) {
-    for (let x = 0; x < sw; x++) {
-      if (d[(y * sw + x) * 4] < 150) {
-        rows[y]++;
-        cols[x]++;
-      }
-    }
+function mergeLines(baseLines, extraLines, tol = 4) {
+  const out = (baseLines || []).slice();
+  for (const v of extraLines || []) {
+    if (!Number.isFinite(v)) continue;
+    if (!out.some((e) => Math.abs(e - v) <= tol)) out.push(v);
   }
-  const measure = (arr) => {
-    let mean = 0;
-    let diff = 0;
-    for (let i = 0; i < arr.length; i++) mean += arr[i];
-    mean /= Math.max(1, arr.length);
-    if (!mean) return 0;
-    for (let i = 1; i < arr.length; i++) diff += Math.abs(arr[i] - arr[i - 1]);
-    return diff / (arr.length * mean);
-  };
-  return { rows: measure(rows), cols: measure(cols) };
+  out.sort((a, b) => a - b);
+  return out;
+}
+
+function extractCanvasChroma(canvas) {
+  if (canvas?.__chromaGrid) return canvas.__chromaGrid;
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (ctx && canvas.width >= 24 && canvas.height >= 16) {
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return detectColoredCellGrid(img.data, canvas.width, canvas.height);
+    }
+  } catch (_) {}
+  return { hSegments: [], vSegments: [], hLines: [], vLines: [], coloredCells: [] };
 }
 
 /**
  * Run full offline OCR pipeline on an already rendered canvas (e.g., scanned PDF page).
  * @param {HTMLCanvasElement} canvas
  * @param {(msg: any) => void} [onProgress]
- * @param {{ knownSubjects?: any[], isProbe?: boolean }} [opts]
+ * @param {{ knownSubjects?: any[], isProbe?: boolean, signal?: AbortSignal, lang?: string, pageNum?: number }} [opts]
  */
 export async function recognizeCanvas(canvas, onProgress, opts = {}) {
+  const signal = opts?.signal;
+  checkAbort(signal);
   if (idleTimer) {
     clearTimeout(idleTimer);
     idleTimer = null;
   }
+  let readingCanvas = null;
   try {
-    const worker = await loadOcrWorker(onProgress);
-    const hLines = detectHorizontalRules(canvas);
-    const vLines = detectVerticalRules(canvas, hLines);
-    const readingCanvas = eraseGridRules(canvas, hLines, vLines);
+    try {
+      const ctx2d = canvas?.getContext?.('2d');
+      if (ctx2d && canvas.width > 0 && canvas.height > 0) {
+        const img = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+        const prep = await prepareTimetableCanvas(img);
+        if (prep?.usedWasm) ctx2d.putImageData(img, 0, 0);
+      }
+    } catch (_) {}
+    const worker = await loadOcrWorker(onProgress, opts);
+    checkAbort(signal);
 
-    let page = await runOcrPass(worker, readingCanvas, canvas, hLines, vLines, 11, opts);
-    const expectedMin = hLines.length >= 4 && vLines.length >= 4 ? Math.max(4, Math.floor((hLines.length - 1) * 1.5)) : 4;
+    const chroma = extractCanvasChroma(canvas);
+    const darkH = detectHorizontalRules(canvas);
+    const mergedH = mergeLines(darkH, chroma.hLines, 4);
+    mergedH.spans = darkH.spans;
+    const darkV = detectVerticalRules(canvas, mergedH);
+    const mergedV = mergeLines(darkV, chroma.vLines, 4);
+    mergedV.spans = darkV.spans;
+
+    const gridInfo = {
+      hLines: mergedH,
+      vLines: mergedV,
+      hSegments: chroma.hSegments || [],
+      vSegments: chroma.vSegments || [],
+      coloredCells: chroma.coloredCells || []
+    };
+
+    readingCanvas = eraseGridRules(canvas, darkH, darkV);
+
+    let page = await runOcrPass(worker, readingCanvas, canvas, gridInfo, 11, opts);
+    const expectedMin = mergedH.length >= 4 && mergedV.length >= 4 ? Math.max(4, Math.floor((mergedH.length - 1) * 1.5)) : 4;
 
     if (!opts.isProbe && (page.confidence < 68 || page.rows.length < expectedMin)) {
       if (onProgress) onProgress({ status: 'refining dense table layout', progress: 0.72 });
-      const alt = await runOcrPass(worker, readingCanvas, canvas, hLines, vLines, 6, opts);
+      const alt = await runOcrPass(worker, readingCanvas, canvas, gridInfo, 6, opts);
       if (passScore(alt) > passScore(page)) page = alt;
     }
 
     if (!opts.isProbe) {
       if (onProgress) onProgress({ status: 'refining low-confidence cells', progress: 0.86 });
-      await refineGridCells(worker, readingCanvas, page);
+      await refineGridCells(worker, readingCanvas, page, signal);
       page.rows = parsePages([page], { ...opts, isOcr: true });
     }
 
-    // Tag OCR rows as reviewable with low-confidence hints
-    const lowTokens = page.items.filter((it) => (it.confidence || 0) < 72).map((it) => it.s);
+    const lowTokens = page.items.filter((it) => (it.confidence || 0) < 78).map((it) => it.s);
     for (const r of page.rows) {
       r.parseMethod = 'ocr-layout';
-      r.confidence = page.confidence;
-      r.reviewRequired = true;
-      r.confirmed = false;
+      if (r.cellConfidence == null) {
+        const pageConf = Math.round(page.confidence || 0);
+        r.cellConfidence = pageConf;
+        r.minTokenConfidence = pageConf;
+        if (pageConf < 84) {
+          if (!Array.isArray(r.reviewReasons)) r.reviewReasons = [];
+          if (!r.reviewReasons.includes('low_confidence')) r.reviewReasons.push('low_confidence');
+          r.reviewRequired = true;
+        }
+      }
+      r.confidence = r.cellConfidence;
+      r.reviewRequired = Boolean(r.reviewRequired || r.reviewReasons?.length);
+      r.confirmed = !r.reviewRequired;
       const hit = lowTokens.filter((tok) => (r.source || '').includes(tok));
-      if (hit.length) {
+      if (hit.length && r.reviewRequired) {
         r.note = (r.note ? `${r.note} · ` : '') + `Low-confidence text: ${hit.slice(0, 5).join(' ')}`;
       }
     }
 
     return page;
   } finally {
+    zeroCanvas(readingCanvas);
     releaseWorkerLater();
   }
 }
@@ -665,20 +815,30 @@ export async function recognizeCanvas(canvas, onProgress, opts = {}) {
  * Full offline photo/screenshot OCR pipeline with automatic orientation detection.
  * @param {File | Blob} file
  * @param {(msg: any) => void} [onProgress]
- * @param {{ knownSubjects?: any[] }} [opts]
+ * @param {{ knownSubjects?: any[], signal?: AbortSignal, lang?: string }} [opts]
  */
 export async function recognizeImageFile(file, onProgress, opts = {}) {
+  const signal = opts?.signal;
+  checkAbort(signal);
   if (idleTimer) {
     clearTimeout(idleTimer);
     idleTimer = null;
   }
+  const probeCanvases = [];
+  let base = null;
+  let best = null;
   try {
     if (onProgress) onProgress({ status: 'enhancing image contrast & alignment', progress: 0.1 });
     const decoded = await decodeImageFile(file);
-    const base = preprocessCanvas(decoded);
+    checkAbort(signal);
+    base = preprocessCanvas(decoded);
+    probeCanvases.push(base);
+    checkAbort(signal);
     const order = [0, 90, 270, 180];
 
-    let best = await recognizeCanvas(order[0] ? rotateCanvas(base, order[0]) : base, onProgress, opts);
+    const firstView = order[0] ? rotateCanvas(base, order[0]) : base;
+    if (firstView !== base) probeCanvases.push(firstView);
+    best = await recognizeCanvas(firstView, onProgress, opts);
     best.angle = order[0];
     orientationScore(best);
 
@@ -686,9 +846,12 @@ export async function recognizeImageFile(file, onProgress, opts = {}) {
       const probeScale = Math.min(base.width, base.height) >= 1400 ? 0.5 : 1;
       let topProbe = null;
       for (let i = 1; i < order.length; i++) {
+        checkAbort(signal);
         if (onProgress) onProgress({ status: 'checking orientation', progress: 0.25 + 0.14 * i });
         const view = rotateCanvas(base, order[i]);
+        probeCanvases.push(view);
         const target = probeScale < 1 ? scaledCanvas(view, probeScale) : view;
+        if (target !== view) probeCanvases.push(target);
         const probe = await recognizeCanvas(target, onProgress, { ...opts, isProbe: true });
         probe.angle = order[i];
         probe.view = view;
@@ -714,6 +877,10 @@ export async function recognizeImageFile(file, onProgress, opts = {}) {
     }
     return best;
   } finally {
+    const keep = best?.preview;
+    for (const c of probeCanvases) {
+      if (c && c !== keep) zeroCanvas(c);
+    }
     releaseWorkerLater();
   }
 }

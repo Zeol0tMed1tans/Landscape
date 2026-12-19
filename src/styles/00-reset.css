@@ -1,4 +1,4 @@
-@layer reset, tokens, layout, components, views, pixel, utilities;
+@layer reset, tokens, layout, components, views, surfaces, utilities;
 
 @layer reset {
   *, *::before, *::after {
@@ -8,8 +8,10 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    background: var(--px-bg, var(--bg));
+    background: var(--bg);
     overscroll-behavior: none;
+    scroll-padding-top: 84px;
+    scroll-padding-bottom: 92px;
   }
 
   body {

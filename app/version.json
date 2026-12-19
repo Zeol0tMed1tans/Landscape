@@ -1,11 +1,11 @@
 {
-  "build": "2026-12-13.274-landscape",
-  "version": "V10.1.10-XMAS",
-  "published": "2026-12-12",
+  "build": "2026-12-19.317-vanir",
+  "version": "V11.1.0-vanir",
+  "published": "2026-12-19",
   "notes": [
-    "Landscape V10.1.10-XMAS (16-Bit Pixel Edition): custom 16-bit pixel UI controls across tooltips, dropdowns, checkboxes, and pickers with zero OS overrides."
+    "Vanir V11.0.0: adaptive glass UI, schema v2 (25 collections), customizable sidebar and home widgets, permanent server archives."
   ],
   "notesZh": [
-    "Landscape V10.1.10-XMAS（16位像素版）：全自绘像素提示框、下拉菜单、复选框与日期时间选择器，告别系统原生弹窗。"
+    "Vanir V11.0.0：自适应毛玻璃界面、Schema v2（25 集合）、可自定义侧边栏与首页小组件、服务端永久归档。"
   ]
 }

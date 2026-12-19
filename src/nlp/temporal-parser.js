@@ -143,6 +143,16 @@ export function parseTemporalEntities(rawText, opts = {}) {
   const baseParts = parseDateKeyParts(baseDay);
 
   let rest = String(rawText || '').trim();
+  const skip = (slot) => Boolean(opts.suppressedSlots && (opts.suppressedSlots instanceof Set ? opts.suppressedSlots.has(slot) : opts.suppressedSlots.includes?.(slot)));
+
+  // Mask quoted literals ("...", “...”, 「...」) so internal temporal/day words stay verbatim
+  const maskedLiterals = [];
+  rest = rest.replace(/"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」/g, (full) => {
+    const token = `\uE001${maskedLiterals.length}\uE002`;
+    maskedLiterals.push(full);
+    return token;
+  });
+
   let dueDate = '';
   let duePhrase = '';
   let timeStr = '';
@@ -156,11 +166,83 @@ export function parseTemporalEntities(rawText, opts = {}) {
   let priorityPhrase = '';
   let ambiguity = null;
   let offsetMinutes = 0;
+  let repeat = 'none';
+  let repeatDays = [];
+  let repeatPhrase = '';
+
+  /* ------------------------------------------------------------------ */
+  /* 0. Bilingual Recurrence Extraction (EN + ZH)                       */
+  /* ------------------------------------------------------------------ */
+  if (!skip('repeat')) {
+    const enEveryDaysRe = new RegExp(
+      `(?:^|\\s)every\\s+(${WEEKDAY_PAT}(?:(?:\\s*,\\s*|\\s+and\\s+|\\s+)${WEEKDAY_PAT})*)(?=\\s|$|[.,;!?])`,
+      'i'
+    );
+    const enEveryHit = stripFirst(rest, enEveryDaysRe);
+    if (enEveryHit) {
+      const daysSet = new Set();
+      const wdTokRe = new RegExp(`\\b(${WEEKDAY_PAT})\\b`, 'gi');
+      let wm;
+      while ((wm = wdTokRe.exec(enEveryHit.match[1])) !== null) {
+        const d = EN_WEEKDAYS[wm[1].toLowerCase()];
+        if (d !== undefined) daysSet.add(d);
+      }
+      if (daysSet.size) {
+        repeat = 'weekly';
+        repeatDays = Array.from(daysSet).sort((a, b) => a - b);
+        repeatPhrase = enEveryHit.matchedText;
+        rest = enEveryHit.rest;
+      }
+    }
+    if (repeat === 'none') {
+      const zhEveryDaysHit = stripFirst(rest, /每(?:周|星期|礼拜)([一二三四五六日天七](?:[、,，\s和与]?[一二三四五六日天七])*)/);
+      if (zhEveryDaysHit) {
+        const daysSet = new Set();
+        for (const ch of zhEveryDaysHit.match[1]) {
+          const d = ZH_WEEKDAYS[ch];
+          if (d !== undefined) daysSet.add(d);
+        }
+        if (daysSet.size) {
+          repeat = 'weekly';
+          repeatDays = Array.from(daysSet).sort((a, b) => a - b);
+          repeatPhrase = zhEveryDaysHit.matchedText;
+          rest = zhEveryDaysHit.rest;
+        }
+      }
+    }
+    if (repeat === 'none') {
+      const dailyHit = stripFirst(rest, /(?:^|\s)(?:every\s+day|daily)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每天|每日/);
+      if (dailyHit) {
+        repeat = 'daily';
+        repeatDays = [0, 1, 2, 3, 4, 5, 6];
+        repeatPhrase = dailyHit.matchedText;
+        rest = dailyHit.rest;
+      }
+    }
+    if (repeat === 'none') {
+      const wdHit = stripFirst(rest, /(?:^|\s)(?:every\s+weekday|weekdays)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每?工作日/);
+      if (wdHit) {
+        repeat = 'weekdays';
+        repeatDays = [0, 1, 2, 3, 4];
+        repeatPhrase = wdHit.matchedText;
+        rest = wdHit.rest;
+      }
+    }
+    if (repeat === 'none') {
+      const wkHit = stripFirst(rest, /(?:^|\s)(?:every\s+week|weekly)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每周|每星期|每礼拜/);
+      if (wkHit) {
+        repeat = 'weekly';
+        repeatDays = [];
+        repeatPhrase = wkHit.matchedText;
+        rest = wkHit.rest;
+      }
+    }
+  }
 
   /* ------------------------------------------------------------------ */
   /* 1. Explicit full dates (YYYY-MM-DD, YYYY/MM/DD, YYYY年M月D日, EN Y) */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const hit = stripFirst(rest, /(?:^|\s)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?=\s|$)/);
     if (hit) {
       const y = parseInt(hit.match[1], 10);
@@ -173,7 +255,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const hit = stripFirst(rest, /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
     if (hit) {
       const y = parseInt(hit.match[1], 10);
@@ -186,7 +268,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enFullRe = new RegExp(`(?:^|\\s)(${MONTH_PAT})\\.?\\s+(${EN_ORD_PAT}),?\\s+(\\d{4})(?=\\s|$)`, 'i');
     const hit = stripFirst(rest, enFullRe);
     if (hit) {
@@ -204,7 +286,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 2. Compound relative year/month + month/day/season                 */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhYearMonthDayRe = /(明年|后年|大后年|今年)\s*(?:(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*月(?:\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[日号]?)?|(春天|春季|春|夏天|夏季|夏|秋天|秋季|秋|冬天|冬季|冬))/;
     const hit = stripFirst(rest, zhYearMonthDayRe);
     if (hit) {
@@ -227,7 +309,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enNextYearCompoundRe = new RegExp(
       `(?:^|\\s)(this|next)\\s+year(?:\\s+(?:in|on))?\\s+(?:(${MONTH_PAT})(?:\\s+(${EN_ORD_PAT}))?|(spring|summer|autumn|fall|winter))(?=\\s|$)`,
       'i'
@@ -252,7 +334,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const nextMonthDayRe = /(下下个月|下个月|下月|这个月|本月)\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[日号]/;
     const hit = stripFirst(rest, nextMonthDayRe);
     if (hit) {
@@ -270,7 +352,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 3. EN + ZH Day / Week / Month / Year Relative Offsets              */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enPostRe = new RegExp(
       `(?:^|\\s)(${EN_NUM_SEQ})\\s+(fortnights?|days?|weeks?|months?|years?)\\s+(?:later|from\\s+now|afterwards?|ahead|hence|away)(?=\\s|$|[.,;!?])`,
       'i'
@@ -285,7 +367,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enPreRe = new RegExp(
       `(?:^|\\s)(in|after|within)\\s+(${EN_NUM_SEQ})\\s+(fortnights?|days?|weeks?|months?|years?)(?=\\s|$|[.,;!?])`,
       'i'
@@ -300,7 +382,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const plusHit = stripFirst(rest, /(?:^|\s)\+(\d{1,3})(d|w|m)?(?=\s|$)/i);
     if (plusHit) {
       const n = Math.min(365, parseInt(plusHit.match[1], 10));
@@ -310,7 +392,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = plusHit.rest;
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhPostRe = new RegExp(`(?:过|再过)?(${ZH_NUM_SEQ})\\s*(个)?(天|日|周|星期|礼拜|月|年)(?:之后|以后|后)`);
     const hit = stripFirst(rest, zhPostRe);
     if (hit) {
@@ -322,7 +404,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhGuoRe = new RegExp(`(?:过|再过)(${ZH_NUM_SEQ})(个)?(天|日|周|星期|礼拜|月|年)`);
     const hit = stripFirst(rest, zhGuoRe);
     if (hit) {
@@ -338,7 +420,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 4. Explicit MINUTE / HOUR Time-Offsets (LOGICAL DEDUCTION -> Later)*/
   /* ------------------------------------------------------------------ */
-  {
+  if (!skip('time')) {
     const enMinPostRe = new RegExp(
       `(?:^|\\s)(${EN_NUM_SEQ})\\s*(hrs?|hours?|mins?|minutes?|m|h)\\s+(?:later|from\\s+now|afterwards?|ahead|hence|away)(?=\\s|$|[.,;!?])`,
       'i'
@@ -352,7 +434,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
         const clk = addMinutesToClock(nowDate, offsetMinutes);
         timeStr = clk.timeStr;
         timePhrase = hit.matchedText;
-        if (!dueDate) {
+        if (!dueDate && !skip('dueDate')) {
           dueDate = clk.dateKey;
           duePhrase = hit.matchedText;
         }
@@ -360,7 +442,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!offsetMinutes) {
+  if (!offsetMinutes && !skip('time')) {
     const enMinPreRe = new RegExp(
       `(?:^|\\s)(in|after|within)\\s+(${EN_NUM_SEQ})\\s*(hrs?|hours?|mins?|minutes?|m|h)(?=\\s|$|[.,;!?])`,
       'i'
@@ -374,7 +456,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
         const clk = addMinutesToClock(nowDate, offsetMinutes);
         timeStr = clk.timeStr;
         timePhrase = hit.matchedText;
-        if (!dueDate) {
+        if (!dueDate && !skip('dueDate')) {
           dueDate = clk.dateKey;
           duePhrase = hit.matchedText;
         }
@@ -382,7 +464,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!offsetMinutes) {
+  if (!offsetMinutes && !skip('time')) {
     const zhMinOffsetRe = new RegExp(`(?:过|再过)?(${ZH_NUM_SEQ})(个)?(分钟|分|小时|钟头|刻钟)(?:之后|以后|后)`);
     const hit = stripFirst(rest, zhMinOffsetRe);
     if (hit) {
@@ -394,7 +476,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
         const clk = addMinutesToClock(nowDate, offsetMinutes);
         timeStr = clk.timeStr;
         timePhrase = hit.matchedText;
-        if (!dueDate) {
+        if (!dueDate && !skip('dueDate')) {
           dueDate = clk.dateKey;
           duePhrase = hit.matchedText;
         }
@@ -402,7 +484,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!offsetMinutes) {
+  if (!offsetMinutes && !skip('time')) {
     const zhGuoMinRe = new RegExp(`(?:过|再过)(${ZH_NUM_SEQ})(个)?(分钟|分|小时|钟头|刻钟)`);
     const hit = stripFirst(rest, zhGuoMinRe);
     if (hit) {
@@ -414,7 +496,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
         const clk = addMinutesToClock(nowDate, offsetMinutes);
         timeStr = clk.timeStr;
         timePhrase = hit.matchedText;
-        if (!dueDate) {
+        if (!dueDate && !skip('dueDate')) {
           dueDate = clk.dateKey;
           duePhrase = hit.matchedText;
         }
@@ -426,7 +508,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 5. Relative Calendar Anchors & Boundaries (EN + ZH)                */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enAnchorRes = [
       { re: /(?:^|\s)(?:the\s+)?day\s+after\s+tomorrow(?=\s|$|[.,;!?])/i, fn: () => addCalendarDays(baseDay, 2) },
       { re: /(?:^|\s)overmorrow(?=\s|$|[.,;!?])/i, fn: () => addCalendarDays(baseDay, 2) },
@@ -483,7 +565,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
     }
   }
 
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhAnchorRes = [
       { re: /大后天/, fn: () => addCalendarDays(baseDay, 3) },
       { re: /后天/, fn: () => addCalendarDays(baseDay, 2) },
@@ -534,7 +616,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 6. Weekdays (EN + ZH) + Generic "next week" / "下周"               */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhWdRe = /(下周|下星期|下礼拜|本周|这周|周|星期|礼拜)([一二三四五六日天七])/;
     const hit = stripFirst(rest, zhWdRe);
     if (hit) {
@@ -547,7 +629,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhNextWeekHit = stripFirst(rest, /(?:下周|下星期|下礼拜)/);
     if (zhNextWeekHit) {
       dueDate = addCalendarDays(baseDay, 7 - mondayIndexOf(baseDay));
@@ -555,7 +637,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = zhNextWeekHit.rest;
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enWdRe = new RegExp(`(?:^|\\s)(?:(next|this|coming)\\s+)?(${WEEKDAY_PAT})(?=\\s|$|[.,;!?])`, 'i');
     const hit = stripFirst(rest, enWdRe);
     if (hit) {
@@ -570,7 +652,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 7. Month-Day & Holidays (EN + ZH)                                  */
   /* ------------------------------------------------------------------ */
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const zhMdRe = /(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/;
     const hit = stripFirst(rest, zhMdRe);
     if (hit) {
@@ -583,7 +665,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enMdRe = new RegExp(`(?:^|\\s)(${MONTH_PAT})\\.?\\s+(${EN_ORD_PAT})(?=\\s|$|[.,;!?])`, 'i');
     const hit = stripFirst(rest, enMdRe);
     if (hit) {
@@ -596,7 +678,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     const enDmRe = new RegExp(`(?:^|\\s)(${EN_ORD_PAT})\\s+(?:of\\s+)?(${MONTH_PAT})\\.?(?=\\s|$|[.,;!?])`, 'i');
     const hit = stripFirst(rest, enDmRe);
     if (hit) {
@@ -609,19 +691,29 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!dueDate) {
-    const slashMdHit = stripFirst(rest, /(?:^|\s)(\d{1,2})\/(\d{1,2})(?=\s|$|[.,;!?])/);
-    if (slashMdHit) {
-      const m = parseInt(slashMdHit.match[1], 10);
-      const d = parseInt(slashMdHit.match[2], 10);
-      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-        dueDate = nextOccurrenceOfMonthDay(baseDay, m, d);
-        duePhrase = slashMdHit.matchedText;
-        rest = slashMdHit.rest;
-      }
+  if (!dueDate && !skip('dueDate')) {
+    const slashRe = /(?:^|\s)(\d{1,2})\/(\d{1,2})(?=\s|$|[.,;!?])/g;
+    let sm;
+    while ((sm = slashRe.exec(rest)) !== null) {
+      const m = parseInt(sm[1], 10);
+      const d = parseInt(sm[2], 10);
+      if (m < 1 || m > 12 || d < 1 || d > 31) continue;
+      const leadLen = (sm[0].match(/^\s+/) || [''])[0].length;
+      const matchStart = sm.index + leadLen;
+      const matchEnd = sm.index + sm[0].length;
+      const preCtx = rest.slice(0, matchStart);
+      const postCtx = rest.slice(matchEnd);
+      const isNonDatePre = /(?:^|\s)(?:fraction|score|got|page|p\.?|ch(?:apter)?|problem|prob|q\.?|#)\s*$/i.test(preCtx) || /(?:题|页|分之|第)\s*$/.test(preCtx);
+      const isNonDatePost = /^\s*(?:fraction|ratio|of|score|points?|pts?|正确|分之)\b/i.test(postCtx);
+      if (isNonDatePre || isNonDatePost) continue;
+      dueDate = nextOccurrenceOfMonthDay(baseDay, m, d);
+      duePhrase = rest.slice(matchStart, matchEnd).trim();
+      const cleanBefore = preCtx.replace(/(?:^|\s)(?:due\s+(?:on|by|at|in)?|due|by|on|at|before|until|within)\s*$/i, ' ').replace(/(在|于|将于)\s*$/, '');
+      rest = `${cleanBefore} ${postCtx}`.replace(/\s+/g, ' ').trim();
+      break;
     }
   }
-  if (!dueDate) {
+  if (!dueDate && !skip('dueDate')) {
     for (const hol of HOLIDAY_ANCHORS) {
       const hit = stripFirst(rest, hol.re);
       if (hit) {
@@ -636,7 +728,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
   /* ------------------------------------------------------------------ */
   /* 8. Clock Time-of-Day (EN + ZH)                                     */
   /* ------------------------------------------------------------------ */
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const zhClockRe = new RegExp(
       `(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明晚|明早)?(\\d{1,2}|[零一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|(\\d{1,2}|[零一二三四五六七八九十]{1,3})分?)?`
     );
@@ -660,7 +752,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
         timeStr = `${pad2Str(hr)}:${pad2Str(min)}`;
         timePhrase = hit.matchedText;
         if (period === '明早' || period === '明晚') {
-          if (!dueDate) {
+          if (!dueDate && !skip('dueDate')) {
             dueDate = addCalendarDays(baseDay, 1);
             duePhrase = period;
           }
@@ -669,7 +761,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const colonRe = /(?:^|\s)(\d{1,2}):(\d{2})(?:\s*(am|pm))?(?=\s|$|[.,;!?])/i;
     const hit = stripFirst(rest, colonRe, '(?:at|by|around|before)');
     if (hit) {
@@ -685,7 +777,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const ampmRe = /(?:^|\s)(\d{1,2})\s*(am|pm)(?=\s|$|[.,;!?])/i;
     const hit = stripFirst(rest, ampmRe, '(?:at|by|around|before)');
     if (hit) {
@@ -700,7 +792,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const pastToRe = /(?:^|\s)(half\s+past|quarter\s+past|quarter\s+to)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s*(am|pm))?(?=\s|$|[.,;!?])/i;
     const hit = stripFirst(rest, pastToRe, '(?:at|by|around)');
     if (hit) {
@@ -721,7 +813,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const oclockRe = /(?:^|\s)(?:at\s+)?(\d{1,2})\s*o'?clock(?=\s|$|[.,;!?])/i;
     const hit = stripFirst(rest, oclockRe);
     if (hit) {
@@ -733,7 +825,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       }
     }
   }
-  if (!timeStr) {
+  if (!timeStr && !skip('time')) {
     const specialClockRe = /(?:^|\s)(at\s+)?(noon|midday|midnight)(?=\s|$|[.,;!?])/i;
     const hit = stripFirst(rest, specialClockRe);
     if (hit) {
@@ -742,7 +834,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = hit.rest;
     }
   }
-  if (!timeStr && impliedTimeStr) {
+  if (!timeStr && !skip('time') && impliedTimeStr) {
     timeStr = impliedTimeStr;
   }
 
@@ -759,156 +851,162 @@ export function parseTemporalEntities(rawText, opts = {}) {
       || /(用时|耗时|预计|大概|大约|大约需要|需要|持续)$/.test(tail);
   };
 
-  // 9a. Compound durations ("1h 30m", "1h30m", "1小时30分", "1小时半")
-  {
-    const compEnRe = /(?:^|\s)(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\s*(?:and\s+)?(\d+)\s*(?:m|min|mins|minutes?)(?=\s|$|[.,;!?])/i;
-    const hit = stripFirst(rest, compEnRe, '(?:for|takes?|about|around|est(?:imated)?)');
-    if (hit) {
-      rawDurMins = Math.round(parseFloat(hit.match[1]) * 60 + parseInt(hit.match[2], 10));
-      durationPhrase = hit.matchedText;
-      durHasCue = /^for\s/i.test(hit.matchedText) || detectDurationCueBefore(hit.before);
-      rest = hit.rest;
-    }
-  }
-  if (!rawDurMins) {
-    const compZhRe = /(\d+(?:\.\d+)?)\s*小时\s*(\d{1,2})\s*分(?:钟)?/;
-    const hit = stripFirst(rest, compZhRe);
-    if (hit) {
-      rawDurMins = Math.round(parseFloat(hit.match[1]) * 60 + parseInt(hit.match[2], 10));
-      durationPhrase = hit.matchedText;
-      durHasCue = detectDurationCueBefore(hit.before);
-      rest = hit.rest;
-    }
-  }
-
-  // 9b. Lexicon phrases ("half an hour", "an hour and a half", "半小时", "一个半小时", "一刻钟", "two pomodoros")
-  if (!rawDurMins) {
-    const lowerRest = rest.toLowerCase();
-    for (const entry of DURATION_PHRASES) {
-      const idx = lowerRest.indexOf(entry.key);
-      if (idx < 0) continue;
-      const isAscii = /^[a-z0-9]/i.test(entry.key);
-      if (isAscii) {
-        const prevCh = idx > 0 ? lowerRest[idx - 1] : ' ';
-        const nextCh = idx + entry.key.length < lowerRest.length ? lowerRest[idx + entry.key.length] : ' ';
-        if (/[a-z0-9]/i.test(prevCh) || /[a-z0-9]/i.test(nextCh)) continue;
-      }
-      const exactRe = new RegExp(
-        `${isAscii ? '(?:^|\\s)(for\\s+)?' : ''}${escapeRegex(entry.key)}${isAscii ? '(?=\\s|$|[.,;!?])' : ''}`,
-        'i'
-      );
-      const hit = stripFirst(rest, exactRe, '(?:for|takes?|about|around|est(?:imated)?)');
+  if (!skip('duration')) {
+    // 9a. Compound durations ("1h 30m", "1h30m", "1小时30分", "1小时半")
+    {
+      const compEnRe = /(?:^|\s)(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\s*(?:and\s+)?(\d+)\s*(?:m|min|mins|minutes?)(?=\s|$|[.,;!?])/i;
+      const hit = stripFirst(rest, compEnRe, '(?:for|takes?|about|around|est(?:imated)?)');
       if (hit) {
-        rawDurMins = entry.minutes;
+        rawDurMins = Math.round(parseFloat(hit.match[1]) * 60 + parseInt(hit.match[2], 10));
         durationPhrase = hit.matchedText;
-        durIsPomodoro = entry.pomodoro;
         durHasCue = /^for\s/i.test(hit.matchedText) || detectDurationCueBefore(hit.before);
         rest = hit.rest;
-        break;
       }
     }
-  }
-
-  // 9c. Spelled-out EN numeric durations ("forty-five minutes", "twenty mins", "4 hours")
-  if (!rawDurMins) {
-    const spelledEnRe = new RegExp(
-      `(?:^|\\s)(for\\s+)?(${EN_NUM_SEQ})[-\\s]+(hrs?|hours?|mins?|minutes?)(?=\\s|$|[.,;!?])`,
-      'i'
-    );
-    const hit = stripFirst(rest, spelledEnRe, '(?:for|takes?|about|around|est(?:imated)?)');
-    if (hit) {
-      const qty = parseEnNumber(hit.match[2]);
-      const unitStr = hit.match[3];
-      const isHr = /^h/i.test(unitStr);
-      if (Number.isFinite(qty) && qty > 0) {
-        rawDurMins = Math.round(qty * (isHr ? 60 : 1));
+    if (!rawDurMins) {
+      const compZhRe = /(\d+(?:\.\d+)?)\s*小时\s*(\d{1,2})\s*分(?:钟)?/;
+      const hit = stripFirst(rest, compZhRe);
+      if (hit) {
+        rawDurMins = Math.round(parseFloat(hit.match[1]) * 60 + parseInt(hit.match[2], 10));
         durationPhrase = hit.matchedText;
-        durHasCue = Boolean(hit.match[1]) || /-/.test(hit.matchedText) || detectDurationCueBefore(hit.before);
+        durHasCue = detectDurationCueBefore(hit.before);
         rest = hit.rest;
       }
     }
-  }
 
-  // 9d. ZH numeric / short durations ("40分钟", "2小时", "1.5小时", "2个番茄钟")
-  if (!rawDurMins) {
-    const zhDurRe = /(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(小时|个小时|钟头|分钟|分|个?番茄钟?)(?=\s|$|[^\x00-\x7f]|[.,;!?])/;
-    const m = zhDurRe.exec(rest);
-    if (m) {
-      const lead = m[1] || '';
-      const startIdx = m.index + lead.length;
-      const matchedText = rest.slice(startIdx, m.index + m[0].length).trim();
-      const qty = parseFloat(m[2]);
-      const unitTxt = m[3];
-      const beforeText = rest.slice(0, startIdx);
-      const afterText = rest.slice(m.index + m[0].length);
-      if (Number.isFinite(qty) && qty > 0) {
-        const isHr = unitTxt.includes('小时') || unitTxt === '钟头';
-        const isPomo = unitTxt.includes('番茄');
-        rawDurMins = Math.round(qty * (isHr ? 60 : isPomo ? 25 : 1));
-        durationPhrase = matchedText;
-        durIsPomodoro = isPomo;
-        durHasCue = detectDurationCueBefore(beforeText);
-        rest = `${beforeText.replace(/(用时|耗时|预计|大概|大约|需要|持续)\s*$/, '')} ${afterText}`.replace(/\s+/g, ' ').trim();
+    // 9b. Lexicon phrases ("half an hour", "an hour and a half", "半小时", "一个半小时", "一刻钟", "two pomodoros")
+    if (!rawDurMins) {
+      const lowerRest = rest.toLowerCase();
+      for (const entry of DURATION_PHRASES) {
+        const idx = lowerRest.indexOf(entry.key);
+        if (idx < 0) continue;
+        const isAscii = /^[a-z0-9]/i.test(entry.key);
+        if (isAscii) {
+          const prevCh = idx > 0 ? lowerRest[idx - 1] : ' ';
+          const nextCh = idx + entry.key.length < lowerRest.length ? lowerRest[idx + entry.key.length] : ' ';
+          if (/[a-z0-9]/i.test(prevCh) || /[a-z0-9]/i.test(nextCh)) continue;
+        }
+        const exactRe = new RegExp(
+          `${isAscii ? '(?:^|\\s)(for\\s+)?' : ''}${escapeRegex(entry.key)}${isAscii ? '(?=\\s|$|[.,;!?])' : ''}`,
+          'i'
+        );
+        const hit = stripFirst(rest, exactRe, '(?:for|takes?|about|around|est(?:imated)?)');
+        if (hit) {
+          rawDurMins = entry.minutes;
+          durationPhrase = hit.matchedText;
+          durIsPomodoro = entry.pomodoro;
+          durHasCue = /^for\s/i.test(hit.matchedText) || detectDurationCueBefore(hit.before);
+          rest = hit.rest;
+          break;
+        }
       }
     }
-  }
 
-  // 9e. Compact ASCII durations ("40m", "50min", "1.5h", "50-min", "2hrs")
-  if (!rawDurMins && !offsetMinutes) {
-    const asciiDurRe = /(?:^|\s|[^\x00-\x7f])(for\s+)?(\d+(?:\.\d+)?)(?:-|\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|pomo)(?=\s|$|[.,;!?]|[^\x00-\x7f])/i;
-    const hit = stripFirst(rest, asciiDurRe, '(?:for|takes?|taking|about|around|est(?:imated)?)');
-    if (hit) {
-      const qty = parseFloat(hit.match[2]);
-      const unitStr = hit.match[3].toLowerCase();
-      if (Number.isFinite(qty) && qty > 0) {
-        const isHr = unitStr.startsWith('h');
-        const isPomo = unitStr === 'pomo';
-        rawDurMins = Math.round(qty * (isHr ? 60 : isPomo ? 25 : 1));
-        durationPhrase = hit.matchedText;
-        durIsPomodoro = isPomo;
-        durHasCue = Boolean(hit.match[1]) || /-/.test(hit.matchedText) || detectDurationCueBefore(hit.before);
-        rest = hit.rest;
+    // 9c. Spelled-out EN numeric durations ("forty-five minutes", "twenty mins", "4 hours")
+    if (!rawDurMins) {
+      const spelledEnRe = new RegExp(
+        `(?:^|\\s)(for\\s+)?(${EN_NUM_SEQ})[-\\s]+(hrs?|hours?|mins?|minutes?)(?=\\s|$|[.,;!?])`,
+        'i'
+      );
+      const hit = stripFirst(rest, spelledEnRe, '(?:for|takes?|about|around|est(?:imated)?)');
+      if (hit) {
+        const qty = parseEnNumber(hit.match[2]);
+        const unitStr = hit.match[3];
+        const isHr = /^h/i.test(unitStr);
+        if (Number.isFinite(qty) && qty > 0) {
+          rawDurMins = Math.round(qty * (isHr ? 60 : 1));
+          durationPhrase = hit.matchedText;
+          durHasCue = Boolean(hit.match[1]) || /-/.test(hit.matchedText) || detectDurationCueBefore(hit.before);
+          rest = hit.rest;
+        }
       }
     }
-  }
 
-  // Resolve duration vs ambiguous offset logically!
-  if (rawDurMins > 0 && !offsetMinutes) {
-    const clampedDur = Math.max(5, Math.min(480, rawDurMins));
-    const isAmbiguousBareSpan = !durHasCue && !dueDate && !timeStr && !durIsPomodoro;
+    // 9d. ZH numeric / short durations ("40分钟", "2小时", "1.5小时", "2个番茄钟")
+    if (!rawDurMins) {
+      const zhDurRe = /(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(小时|个小时|钟头|分钟|分|个?番茄钟?)(?=\s|$|[^\x00-\x7f]|[.,;!?])/;
+      const m = zhDurRe.exec(rest);
+      if (m) {
+        const lead = m[1] || '';
+        const startIdx = m.index + lead.length;
+        const matchedText = rest.slice(startIdx, m.index + m[0].length).trim();
+        const qty = parseFloat(m[2]);
+        const unitTxt = m[3];
+        const beforeText = rest.slice(0, startIdx);
+        const afterText = rest.slice(m.index + m[0].length);
+        if (Number.isFinite(qty) && qty > 0) {
+          const isHr = unitTxt.includes('小时') || unitTxt === '钟头';
+          const isPomo = unitTxt.includes('番茄');
+          rawDurMins = Math.round(qty * (isHr ? 60 : isPomo ? 25 : 1));
+          durationPhrase = matchedText;
+          durIsPomodoro = isPomo;
+          durHasCue = detectDurationCueBefore(beforeText);
+          rest = `${beforeText.replace(/(用时|耗时|预计|大概|大约|需要|持续)\s*$/, '')} ${afterText}`.replace(/\s+/g, ' ').trim();
+        }
+      }
+    }
 
-    if (isAmbiguousBareSpan) {
-      const laterClk = addMinutesToClock(nowDate, rawDurMins);
-      ambiguity = {
-        kind: 'duration_or_later',
-        rawPhrase: durationPhrase,
-        minutes: rawDurMins,
-        resolvedLaterTime: laterClk.timeStr,
-        resolvedLaterDate: laterClk.dateKey,
-        defaultChoice: 'duration',
-        resolved: opts.disambigChoice === 'later'
-          ? 'later'
-          : (opts.disambigChoice === 'duration' ? 'duration' : '')
-      };
-      if (opts.disambigChoice === 'later') {
-        timeStr = laterClk.timeStr;
-        dueDate = laterClk.dateKey;
-        timePhrase = durationPhrase;
-        duePhrase = durationPhrase;
-        estMinutes = 0;
-        durationPhrase = '';
+    // 9e. Compact ASCII durations ("40m", "50min", "1.5h", "50-min", "2hrs")
+    if (!rawDurMins && !offsetMinutes) {
+      const asciiDurRe = /(?:^|\s|[^\x00-\x7f])(for\s+)?(\d+(?:\.\d+)?)(?:-|\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|pomo)(?=\s|$|[.,;!?]|[^\x00-\x7f])/i;
+      const hit = stripFirst(rest, asciiDurRe, '(?:for|takes?|taking|about|around|est(?:imated)?)');
+      if (hit) {
+        const qty = parseFloat(hit.match[2]);
+        const unitStr = hit.match[3].toLowerCase();
+        if (Number.isFinite(qty) && qty > 0) {
+          const isHr = unitStr.startsWith('h');
+          const isPomo = unitStr === 'pomo';
+          rawDurMins = Math.round(qty * (isHr ? 60 : isPomo ? 25 : 1));
+          durationPhrase = hit.matchedText;
+          durIsPomodoro = isPomo;
+          durHasCue = Boolean(hit.match[1]) || /-/.test(hit.matchedText) || detectDurationCueBefore(hit.before);
+          rest = hit.rest;
+        }
+      }
+    }
+
+    // Resolve duration vs ambiguous offset logically!
+    if (rawDurMins > 0 && !offsetMinutes) {
+      const clampedDur = Math.max(5, Math.min(480, rawDurMins));
+      const isAmbiguousBareSpan = !durHasCue && !dueDate && !timeStr && !durIsPomodoro;
+
+      if (isAmbiguousBareSpan) {
+        const laterClk = addMinutesToClock(nowDate, rawDurMins);
+        ambiguity = {
+          kind: 'duration_or_later',
+          rawPhrase: durationPhrase,
+          minutes: rawDurMins,
+          resolvedLaterTime: laterClk.timeStr,
+          resolvedLaterDate: laterClk.dateKey,
+          defaultChoice: 'duration',
+          resolved: opts.disambigChoice === 'later'
+            ? 'later'
+            : (opts.disambigChoice === 'duration' ? 'duration' : '')
+        };
+        if (opts.disambigChoice === 'later') {
+          if (!skip('time')) {
+            timeStr = laterClk.timeStr;
+            timePhrase = durationPhrase;
+          }
+          if (!skip('dueDate')) {
+            dueDate = laterClk.dateKey;
+            duePhrase = durationPhrase;
+          }
+          estMinutes = 0;
+          durationPhrase = '';
+        } else {
+          estMinutes = clampedDur;
+        }
       } else {
         estMinutes = clampedDur;
       }
-    } else {
-      estMinutes = clampedDur;
     }
   }
 
   /* ------------------------------------------------------------------ */
   /* 10. Priority (Explicit markers + Natural EN & ZH phrases)          */
   /* ------------------------------------------------------------------ */
-  {
+  if (!skip('priority')) {
     const explicitPriHit = stripFirst(rest, /(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$|[.,;!?])/i);
     if (explicitPriHit) {
       const tok = explicitPriHit.match[1].toLowerCase();
@@ -926,7 +1024,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = explicitPriHit.rest;
     }
   }
-  if (!priority) {
+  if (!priority && !skip('priority')) {
     const natUrgRe = /(?:^|\s)(?:super\s+important|high\s+priority|top\s+priority|critical|urgent|asap)(?=\s|$|[.,;!?])/i;
     const urgHit = stripFirst(rest, natUrgRe);
     if (urgHit) {
@@ -936,7 +1034,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = urgHit.rest;
     }
   }
-  if (!priority) {
+  if (!priority && !skip('priority')) {
     const zhUrgHit = stripFirst(rest, /(十万火急|非常紧急|超级急|很急|加急|紧急|极其重要|非常重要)/);
     if (zhUrgHit) {
       priority = 'high';
@@ -945,7 +1043,7 @@ export function parseTemporalEntities(rawText, opts = {}) {
       rest = zhUrgHit.rest;
     }
   }
-  if (!priority) {
+  if (!priority && !skip('priority')) {
     const lowHit = stripFirst(rest, /(?:^|\s)(?:low\s+priority|no\s+rush|whenever)(?=\s|$|[.,;!?])/i);
     if (lowHit) {
       priority = 'low';
@@ -963,8 +1061,11 @@ export function parseTemporalEntities(rawText, opts = {}) {
     }
   }
 
-  // Final cleanup of trailing orphaned punctuation/prepositions
+  // Final cleanup & restore quoted literals
   rest = rest.replace(/^[,.\-—:\s]+|[,.\s]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (maskedLiterals.length) {
+    rest = rest.replace(/\uE001(\d+)\uE002/g, (_, idx) => maskedLiterals[Number(idx)] ?? '');
+  }
 
   return {
     dueDate,
@@ -978,6 +1079,9 @@ export function parseTemporalEntities(rawText, opts = {}) {
     hwPriority,
     priorityPhrase,
     ambiguity,
+    repeat,
+    repeatDays,
+    repeatPhrase,
     rest
   };
 }

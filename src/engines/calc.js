@@ -58,7 +58,23 @@ const global = globalThis;
    * Categories
    *   homework · test / ICTA · project · exam (midterm | final)
    * ------------------------------------------------------------------ */
-  CALC.CATEGORIES = ['homework', 'test', 'project', 'exam'];
+  CALC.CATEGORIES = ['homework', 'test', 'project', 'exam', 'essay'];
+
+  CALC.weightsForSubject = function (subjectId, settings) {
+    var base = { homework: 20, test: 25, project: 20, exam: 35, essay: 0 };
+    var globalW = settings && settings.weights && typeof settings.weights === 'object' ? settings.weights : null;
+    var perSubj = subjectId && settings && settings.subjectWeights && typeof settings.subjectWeights[subjectId] === 'object'
+      ? settings.subjectWeights[subjectId]
+      : null;
+    var out = {};
+    CALC.CATEGORIES.forEach(function (cat) {
+      var raw = (perSubj && perSubj[cat] !== undefined) ? perSubj[cat]
+        : ((globalW && globalW[cat] !== undefined) ? globalW[cat] : base[cat]);
+      var n = Number(raw);
+      out[cat] = (isFinite(n) && n >= 0) ? n : base[cat];
+    });
+    return out;
+  };
 
   CALC.categoryOf = function (item) {
     /* Case and stray whitespace are not a category change. "Exam" is an exam. */
@@ -295,7 +311,8 @@ const global = globalThis;
     var totalNumeric = emptyGroup('totalNumeric');
     var byCategory = {
       homework: emptyGroup('homework'), test: emptyGroup('test'),
-      project: emptyGroup('project'), exam: emptyGroup('exam')
+      project: emptyGroup('project'), exam: emptyGroup('exam'),
+      essay: emptyGroup('essay')
     };
     var bySubject = {};
     var byMonth = {};

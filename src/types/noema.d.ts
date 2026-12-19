@@ -1,7 +1,9 @@
 /**
- * Canonical Static Type Contracts for Landscape (Noema Generation +2).
+ * Canonical Static Type Contracts for Vanir.
  * Checked strictly by `tsc --noEmit -p tsconfig.json` and `scripts/typecheck.mjs`.
  */
+
+declare const IS_RELEASE_BUILD: boolean | undefined;
 
 type StoreCollectionName =
   | 'subjects'
@@ -23,6 +25,9 @@ type StoreCollectionName =
   | 'plans'
   | 'mistakes'
   | 'essays'
+  | 'formulas'
+  | 'holidays'
+  | 'hwFiles'
   | 'folio_subject'
   | 'folio_note'
   | 'folio_review';
@@ -47,7 +52,7 @@ interface HomeworkRecord extends StoreBaseRecord {
   subjectId?: string;
   dueDate?: string;
   estMinutes?: number;
-  status?: 'open' | 'done';
+  status?: 'open' | 'todo' | 'in_progress' | 'correction' | 'done';
   priority?: string;
 }
 
@@ -88,6 +93,9 @@ interface StoreCollectionMap {
   plans: StoreBaseRecord;
   mistakes: StoreBaseRecord;
   essays: StoreBaseRecord;
+  formulas: StoreBaseRecord;
+  holidays: StoreBaseRecord;
+  hwFiles: StoreBaseRecord;
   folio_subject: StoreBaseRecord;
   folio_note: StoreBaseRecord;
   folio_review: StoreBaseRecord;
@@ -111,7 +119,7 @@ interface UnifiedTask {
 interface SettingsRecord {
   id: string;
   lang: 'en' | 'zh';
-  theme: 'auto' | 'light' | 'dark' | 'oled';
+  theme: 'auto' | 'light' | 'dark' | 'midnight' | 'oled';
   v10Accent?: string;
   v10Density?: 'comfortable' | 'compact';
   v10Glass?: string;
@@ -311,6 +319,7 @@ interface ScheduleInput {
   events: Array<{ date: string; time?: string; endTime?: string; durationMins?: number; title?: string }>;
   countdowns: Array<{ date?: string; subjectId?: string; title?: string }>;
   studySessions: Array<{ date?: string; subjectId?: string; minutes?: number }>;
+  holidays?: Array<{ start: string; end?: string; name?: string; autoShift?: boolean }>;
   tasks: Array<{
     id: string;
     kind: 'homework' | 'todo';
@@ -431,6 +440,8 @@ interface ComputeClientApi {
   fsrsReview(card: FsrsCard, rating: FsrsRating, todayKey: string, examDaysLeft?: number | null, signal?: AbortSignal): Promise<FsrsRatingPreview>;
   copilotContext(req: CopilotContextRequest, signal?: AbortSignal): Promise<CopilotContextResponse>;
   isWorkerActive(): boolean;
+  getPendingCount(): number;
+  getLastActiveAt?(): number;
   terminate(): void;
 }
 

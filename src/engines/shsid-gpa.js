@@ -16,7 +16,7 @@ const global = globalThis;
     if (v && typeof v === 'object') return skinMeta(v[lang] || v.en || '', lang);
     return String(v || '');
   }
-  /* GNOME skin: programme labels use commas, not middle dots. */
+  /* Programme labels use commas rather than middle dots. */
   function skinMeta(s, lang) {
     if (!(global.I18N && global.I18N.skin && global.I18N.skin())) return s;
     return String(s).replace(/ · /g, lang === 'zh' ? '，' : ', ');
@@ -39,7 +39,8 @@ const global = globalThis;
 
   var PERCENT_BANDS = [
     { id: 'f', min: 0, max: 59.999999, badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
-    { id: 'c', min: 60, max: 67.999999, badge: 'C', letter: 'C/C-', base: 2.6, unweighted: 2 },
+    { id: 'cminus', min: 60, max: 62.999999, badge: 'C-', letter: 'C-', base: 2.3, unweighted: 1.7 },
+    { id: 'c', min: 63, max: 67.999999, badge: 'C', letter: 'C', base: 2.6, unweighted: 2.0 },
     { id: 'cplus', min: 68, max: 72.999999, badge: 'C+', letter: 'C+', base: 3.0, unweighted: 2 },
     { id: 'bminus', min: 73, max: 77.999999, badge: 'B-', letter: 'B-', base: 3.3, unweighted: 3 },
     { id: 'b', min: 78, max: 82.999999, badge: 'B', letter: 'B', base: 3.6, unweighted: 3 },
@@ -82,7 +83,7 @@ const global = globalThis;
     opts = opts || {};
     switch (kind) {
       case 'english':
-        return [lev('S', credit, -0.5), lev('S+', credit, -0.4), lev('H', credit, -0.2), lev('H+', credit, -0.1)]
+        return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('H+', credit, -0.1)]
           .concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
       case 'schoolPlus':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
@@ -110,7 +111,7 @@ const global = globalThis;
         return [lev('I2', credit, -0.5), lev('I34', credit, -0.4), lev('C5', credit, -0.3), lev('IX', credit, -0.2)]
           .concat(opts.ap ? [lev('AP', opts.apCredit || credit, -0.3)] : []);
       case 'mathAdvanced':
-        return [lev('S', credit, -0.5), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
+        return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('H+', credit, -0.1), lev('AL', credit, 0), lev('AP', credit, 0)];
       case 'moduleScience':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
       case 'moduleHumanities':
@@ -219,7 +220,7 @@ const global = globalThis;
         slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolHPlus'),
         slot('chem', loc('Chemistry', '化学'), 3, 'percent', null, 'chem9'),
         slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh'),
-        slot('elec', loc('Elective', '选修'), 3, 'percent', G9_ELECTIVES, 'schoolNoPlus'),
+        slot('elec', loc('Elective', '选修'), 3, 'percent', G9_ELECTIVES, 'schoolPlus'),
         slot('phy', loc('Physics', '物理'), 3, 'percent', null, 'phys9'),
         slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
       ]
@@ -233,8 +234,8 @@ const global = globalThis;
         slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh', { ap: true }),
         slot('math', loc('Pre-Calculus', '微积分预备'), 5.5, 'percent', null, 'math10', { ap: true }),
         slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolAP', { ap: true, apCredit: 5 }),
-        slot('sci1', loc('Science 1', '科学 1'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
-        slot('sci2', loc('Science 2', '科学 2'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
+        slot('sci1', loc('Science 1', '科学 1'), 4, 'percent', G10_SCIENCES, 'schoolPlus'),
+        slot('sci2', loc('Science 2', '科学 2'), 4, 'percent', G10_SCIENCES, 'schoolPlus'),
         slot('elec', loc('Elective', '选修'), 4, 'percent', G10_ELECTIVES, 'schoolAP', { ap: true }),
         slot('art', loc('Art', '艺术'), 1, 'percent', null, 'art')
       ]
@@ -386,7 +387,7 @@ const global = globalThis;
 
   function validInput(slotDef, raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
-    var input = { course: -1, level: slotDef.levels[0].id, score: '', credit: '', customGpa: '' };
+    var input = { course: -1, level: slotDef.levels[0].id, score: '', credit: '', customGpa: '', offset: '' };
     if (slotDef.choices) {
       var c = Number(raw.course);
       input.course = (!isNaN(c) && c >= 0 && c < slotDef.choices.length) ? c : -1;
@@ -405,6 +406,10 @@ const global = globalThis;
     if (raw.customGpa !== '' && raw.customGpa !== undefined && raw.customGpa !== null) {
       var cg = Number(raw.customGpa);
       if (isFinite(cg) && cg >= 0 && cg <= 5) input.customGpa = Math.round(cg * 1000) / 1000;
+    }
+    if (raw.offset !== '' && raw.offset !== undefined && raw.offset !== null) {
+      var ov = Number(raw.offset);
+      if (isFinite(ov) && ov >= -1.5 && ov <= 1.5) input.offset = Math.round(ov * 1000) / 1000;
     }
     return input;
   }
@@ -461,7 +466,9 @@ const global = globalThis;
     if (!score && !hasCustom) {
       return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
     }
-    var value = hasCustom ? Number(cgRaw) : Math.max(0, score.base + (level.offset || 0));
+    var hasCustomOffset = input.offset !== '' && input.offset !== undefined && input.offset !== null && isFinite(Number(input.offset));
+    var effOffset = hasCustomOffset ? Number(input.offset) : (level.offset || 0);
+    var value = hasCustom ? Number(cgRaw) : Math.max(0, score.base + effOffset);
     var effScore = score || { id: 'custom', badge: 'Custom', letter: 'Custom', base: value, unweighted: Math.min(4, value) };
     return {
       slot: slotDef,
@@ -520,6 +527,9 @@ const global = globalThis;
         first.value = value; second.value = value;
         first.weightedValue = value * first.credit;
         second.weightedValue = value * second.credit;
+        /* Count TOK+EE matrix unweighted once (avoid double-counting pending/paired slots). */
+        first.unweighted = Math.min(4, value);
+        second.unweighted = null;
       } else {
         pair.forEach(function (r) { if (r.selected) r.matrixValue = r.value; });
       }

@@ -9,15 +9,15 @@ import { getStore, getSync, getTimetableImport, getU } from '../../core/env.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
-import { mountNpcPerchLazy } from '../../ui/ambient-bridge.js';
 import { exportLandscapeIcs, importIcsTransactional } from '../../ics/ics.ts';
 import { st as stTr } from '../study/study-i18n.js';
+import { recordFeatureInteraction, renderContextualTipBanner } from '../../ui/contextual-tips.js';
 
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const SUBJECT_COLOR_PRESETS = [
-  '#ef4444', '#f97316', '#f59e0b', '#eab308', '#22c55e', '#14b8a6',
-  '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b'
+  '#ef4444', '#f97316', '#f59e0b', '#eab308', '#22c55e', '#10b981', '#14b8a6', '#06b6d4',
+  '#0ea5e9', '#3b82f6', '#5850ec', '#7c3aed', '#a855f7', '#d946ef', '#ec4899', '#64748b'
 ];
 
 function findLesson(day, periodId, weekView) {
@@ -50,32 +50,51 @@ function openCellDialog(day, period, weekView, onSaved) {
   );
   weekSel.value = existing?.week || 'all';
 
-  let pendingColor = subjSel.value ? store.subjectColor(subjSel.value) : SUBJECT_COLOR_PRESETS[7];
+  let pendingColor = subjSel.value ? store.subjectColor(subjSel.value) : SUBJECT_COLOR_PRESETS[9];
   const colorInp = el('input', {
     type: 'color',
+    className: 'sr-only',
     'data-testid': 'tt-cell-color-input',
-    value: /^#[0-9a-f]{6}$/i.test(pendingColor) ? pendingColor : '#3b82f6',
-    style: { width: '34px', height: '26px', padding: '1px', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
+    value: /^#[0-9a-f]{6}$/i.test(pendingColor) ? pendingColor : '#3b82f6'
+  });
+  const liveDot = el('span', {
+    className: 'subj-color-dot',
+    style: { '--subj-col': pendingColor, background: pendingColor }
   });
   const colorHexLabel = el('span', { className: 'mono cmdk__meta', text: colorInp.value });
+  const dotBtns = [];
   const applyPreviewColor = (hex) => {
     pendingColor = hex;
     if (/^#[0-9a-f]{6}$/i.test(hex)) colorInp.value = hex;
+    liveDot.style.setProperty('--subj-col', hex);
+    liveDot.style.background = hex;
     colorHexLabel.textContent = hex;
+    for (const b of dotBtns) {
+      b.classList.toggle('is-active', b.getAttribute('data-color') === hex.toLowerCase());
+    }
+    recordFeatureInteraction('subject_color_customize');
   };
   colorInp.addEventListener('input', () => applyPreviewColor(colorInp.value));
+  colorInp.addEventListener('change', () => applyPreviewColor(colorInp.value));
   subjSel.addEventListener('change', () => {
     if (subjSel.value) applyPreviewColor(store.subjectColor(subjSel.value));
   });
-  const swatches = el('div', 'row row--wrap',
-    colorInp,
-    colorHexLabel,
-    ...SUBJECT_COLOR_PRESETS.slice(0, 8).map((hex) => el('button', {
-      type: 'button',
-      'aria-label': hex,
-      style: { width: '16px', height: '16px', padding: '0', border: '1px solid var(--px-drop,#000)', background: hex, cursor: 'pointer' },
-      onClick: () => applyPreviewColor(hex)
-    }))
+  const swatches = el('div', 'subj-dot-palette',
+    liveDot,
+    ...SUBJECT_COLOR_PRESETS.slice(0, 12).map((hex) => {
+      const btn = el('button', {
+        type: 'button',
+        className: `subj-swatch-dot${pendingColor.toLowerCase() === hex ? ' is-active' : ''}`,
+        'data-color': hex,
+        'aria-label': hex,
+        style: { background: hex, color: hex },
+        onClick: () => applyPreviewColor(hex)
+      });
+      dotBtns.push(btn);
+      return btn;
+    }),
+    el('label', { className: 'subj-custom-dot', title: isZh() ? '自定义颜色' : 'Custom color' }, colorInp),
+    colorHexLabel
   );
 
   const body = el('div', 'formgrid',
@@ -152,6 +171,7 @@ function openSubjectColorsDialog(onSaved) {
     for (const s of subjects) {
       const curCol = store.subjectColor(s.id) || '#3b82f6';
       const setColor = (hex) => {
+        recordFeatureInteraction('subject_color_customize');
         store.patch('subjects', s.id, { color: hex });
         getSync()?.now?.();
         draw();
@@ -159,52 +179,45 @@ function openSubjectColorsDialog(onSaved) {
       };
       const pick = el('input', {
         type: 'color',
+        className: 'sr-only',
         'data-testid': 'tt-subject-color-input',
         'data-subject-id': s.id,
         value: /^#[0-9a-f]{6}$/i.test(curCol) ? curCol : '#3b82f6',
-        'aria-label': `${store.subjectName(s.id)} color`,
-        style: { width: '30px', height: '24px', padding: '1px', border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }
+        'aria-label': `${store.subjectName(s.id)} color`
       });
       pick.addEventListener('change', () => setColor(pick.value));
 
       listEl.appendChild(el('div', {
-        className: 'kv-row',
+        className: 'subj-mgr-row',
         'data-testid': 'tt-color-row',
-        style: { flexDirection: 'column', alignItems: 'stretch', gap: '6px' }
+        style: { '--subj-col': curCol, flexDirection: 'column' }
       },
+      el('span', { className: 'subj-mgr-rail' }),
       el('div', {
-        className: 'row row--between',
-        'data-testid': 'tt-color-row-head',
-        style: { width: '100%', minWidth: 0, gap: '8px' }
+        className: 'subj-mgr-main',
+        'data-testid': 'tt-color-row-head'
       },
-      el('div', { className: 'row', style: { minWidth: 0, gap: '6px' } },
-        el('span', { className: 'taskrow__dot', style: { background: curCol, flexShrink: '0' } }),
+      el('div', { className: 'row', style: { minWidth: 0, gap: '8px' } },
+        el('span', { className: 'subj-color-dot', style: { '--subj-col': curCol, background: curCol } }),
         el('strong', { text: store.subjectName(s.id), style: { overflowWrap: 'anywhere' } })
       ),
       el('span', { className: 'mono cmdk__meta', text: curCol, style: { flexShrink: '0' } })
       ),
       el('div', {
-        className: 'row row--wrap',
-        'data-testid': 'tt-color-row-swatches',
-        style: { width: '100%', gap: '6px' }
+        className: 'subj-dot-palette',
+        'data-testid': 'tt-color-row-swatches'
       },
       ...SUBJECT_COLOR_PRESETS.map((hex) => el('button', {
         type: 'button',
+        className: `subj-swatch-dot${curCol.toLowerCase() === hex ? ' is-active' : ''}`,
         'data-testid': 'tt-color-swatch',
         'data-subject-id': s.id,
         'data-color': hex,
         'aria-label': `${store.subjectName(s.id)} ${hex}`,
-        style: {
-          width: '16px',
-          height: '16px',
-          padding: '0',
-          border: curCol.toLowerCase() === hex ? '2px solid var(--text)' : '1px solid var(--px-drop,#000)',
-          background: hex,
-          cursor: 'pointer'
-        },
+        style: { background: hex, color: hex },
         onClick: () => setColor(hex)
       })),
-      pick
+      el('label', { className: 'subj-custom-dot', title: zh ? '自定义颜色' : 'Custom color' }, pick)
       )));
     }
   };
@@ -281,15 +294,20 @@ export function renderTimetableView() {
   const root = el('div', 'stack');
   const rerender = () => {
     clear(root);
+    root.appendChild(renderContextualTipBanner('timetable', {
+      onAction: () => openSubjectColorsDialog(rerender)
+    }));
     const periods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
     const daysCount = store.settings().showWeekends ? 7 : 5;
     const dowHeaders = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
     const actualWeek = store.weekFor(today);
 
-    const wkSeg = el('div', { className: 'seg', role: 'tablist' },
+    const nextWeekOf = actualWeek === 'A' ? 'B' : 'A';
+    const wkSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'tt-week-seg' },
       el('button', {
         type: 'button',
         role: 'tab',
+        'data-testid': 'tt-week-a',
         'aria-selected': String(weekView === 'A'),
         className: `seg__btn${weekView === 'A' ? ' is-active' : ''}`,
         text: stTr('tt_week_a'),
@@ -298,25 +316,22 @@ export function renderTimetableView() {
       el('button', {
         type: 'button',
         role: 'tab',
+        'data-testid': 'tt-week-b',
         'aria-selected': String(weekView === 'B'),
         className: `seg__btn${weekView === 'B' ? ' is-active' : ''}`,
         text: stTr('tt_week_b'),
         onClick: () => { weekView = 'B'; rerender(); }
+      }),
+      el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': 'tt-week-next',
+        'aria-selected': String(weekView === nextWeekOf),
+        className: `seg__btn${weekView === nextWeekOf && actualWeek !== weekView ? ' is-active' : ''}`,
+        text: isZh() ? '下周' : 'Next Week',
+        onClick: () => { weekView = nextWeekOf; rerender(); }
       })
     );
-
-    const setActualBtn = actualWeek !== weekView
-      ? el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--soft',
-        text: stTr('tt_set_week'),
-        onClick: () => {
-          store.setRotationWeek(weekView, today);
-          showToast(t('toast_saved'), 'ok');
-          rerender();
-        }
-      })
-      : null;
 
     const icsInp = el('input', {
       type: 'file',
@@ -336,13 +351,90 @@ export function renderTimetableView() {
       }
     });
 
+    const icsMenu = el('div', { className: 'vanir-dropdown-menu', 'data-testid': 'tt-ics-menu', hidden: true },
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--ghost',
+        'data-testid': 'tt-import-ics-btn',
+        text: isZh() ? '导入 .ics' : 'Import .ics',
+        onClick: () => { icsMenu.hidden = true; icsInp.click(); }
+      }),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--ghost',
+        'data-testid': 'tt-export-ics-btn',
+        text: isZh() ? '导出 .ics' : 'Export .ics',
+        onClick: () => {
+          icsMenu.hidden = true;
+          u.download(`vanir-schedule-${today}.ics`, exportLandscapeIcs(store, u), 'text/calendar');
+          showToast(t('toast_saved'), 'ok');
+        }
+      })
+    );
+
+    const custMenu = el('div', { className: 'vanir-dropdown-menu', 'data-testid': 'tt-customize-menu', hidden: true },
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--ghost',
+        'data-testid': 'tt-colors-btn',
+        text: isZh() ? '科目颜色' : 'Subject Colors',
+        onClick: () => { custMenu.hidden = true; openSubjectColorsDialog(rerender); }
+      }),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--ghost',
+        'data-testid': 'tt-periods-btn',
+        text: stTr('tt_periods'),
+        onClick: () => { custMenu.hidden = true; openPeriodEditor(rerender); }
+      }),
+      actualWeek !== weekView ? el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--ghost',
+        'data-testid': 'tt-set-actual-btn',
+        text: stTr('tt_set_week'),
+        onClick: () => {
+          custMenu.hidden = true;
+          store.setRotationWeek(weekView, today);
+          showToast(t('toast_saved'), 'ok');
+          rerender();
+        }
+      }) : null
+    );
+
+    const icsToggle = el('button', {
+      type: 'button',
+      className: 'btn btn--sm btn--soft',
+      'data-testid': 'tt-ics-menu-btn',
+      'aria-expanded': 'false',
+      text: 'ICS ▾',
+      onClick: () => {
+        const nextOpen = icsMenu.hidden;
+        custMenu.hidden = true;
+        icsMenu.hidden = !nextOpen;
+        icsToggle.setAttribute('aria-expanded', String(nextOpen));
+      }
+    });
+    const custToggle = el('button', {
+      type: 'button',
+      className: 'btn btn--sm btn--soft',
+      'data-testid': 'tt-customize-menu-btn',
+      'aria-expanded': 'false',
+      text: isZh() ? '自定义 ▾' : 'Customize ▾',
+      onClick: () => {
+        const nextOpen = custMenu.hidden;
+        icsMenu.hidden = true;
+        custMenu.hidden = !nextOpen;
+        custToggle.setAttribute('aria-expanded', String(nextOpen));
+      }
+    });
+
     const toolbar = el('div', 'row row--between row--wrap',
-      el('div', 'row row--wrap', wkSeg, setActualBtn),
+      el('div', 'row row--wrap', wkSeg),
       el('div', 'row row--wrap',
         icsInp,
         el('button', {
           type: 'button',
-          className: 'btn btn--sm',
+          className: 'btn btn--sm btn--primary',
           'data-testid': 'tt-import-btn',
           onClick: async () => {
             await ensureStudyLoaded();
@@ -350,36 +442,8 @@ export function renderTimetableView() {
             if (imp?.open) imp.open(rerender);
           }
         }, icon('upload', 16), el('span', { text: stTr('tt_import') })),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--sm btn--soft',
-          'data-testid': 'tt-export-ics-btn',
-          text: isZh() ? '导出 .ics' : 'Export .ics',
-          onClick: () => {
-            u.download(`landscape-schedule-${today}.ics`, exportLandscapeIcs(store, u), 'text/calendar');
-            showToast(t('toast_saved'), 'ok');
-          }
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--sm btn--soft',
-          'data-testid': 'tt-import-ics-btn',
-          text: isZh() ? '导入 .ics' : 'Import .ics',
-          onClick: () => icsInp.click()
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--sm btn--soft',
-          'data-testid': 'tt-colors-btn',
-          text: isZh() ? '科目颜色' : 'Subject Colors',
-          onClick: () => openSubjectColorsDialog(rerender)
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--sm btn--ghost',
-          text: stTr('tt_periods'),
-          onClick: () => openPeriodEditor(rerender)
-        })
+        el('div', 'vanir-menu-wrap', icsToggle, icsMenu),
+        el('div', 'vanir-menu-wrap', custToggle, custMenu)
       )
     );
 
@@ -428,15 +492,9 @@ export function renderTimetableView() {
     });
 
     root.appendChild(toolbar);
-    const gridCard = el('div', 'card card--pad tt-grid-wrap',
+    const gridCard = el('div', 'card card--pad tt-grid-wrap vanir-study-table-wrap',
       el('table', 'tt-table', el('thead', null, headRow), el('tbody', null, ...bodyRows))
     );
-    mountNpcPerchLazy(gridCard, {
-      character: 'milo',
-      slot: 'timetable',
-      withValleyState: true,
-      withMiloScarf: true
-    });
     root.appendChild(gridCard);
   };
 

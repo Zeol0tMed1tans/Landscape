@@ -1,204 +1,655 @@
 /**
- * @fileoverview Unified Tasks Workspace — List (with inline Quick-Capture),
- * 14-Day Workload Forecast, and Eisenhower Q1–Q4 Priority Matrix.
+ * @fileoverview Vanir Dark Liquid Glass Tasks Workspace:
+ * Top 4-tab capsule modebar (Homework | To-Do | Files | Finished),
+ * action bridge pills (+ Quick add | Plan Tonight | Forecast | Notion Table | Priority Matrix),
+ * 1x4 glass KPI tiles + sticky Progress Ring card, inline composer with date/priority/subject dot-pills,
+ * 4-way filter card + List | Notion Table | Board switcher + Include Homework toggle.
  */
 import { clear, el, patchKeyedList } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
-import { st } from '../study/study-i18n.js';
 import { getStore, getU } from '../../core/env.js';
 import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
-import { getUnifiedTasks } from '../../core/tasks.js';
-import { renderQuickCapture, renderTaskRow } from './task-ui.js';
-import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
-import { flyCapsuleToTarget } from '../../ui/tag-drag.js';
+import { parseQuickLine } from '../../core/parser.js';
+import { createTaskFromParsed, getUnifiedTasks } from '../../core/tasks.js';
+import { getTaskWorkflowStatus } from './task-workflow.js';
+import { openTaskEditor, renderTaskRow } from './task-ui.js';
+import { renderTasksCorrectionDesk, renderTasksFilesPane, renderTasksKanbanBoard, renderTasksNotionTable } from './tasks-extras.js';
+import { showToast } from '../../ui/toast.js';
+import { playUiTick } from '../../core/audio.js';
+import { recordFeatureInteraction, renderContextualTipBanner } from '../../ui/contextual-tips.js';
+import { openHolidaysManagerModal } from '../../ui/holidays-modal.js';
 
 const viewState = {
-  tab: 'list',
-  status: 'open',
+  tab: 'homework', // 'homework' | 'todo' | 'files' | 'done' | 'forecast' | 'matrix'
+  filter: 'open',  // 'open' | 'in_progress' | 'correction' | 'today' | 'priority' | 'done'
+  viewMode: 'board', // 'list' | 'board' | 'correction' | 'table'
+  includeHw: true,
   subject: '',
   search: '',
+  compDate: 'today', // 'today' | 'tomorrow' | 'none'
+  compPri: 'normal', // 'low' | 'normal' | 'high'
+  compSubj: '',
   wfCap: 90,
   wfMode: 'due',
   selectedDay: ''
 };
 
 export function resetTasksViewState() {
-  viewState.tab = 'list';
-  viewState.status = 'open';
+  viewState.tab = 'homework';
+  viewState.filter = 'open';
+  viewState.viewMode = 'board';
+  viewState.includeHw = true;
   viewState.subject = '';
   viewState.search = '';
+  viewState.compDate = 'today';
+  viewState.compPri = 'normal';
+  viewState.compSubj = '';
   viewState.wfCap = 90;
   viewState.wfMode = 'due';
   viewState.selectedDay = '';
 }
 
+function makeProgressRingSvg(pct) {
+  const r = 27;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const offset = circ * (1 - clamped / 100);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 64 64');
+  svg.setAttribute('class', 'tasks-ring__svg');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const track = document.createElementNS(NS, 'circle');
+  track.setAttribute('cx', '32');
+  track.setAttribute('cy', '32');
+  track.setAttribute('r', String(r));
+  track.setAttribute('class', 'tasks-ring__track');
+  svg.appendChild(track);
+
+  const arc = document.createElementNS(NS, 'circle');
+  arc.setAttribute('cx', '32');
+  arc.setAttribute('cy', '32');
+  arc.setAttribute('r', String(r));
+  arc.setAttribute('class', 'tasks-ring__arc');
+  arc.setAttribute('stroke-dasharray', `${circ.toFixed(2)}`);
+  arc.setAttribute('stroke-dashoffset', `${offset.toFixed(2)}`);
+  svg.appendChild(arc);
+
+  return svg;
+}
+
+function countVaultFiles(store) {
+  let n = 0;
+  for (const col of ['homework', 'todos', 'folio_note']) {
+    for (const r of store.all(col)) {
+      if (!r || r._del || !Array.isArray(r.attachments)) continue;
+      n += r.attachments.length;
+    }
+  }
+  return n;
+}
+
 /**
- * Render Unified Tasks Workspace view.
- * @param {{ sub?: string }} ctx
+ * Render Unified Tasks Workspace in Vanir Dark Liquid Glass UI.
+ * @param {{ sub?: string, navigate?: (h: string) => void }} ctx
  */
 export function renderTasksView(ctx = {}) {
-  if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'list') {
+  if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'todo' || ctx.sub === 'files') {
     viewState.tab = ctx.sub;
+    if (viewState.tab === 'todo' && viewState.filter === 'done') viewState.filter = 'open';
+    if (viewState.tab === 'todo' && viewState.viewMode === 'correction') viewState.viewMode = 'list';
+  } else if (ctx.sub === 'correction') {
+    viewState.tab = 'homework';
+    viewState.viewMode = 'correction';
+  } else if (ctx.sub === 'board') {
+    viewState.tab = 'homework';
+    viewState.viewMode = 'board';
+  } else if (ctx.sub === 'list' || ctx.sub === 'homework') {
+    viewState.tab = 'homework';
+    if (viewState.filter === 'done') viewState.filter = 'open';
   } else if (ctx.sub === 'done') {
-    viewState.tab = 'list';
-    viewState.status = 'done';
+    viewState.tab = 'done';
+    viewState.filter = 'done';
   }
 
   const store = getStore();
   const u = getU();
-  const root = el('div', 'stack');
-  const listSlot = el('div', { className: 'card', 'data-testid': 'tasks-list-slot' });
-  const infoStrip = el('div', { className: 'mac-infobar mono', 'data-testid': 'tasks-info-strip' });
-  const modeSlot = el('div', 'stack');
+  const zh = isZh();
 
-  const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
+  const root = el('div', { className: 'stack tasks-root', 'data-testid': 'tasks-root' });
+  const workspace = el('div', 'tasks-workspace');
+  const mainCol = el('div', 'tasks-maincol');
+  const sideCol = el('aside', 'tasks-sidecol');
+  const listSlot = el('div', { className: 'tasks-data-slot', 'data-testid': 'tasks-list-slot' });
+  const kpiRow = el('div', { className: 'tasks-kpis', 'data-testid': 'tasks-kpi-grid' });
+  const ringCard = el('div', { className: 'tasks-ring-card', 'data-testid': 'tasks-progress-card' });
+  const composerSlot = el('div');
+  const filterSlot = el('div');
   const listWrap = el('div', 'tasklist');
 
-  const drawList = () => {
-    const today = u.today();
-    const soonMax = u.addDays(today, 3);
-    const includeDone = viewState.status === 'done';
-    const all = getUnifiedTasks({ includeDone }, { store }).filter((task) => {
-      if (viewState.status === 'done') return task.done;
-      if (task.done) return false;
-      if (viewState.status === 'soon' && (!task.dueDate || task.dueDate > soonMax)) return false;
-      if (viewState.status === 'exams' && task.raw?.category !== 'exam' && task.raw?.category !== 'test') return false;
-      if (viewState.subject && task.subjectId !== viewState.subject) return false;
-      if (viewState.search.trim()) {
-        const hay = `${task.title} ${store.subjectName(task.subjectId)}`.toLowerCase();
-        if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
+  let composerInputRef = null;
+
+  const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.raw?.status || ''}|${tk.raw?.inProgress ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
+
+  const getModeTasks = () => {
+    const all = getUnifiedTasks({ includeDone: true }, { store });
+    const hwAll = all.filter((tk) => tk.kind === 'homework');
+    const tdAll = all.filter((tk) => tk.kind === 'todo');
+    const scopeAll = viewState.tab === 'todo'
+      ? (viewState.includeHw ? all : tdAll)
+      : (viewState.tab === 'homework' ? hwAll : all);
+    return { all, hwAll, tdAll, scopeAll };
+  };
+
+  const tabBar = el('div', { className: 'seg seg--fill tasks-tabbar', role: 'tablist', 'data-testid': 'tasks-tabbar' });
+  const bridgeBar = el('div', { className: 'tasks-bridges', 'data-testid': 'tasks-bridges' });
+
+  const drawHeaderBars = () => {
+    const { all, hwAll } = getModeTasks();
+    const openHw = hwAll.filter((tk) => !tk.done).length;
+    const openTd = all.filter((tk) => tk.kind === 'todo' && !tk.done).length;
+    const doneAll = all.filter((tk) => tk.done).length;
+    const fileCnt = countVaultFiles(store);
+
+    clear(tabBar);
+    const tabs = [
+      ['homework', 'tasks-tab-list', zh ? '作业' : 'Homework', openHw],
+      ['todo', 'tasks-tab-todo', zh ? '待办' : 'To-Do', openTd > 0 ? openTd : null],
+      ['files', 'tasks-tab-files', zh ? '文件' : 'Files', fileCnt > 0 ? fileCnt : null],
+      ['done', 'tasks-tab-done', zh ? '已完成' : 'Finished', doneAll]
+    ];
+    for (const [id, tid, label, cnt] of tabs) {
+      const active = viewState.tab === id;
+      tabBar.appendChild(el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': tid,
+        'aria-selected': String(active),
+        className: `seg__btn${active ? ' is-active' : ''}`,
+        onClick: () => {
+          viewState.tab = id;
+          if (id === 'done') viewState.filter = 'done';
+          else if (viewState.filter === 'done') viewState.filter = 'open';
+          playUiTick();
+          drawAll();
+        }
+      },
+      el('span', { text: label }),
+      cnt !== null ? el('span', { className: 'tasks-tab-count', text: String(cnt) }) : null));
+    }
+
+    clear(bridgeBar);
+    const mkBridge = (tid, ic, label, active, onClick) => el('button', {
+      type: 'button',
+      className: `tasks-bridge-pill${active ? ' is-active' : ''}`,
+      'data-testid': tid,
+      onClick
+    }, icon(ic, 15), el('span', { text: label }));
+
+    bridgeBar.appendChild(mkBridge('tasks-bridge-quickadd', 'plus', zh ? '快速添加' : 'Quick add', false, () => {
+      if (viewState.tab !== 'homework' && viewState.tab !== 'todo') {
+        viewState.tab = 'homework';
+        viewState.filter = 'open';
+        drawAll();
       }
-      return true;
+      if (composerInputRef?.focus) composerInputRef.focus();
+      else openTaskEditor(null, drawAll);
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-bridge-board', 'grid', zh ? '作业四阶看板' : '4-Stage Board', viewState.tab === 'homework' && viewState.viewMode === 'board', () => {
+      recordFeatureInteraction('tasks_4state_or_correction');
+      viewState.tab = 'homework';
+      viewState.viewMode = 'board';
+      drawAll();
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-bridge-correction', 'edit', zh ? '订正与错题' : 'Correction Desk', viewState.tab === 'homework' && viewState.viewMode === 'correction', () => {
+      recordFeatureInteraction('tasks_4state_or_correction');
+      viewState.tab = 'homework';
+      viewState.viewMode = 'correction';
+      drawAll();
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-bridge-holidays', 'calendar', zh ? '假期顺延' : 'Holidays', false, () => {
+      openHolidaysManagerModal(drawAll);
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-bridge-plan', 'clock', zh ? '规划今晚' : 'Plan Tonight', false, () => {
+      if (ctx.navigate) ctx.navigate('today');
+      else globalThis.location.hash = '#today';
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-tab-forecast', 'chart', zh ? '工作量预测' : 'Forecast', viewState.tab === 'forecast', () => {
+      viewState.tab = 'forecast';
+      drawAll();
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-bridge-table', 'grid', zh ? '表格视图' : 'Notion Table', (viewState.tab === 'homework' || viewState.tab === 'todo') && viewState.viewMode === 'table', () => {
+      if (viewState.tab !== 'homework' && viewState.tab !== 'todo') viewState.tab = 'homework';
+      viewState.viewMode = 'table';
+      drawAll();
+    }));
+    bridgeBar.appendChild(mkBridge('tasks-tab-matrix', 'compass', zh ? '优先级矩阵' : 'Priority Matrix', viewState.tab === 'matrix', () => {
+      viewState.tab = 'matrix';
+      drawAll();
+    }));
+  };
+
+  const drawKpisAndRing = () => {
+    const today = u.today();
+    const { scopeAll } = getModeTasks();
+    const openCnt = scopeAll.filter((tk) => !tk.done).length;
+    const todayCnt = scopeAll.filter((tk) => !tk.done && tk.dueDate === today).length;
+    const priCnt = scopeAll.filter((tk) => !tk.done && (tk.raw?.priority === 'high' || tk.hwPriority === 'ui')).length;
+    const doneCnt = scopeAll.filter((tk) => tk.done).length;
+    const totalCnt = scopeAll.length;
+    const pct = totalCnt > 0 ? Math.round((doneCnt / totalCnt) * 100) : 0;
+
+    clear(kpiRow);
+    const kpiDefs = [
+      ['OPEN', zh ? '待办' : 'OPEN', openCnt, 'open'],
+      ['TODAY', zh ? '今日' : 'TODAY', todayCnt, 'today'],
+      ['PRIORITY', zh ? '重要' : 'PRIORITY', priCnt, 'priority'],
+      ['DONE', zh ? '完成' : 'DONE', doneCnt, 'done']
+    ];
+    for (const [, lbl, val, targetFilter] of kpiDefs) {
+      kpiRow.appendChild(el('button', {
+        type: 'button',
+        className: 'tasks-kpi-tile',
+        'data-testid': `tasks-kpi-${targetFilter}`,
+        onClick: () => {
+          viewState.filter = targetFilter;
+          if (viewState.tab === 'done' && targetFilter !== 'done') viewState.tab = 'homework';
+          drawAll();
+        }
+      },
+      el('span', { className: 'tasks-kpi-tile__lbl', text: lbl }),
+      el('span', { className: 'tasks-kpi-tile__val', text: String(val) })));
+    }
+
+    clear(ringCard);
+    const ringTitle = viewState.tab === 'todo' ? (zh ? '待办' : 'To-Do')
+      : (viewState.tab === 'done' ? (zh ? '已完成' : 'Finished') : (zh ? '作业' : 'Homework'));
+    const ringSub = viewState.tab === 'todo'
+      ? (zh ? '与科目联动的日常任务' : 'Daily tasks linked to your subjects')
+      : (zh ? '按科目整理的作业与考试' : 'Assignments & exams across subjects');
+
+    ringCard.appendChild(el('div', 'tasks-ring-card__head',
+      icon('check', 15),
+      el('span', { text: ringTitle })
+    ));
+    ringCard.appendChild(el('div', 'tasks-ring-card__body',
+      el('div', 'tasks-ring__wrap',
+        makeProgressRingSvg(pct),
+        el('span', { className: 'tasks-ring__pct', text: `${pct}%` })
+      ),
+      el('div', 'tasks-ring-card__meta',
+        el('div', { className: 'tasks-ring-card__done', text: `${zh ? '已完成' : 'Done'} · ${doneCnt} / ${totalCnt}` }),
+        el('div', { className: 'tasks-ring-card__sub', text: ringSub })
+      )
+    ));
+    ringCard.appendChild(el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--soft tasks-reset-btn',
+      'data-testid': 'tasks-reset-progress-btn',
+      text: zh ? '重置进度环' : 'Reset Progress Ring',
+      onClick: () => {
+        store.setSettings({ progressResetAt: u.today() });
+        showToast(zh ? '已重置进度统计起点。' : 'Progress ring reset to today.', 'ok');
+      }
+    }));
+  };
+
+  const drawComposer = () => {
+    clear(composerSlot);
+    if (viewState.tab !== 'homework' && viewState.tab !== 'todo') {
+      composerInputRef = null;
+      return;
+    }
+    const isTodo = viewState.tab === 'todo';
+    const inp = el('input', {
+      type: 'text',
+      className: 'input tasks-comp__input',
+      'data-testid': 'tasks-composer-input',
+      placeholder: isTodo
+        ? (zh ? '输入待办并按 Enter 添加…' : 'Add a to-do and press Enter...')
+        : (zh ? '输入作业并按 Enter 添加…' : 'Add homework and press Enter...'),
+      'aria-label': isTodo ? (zh ? '添加待办' : 'Add a to-do') : (zh ? '添加作业' : 'Add homework')
+    });
+    composerInputRef = inp;
+
+    const submit = () => {
+      const raw = inp.value.trim();
+      if (!raw) {
+        showToast(t('task_title_req'), 'warn');
+        inp.focus();
+        return;
+      }
+      const parsed = parseQuickLine(raw, { store, u, zh });
+      const dueDate = viewState.compDate === 'today' ? u.today()
+        : (viewState.compDate === 'tomorrow' ? u.addDays(u.today(), 1) : '');
+      const overrides = {
+        dueDate: parsed.dueDate || dueDate,
+        subjectId: parsed.subjectId || viewState.compSubj || '',
+        priority: viewState.compPri
+      };
+      const added = createTaskFromParsed(parsed, isTodo ? 'todo' : 'homework', overrides, { store, u });
+      if (added) {
+        inp.value = '';
+        playUiTick();
+        if (added.holidayShiftedFrom) {
+          showToast(
+            zh
+              ? `${t('toast_saved')}: ${added.title}（已自动避开假期顺延至 ${added.dueDate}）`
+              : `${t('toast_saved')}: ${added.title} (shifted off holiday to ${added.dueDate})`,
+            'ok'
+          );
+        } else {
+          showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
+        }
+        drawAll();
+      }
+    };
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        submit();
+      }
     });
 
-    const totalMins = all.reduce((s, tk) => s + (Number(tk.estMinutes) || 0), 0);
-    const hrs = Math.floor(totalMins / 60);
-    const mins = totalMins % 60;
-    const estTxt = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-    const urgentCount = all.filter((tk) => tk.dueDate && tk.dueDate <= today).length;
-    infoStrip.textContent = isZh()
-      ? `${all.length} 项 · 预计 ${estTxt}${urgentCount ? ` · ${urgentCount} 项今日/逾期` : ''}`
-      : `${all.length} item${all.length === 1 ? '' : 's'} · ${estTxt} est${urgentCount ? ` · ${urgentCount} due today/overdue` : ''}`;
+    const addBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--primary tasks-comp__add',
+      'data-testid': 'tasks-composer-submit',
+      onClick: submit
+    }, icon('plus', 15), el('span', { text: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework') }));
 
-    if (!all.length) {
-      patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
-      clear(listSlot);
-      const emp = el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') }));
-      mountSeasonalTraceLazy(emp);
-      listSlot.appendChild(emp);
+    const detailsBtn = el('button', {
+      type: 'button',
+      className: 'btn tasks-comp__details',
+      'data-testid': 'tasks-composer-details',
+      onClick: () => openTaskEditor(null, drawAll)
+    }, icon('edit', 15), el('span', { text: zh ? '详情' : 'Details' }));
+
+    const dateSeg = el('div', { className: 'seg tasks-comp__seg', role: 'tablist' },
+      ...[['today', zh ? '今日' : 'Today'], ['tomorrow', zh ? '明天' : 'Tomorrow'], ['none', zh ? '无日期' : 'No date']].map(([id, lbl]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(viewState.compDate === id),
+        className: `seg__btn${viewState.compDate === id ? ' is-active' : ''}`,
+        text: lbl,
+        onClick: () => { viewState.compDate = id; drawComposer(); }
+      }))
+    );
+
+    const priSeg = el('div', { className: 'seg tasks-comp__seg', role: 'tablist' },
+      ...[['low', zh ? '低' : 'Low'], ['normal', zh ? '普通' : 'Normal'], ['high', zh ? '高' : 'High']].map(([id, lbl]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(viewState.compPri === id),
+        className: `seg__btn${viewState.compPri === id ? ' is-active' : ''}`,
+        text: lbl,
+        onClick: () => { viewState.compPri = id; drawComposer(); }
+      }))
+    );
+
+    const subjStrip = el('div', { className: 'tasks-subj-strip', 'data-testid': 'tasks-composer-subjects' },
+      el('button', {
+        type: 'button',
+        className: `tasks-subj-pill${!viewState.compSubj ? ' is-active' : ''}`,
+        text: zh ? '未分配' : 'Unassigned',
+        onClick: () => { viewState.compSubj = ''; drawComposer(); }
+      }),
+      ...store.activeSubjects().map((s) => el('button', {
+        type: 'button',
+        className: `tasks-subj-pill${viewState.compSubj === s.id ? ' is-active' : ''}`,
+        style: { '--subj-col': s.color || '#5850ec' },
+        onClick: () => { viewState.compSubj = s.id; drawComposer(); }
+      },
+      el('span', { className: 'taskrow__dot', style: { background: s.color || '#5850ec', '--subj-col': s.color || '#5850ec' } }),
+      el('span', { text: store.subjectName(s.id) })))
+    );
+
+    composerSlot.appendChild(el('div', { className: 'tasks-glass-card tasks-comp', 'data-testid': 'tasks-inline-composer' },
+      el('div', 'tasks-comp__row1', inp, addBtn, detailsBtn),
+      el('div', 'tasks-comp__row2', dateSeg, priSeg),
+      subjStrip
+    ));
+  };
+
+  const drawFilterCard = () => {
+    clear(filterSlot);
+    if (viewState.tab === 'files' || viewState.tab === 'forecast' || viewState.tab === 'matrix') return;
+
+    const today = u.today();
+    const { scopeAll } = getModeTasks();
+    const openCnt = scopeAll.filter((tk) => !tk.done).length;
+    const inProgCnt = scopeAll.filter((tk) => getTaskWorkflowStatus(tk) === 'in_progress').length;
+    const corrCnt = scopeAll.filter((tk) => getTaskWorkflowStatus(tk) === 'correction').length;
+    const todayCnt = scopeAll.filter((tk) => !tk.done && tk.dueDate === today).length;
+    const priCnt = scopeAll.filter((tk) => !tk.done && (tk.raw?.priority === 'high' || tk.hwPriority === 'ui')).length;
+    const doneCnt = scopeAll.filter((tk) => tk.done).length;
+
+    const statusBar = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'tasks-filter-seg', style: { flexWrap: 'wrap' } },
+      ...[
+        ['open', `${zh ? '全部未完' : 'Open'} (${openCnt})`],
+        ['in_progress', `${zh ? '进行中' : 'In Progress'} (${inProgCnt})`],
+        ['correction', `${zh ? '订正' : 'Correction'} (${corrCnt})`],
+        ['today', `${zh ? '今日' : 'Today'} (${todayCnt})`],
+        ['priority', `${zh ? '重要' : 'Priority'} (${priCnt})`],
+        ['done', `${zh ? '已完成' : 'Done'} (${doneCnt})`]
+      ].map(([id, label]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': `tasks-filter-${id}`,
+        'aria-selected': String(viewState.filter === id),
+        className: `seg__btn${viewState.filter === id ? ' is-active' : ''}`,
+        text: label,
+        onClick: () => {
+          viewState.filter = id;
+          if ((id === 'in_progress' || id === 'correction') && viewState.viewMode === 'board') {
+            viewState.viewMode = 'list';
+          }
+          drawFilterCard();
+          drawDataSlot();
+        }
+      }))
+    );
+
+    const subjSel = el('select', 'select tasks-filter-subj',
+      el('option', { value: '', text: zh ? '— 科目 —' : '— Subject —' }),
+      ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+    );
+    subjSel.value = viewState.subject;
+    subjSel.addEventListener('change', () => { viewState.subject = subjSel.value; drawDataSlot(); });
+
+    const searchInp = el('input', {
+      type: 'search',
+      className: 'input tasks-filter-search',
+      value: viewState.search,
+      placeholder: t('search'),
+      'aria-label': t('search')
+    });
+    searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawDataSlot(); });
+
+    // Relocated directly onto Homework tab: List | Board | Correction | Notion Table
+    const vmOptions = viewState.tab === 'homework'
+      ? [
+          ['list', zh ? '列表' : 'List'],
+          ['board', zh ? '四阶看板' : 'Board'],
+          ['correction', zh ? '订正台' : 'Correction'],
+          ['table', zh ? '表格' : 'Notion Table']
+        ]
+      : [
+          ['list', zh ? '列表' : 'List'],
+          ['table', zh ? '表格' : 'Notion Table'],
+          ['board', zh ? '看板' : 'Board']
+        ];
+    if (viewState.tab !== 'homework' && viewState.viewMode === 'correction') {
+      viewState.viewMode = 'list';
+    }
+    const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg', style: { flexWrap: 'wrap' } },
+      ...vmOptions.map(([id, label]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': `tasks-vm-${id}`,
+        'aria-selected': String(viewState.viewMode === id),
+        className: `seg__btn${viewState.viewMode === id ? ' is-active' : ''}`,
+        text: label,
+        onClick: () => {
+          if (id === 'board' || id === 'correction') {
+            recordFeatureInteraction('tasks_4state_or_correction');
+          }
+          viewState.viewMode = id;
+          drawHeaderBars();
+          drawFilterCard();
+          drawDataSlot();
+        }
+      }))
+    );
+
+    const incHwBtn = el('button', {
+      type: 'button',
+      className: `tasks-inc-hw${viewState.includeHw ? ' is-active' : ''}`,
+      'data-testid': 'tasks-include-hw-btn',
+      'aria-pressed': String(viewState.includeHw),
+      text: `${viewState.includeHw ? '✓ ' : ''}${zh ? '包含作业' : 'Include Homework'}`,
+      onClick: () => {
+        viewState.includeHw = !viewState.includeHw;
+        drawAll();
+      }
+    });
+
+    const activeOpen = scopeAll.filter((tk) => !tk.done);
+    const estMins = activeOpen.reduce((sum, tk) => sum + (Number(tk.estMinutes) || 0), 0);
+    const infoStrip = el('span', {
+      className: 'cmdk__meta mono',
+      'data-testid': 'tasks-info-strip',
+      style: { marginLeft: 'auto', whiteSpace: 'nowrap' },
+      text: zh
+        ? `${activeOpen.length} 项 · 预计 ${estMins}m`
+        : `${activeOpen.length} item${activeOpen.length === 1 ? '' : 's'} · ${estMins}m est`
+    });
+
+    filterSlot.appendChild(el('div', { className: 'tasks-glass-card tasks-filter-card', 'data-testid': 'tasks-filter-card' },
+      statusBar,
+      el('div', 'tasks-filter-mid', subjSel, searchInp, infoStrip),
+      el('div', 'tasks-filter-bot', vmSeg, viewState.tab === 'todo' ? incHwBtn : null)
+    ));
+  };
+
+  const drawDataSlot = () => {
+    clear(listSlot);
+    if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
+      const study = getChunk('study');
+      const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
+      if (fn) {
+        listSlot.appendChild(fn(viewState));
+      } else {
+        listSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: zh ? '正在加载…' : 'Loading…' })));
+        ensureStudyLoaded().then((ok) => { if (ok) drawDataSlot(); });
+      }
+      return;
+    }
+    if (viewState.tab === 'files') {
+      listSlot.appendChild(renderTasksFilesPane({ onMutate: drawAll }));
       return;
     }
 
-    if (listWrap.parentNode !== listSlot) {
-      clear(listSlot);
-      listSlot.appendChild(listWrap);
+    const today = u.today();
+    const { scopeAll } = getModeTasks();
+    const matchCommon = (tk) => {
+      if (viewState.subject && tk.subjectId !== viewState.subject) return false;
+      if (viewState.search.trim()) {
+        const hay = `${tk.title} ${store.subjectName(tk.subjectId)}`.toLowerCase();
+        if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
+      }
+      return true;
+    };
+
+    const filteredBase = scopeAll.filter(matchCommon);
+    if (viewState.viewMode === 'correction' && viewState.tab === 'homework') {
+      listSlot.appendChild(renderTasksCorrectionDesk(filteredBase.filter((tk) => !tk.done), { onMutate: drawAll }));
+      return;
     }
+    if (viewState.viewMode === 'board' && viewState.tab !== 'done') {
+      const openBoard = filteredBase.filter((tk) => !tk.done);
+      const doneBoard = filteredBase.filter((tk) => tk.done);
+      listSlot.appendChild(renderTasksKanbanBoard(openBoard, doneBoard, { onMutate: drawAll }));
+      return;
+    }
+
+    const filtered = filteredBase.filter((tk) => {
+      const wf = getTaskWorkflowStatus(tk);
+      if (viewState.filter === 'done') return tk.done;
+      if (tk.done) return false;
+      if (viewState.filter === 'in_progress') return wf === 'in_progress';
+      if (viewState.filter === 'correction') return wf === 'correction';
+      if (viewState.filter === 'today') return tk.dueDate === today;
+      if (viewState.filter === 'priority') return tk.raw?.priority === 'high' || tk.hwPriority === 'ui';
+      return true;
+    });
+
+    if (viewState.viewMode === 'table') {
+      listSlot.appendChild(renderTasksNotionTable(filtered, { onMutate: drawAll }));
+      return;
+    }
+
+    if (!filtered.length) {
+      patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
+      listSlot.appendChild(el('div', 'card empty', icon('check', 24), el('span', { text: t('task_empty') })));
+      return;
+    }
+    listSlot.appendChild(listWrap);
     patchKeyedList(
       listWrap,
-      all,
+      filtered,
       (tk) => `${tk.kind}:${tk.id}`,
       (tk) => {
-        const row = renderTaskRow(tk, { onMutate: drawList });
+        const row = renderTaskRow(tk, { onMutate: drawAll });
         row.setAttribute('data-sig', taskSig(tk));
         return row;
       },
       (existingRow, tk) => {
         const nextSig = taskSig(tk);
         if (existingRow.getAttribute?.('data-sig') === nextSig) return existingRow;
-        const fresh = renderTaskRow(tk, { onMutate: drawList });
+        const fresh = renderTaskRow(tk, { onMutate: drawAll });
         fresh.setAttribute('data-sig', nextSig);
         return fresh;
       }
     );
   };
 
-  const drawMode = () => {
-    clear(modeSlot);
-    if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
-      const study = getChunk('study');
-      const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
-      if (fn) {
-        modeSlot.appendChild(fn(viewState));
-      } else {
-        modeSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: isZh() ? '正在加载…' : 'Loading…' })));
-        ensureStudyLoaded().then((ok) => { if (ok) drawMode(); });
-      }
-      return;
-    }
-
-    const filterBtns = el('div', 'chips chips--scroll',
-      ...[['open', st('task_open')], ['soon', st('task_soon')], ['exams', st('task_exams')], ['done', st('task_done')]].map(([id, label]) => el('button', {
-        type: 'button',
-        className: `chip${viewState.status === id ? ' is-active' : ''}`,
-        text: label,
-        onClick: () => {
-          viewState.status = id;
-          drawMode();
-        }
-      }))
-    );
-
-    const subjSel = el('select', 'select',
-      el('option', { value: '', text: st('task_all_subj') }),
-      ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-    );
-    subjSel.value = viewState.subject;
-    subjSel.style.maxWidth = '180px';
-    subjSel.addEventListener('change', () => { viewState.subject = subjSel.value; drawList(); });
-
-    const searchInp = el('input', {
-      type: 'search',
-      className: 'input',
-      value: viewState.search,
-      placeholder: t('search'),
-      'aria-label': t('search')
-    });
-    searchInp.style.maxWidth = '200px';
-    searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawList(); });
-
-    modeSlot.appendChild(el('div', 'row row--between row--wrap', filterBtns, el('div', 'row', subjSel, searchInp)));
-    modeSlot.appendChild(infoStrip);
-    modeSlot.appendChild(listSlot);
-    drawList();
+  const drawAll = () => {
+    drawHeaderBars();
+    drawKpisAndRing();
+    drawComposer();
+    drawFilterCard();
+    drawDataSlot();
   };
 
-  const tabBar = el('div', { className: 'seg', role: 'tablist' }, ...[
-    ['list', st('task_tab_list')],
-    ['forecast', st('task_tab_forecast')],
-    ['matrix', st('task_tab_matrix')]
-  ].map(([id, label]) => el('button', {
-    type: 'button',
-    role: 'tab',
-    'aria-selected': String(viewState.tab === id),
-    className: `seg__btn${viewState.tab === id ? ' is-active' : ''}`,
-    text: label,
-    onClick: () => {
-      viewState.tab = id;
-      Array.from(tabBar.children).forEach((b, idx) => {
-        const active = ['list', 'forecast', 'matrix'][idx] === id;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-selected', String(active));
-      });
-      drawMode();
-    }
-  })));
+  mainCol.appendChild(kpiRow);
+  mainCol.appendChild(composerSlot);
+  mainCol.appendChild(filterSlot);
+  mainCol.appendChild(listSlot);
+  sideCol.appendChild(ringCard);
+  workspace.appendChild(mainCol);
+  workspace.appendChild(sideCol);
 
-  const qcCard = renderQuickCapture({
-    onCreated: (added, flyMeta) => {
-      if (viewState.tab === 'list') drawList();
-      else drawMode();
-      if (flyMeta?.taskKey && flyMeta?.srcRect) {
-        const destEl = root.querySelector(`[data-task-key="${flyMeta.taskKey}"]`);
-        if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added?.title || '');
+  const tipSlot = renderContextualTipBanner('tasks', {
+    onAction: (tipId) => {
+      if (tipId === 'tip_tasks_holidays') {
+        openHolidaysManagerModal(drawAll);
+      } else {
+        viewState.tab = 'homework';
+        viewState.viewMode = 'correction';
+        drawAll();
       }
     }
   });
-  mountNpcPerchLazy(qcCard, { character: 'pip', slot: 'tasks', withValleyState: true });
-  root.appendChild(qcCard);
-  root.appendChild(el('div', 'row row--between', tabBar));
-  root.appendChild(modeSlot);
-  drawMode();
+
+  root.appendChild(tipSlot);
+  root.appendChild(tabBar);
+  root.appendChild(bridgeBar);
+  root.appendChild(workspace);
+  drawAll();
   return root;
 }

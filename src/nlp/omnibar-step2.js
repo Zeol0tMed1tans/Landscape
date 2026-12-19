@@ -54,6 +54,7 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     el, clear, t, zh, storeRef, dateUtil,
     categories, hwPriorities, tdPriorities, catLabel, normalizePriority,
     targets, cls, overrideTarget, rawInput, dismissedAiTags,
+    existingDraft, onDraftMutate,
     onOverrideTarget, onBack, onCommit
   } = opts;
 
@@ -63,8 +64,11 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     return;
   }
   panelEl.hidden = false;
-  const activeTarget = overrideTarget || cls.target;
-  const draft = {
+  const activeTarget = existingDraft?.target || overrideTarget || cls.target;
+  const draft = existingDraft ? {
+    ...existingDraft,
+    target: activeTarget
+  } : {
     target: activeTarget,
     title: cls.cleanTitle || String(rawInput || '').trim(),
     body: String(rawInput || '').trim(),
@@ -74,8 +78,12 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     estMinutes: cls.estMinutes || Number(storeRef?.settings?.()?.defaultEstimate) || 30,
     priority: cls.priority || 'normal',
     category: cls.category || 'homework',
+    repeat: cls.repeat || 'none',
+    repeatDays: Array.isArray(cls.repeatDays) ? cls.repeatDays.slice() : [],
     tags: (cls.tags || []).filter((tg) => !dismissedAiTags?.has?.(tg))
   };
+  const notifyMutate = () => onDraftMutate?.(draft);
+  notifyMutate();
 
   const titleInp = el('input', {
     type: 'text',
@@ -83,26 +91,41 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     'data-testid': 'omni-s2-title'
   });
   titleInp.value = draft.title;
-  titleInp.addEventListener('input', () => { draft.title = titleInp.value; });
+  titleInp.addEventListener('input', () => { draft.title = titleInp.value; notifyMutate(); });
+  titleInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      onCommit?.(draft, Boolean(e.metaKey || e.ctrlKey));
+    }
+  });
+
+  const bodyInp = el('textarea', {
+    className: 'textarea',
+    rows: 3,
+    'data-testid': 'omni-s2-body',
+    style: { resize: 'vertical', minHeight: '64px', width: '100%', boxSizing: 'border-box' }
+  });
+  bodyInp.value = draft.body || '';
+  bodyInp.addEventListener('input', () => { draft.body = bodyInp.value; notifyMutate(); });
 
   const subjSel = el('select', { className: 'select', 'data-testid': 'omni-s2-subject' },
     el('option', { value: '', text: t('unfiled') }),
     ...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: s.id, text: storeRef.subjectName(s.id) }))
   );
   subjSel.value = draft.subjectId;
-  subjSel.addEventListener('change', () => { draft.subjectId = subjSel.value; });
+  subjSel.addEventListener('change', () => { draft.subjectId = subjSel.value; notifyMutate(); });
 
   const dateInp = el('input', { type: 'date', className: 'input', 'data-testid': 'omni-s2-date' });
   dateInp.value = draft.dueDate;
-  dateInp.addEventListener('input', () => { draft.dueDate = dateInp.value; });
+  dateInp.addEventListener('input', () => { draft.dueDate = dateInp.value; notifyMutate(); });
 
   const timeInp = el('input', { type: 'time', className: 'input', 'data-testid': 'omni-s2-time' });
   timeInp.value = draft.timeStr;
-  timeInp.addEventListener('input', () => { draft.timeStr = timeInp.value; });
+  timeInp.addEventListener('input', () => { draft.timeStr = timeInp.value; notifyMutate(); });
 
   const estInp = el('input', { type: 'number', className: 'input', 'data-testid': 'omni-s2-est', min: 5, max: 480, step: 5 });
   estInp.value = String(draft.estMinutes);
-  estInp.addEventListener('input', () => { draft.estMinutes = Number(estInp.value) || 30; });
+  estInp.addEventListener('input', () => { draft.estMinutes = Number(estInp.value) || 30; notifyMutate(); });
 
   const priSel = el('select', { className: 'select', 'data-testid': 'omni-s2-priority' });
   const refreshPri = () => {
@@ -113,18 +136,19 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     priSel.value = draft.priority;
   };
   refreshPri();
-  priSel.addEventListener('change', () => { draft.priority = priSel.value; });
+  priSel.addEventListener('change', () => { draft.priority = priSel.value; notifyMutate(); });
 
   const catSel = el('select', { className: 'select', 'data-testid': 'omni-s2-category' },
     ...categories.map((c) => el('option', { value: c, text: catLabel(c, zh) }))
   );
   catSel.value = draft.category;
-  catSel.addEventListener('change', () => { draft.category = catSel.value; });
+  catSel.addEventListener('change', () => { draft.category = catSel.value; notifyMutate(); });
 
   const mkField = (lbl, ctrl, wide = false) => el('label', { className: wide ? 'field field--wide' : 'field' },
     el('span', { className: 'field__label', text: lbl }),
     ctrl
   );
+  const bodyField = mkField(zh ? '内容' : 'Body', bodyInp, true);
   const subjField = mkField(t('subject_label'), subjSel);
   const dateField = mkField(t('due_label'), dateInp);
   const timeField = mkField(t('alarm_time_label'), timeInp);
@@ -134,6 +158,7 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
 
   const syncVis = () => {
     const tgt = draft.target;
+    bodyField.hidden = tgt !== 'note';
     subjField.hidden = tgt === 'event';
     dateField.hidden = tgt === 'note' || tgt === 'alarm';
     timeField.hidden = !(tgt === 'alarm' || tgt === 'event' || Boolean(draft.timeStr));
@@ -153,6 +178,7 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
         text: t(`omni_${tgt}`),
         onClick: () => {
           draft.target = tgt;
+          notifyMutate();
           onOverrideTarget?.(tgt);
           refreshPri();
           syncVis();
@@ -175,6 +201,7 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
         text: `#${tg}`,
         onClick: () => {
           draft.tags = active ? draft.tags.filter((x) => x !== tg) : [...draft.tags, tg];
+          notifyMutate();
           renderTags();
         }
       }));
@@ -209,7 +236,7 @@ export function renderOmnibarStep2Panel(panelEl, opts = {}) {
     el('span', { className: 'cmdk__meta', text: `${t('omni_ai_local')} · ${Math.round((cls.confidence || 1) * 100)}%` })
   ));
   panelEl.appendChild(targetRow);
-  panelEl.appendChild(el('div', { className: 'formgrid' }, mkField(t('title_label'), titleInp, true), subjField, dateField, timeField, estField, priField, catField));
+  panelEl.appendChild(el('div', { className: 'formgrid' }, mkField(t('title_label'), titleInp, true), bodyField, subjField, dateField, timeField, estField, priField, catField));
   panelEl.appendChild(el('div', { className: 'stack' }, el('span', { className: 'field__label', text: t('omni_tags_label') }), tagRow));
   panelEl.appendChild(el('div', { className: 'row row--between row--wrap' }, backBtn, el('div', { className: 'row' }, saveBtn, goBtn)));
 }
@@ -256,7 +283,7 @@ export function renderOmnibarAfterCommit(barEl, opts = {}) {
  * Render categorized live preview chips (`sparkle AI %`, subject, resolved date, duration, `#tags`).
  */
 export function renderOmnibarPreview(previewEl, opts = {}) {
-  const { el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags, onToggleAiTag, hasText } = opts;
+  const { el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags, onToggleAiTag, onToggleSlot, hasText } = opts;
   clear(previewEl);
   if (!hasText) return;
   const pct = Math.round((cls.confidence || 1) * 100);
@@ -285,10 +312,23 @@ export function renderOmnibarPreview(previewEl, opts = {}) {
       previewEl.appendChild(aiBtn);
     } else {
       const danger = item.slot === 'priority' && (item.value === 'ui' || item.value === 'high');
+      const restoreBtn = item.restorable && onToggleSlot
+        ? el('button', {
+            type: 'button',
+            'data-testid': `omni-restore-${item.slot}`,
+            'aria-label': 'Keep literal text',
+            text: '×',
+            style: { border: 0, background: 'transparent', color: 'inherit', padding: '0 2px', marginLeft: '2px', cursor: 'pointer', fontSize: '12px', lineHeight: 1 },
+            onClick: (e) => {
+              e.stopPropagation?.();
+              onToggleSlot(item.slot);
+            }
+          })
+        : null;
       previewEl.appendChild(el('span', {
         className: `chip omni-tag${danger ? ' chip--danger' : ''}`,
         'data-testid': `omni-cat-${item.slot}`
-      }, createPixelIcon(item.icon || 'tag', 11), el('span', { text: item.label })));
+      }, createPixelIcon(item.icon || 'tag', 11), el('span', { text: item.label }), restoreBtn));
     }
   }
 }

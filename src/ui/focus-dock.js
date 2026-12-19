@@ -8,7 +8,7 @@ import { getStore, getU } from '../core/env.js';
 import { showToast } from './toast.js';
 import { setTaskDone } from '../core/tasks.js';
 import { mountNpcPerchLazy } from './ambient-bridge.js';
-import { playSuccessChime } from '../core/audio.js';
+import { playSuccessChime } from '../core/audio-stub.js';
 
 const SS_KEY = 'sp.v10.focus';
 

@@ -18,6 +18,8 @@ import {
 import { showToast } from '../../ui/toast.js';
 
 let subTab = 'timer';
+let studyLogScale = 'balanced';
+let studyLogRange = 'all';
 let presetMins = 25;
 let withBreath = true;
 let boundTaskIdx = 0;
@@ -160,7 +162,7 @@ function buildCopilotDrawer(task, store, u, ctx) {
   }).catch(() => {});
 
   wrap.appendChild(el('div', 'card__head',
-    el('div', 'card__title', el('span', { text: zh ? '旧忆回响 · 关联上下文' : 'Echoes · Related Context' })),
+    el('div', 'card__title', el('span', { text: zh ? '关联笔记与闪卡' : 'Related Notes & Flashcards' })),
     toggleBtn
   ));
   wrap.appendChild(bodySlot);
@@ -302,20 +304,63 @@ export function renderFocusStudio(ctx) {
     }
 
     if (subTab === 'log') {
-      const sessions = store.all('studySessions').filter((s) => !s._del).slice().reverse();
+      const todayKey = u.today();
+      const cutoff7 = u.addDays(todayKey, -6);
+      const rawSessions = store.all('studySessions').filter((s) => !s._del).slice().reverse();
+      const sessions = studyLogRange === '7d'
+        ? rawSessions.filter((s) => !s.date || s.date >= cutoff7)
+        : rawSessions;
       const totalMins = sessions.reduce((acc, s) => acc + (Number(s.minutes) || 0), 0);
+      const maxMins = Math.max(1, ...sessions.map((s) => Number(s.minutes) || 0));
+      const rangeSel = el('select', { className: 'select', 'data-testid': 'studylog-date-filter', 'aria-label': isZh() ? '时间范围' : 'Range' },
+        el('option', { value: 'all', text: isZh() ? '全部' : 'All' }),
+        el('option', { value: '7d', text: isZh() ? '近 7 天' : 'Last 7d' })
+      );
+      rangeSel.value = studyLogRange;
+      rangeSel.style.maxWidth = '110px';
+      rangeSel.addEventListener('change', () => { studyLogRange = rangeSel.value; draw(); });
+      const scaleSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'studylog-scale-seg' },
+        ...[['balanced', isZh() ? '均衡' : 'Balanced'], ['linear', isZh() ? '线性' : 'Linear']].map(([k, lbl]) => el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(studyLogScale === k),
+          className: `seg__btn${studyLogScale === k ? ' is-active' : ''}`,
+          text: lbl,
+          onClick: () => { studyLogScale = k; draw(); }
+        }))
+      );
       slot.appendChild(el('div', 'card card--pad stack',
-        el('div', 'row row--between',
+        el('div', 'row row--between row--wrap',
           el('strong', { text: isZh() ? '学习记录' : 'Study Sessions' }),
-          el('span', { className: 'chip chip--accent mono', text: `${sessions.length} · ${u.fmtMinutes(totalMins)}` })
+          el('div', 'row row--wrap',
+            rangeSel,
+            scaleSeg,
+            el('span', { className: 'chip chip--accent mono', text: `${sessions.length} · ${u.fmtMinutes(totalMins)}` })
+          )
         ),
-        ...(sessions.length ? sessions.slice(0, 20).map((s) => el('div', 'kv-row',
-          el('div', null,
-            el('strong', { text: s.note || store.subjectName(s.subjectId) || 'Focus' }),
-            el('div', { className: 'cmdk__meta', text: s.date || '' })
-          ),
-          el('span', { className: 'mono chip', text: `${s.minutes || 0}m` })
-        )) : [el('div', { className: 'empty', text: t('task_empty') })])
+        ...(sessions.length ? sessions.slice(0, 20).map((s) => {
+          const m = Number(s.minutes) || 0;
+          const pct = studyLogScale === 'balanced'
+            ? Math.round(Math.sqrt(Math.max(0, m) / maxMins) * 100)
+            : Math.round((Math.max(0, m) / maxMins) * 100);
+          return el('div', 'kv-row',
+            el('div', { style: { minWidth: '0', flex: '1 1 160px' } },
+              el('strong', { text: s.note || store.subjectName(s.subjectId) || 'Focus' }),
+              el('div', { className: 'cmdk__meta', text: s.date || '' }),
+              el('div', { className: 'vanir-studylog-bar', style: { width: `${Math.max(4, pct)}%`, marginTop: '4px' } })
+            ),
+            el('div', 'row',
+              el('button', {
+                type: 'button',
+                className: 'btn btn--xs btn--ghost mono',
+                'aria-label': 'Add 5 minutes',
+                text: '+5m',
+                onClick: () => { store.patch('studySessions', s.id, { minutes: m + 5 }); draw(); }
+              }),
+              el('span', { className: 'mono chip', text: `${m}m` })
+            )
+          );
+        }) : [el('div', { className: 'empty', text: t('task_empty') })])
       ));
       return;
     }

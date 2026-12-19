@@ -5,6 +5,28 @@
 import { getStore, getSync, getU } from './env.js';
 import { normalizePriority } from './parser.js';
 
+function resolveHolidaySafeDueDate(dueDate, opts = {}) {
+  if (typeof globalThis.__VANIR_HOLIDAY_SAFE__ === 'function') {
+    return globalThis.__VANIR_HOLIDAY_SAFE__(dueDate, opts);
+  }
+  const store = opts.store || getStore();
+  const u = opts.u || getU();
+  if (!dueDate || !store?.all || !u?.isValidDateKey?.(dueDate)) return { dueDate: dueDate || '', shifted: false };
+  const hols = (store.all('holidays') || []).filter((h) => h && !h._del && h.autoShift !== false && (h.start || h.date));
+  const hit = hols.find((h) => {
+    const s = String(h.start || h.date || '').slice(0, 10);
+    return s && dueDate >= s && dueDate <= String(h.end || s).slice(0, 10);
+  });
+  if (!hit) return { dueDate, shifted: false };
+  const inHolOrWknd = (d) => hols.some((h) => {
+    const s = String(h.start || h.date || '').slice(0, 10);
+    return s && d >= s && d <= String(h.end || s).slice(0, 10);
+  }) || (hit.skipWeekends !== false && [0, 6].includes(u.dayIndex?.(d)));
+  let cand = u.addDays(String(hit.end || hit.start || dueDate).slice(0, 10), 1);
+  for (let i = 0; i < 90 && inHolOrWknd(cand); i++) cand = u.addDays(cand, 1);
+  return { dueDate: cand, shifted: cand !== dueDate };
+}
+
 /**
  * Retrieve normalized tasks across homework and todos collections.
  * @param {{ includeDone?: boolean, kind?: 'homework'|'todo'|'', subjectId?: string, dueBefore?: string, dueAfter?: string }} [filter]
@@ -29,25 +51,25 @@ export function invalidateAdaptivePlans(storeOverride, triggerSync = true) {
   if (triggerSync) getSync()?.now?.();
 }
 
-/**
- * Toggle task completion and return an undo callback.
- * @param {any} task
- * @param {boolean} done
- * @param {{ store?: any }} [deps]
- * @returns {() => void}
- */
 export function setTaskDone(task, done, deps = {}) {
   const store = deps.store || getStore();
+  if (!store || !task) return () => {};
   const isTodo = task.kind === 'todo';
   const col = isTodo ? 'todos' : 'homework';
-  const key = isTodo ? 'done' : 'status';
-  const prev = isTodo ? !!task.raw?.done : (task.raw?.status || 'todo');
-  const prevAt = task.raw?.completedAt || '';
-  const next = isTodo ? !!done : (done ? 'done' : 'todo');
-  store.patch(col, task.id, { [key]: next, completedAt: done ? new Date().toISOString() : '' });
+  const live = store.get?.(col, task.id) || task.raw || {};
+  const prev = isTodo
+    ? { done: Boolean(live.done), status: live.status || 'todo', inProgress: Boolean(live.inProgress), completedAt: live.completedAt || '' }
+    : { status: live.status || 'todo', inProgress: Boolean(live.inProgress), completedAt: live.completedAt || '' };
+  const next = {
+    ...(isTodo ? { done: Boolean(done) } : {}),
+    status: done ? 'done' : 'todo',
+    inProgress: false,
+    completedAt: done ? new Date().toISOString() : ''
+  };
+  store.patch(col, task.id, next);
   invalidateAdaptivePlans(store);
   return () => {
-    store.patch(col, task.id, { [key]: prev, completedAt: prevAt });
+    store.patch(col, task.id, prev);
     invalidateAdaptivePlans(store);
   };
 }
@@ -60,12 +82,23 @@ export function setTaskDone(task, done, deps = {}) {
  */
 export function deferTask(task, targetDay, deps = {}) {
   const store = deps.store || getStore();
+  const u = deps.u || getU();
   const col = task.kind === 'todo' ? 'todos' : 'homework';
   const prevDue = task.raw?.dueDate || '';
-  store.patch(col, task.id, { dueDate: targetDay });
+  const prevShifted = task.raw?.holidayShiftedFrom || '';
+  const safe = resolveHolidaySafeDueDate(targetDay, {
+    store,
+    u,
+    estMinutes: task.estMinutes || 30,
+    excludeKey: `${col}:${task.id}`
+  });
+  store.patch(col, task.id, {
+    dueDate: safe.dueDate,
+    ...(safe.shifted ? { holidayShiftedFrom: targetDay } : {})
+  });
   invalidateAdaptivePlans(store);
   return () => {
-    store.patch(col, task.id, { dueDate: prevDue });
+    store.patch(col, task.id, { dueDate: prevDue, holidayShiftedFrom: prevShifted });
     invalidateAdaptivePlans(store);
   };
 }
@@ -143,38 +176,37 @@ export function createTaskFromParsed(parsed, kind, overrides = {}, deps = {}) {
   if (!title) return null;
 
   const subjectId = overrides.subjectId !== undefined ? overrides.subjectId : (parsed.subjectId || '');
-  const dueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
+  const rawDueDate = overrides.dueDate !== undefined ? overrides.dueDate : (parsed.dueDate || u.today());
+  const estMins = overrides.estMinutes || parsed.estMinutes || (kind === 'todo' ? 20 : (store.settings().defaultEstimate || 30));
+  const safeDue = rawDueDate
+    ? resolveHolidaySafeDueDate(rawDueDate, { store, u, estMinutes: estMins })
+    : { dueDate: '', shifted: false };
+  const dueDate = safeDue.dueDate;
   const rawPri = overrides.priority || (kind === 'homework' ? parsed.hwPriority : parsed.priority) || 'normal';
 
-  let created;
-  if (kind === 'todo') {
-    created = store.add('todos', {
-      title,
-      subjectId,
-      dueDate,
-      priority: normalizePriority(rawPri, 'todo'),
-      estMinutes: overrides.estMinutes || parsed.estMinutes || 20,
-      done: false,
-      createdAt: new Date().toISOString()
-    });
-  } else {
-    created = store.add('homework', {
-      title,
-      desc: '',
-      subjectId,
-      category: overrides.category || parsed.category || 'homework',
-      assignedDate: u.today(),
-      dueDate,
-      dueTime: '',
-      priority: normalizePriority(rawPri, 'homework'),
-      tags: [],
-      labels: [],
-      estMinutes: overrides.estMinutes || parsed.estMinutes || store.settings().defaultEstimate || 30,
-      subtasks: [],
-      status: 'todo',
-      createdAt: new Date().toISOString()
-    });
-  }
+  const shared = {
+    title,
+    subjectId,
+    dueDate,
+    ...(safeDue.shifted ? { holidayShiftedFrom: rawDueDate } : {}),
+    priority: normalizePriority(rawPri, kind === 'todo' ? 'todo' : 'homework'),
+    estMinutes: estMins,
+    status: 'todo',
+    inProgress: false,
+    createdAt: new Date().toISOString()
+  };
+  const created = kind === 'todo'
+    ? store.add('todos', { ...shared, done: false })
+    : store.add('homework', {
+        ...shared,
+        desc: '',
+        category: overrides.category || parsed.category || 'homework',
+        assignedDate: u.today(),
+        dueTime: '',
+        tags: [],
+        labels: [],
+        subtasks: []
+      });
   if (created) invalidateAdaptivePlans(store);
   return created;
 }

@@ -1,10 +1,10 @@
 /**
- * @fileoverview Core 16-Bit Pixel UI Control Engine (`pixel-controls.js`).
- * Replaces OS/Apple-native tooltips (`[title]`), native `<select>` popups,
- * and hooks custom Pixel Date/Time pickers with zero innerHTML and zero blur.
+ * @fileoverview Core Liquid Glass Popover Control Engine (`pixel-controls.js`).
+ * Replaces OS-native tooltips (`[title]`), native `<select>` popups (crisp check-mark
+ * listbox with anchor-origin spring entrance), and hooks custom Date/Time pickers with zero unsafe DOM sinks.
  */
 import { clear, el } from './dom.js';
-import { playUiTick } from '../core/audio.js';
+import { playUiTick } from '../core/audio-stub.js';
 import { getChunk } from '../core/chunks.js';
 import { ensureStudyLoaded } from '../core/loader.js';
 
@@ -77,9 +77,13 @@ function placePop(pop, rect, minW = 0, gap = 6, center = false) {
     top = Math.max(8, Math.min(vh - ph - 8, top));
   }
   const rawLeft = center ? (rect?.left || 0) + ((rect?.width || 0) - pw) * 0.5 : (rect?.left || 8);
-  pop.style.left = `${Math.max(8, Math.min(vw - pw - 8, Math.round(rawLeft)))}px`;
+  const left = Math.max(8, Math.min(vw - pw - 8, Math.round(rawLeft)));
+  pop.style.left = `${left}px`;
   pop.style.top = `${top}px`;
   pop.setAttribute?.('data-pos', pos);
+  // Spring entrance hook: grow out of the anchor (horizontal anchor center, edge facing the control)
+  const anchorX = Math.round((rect?.left || 0) + (rect?.width || 0) * 0.5 - left);
+  pop.style.transformOrigin = `${Math.max(0, Math.min(pw, anchorX))}px ${pos === 'top' ? '100%' : '0'}`;
 }
 
 function showTooltipFor(host) {
@@ -185,7 +189,7 @@ export function openPixelSelectMenu(sel) {
       disabled: item.disabled,
       onMousedown: (e) => { e.preventDefault(); },
       onClick: (e) => { e.preventDefault(); e.stopPropagation(); commitSelectOption(idx); }
-    }, el('span', { className: 'px-menu__mark', text: '>' }), el('span', { className: 'px-menu__label', text: item.label }));
+    }, el('span', { className: 'px-menu__mark', 'aria-hidden': 'true', text: '\u2713' }), el('span', { className: 'px-menu__label', text: item.label }));
     menuOpts.push({ value: item.value, label: item.label, disabled: item.disabled, btn });
     menuEl.appendChild(btn);
   }
@@ -196,7 +200,11 @@ export function openPixelSelectMenu(sel) {
   const minW = Math.max(152, Math.round(rect.width || 152));
   menuEl.style.minWidth = `${minW}px`;
   menuEl.hidden = false;
-  placePop(menuEl, rect, minW, 4, false);
+  placePop(menuEl, rect, minW, 6, false);
+  // Restart the CSS spring entrance on re-open even if the node was never display:none'd in between
+  menuEl.style.animation = 'none';
+  void menuEl.offsetWidth;
+  menuEl.style.animation = '';
   menuOpts[activeIdx]?.btn?.scrollIntoView?.({ block: 'nearest' });
   return true;
 }

@@ -2,7 +2,8 @@
 name = "landscape-compute"
 version = "0.1.0"
 edition = "2021"
-description = "Pure-Rust cross-target (native + wasm32) compute kernels for Landscape"
+authors = ["Kairos"]
+description = "Vanir compute kernels"
 
 [lib]
 crate-type = ["rlib"]

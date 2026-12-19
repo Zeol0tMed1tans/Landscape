@@ -36,6 +36,48 @@ function accordionModule(title, defaultOpen, buildContent) {
   return el('div', { className: `card modrow${open ? ' is-open' : ''}` }, headerBtn, body);
 }
 
+/**
+ * Deterministic Aufbau electron configuration (supports Cr/Cu/Mo/Ag/Au exceptions).
+ * @param {number} z Atomic number 1..118
+ */
+export function electronConfigOf(z) {
+  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const toSup = (n) => String(n).split('').map((d) => SUP[Number(d)] || d).join('');
+  const ORDER = [
+    ['1s', 2], ['2s', 2], ['2p', 6], ['3s', 2], ['3p', 6],
+    ['4s', 2], ['3d', 10], ['4p', 6], ['5s', 2], ['4d', 10],
+    ['5p', 6], ['6s', 2], ['4f', 14], ['5d', 10], ['6p', 6],
+    ['7s', 2], ['5f', 14], ['6d', 10], ['7p', 6]
+  ];
+  const EXC = {
+    24: { '4s': 1, '3d': 5 },
+    29: { '4s': 1, '3d': 10 },
+    42: { '5s': 1, '4d': 5 },
+    47: { '5s': 1, '4d': 10 },
+    79: { '6s': 1, '5d': 10 }
+  };
+  let rem = Math.max(1, Math.min(118, Math.floor(Number(z) || 1)));
+  const counts = {};
+  const list = [];
+  for (const [label, cap] of ORDER) {
+    if (rem <= 0) break;
+    const take = Math.min(rem, cap);
+    counts[label] = take;
+    list.push({ label, cap, count: take });
+    rem -= take;
+  }
+  const ex = EXC[Math.max(1, Math.min(118, Math.floor(Number(z) || 1)))];
+  if (ex) {
+    for (const item of list) {
+      if (ex[item.label] !== undefined) item.count = ex[item.label];
+    }
+  }
+  return {
+    subshells: list,
+    text: list.map((x) => `${x.label}${toSup(x.count)}`).join(' ')
+  };
+}
+
 export function renderUtilitiesStudio(initialSub = '') {
   const store = getStore();
   const u = getU();
@@ -381,6 +423,30 @@ export function renderUtilitiesStudio(initialSub = '') {
     const box = el('div', 'stack');
     const searchIn = el('input', { type: 'search', className: 'input', placeholder: isZh() ? '搜索元素符号、名称或原子序数 (如 Au, 79)…' : 'Search symbol, name, or Z (e.g. Au, 79)…' });
     const grid = el('div', 'elem-grid');
+    const orbitalDetail = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'util-orbital-detail' });
+    orbitalDetail.hidden = true;
+    const renderOrbital = (elem) => {
+      clear(orbitalDetail);
+      const z = Number(elem.z) || 1;
+      const cfg = electronConfigOf(z);
+      const last = cfg.subshells[cfg.subshells.length - 1] || { label: '1s', count: 1, cap: 2 };
+      const boxes = Math.ceil(last.cap / 2);
+      const boxNodes = [];
+      for (let i = 0; i < boxes; i++) {
+        const up = last.count > i ? '↑' : '';
+        const dn = last.count > i + boxes ? '↓' : '';
+        boxNodes.push(el('span', { className: 'chip mono', text: (up + dn) || '·' }));
+      }
+      orbitalDetail.appendChild(el('div', 'row row--between row--wrap',
+        el('strong', { text: `${elem.z} · ${elem.sym} (${elem.name})` }),
+        el('span', { className: 'mono chip chip--accent', text: cfg.text })
+      ));
+      orbitalDetail.appendChild(el('div', 'row row--wrap',
+        el('span', { className: 'cmdk__meta', text: `${last.label}:` }),
+        ...boxNodes
+      ));
+      orbitalDetail.hidden = false;
+    };
 
     const draw = () => {
       clear(grid);
@@ -391,25 +457,159 @@ export function renderUtilitiesStudio(initialSub = '') {
         return;
       }
       for (const e of shown) {
-        grid.appendChild(el('div', 'elem-tile',
-          el('div', 'row row--between',
-            el('span', { className: 'mono cmdk__meta', text: e.z }),
-            el('span', { className: 'cmdk__meta', text: e.cat })
-          ),
-          el('strong', { style: { fontSize: '18px' }, text: e.sym }),
-          el('span', { className: 'cmdk__meta truncate', text: `${e.name} · ${e.mass}` })
-        ));
+        grid.appendChild(el('button', {
+          type: 'button',
+          className: 'elem-tile',
+          'data-testid': `elem-tile-${e.sym}`,
+          onClick: () => renderOrbital(e)
+        },
+        el('div', 'row row--between',
+          el('span', { className: 'mono cmdk__meta', text: e.z }),
+          el('span', { className: 'cmdk__meta', text: e.cat })
+        ),
+        el('strong', { style: { fontSize: '18px' }, text: e.sym }),
+        el('span', { className: 'cmdk__meta truncate', text: `${e.name} · ${e.mass}` })));
       }
     };
 
     searchIn.addEventListener('input', draw);
     draw();
     box.appendChild(searchIn);
+    box.appendChild(orbitalDetail);
     box.appendChild(grid);
     return box;
   }));
 
-  // 5. Subjects Manager quick button
+  // 5. Custom Formulas (Store v2 'formulas' collection)
+  root.appendChild(accordionModule(isZh() ? '自定义公式库' : 'Custom Formulas', initialSub === 'formulas', () => {
+    const box = el('div', { className: 'stack', 'data-testid': 'util-custom-formulas' });
+    const draw = () => {
+      clear(box);
+      const nameIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '公式名称' : 'Formula name', 'data-testid': 'formula-title-input' });
+      const exprIn = el('input', { type: 'text', className: 'input mono', placeholder: 'E = mc^2', 'data-testid': 'formula-expr-input' });
+      const subjSel = el('select', 'select',
+        el('option', { value: '', text: t('unfiled') }),
+        ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+      );
+      const list = (store.all('formulas') || []).filter((f) => f && !f._del);
+      box.appendChild(el('div', 'row row--wrap', nameIn, exprIn, subjSel, el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        'data-testid': 'formula-add-btn',
+        text: t('add'),
+        onClick: () => {
+          if (!nameIn.value.trim() || !exprIn.value.trim()) return;
+          store.add('formulas', { title: nameIn.value.trim(), expr: exprIn.value.trim(), subjectId: subjSel.value || '' });
+          draw();
+        }
+      })));
+      for (const f of list) {
+        box.appendChild(el('div', 'kv-row',
+          el('div', null,
+            el('strong', { text: f.title || '' }),
+            el('div', { className: 'mono cmdk__meta', text: f.expr || '' })
+          ),
+          el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('formulas', f.id); draw(); } })
+        ));
+      }
+      if (!list.length) box.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+    };
+    draw();
+    return box;
+  }));
+
+  // 6. Mistake Log (linked with Correction tasks)
+  root.appendChild(accordionModule(isZh() ? '错题本' : 'Mistake Log', initialSub === 'mistakes', () => {
+    const box = el('div', { className: 'stack', 'data-testid': 'util-mistake-log' });
+    const draw = () => {
+      clear(box);
+      const topicIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '知识点 / 题目…' : 'Topic / problem…' });
+      const fixIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '订正思路…' : 'Correction note…' });
+      const list = (store.all('mistakes') || []).filter((m) => m && !m._del);
+      box.appendChild(el('div', 'row row--wrap', topicIn, fixIn, el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        text: t('add'),
+        onClick: () => {
+          if (!topicIn.value.trim()) return;
+          store.add('mistakes', { topic: topicIn.value.trim(), fix: fixIn.value.trim(), reviewed: false });
+          draw();
+        }
+      })));
+      for (const m of list) {
+        box.appendChild(el('div', 'kv-row',
+          el('div', null,
+            el('strong', { text: m.topic || '' }),
+            m.fix ? el('div', { className: 'cmdk__meta', text: m.fix }) : null
+          ),
+          el('div', 'row',
+            el('button', {
+              type: 'button',
+              className: `btn btn--xs${m.reviewed ? ' btn--primary' : ' btn--soft'}`,
+              text: m.reviewed ? (isZh() ? '已掌握' : 'Reviewed') : (isZh() ? '待复习' : 'Review'),
+              onClick: () => { store.patch('mistakes', m.id, { reviewed: !m.reviewed }); draw(); }
+            }),
+            el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('mistakes', m.id); draw(); } })
+          )
+        ));
+      }
+      if (!list.length) box.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+    };
+    draw();
+    return box;
+  }));
+
+  // 7. Revision & Sleep Cycle Calculators
+  root.appendChild(accordionModule(isZh() ? '复习节奏与睡眠周期' : 'Revision & Sleep Calculators', initialSub === 'sleep', () => {
+    const box = el('div', { className: 'stack', 'data-testid': 'util-rev-sleep' });
+    const chaptersIn = el('input', { type: 'number', className: 'input mono', min: 1, value: '10', style: { maxWidth: '80px' } });
+    const daysIn = el('input', { type: 'number', className: 'input mono', min: 1, value: '5', style: { maxWidth: '80px' } });
+    const paceOut = el('span', { className: 'chip chip--accent mono' });
+    const updPace = () => {
+      const ch = Math.max(1, Number(chaptersIn.value) || 1);
+      const dy = Math.max(1, Number(daysIn.value) || 1);
+      paceOut.textContent = `${(ch / dy).toFixed(1)} ch/day`;
+    };
+    chaptersIn.addEventListener('input', updPace);
+    daysIn.addEventListener('input', updPace);
+    updPace();
+
+    const wakeIn = el('input', { type: 'time', className: 'input mono', value: '07:00', style: { maxWidth: '120px' } });
+    const sleepOut = el('div', 'row row--wrap');
+    const updSleep = () => {
+      clear(sleepOut);
+      const m = /^(\d{2}):(\d{2})$/.exec(wakeIn.value || '07:00');
+      if (!m) return;
+      const wakeMin = Number(m[1]) * 60 + Number(m[2]);
+      for (const cycles of [6, 5, 4]) {
+        const bed = (wakeMin - cycles * 90 - 15 + 1440 * 2) % 1440;
+        const hh = String(Math.floor(bed / 60)).padStart(2, '0');
+        const mm = String(bed % 60).padStart(2, '0');
+        sleepOut.appendChild(el('span', { className: 'chip mono', text: `${hh}:${mm} (${cycles}c)` }));
+      }
+    };
+    wakeIn.addEventListener('input', updSleep);
+    updSleep();
+
+    box.appendChild(el('div', 'row row--wrap', el('span', { text: isZh() ? '章节/天数' : 'Chapters / Days' }), chaptersIn, daysIn, paceOut));
+    box.appendChild(el('div', 'row row--wrap', el('span', { text: isZh() ? '起床时间' : 'Wake time' }), wakeIn, sleepOut));
+    return box;
+  }));
+
+  // 8. Print Hub
+  root.appendChild(accordionModule(isZh() ? '打印中心' : 'Print Hub', initialSub === 'printhub', () => {
+    const box = el('div', { className: 'stack', 'data-testid': 'util-print-hub' });
+    box.appendChild(el('div', {
+      className: 'cmdk__meta',
+      text: isZh() ? '打印当前课表、未完成作业或复习公式页。' : 'Print a clean sheet of your timetable, open homework, or formulas.'
+    }));
+    box.appendChild(el('div', 'row row--wrap',
+      el('button', { type: 'button', className: 'btn btn--sm btn--primary no-print', text: isZh() ? '打印当前视图' : 'Print Sheet', onClick: () => globalThis.print?.() })
+    ));
+    return box;
+  }));
+
+  // 9. Subjects Manager quick button
   root.appendChild(el('div', 'card card--pad row row--between',
     el('strong', { text: st('set_subjects') }),
     el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('edit'), onClick: () => openSubjectsManager() })

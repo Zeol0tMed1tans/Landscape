@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'ls-v10110-pixel-20261213274';
-var BUILD = '2026-12-13.274-landscape';
+var VERSION = 'vanir-v1110-20261219317';
+var BUILD = '2026-12-19.317-vanir';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -75,14 +75,14 @@ function accessRequest(req) {
 function offlinePage() {
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Landscape · Offline</title>'
+    + '<title>Vanir · Offline</title>'
     + '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
     + 'background:#08080c;color:#f4f1ea;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}'
     + '.box{max-width:380px;text-align:center;padding:24px;background:#111118;border:2px solid #f5a623;'
     + 'border-radius:0;box-shadow:4px 4px 0 #000}'
     + 'button{margin-top:16px;padding:10px 22px;border:2px solid #f5a623;border-radius:0;background:#f5a623;'
     + 'color:#08080c;font-size:14px;font-weight:700;cursor:pointer;box-shadow:2px 2px 0 #000}</style></head>'
-    + '<body><div class="box"><h2 style="font-size:17px;margin:0 0 8px">Landscape is offline / 当前处于离线状态</h2>'
+    + '<body><div class="box"><h2 style="font-size:17px;margin:0 0 8px">Vanir is offline / 当前处于离线状态</h2>'
     + '<p style="opacity:.82;font-size:13px;line-height:1.65;margin:0">Your local study records remain safe on this device. / 本机学习数据安全无恙，恢复网络后点重试即可同步。</p>'
     + '<button type="button" onclick="location.reload()">Retry / 重试</button></div></body></html>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -152,6 +152,7 @@ var SHELL = [
   'manifest.webmanifest',
   'dist/v10.css',
   'dist/notes-desk.css',
+  'dist/study-tools.css',
   'dist/nlp.js',
   'dist/notes-desk.js',
   'dist/compute-worker.js',
@@ -159,20 +160,9 @@ var SHELL = [
   'dist/study.js',
   'folio/folio-bundle.js',
   'folio/galaxy.html',
-  'folio/sprites/pip-walk.png',
-  'folio/sprites/pip-portrait.png',
-  'folio/sprites/milo-walk.png',
-  'folio/sprites/milo-portrait.png',
-  'folio/sprites/nori-walk.png',
-  'folio/sprites/nori-portrait.png',
-  'folio/sprites/mayor-walk.png',
-  'folio/sprites/mayor-portrait.png',
+  'folio/galaxy-engine.js',
   'fonts/atkinson-hyperlegible-next.woff2',
   'fonts/atkinson-hyperlegible-mono.woff2',
-  'fonts/pixelify-sans.woff2',
-  'fonts/silkscreen-400.woff2',
-  'fonts/silkscreen-700.woff2',
-  'fonts/pixel-zh.woff2',
   'js/vendor/pdf.min.js',
   'js/vendor/pdf.worker.js',
   'icons/icon.svg',

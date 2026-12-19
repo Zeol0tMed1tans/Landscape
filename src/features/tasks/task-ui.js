@@ -10,6 +10,7 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { catLabel, parseQuickLine } from '../../core/parser.js';
 import { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } from '../../core/tasks.js';
+import { getTaskWorkflowStatus, setTaskWorkflowStatus } from './task-workflow.js';
 import { showToast } from '../../ui/toast.js';
 import { startFocusTask } from '../../ui/focus-dock.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
@@ -319,8 +320,17 @@ export function createTaskTimeAddControls(task, onMutate) {
   }, mkAdd(10, 'task-add-10m'), mkAdd(20, 'task-add-20m'), customToggle, custWrap);
 }
 
+function formatEstHuman(mins) {
+  const n = Math.max(0, Math.round(Number(mins) || 0));
+  if (!n) return '';
+  if (n < 60) return `${n}m`;
+  const h = Math.floor(n / 60);
+  const r = n % 60;
+  return r ? `${h}h ${r}m` : `${h}h`;
+}
+
 /**
- * Render a unified task row across Today and Tasks views.
+ * Render a unified task card with Vanir smoked Liquid Glass card geometry.
  * @param {any} task
  * @param {{ onMutate?: () => void, showDefer?: boolean }} [opts]
  */
@@ -329,6 +339,9 @@ export function renderTaskRow(task, opts = {}) {
   const u = getU();
   const today = u.today();
   const tomorrow = u.addDays(today, 1);
+  const wfStatus = getTaskWorkflowStatus(task);
+  const isInProgress = wfStatus === 'in_progress';
+  const isCorrection = wfStatus === 'correction';
 
   const checkBtn = el('button', {
     type: 'button',
@@ -353,21 +366,39 @@ export function renderTaskRow(task, opts = {}) {
         }
       });
     }
-  }, icon('check', 16));
+  }, icon('check', 15));
 
   const metaParts = [];
   if (task.subjectId) {
     const sName = store.subjectName(task.subjectId);
     const sCol = store.subjectColor(task.subjectId);
     if (sName) {
-      metaParts.push(el('span', 'taskrow__subj',
-        el('span', { className: 'taskrow__dot', style: { background: sCol } }),
+      metaParts.push(el('span', { className: 'taskrow__subj', style: { '--subj-col': sCol } },
+        el('span', { className: 'taskrow__dot', style: { background: sCol, '--subj-col': sCol } }),
         el('span', { text: sName })
       ));
     }
   }
-  if (task.kind === 'homework' && task.raw?.category && task.raw.category !== 'homework') {
-    metaParts.push(el('span', { className: 'chip', text: catLabel(task.raw.category) }));
+  if (task.kind === 'homework') {
+    const rawCat = task.raw?.category || 'homework';
+    const baseLabel = rawCat === 'correction' ? (isZh() ? '作业' : 'Homework') : catLabel(rawCat);
+    metaParts.push(el('span', { className: 'chip', text: baseLabel }));
+  } else {
+    metaParts.push(el('span', { className: 'chip', text: isZh() ? '待办' : 'To-Do' }));
+  }
+  if (isInProgress) {
+    metaParts.push(el('span', { className: 'chip chip--inprogress', 'data-testid': 'task-inprogress-pill', text: isZh() ? '进行中' : 'In Progress' }));
+  }
+  if (isCorrection) {
+    metaParts.push(el('span', { className: 'chip chip--correction', 'data-testid': 'task-correction-pill', text: isZh() ? '订正' : 'Correction' }));
+  }
+  if (task.raw?.holidayShiftedFrom && !task.done) {
+    metaParts.push(el('span', {
+      className: 'chip chip--accent',
+      'data-testid': 'task-holiday-shifted-pill',
+      title: isZh() ? `原截止 ${task.raw.holidayShiftedFrom}（假期自动顺延）` : `Shifted off holiday from ${task.raw.holidayShiftedFrom}`,
+      text: isZh() ? '假期顺延' : 'Holiday shifted'
+    }));
   }
   if (task.dueDate) {
     const diff = u.diffDays(today, task.dueDate);
@@ -384,8 +415,9 @@ export function renderTaskRow(task, opts = {}) {
     }
     metaParts.push(el('span', { className: cls || undefined, text: label }));
   }
-  if (task.estMinutes) {
-    metaParts.push(el('span', { className: 'mono', text: `${task.estMinutes}m` }));
+  const estStr = formatEstHuman(task.estMinutes);
+  if (estStr) {
+    metaParts.push(el('span', { className: 'taskrow__est', text: estStr }));
   }
   if (Array.isArray(task.raw?.attachments) && task.raw.attachments.length > 0) {
     metaParts.push(el('button', {
@@ -406,6 +438,27 @@ export function renderTaskRow(task, opts = {}) {
 
   const actions = [];
   if (!task.done) {
+    const nextStep = wfStatus === 'todo'
+      ? ['in_progress', isZh() ? '开始 →' : 'Start →']
+      : (wfStatus === 'in_progress'
+          ? ['correction', isZh() ? '进入订正 →' : 'Correction →']
+          : ['done', isZh() ? '订正完成 ✓' : 'Done ✓']);
+    actions.push(el('button', {
+      type: 'button',
+      className: `btn btn--xs ${wfStatus === 'in_progress' ? 'btn--soft' : 'btn--ghost'}`,
+      'data-testid': `task-step-${nextStep[0]}`,
+      text: nextStep[1],
+      onClick: (e) => {
+        e.stopPropagation();
+        const undo = setTaskWorkflowStatus(task, nextStep[0], { store });
+        playUiTick();
+        opts.onMutate?.();
+        showToast(`${nextStep[1]} ${task.title}`, 'ok', {
+          label: t('undo'),
+          onClick: () => { undo(); opts.onMutate?.(); }
+        });
+      }
+    }));
     actions.push(createTaskTimeAddControls(task, opts.onMutate));
     actions.push(el('button', {
       type: 'button',
@@ -446,11 +499,13 @@ export function renderTaskRow(task, opts = {}) {
     }
   }
 
+  const railColor = task.subjectId ? store.subjectColor(task.subjectId) : '';
   return el('div', {
     className: `taskrow${task.done ? ' is-done' : ''}`,
     'data-task-key': `${task.kind}:${task.id}`,
     role: 'button',
     tabIndex: 0,
+    style: railColor ? { '--rail-glow': railColor } : null,
     onKeydown: (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
         e.preventDefault();
@@ -459,6 +514,7 @@ export function renderTaskRow(task, opts = {}) {
     },
     onClick: () => openTaskEditor(task, opts.onMutate)
   },
+  railColor ? el('span', { className: 'taskrow__rail', 'aria-hidden': 'true', style: { background: railColor } }) : null,
   checkBtn,
   el('div', 'taskrow__body',
     el('div', { className: 'taskrow__title', text: task.title }),

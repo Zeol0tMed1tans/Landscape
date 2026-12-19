@@ -283,7 +283,7 @@ export function openIdentityGateway(opts = {}) {
   },
   perchCanvas,
   el('div', { className: 'identity-gw__title', text: zh ? '账册将如何署名？' : 'What name shall the ledger keep?' }),
-  el('div', { className: 'identity-gw__sub', text: zh ? '亦可随时于设置中更改或任吾名被遗忘。' : 'You can change or forget your name anytime in Settings.' }),
+  el('div', { className: 'identity-gw__sub', text: zh ? '你可以随时在设置中修改或清除昵称。' : 'You can change or remove your name anytime in Settings.' }),
   nameInp,
   genderPicker,
   el('div', 'row row--between',
@@ -314,7 +314,7 @@ export function openIdentityGateway(opts = {}) {
       padding: '6px 10px',
       width: '100%'
     },
-    text: zh ? '不愿具名 · 任吾名被遗忘' : 'Prefer not to say · Let my name be forgotten',
+    text: zh ? '跳过 · 暂不设置昵称' : 'Skip · Continue without a name',
     onClick: forgetName
   }));
 

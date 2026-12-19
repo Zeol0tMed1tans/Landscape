@@ -45,11 +45,12 @@ export function closeNotificationCenter() {
   }
 }
 
-export function openNotificationCenter(navigate) {
+export function openNotificationCenter(navigate, opts = {}) {
   const doc = globalThis.document;
   if (!doc?.body) return null;
   closeNotificationCenter();
-  syncOverdueNotifications(new Date());
+  const refNow = opts.now instanceof Date ? opts.now : new Date();
+  syncOverdueNotifications(refNow);
 
   const panel = el('div', {
     className: 'card card--pad stack notif-pop',
@@ -61,7 +62,7 @@ export function openNotificationCenter(navigate) {
   const draw = () => {
     clear(panel);
     const zh = isZh();
-    const all = getNotifications();
+    const all = getNotifications({ now: refNow });
     const items = filterKind === 'overdue'
       ? all.filter((n) => n.category === 'overdue')
       : (filterKind === 'alarms' ? all.filter((n) => n.category !== 'overdue') : all);

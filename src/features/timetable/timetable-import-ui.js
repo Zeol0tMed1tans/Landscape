@@ -12,7 +12,7 @@ import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
 import { readPdfDocument } from './pdf-engine.js';
 import { recognizeCanvas, recognizeImageFile } from './ocr-engine.js';
-import { normalizeText, parsePages, parseText } from './layout-parser.js';
+import { parsePages, parseText } from './layout-parser.js';
 import { st as stTr } from '../study/study-i18n.js';
 
 const PALETTE = ['#2563eb', '#0d9488', '#d97706', '#e11d48', '#7c3aed', '#0284c7', '#16a34a', '#ea580c'];
@@ -47,6 +47,7 @@ function blankLesson(day = 0, periodIndex = 1, week = 'all') {
   return {
     day,
     periodIndex,
+    periodSpan: 1,
     start: '',
     end: '',
     subject: '',
@@ -54,12 +55,38 @@ function blankLesson(day = 0, periodIndex = 1, week = 'all') {
     teacher: '',
     room: '',
     week,
+    bbox: null,
+    detectedColorHex: '',
+    minTokenConfidence: null,
+    cellConfidence: null,
+    reviewReasons: [],
     confirmed: false,
     reviewRequired: false,
     note: '',
     source: '',
     _blank: false
   };
+}
+
+function pickConsistentSubjectColor(name, rows, fallbackHex) {
+  const targetKey = normKey(name);
+  const colored = (rows || []).filter(
+    (r) => normKey(r.subject) === targetKey && /^#[0-9a-f]{6}$/i.test(String(r.detectedColorHex || ''))
+  );
+  if (!colored.length) return fallbackHex;
+  const counts = new Map();
+  let topHex = '';
+  let topCount = 0;
+  for (const r of colored) {
+    const hex = String(r.detectedColorHex).toLowerCase();
+    const n = (counts.get(hex) || 0) + 1;
+    counts.set(hex, n);
+    if (n > topCount) {
+      topCount = n;
+      topHex = hex;
+    }
+  }
+  return topCount / colored.length >= 0.6 ? topHex : fallbackHex;
 }
 
 /**
@@ -167,13 +194,15 @@ export function commitTimetableImport(rawRows, opts = {}) {
       } else {
         const baseTarget = cfg.nameSrc === 'existing' && cfg.targetId ? subById.get(cfg.targetId) : null;
         const finalName = String((baseTarget ? baseTarget.name : name) || '').trim();
+        const fallbackColor = PALETTE[colorIdx++ % PALETTE.length];
+        const chosenColor = pickConsistentSubjectColor(name, rows, fallbackColor);
         const created = store.addSubject({
           name: finalName,
           nameZh: /[\u4e00-\u9fa5]/.test(finalName) ? finalName : '',
           code: String(cfg.code || '').trim(),
           teacher: settings.teacher || '',
           room: '',
-          color: PALETTE[colorIdx++ % PALETTE.length],
+          color: chosenColor,
           archived: false
         });
         if (!created?.ok || !created.subject) {
@@ -307,12 +336,66 @@ function drawPreviewWithOverlay(hostEl, sourceCanvas, pages, showOverlay) {
   hostEl.appendChild(out);
 }
 
+function createCellCropCanvas(item, pageCanvases, previewCanvas, pages) {
+  const bbox = item?.bbox;
+  if (!bbox) return null;
+  const pageNum = Number(bbox.page) || 1;
+  const srcCanvas = pageCanvases?.get(pageNum) || previewCanvas;
+  if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return null;
+
+  const pg = (pages || []).find((p) => Number(p.page) === pageNum) || pages?.[0];
+  const pageW = Math.max(1, Number(pg?.width) || srcCanvas.width);
+  const pageH = Math.max(1, Number(pg?.height) || srcCanvas.height);
+  const sxScale = srcCanvas.width / pageW;
+  const syScale = srcCanvas.height / pageH;
+  const pad = 12;
+
+  const sx = Math.max(0, Math.floor(bbox.x0 * sxScale - pad));
+  const sy = Math.max(0, Math.floor(bbox.y0 * syScale - pad));
+  const ex = Math.min(srcCanvas.width, Math.ceil(bbox.x1 * sxScale + pad));
+  const ey = Math.min(srcCanvas.height, Math.ceil(bbox.y1 * syScale + pad));
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+
+  const ratio = Math.min(1, 44 / sh, 180 / sw);
+  const dstW = Math.max(24, Math.round(sw * ratio));
+  const dstH = Math.max(16, Math.round(sh * ratio));
+
+  const out = el('canvas', {
+    'data-testid': 'ttimp-cell-crop',
+    style: {
+      display: 'block',
+      maxHeight: '44px',
+      maxWidth: '100%',
+      height: 'auto',
+      border: '2px solid var(--px-edge)',
+      margin: '4px 0'
+    }
+  });
+  out.width = dstW;
+  out.height = dstH;
+  try {
+    const ctx = typeof out.getContext === 'function' ? out.getContext('2d') : null;
+    if (ctx && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, dstW, dstH);
+    }
+  } catch (_) {}
+  return out;
+}
+
 /**
  * Open the V10 Offline Timetable Import Studio modal dialog.
- * @param {() => void} [onImported]
+ * @param {(() => void) | Record<string, any>} [onImported]
+ * @param {{ store?: any, initialState?: any }} [opts]
  */
-export function openTimetableImport(onImported) {
-  const store = getStore();
+export function openTimetableImport(onImported, opts = {}) {
+  let cb = onImported;
+  let options = opts;
+  if (onImported && typeof onImported === 'object') {
+    options = onImported;
+    cb = onImported.onImported;
+  }
+  const store = options?.store || getStore();
   const subjects = store.all('subjects').filter((s) => s && !s._del && !s.archived);
   const ac = new AbortController();
 
@@ -327,6 +410,7 @@ export function openTimetableImport(onImported) {
   let showGridOverlay = true;
   let lastPreviewCanvas = null;
   let lastPages = [];
+  const pageCanvases = new Map();
   let loadSeq = 0;
 
   const subjectMap = new Map();
@@ -564,9 +648,14 @@ export function openTimetableImport(onImported) {
   }
 
   function renderEditor() {
+    const flaggedCount = rows.filter((r) => r.subject?.trim() && r.reviewRequired).length;
     gridBtn.className = `btn btn--xs ${viewMode === 'grid' ? 'btn--soft' : 'btn--ghost'}`;
     listBtn.className = `btn btn--xs ${viewMode === 'list' ? 'btn--soft' : 'btn--ghost'}`;
     reviewBtn.className = `btn btn--xs ${reviewOnly ? 'btn--primary' : 'btn--ghost'}`;
+    reviewBtn.setAttribute('data-testid', 'ttimp-review-toggle');
+    reviewBtn.textContent = flaggedCount > 0
+      ? loc(`Needs Review (${flaggedCount})`, `需复核 (${flaggedCount})`)
+      : loc('All Verified', '已全部核对');
     wkSel.value = weekFilter;
 
     refreshDatalist();
@@ -589,7 +678,7 @@ export function openTimetableImport(onImported) {
       const tbody = el('tbody');
       const dows = isZh() ? DOW_ZH : DOW_EN;
       rows.forEach((r, idx) => {
-        if (reviewOnly && r.confirmed) return;
+        if (reviewOnly && !r.reviewRequired && r.confirmed) return;
         const daySel = el('select', 'select', ...dows.map((d, di) => el('option', { value: String(di), text: d })));
         daySel.value = String(r.day || 0);
         daySel.addEventListener('change', () => { r.day = Number(daySel.value); });
@@ -599,8 +688,31 @@ export function openTimetableImport(onImported) {
         pInp.addEventListener('change', () => { r.periodIndex = Math.min(12, Math.max(1, Math.round(Number(pInp.value)) || 1)); });
 
         const subInp = el('input', { type: 'text', className: 'input', list: 'ttimp-subj-list', value: r.subject || '', placeholder: t('subject_label') });
-        subInp.addEventListener('input', () => { r.subject = subInp.value.trim(); r.confirmed = Boolean(r.subject); });
-        subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
+        subInp.addEventListener('input', () => {
+          r.subject = subInp.value.trim();
+          r.confirmed = Boolean(r.subject);
+          r.reviewRequired = false;
+          r.reviewReasons = [];
+        });
+        subInp.addEventListener('change', () => { renderEditor(); });
+
+        const cropCanvas = r.subject && r.reviewRequired
+          ? createCellCropCanvas(r, pageCanvases, lastPreviewCanvas, lastPages)
+          : null;
+        const confirmRowBtn = r.subject && r.reviewRequired
+          ? el('button', {
+              type: 'button',
+              className: 'btn btn--xs btn--soft',
+              'data-testid': 'ttimp-confirm-row',
+              text: loc('Confirm ✓', '确认 ✓'),
+              onClick: () => {
+                r.confirmed = true;
+                r.reviewRequired = false;
+                r.reviewReasons = [];
+                renderEditor();
+              }
+            })
+          : null;
 
         const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: stTr('tt_room') });
         rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
@@ -624,10 +736,10 @@ export function openTimetableImport(onImported) {
           onClick: () => { rows.splice(idx, 1); renderEditor(); }
         }, icon('close', 16));
 
-        tbody.appendChild(el('tr', r.subject && !r.confirmed ? 'needs-review' : '',
+        tbody.appendChild(el('tr', r.subject && (r.reviewRequired || !r.confirmed) ? 'needs-review' : '',
           el('td', null, daySel),
           el('td', null, pInp),
-          el('td', null, subInp),
+          el('td', null, subInp, cropCanvas, confirmRowBtn),
           el('td', null, rmInp),
           el('td', null, tcInp),
           el('td', null, wSel),
@@ -677,25 +789,49 @@ export function openTimetableImport(onImported) {
         const cellMatches = rows.filter(
           (r) => r.day === d && Number(r.periodIndex) === pIdx &&
             (weekFilter === 'all' || (r.week || 'all') === weekFilter || (r.week || 'all') === 'all') &&
-            (!reviewOnly || !r.confirmed)
+            (!reviewOnly || r.reviewRequired || !r.confirmed)
         );
         const list = cellMatches.length ? cellMatches : [blankLesson(d, pIdx, weekFilter)];
         const td = el('td', 'ttimp__cell');
 
         for (const item of list) {
-          const card = el('div', `ttimp__lesson${item.subject && !item.confirmed ? ' needs-review' : ''}`);
+          const needsRev = Boolean(item.subject && (item.reviewRequired || !item.confirmed));
+          const card = el('div', `ttimp__lesson${needsRev ? ' needs-review' : ''}`);
           const wkBadge = el('span', {
             className: 'chip',
             style: { fontSize: '10px', padding: '1px 6px' },
             text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : stTr('tt_both'))
           });
+          const spanChip = (item.periodSpan || 1) > 1
+            ? el('span', {
+                className: 'chip chip--accent',
+                style: { fontSize: '10px', padding: '1px 5px' },
+                text: `${item.periodSpan}P`
+              })
+            : null;
           const confirmBtn = item.subject
             ? el('button', {
                 type: 'button',
-                className: 'btn btn--xs btn--ghost',
-                text: item.confirmed ? '✓' : loc('Check', '核对'),
-                onClick: () => { item.confirmed = !item.confirmed; renderEditor(); }
+                className: item.reviewRequired ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--ghost',
+                ...(item.reviewRequired ? { 'data-testid': 'ttimp-confirm-row' } : {}),
+                text: item.reviewRequired
+                  ? loc('Confirm ✓', '确认 ✓')
+                  : (item.confirmed ? '✓' : loc('Check', '核对')),
+                onClick: () => {
+                  if (item.reviewRequired) {
+                    item.confirmed = true;
+                    item.reviewRequired = false;
+                    item.reviewReasons = [];
+                  } else {
+                    item.confirmed = !item.confirmed;
+                  }
+                  renderEditor();
+                }
               })
+            : null;
+
+          const cropCanvas = item.subject && item.reviewRequired
+            ? createCellCropCanvas(item, pageCanvases, lastPreviewCanvas, lastPages)
             : null;
 
           const subInp = el('input', {
@@ -710,9 +846,11 @@ export function openTimetableImport(onImported) {
             if (!rows.includes(item)) rows.push(item);
             item.subject = subInp.value.trim();
             item.confirmed = Boolean(item.subject);
+            item.reviewRequired = false;
+            item.reviewReasons = [];
             card.classList.toggle('needs-review', false);
           });
-          subInp.addEventListener('change', () => { renderStats(); renderSubjectSync(); });
+          subInp.addEventListener('change', () => { renderEditor(); });
 
           const rmInp = el('input', {
             type: 'text',
@@ -739,7 +877,8 @@ export function openTimetableImport(onImported) {
             item.teacher = tcInp.value.trim();
           });
 
-          card.appendChild(el('div', 'row row--between', wkBadge, confirmBtn));
+          card.appendChild(el('div', 'row row--between', el('div', 'row', wkBadge, spanChip), confirmBtn));
+          if (cropCanvas) card.appendChild(cropCanvas);
           card.appendChild(subInp);
           card.appendChild(el('div', 'ttimp__minirow', rmInp, tcInp));
           td.appendChild(card);
@@ -755,7 +894,16 @@ export function openTimetableImport(onImported) {
 
   function applyDetectedRows(newRows, newPeriods = [], newMeta = {}, autoConfirm = false) {
     rows = newRows.length
-      ? newRows.map((r) => ({ ...blankLesson(r.day, r.periodIndex, r.week), ...r, confirmed: autoConfirm }))
+      ? newRows.map((r) => {
+          const merged = { ...blankLesson(r.day, r.periodIndex, r.week), ...r };
+          if (autoConfirm) {
+            merged.confirmed = true;
+            merged.reviewRequired = false;
+          } else {
+            merged.confirmed = r.reviewRequired ? false : (r.confirmed !== undefined ? Boolean(r.confirmed) : true);
+          }
+          return merged;
+        })
       : [blankLesson(0, 1, 'all')];
     detectedPeriods = Array.isArray(newPeriods) ? newPeriods : [];
     meta = { defaultRoom: '', daysDetected: 0, periodCount: 0, transposed: false, ...(newMeta || {}) };
@@ -791,32 +939,57 @@ export function openTimetableImport(onImported) {
       const isPdf = /\.pdf$/i.test(file.name || '') || file.type === 'application/pdf';
       if (isPdf) {
         statusText.textContent = loc('Reading PDF vector grid & text offline…', '正在离线解析 PDF 表格线与文本…');
-        const doc = await readPdfDocument(file, updateProg);
-        if (mySeq !== loadSeq) return;
+        const doc = await readPdfDocument(file, updateProg, { signal: ac.signal });
+        if (mySeq !== loadSeq || ac.signal.aborted) return;
 
+        pageCanvases.clear();
+        if (doc.preview) pageCanvases.set(1, doc.preview);
         lastPreviewCanvas = doc.preview;
         lastPages = doc.pages;
         previewWrap.style.display = 'flex';
         drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
 
-        let parsed = parsePages(doc.pages, { knownSubjects: subjects });
-        if (!parsed.length && doc.scans.length) {
-          const allScanRows = [];
-          const scanPages = [];
+        const textPages = (doc.pages || []).filter((p) => !p.needsScanOcr);
+        const textParsed = parsePages(textPages, { knownSubjects: subjects });
+        const allRows = [...textParsed];
+        const mergedPeriods = new Map();
+        for (const p of textParsed.periods || []) {
+          if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
+        }
+
+        const scanPageMap = new Map();
+        if (doc.scans.length) {
           for (const sc of doc.scans) {
-            statusText.textContent = loc(`PDF has no text layer — running offline OCR on page ${sc.page}…`, `PDF 无文本层，正在离线 OCR 识别第 ${sc.page} 页…`);
-            const ocrPage = await recognizeCanvas(sc.canvas, updateProg, { knownSubjects: subjects });
-            if (mySeq !== loadSeq) return;
-            allScanRows.push(...(ocrPage.rows || []));
-            scanPages.push(ocrPage);
+            pageCanvases.set(sc.page, sc.canvas);
+            statusText.textContent = loc(
+              `Running offline OCR on scanned page ${sc.page}…`,
+              `正在离线 OCR 识别扫描页第 ${sc.page} 页…`
+            );
+            const ocrPage = await recognizeCanvas(sc.canvas, updateProg, {
+              knownSubjects: subjects,
+              signal: ac.signal,
+              pageNum: sc.page
+            });
+            if (mySeq !== loadSeq || ac.signal.aborted) return;
+            allRows.push(...(ocrPage.rows || []));
+            scanPageMap.set(sc.page, ocrPage);
+            for (const p of ocrPage.rows?.periods || []) {
+              if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
+            }
           }
-          parsed = Object.assign(allScanRows, {
-            periods: parsed.periods,
-            meta: scanPages[0]?.rows?.meta || { defaultRoom: '', transposed: false }
-          });
-          if (scanPages.length) lastPages = scanPages;
+          lastPages = doc.pages.map((p) => scanPageMap.get(p.page) || p);
           drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
         }
+
+        const mergedPeriodsArr = Array.from(mergedPeriods.values()).sort((a, b) => a.index - b.index);
+        const scanMeta = Array.from(scanPageMap.values())[0]?.rows?.meta || {};
+        const mergedMeta = {
+          defaultRoom: textParsed.meta?.defaultRoom || scanMeta.defaultRoom || '',
+          daysDetected: new Set(allRows.map((r) => r.day)).size,
+          periodCount: mergedPeriodsArr.length || textParsed.meta?.periodCount || scanMeta.periodCount || 0,
+          transposed: Boolean(textParsed.meta?.transposed || scanMeta.transposed)
+        };
+        const parsed = Object.assign(allRows, { periods: mergedPeriodsArr, meta: mergedMeta });
 
         if (!parsed.length) {
           statusText.textContent = loc('No timetable grid detected in this PDF. Edit manually below.', '此 PDF 未检测到标准课表网格，请在下方手动编辑。');
@@ -832,23 +1005,26 @@ export function openTimetableImport(onImported) {
         applyDetectedRows(parsed, parsed.periods, parsed.meta, false);
       } else {
         statusText.textContent = loc('Preparing image for offline OCR (eng+chi_sim)…', '正在增强图像对比度与纠偏（纯离线 OCR）…');
-        const ocr = await recognizeImageFile(file, updateProg, { knownSubjects: subjects });
-        if (mySeq !== loadSeq) return;
+        const ocr = await recognizeImageFile(file, updateProg, { knownSubjects: subjects, signal: ac.signal });
+        if (mySeq !== loadSeq || ac.signal.aborted) return;
 
+        pageCanvases.clear();
+        if (ocr.preview) pageCanvases.set(1, ocr.preview);
         lastPreviewCanvas = ocr.preview;
         lastPages = [ocr];
         previewWrap.style.display = 'flex';
         drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
 
         const rmCount = ocr.rows.filter((r) => r.room).length;
+        const flagged = ocr.rows.filter((r) => r.reviewRequired).length;
         statusText.textContent = loc(
-          `OCR extracted ${ocr.rows.length} classes (${rmCount} rooms, ${Math.round(ocr.confidence)}% confidence). Review below.`,
-          `离线识别到 ${ocr.rows.length} 节课（含 ${rmCount} 个教室，置信度 ${Math.round(ocr.confidence)}%），请核对。`
+          `OCR extracted ${ocr.rows.length} classes (${rmCount} rooms, ${flagged} need review).`,
+          `离线识别到 ${ocr.rows.length} 节课（含 ${rmCount} 个教室，${flagged} 项待核对）。`
         );
         applyDetectedRows(ocr.rows, ocr.rows.periods, ocr.rows.meta, false);
       }
     } catch (err) {
-      if (mySeq !== loadSeq) return;
+      if (mySeq !== loadSeq || err?.name === 'AbortError' || ac.signal.aborted) return;
       statusText.textContent = `${loc('Could not recognize file: ', '识别失败：')}${formatImportError(err)}`;
       showToast(formatImportError(err), 'error');
     } finally {
@@ -894,12 +1070,30 @@ export function openTimetableImport(onImported) {
   root.appendChild(optionsRow);
   root.appendChild(subjectSyncSlot);
 
+  if (options?.initialState) {
+    const init = options.initialState;
+    if (Array.isArray(init.pages)) lastPages = init.pages;
+    if (init.previewCanvas) {
+      lastPreviewCanvas = init.previewCanvas;
+      pageCanvases.set(1, init.previewCanvas);
+    }
+    if (init.pageCanvases && typeof init.pageCanvases.forEach === 'function') {
+      init.pageCanvases.forEach((cv, k) => pageCanvases.set(Number(k), cv));
+    }
+    if (init.viewMode) viewMode = init.viewMode;
+    if (typeof init.reviewOnly === 'boolean') reviewOnly = init.reviewOnly;
+    if (Array.isArray(init.rows)) {
+      applyDetectedRows(init.rows, init.periods || [], init.meta || {}, Boolean(init.autoConfirm));
+    }
+  }
+
   renderEditor();
 
   openDialog({
     title: stTr('tt_imp_title'),
     body: root,
     size: 'lg',
+    onClose: () => { ac.abort(); },
     actions: [
       { label: t('cancel'), onClick: () => { ac.abort(); } },
       {
@@ -924,7 +1118,7 @@ export function openTimetableImport(onImported) {
           ac.abort();
           getSync()?.now?.();
           globalThis.App?.refresh?.();
-          if (typeof onImported === 'function') onImported();
+          if (typeof cb === 'function') cb();
           showToast(
             loc(
               `Imported ${res.added} lessons${res.replaced ? `, replaced ${res.replaced}` : ''}${res.skipped ? `, skipped ${res.skipped}` : ''}.`,

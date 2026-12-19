@@ -10,7 +10,6 @@ import { createPixelIcon } from './pixel-icons.js';
 import { startFocusTask } from './focus-dock.js';
 import { destroyLanguageGateway, openLanguageGateway } from './lang-gateway.js';
 import { destroyIdentityGateway, hasIdentityCompleted, openIdentityGateway } from './identity-gateway.js';
-import { claimQuestBonus } from '../core/valley-state.js';
 import { playFanfare, playSuccessChime } from '../core/audio.js';
 
 const LS_ONBOARDED = 'sp.v10.onboarded';
@@ -18,19 +17,19 @@ const FINALE_TICK_MS = 170; // ~5.8 FPS stepped jiggle boil (zero smooth 60fps t
 
 const OB_STR = {
   en: {
-    ob_guide_label: 'Let My Past Be Forgotten',
-    ob_claim_bonus: 'Preserve +Prosperity & Pines',
-    ob_bonus_claimed: 'Preserved · +Prosperity & Pines',
-    ob_skip: 'Leave As Is',
+    ob_guide_label: 'Skip Setup',
+    ob_claim_bonus: 'Ready',
+    ob_bonus_claimed: 'Done',
+    ob_skip: 'Skip',
     ob_back: 'Back',
     ob_next: 'Next Decision ->',
-    ob_finish: 'Seal & Forget Past',
-    ob_finale_title: 'It Is Forgotten',
-    ob_finale_sub: 'Yesterday holds no claim here. Preserve only what is yours to keep.',
+    ob_finish: 'Finish Setup',
+    ob_finale_title: 'Setup Complete',
+    ob_finale_sub: 'Your timetable, tasks, and notes are ready whenever you are.',
     ob_finale_cta: 'Make the First Decision'
   },
   zh: {
-    ob_guide_label: '任过往归于遗忘',
+    ob_guide_label: '跳过引导',
     ob_claim_bonus: '留存（+修筑与松林）',
     ob_bonus_claimed: '已留存 · +修筑与松林',
     ob_skip: '作罢',
@@ -428,40 +427,40 @@ function getSteps(zh) {
       view: 'timetable',
       spotlight: '[data-testid="tt-import-btn"], .card',
       icon: 'scroll',
-      title: zh ? '第一重抉择 · 定下你的时序' : 'Decision I · Claim Your Hours',
+      title: zh ? '第一步 · 添加课程表' : 'Step 1 · Add Your Timetable',
       body: zh
-        ? '先把真实的一周课表落定于此。只要时序既明，当前节次、速记科目与寂谷节律皆会各归其位，不再盲目忙乱。'
-        : 'Map the claimed hours first. Once Hours are known, current periods, subject recognition, GPA credits, and The Hollow fall quietly into order.',
-      actionLabel: zh ? '写入 1 节示例物理课' : 'Place 1 Sample Hour'
+        ? '先录入一周课程表。课表就绪后，当前节次、科目识别与 GPA 学分计算将自动联动。'
+        : 'Add your weekly timetable first so current periods, subject matching, and GPA credits work automatically.',
+      actionLabel: zh ? '写入 1 节示例物理课' : 'Add 1 Sample Class'
     },
     {
       view: 'tasks',
       spotlight: '.quickcap',
       icon: 'decision',
-      title: zh ? '第二重抉择 · 一行落笔记负重' : 'Decision II · Name a Burden in One Line',
+      title: zh ? '第二步 · 一行快速记作业' : 'Step 2 · Quick-Add a Task in One Line',
       body: zh
-        ? '不必填写六格表单。落笔一行“物理 练习卷3 明天 40分钟 !! #考试”，科目、时限与缓急即刻归档；不愿背负之事，亦可延后或遗忘。'
-        : 'No six-box forms. Write one line like "Phy ws3 tmw 40m !! #exam" — subject, deadline, weight, and urgency separate immediately on the page.',
-      actionLabel: zh ? '填入一行示范' : 'Inscribe Sample Burden'
+        ? '无需填写复杂表单。输入“物理 练习卷3 明天 40分钟 !! #考试”，科目、截止日期、预计时长与优先级会自动识别。'
+        : 'No multi-box forms. Type one line like "Phy ws3 tmw 40m !! #exam" — subject, due date, duration, and priority parse automatically.',
+      actionLabel: zh ? '填入一行示范' : 'Insert Sample Task'
     },
     {
       view: 'today',
       spotlight: '.budget-card',
       icon: 'hourglass',
-      title: zh ? '第三重抉择 · 衡度今夜之重，或归于缄默' : 'Decision III · Weigh Tonight or Invoke Silence',
+      title: zh ? '第三步 · 规划今日时长与专注' : 'Step 3 · Plan Today & Start Focusing',
       body: zh
-        ? '你的耗时估算将化作今夜之重，不加美化地呈于眼前。未决旧事可延后、纳入今夜或任其遗忘；若数字刺眼，随时开启「缄默」。'
-        : 'Estimated minutes weigh Tonight honestly without lectures. Unresolved burdens can be carried, deferred, or forgotten — and Silence veils the numbers anytime.',
-      actionLabel: zh ? '开启一次 25 分钟守夜' : 'Begin a 25m Vigil'
+        ? '预计时长会汇总为今日工作量，逾期任务可随时延期或清理；需要安静专注时点击开始 25 分钟计时。'
+        : 'Estimated minutes total up cleanly into Today\'s workload. Defer or clear overdue items anytime, and launch a 25-minute focus timer.',
+      actionLabel: zh ? '开启 25 分钟专注' : 'Start 25m Focus'
     },
     {
       view: 'notes',
       spotlight: '#folio-stage, .notes-list, .topbar',
       icon: 'preserve',
-      title: zh ? '第四重抉择 · 留存记忆，并将未言留在身后' : 'Decision IV · Preserve Memories & Leave the Unspoken Behind',
+      title: zh ? '第四步 · 记录笔记与使用工具' : 'Step 4 · Write Notes & Explore Tools',
       body: zh
-        ? '每一篇记忆皆可修筑寂谷；无需人见的念头可写入「未言之页」，随时任其化雪消散。研习斋中亦备有公理推演与抗遗忘回响。'
-        : 'Preserved Memories shape The Hollow; words meant for no eyes live in The Unspoken until you let them be forgotten. Inside Atelier await Principia and Remembrance.',
+        ? '在笔记中支持 Markdown、公式与 3D 星系浏览；工具页内置计算器、闪卡复习、GPA 与错题本。'
+        : 'Write Markdown notes or browse them in the 3D Galaxy. Inside Tools you\'ll find the Calculator, Flashcards, GPA, and Mistake Log.',
       actionLabel: ''
     }
   ];
@@ -547,7 +546,6 @@ function renderOnboardingCard() {
     onClick: () => {
       if (bonusClaimed) return;
       bonusClaimed = true;
-      claimQuestBonus(store);
       playSuccessChime();
       bonusBadge.disabled = true;
       bonusBadge.className = 'btn btn--xs btn--soft';
@@ -574,9 +572,6 @@ function renderOnboardingCard() {
       'data-testid': 'onboarding-finish',
       onClick: () => {
         markOnboarded();
-        if (!getStore()?.settings?.()?.valleyLushTrees) {
-          claimQuestBonus(getStore());
-        }
         playFanfare();
         clearSpotlight();
         if (obState.cardEl) { obState.cardEl.remove(); obState.cardEl = null; }

@@ -83,6 +83,10 @@ export function openDialog(opts) {
   dlg.appendChild(head);
   dlg.appendChild(body);
 
+  let isDirty = false;
+  let primaryBtnRef = null;
+  body.addEventListener('input', () => { isDirty = true; }, { signal: ac.signal });
+
   const actions = Array.isArray(opts.actions) ? opts.actions : [];
   if (actions.length) {
     const foot = el('div', 'dlg__foot');
@@ -108,6 +112,7 @@ export function openDialog(opts) {
         }
       });
       if (act.submit) submitBtn = btn;
+      if (act.kind === 'primary') primaryBtnRef = btn;
       foot.appendChild(btn);
     }
     dlg.appendChild(foot);
@@ -121,7 +126,14 @@ export function openDialog(opts) {
   }
 
   backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) close();
+    if (e.target !== backdrop) return;
+    if (isDirty && primaryBtnRef && !opts.allowDirtyBackdropClose) {
+      primaryBtnRef.classList?.remove?.('is-nudge');
+      void primaryBtnRef.offsetWidth;
+      primaryBtnRef.classList?.add?.('is-nudge');
+      return;
+    }
+    close();
   }, { signal: ac.signal });
 
   globalThis.addEventListener('keydown', (e) => {

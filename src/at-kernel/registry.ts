@@ -273,10 +273,10 @@ const COMMAND_CATALOG: readonly ToolCommandDef[] = [
     tier: 3,
     title: 'Start Focus',
     badge: 'FOC',
-    metaEn: 'Launch Vigil (@focus: 25m Wave Optics)',
-    metaZh: '开启守夜计时 (@focus: 25m 内容)',
+    metaEn: 'Start focus timer (@focus: 25m Wave Optics)',
+    metaZh: '开启专注计时 (@focus: 25m 内容)',
     insertText: '@focus: ',
-    aliases: ['pomodoro', 'timer', '守夜', '专注', '计时']
+    aliases: ['pomodoro', 'timer', 'focus', '专注', '计时']
   },
   {
     id: 'action:illuminate-plot',
@@ -297,8 +297,8 @@ const COMMAND_CATALOG: readonly ToolCommandDef[] = [
     tier: 3,
     title: 'Illuminate: Echo',
     badge: 'ECHO',
-    metaEn: 'Embed FSRS Remembrance block (@illuminate: echo optics)',
-    metaZh: '嵌入抗遗忘回响卡 (@illuminate: echo 光学)',
+    metaEn: 'Embed flashcard recall block (@illuminate: echo optics)',
+    metaZh: '嵌入闪卡复习块 (@illuminate: echo 光学)',
     insertText: '@illuminate: echo ',
     aliases: ['illuminate', 'echo', 'recall', '回响', '闪卡']
   },

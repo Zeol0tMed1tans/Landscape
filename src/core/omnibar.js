@@ -3,72 +3,79 @@
  * Zero network calls, <1ms intent classification (Notes vs Homework vs Todo vs
  * Exam/ICTA vs Alarm vs Event), Tab ghost-text completion, and atomic Store commits.
  */
-import { getStore, getU } from './env.js';
+import { getStore, getU, safeStorage } from './env.js';
 import { getChunk } from './chunks.js';
 import { parseQuickLine } from './parser.js';
-import { pad2, parseHm, saveCustomAlarm } from './alarms.js';
 import { isZh } from './i18n.js';
+
+const pad2 = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+function parseHm(hhmm) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
+}
+function saveAlarmCore(input, store) {
+  const fn = getChunk('study')?.saveCustomAlarm;
+  if (fn) return fn(input, { store });
+  const hm = parseHm(input?.time);
+  if (!hm) return null;
+  let list = store?.settings?.()?.v10Alarms;
+  if (!Array.isArray(list)) {
+    try { list = JSON.parse(safeStorage()?.getItem('sp.v10.alarms') || '[]'); } catch (_) { list = []; }
+  }
+  const next = Array.isArray(list) ? list.filter((a) => a && parseHm(a.time)) : [];
+  const entry = {
+    id: input.id ? String(input.id) : `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    time: hm.str, label: String(input.label || 'Study Bell').trim().slice(0, 120) || 'Study Bell',
+    enabled: input.enabled !== false,
+    days: Array.isArray(input.days) ? [...new Set(input.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+    subjectId: String(input.subjectId || ''), kind: 'custom'
+  };
+  const i = next.findIndex((x) => x.id === entry.id);
+  if (i >= 0) next[i] = entry; else next.push(entry);
+  const clean = next.slice(0, 60);
+  try { safeStorage()?.setItem('sp.v10.alarms', JSON.stringify(clean)); } catch (_) {}
+  try { store?.setSettings?.({ v10Alarms: clean }); } catch (_) {}
+  return entry;
+}
 
 export const OMNIBAR_TARGETS = ['homework', 'todo', 'note', 'alarm', 'event'];
 
 export const WILDCARD_GREETINGS = {
-  en: [
-    'Preserve what matters, {name}',
-    'Measured hours, {name}',
-    'What will you keep against oblivion, {name}?',
-    'A quiet decision awaits, {name}'
-  ],
-  zh: [
-    '留存值得之物，{name}',
-    '静守此时此刻，{name}',
-    '何物将免于遗忘，{name}？',
-    '唯有安静的抉择，{name}'
-  ]
+  en: ['Welcome back, {name}', 'Ready when you are, {name}', 'What are we working on, {name}?'],
+  zh: ['欢迎回来，{name}', '准备好了吗，{name}', '今天先完成哪一项，{name}？']
 };
 
 const ANON_GREETINGS = {
-  en: [
-    'The ledger keeps your work, and forgets your name.',
-    'Unnamed, uncounted — only this hour is yours.'
-  ],
-  zh: [
-    '账册只认笔墨，不问姓名。',
-    '无名无署，唯此时辰归你所有。'
-  ]
+  en: ['Welcome back', 'Ready to start'],
+  zh: ['欢迎回来', '准备开始']
 };
 
 const GREETINGS = {
   morning: {
-    en: ['Seek truth quietly, {name}', 'Pale frost on the sill — one decision, {name}', 'No haste owed to the bell, {name}'],
-    zh: ['于静默中求索，{name}', '晨霜微冷，先定一事，{name}', '不必仓皇，自守节律，{name}']
+    en: ['Good morning, {name}'],
+    zh: ['早上好，{name}']
   },
   afternoon: {
-    en: ['Seek truth quietly, {name}', 'Midday stillness holds, {name}', 'Half the day remains — decide cleanly, {name}'],
-    zh: ['于静默中求索，{name}', '午后尘嚣自散，守此一事，{name}', '余日尚宽，安静落笔，{name}']
+    en: ['Good afternoon, {name}'],
+    zh: ['下午好，{name}']
   },
   evening: {
-    en: ['At dusk, keep only what endures, {name}', 'Twilight descends — light one quiet lamp, {name}', 'Let unchosen burdens be forgotten tonight, {name}'],
-    zh: ['暮色既落，只留存能经久者，{name}', '点灯观夜，不必兼顾一切，{name}', '不选之事，可令其归于遗忘，{name}']
+    en: ['Good evening, {name}'],
+    zh: ['晚上好，{name}']
   },
   night: {
-    en: ['Stillness holds through winter night, {name}', 'Keep your lantern steady, {name}', 'Darkness asks no hurry, {name}'],
-    zh: ['冬夜深沉，唯静默可依，{name}', '守一盏微灯，勿惊扰心绪，{name}', '寒夜长明，你自行其决，{name}']
+    en: ['Good evening, {name}'],
+    zh: ['晚上好，{name}']
   }
 };
 
 export const CHRISTMAS_GREETINGS = {
-  eve: {
-    en: ['Silent winter night — quiet Christmas Eve, {name}', 'Midwinter frost this Christmas Eve, {name}', 'Snow falls softly on Christmas Eve, {name}'],
-    zh: ['平安夜寒霜微灯，静度今宵，{name}', '冬雪落窗前，平安夜安稳，{name}', '今宵平安夜，围炉守灯，{name}']
-  },
-  day: {
-    en: ['Winter solstice stillness this Christmas day, {name}', 'Quiet Yuletide hours, {name} — preserve what rests', 'Still pine and lantern light this Christmas, {name}'],
-    zh: ['圣诞冬日静好，{name}', '圣诞佳节，愿静默与微光相伴，{name}', '雪落无声，圣诞吉安，{name}']
-  },
-  days: {
-    en: ['Quiet Yuletide days, {name} — let noise recede', 'Midwinter Christmas days pass gently, {name}', 'Keep the solstice lantern lit through Yuletide, {name}'],
-    zh: ['圣诞余寒静好，慢守此刻，{name}', '岁末冬日微灯长明，{name}', '圣诞冬夜从容相伴，{name}']
-  }
+  eve: { en: ['Good evening, {name}'], zh: ['晚上好，{name}'] },
+  day: { en: ['Good morning, {name}'], zh: ['早上好，{name}'] },
+  days: { en: ['Welcome back, {name}'], zh: ['欢迎回来，{name}'] }
 };
 
 export function getPoeticGreeting(name = '', now = new Date(), zh = isZh(), opts = {}) {
@@ -128,7 +135,8 @@ export function classifyOmnibarInput(rawText, deps = {}) {
       u,
       zh,
       now: deps.now,
-      disambigChoice: deps.disambigChoice || ''
+      disambigChoice: deps.disambigChoice || '',
+      suppressedSlots: deps.suppressedSlots
     });
   }
 
@@ -179,6 +187,10 @@ export function classifyOmnibarInput(rawText, deps = {}) {
 export function computeOmnibarGhost(rawText, deps = {}) {
   const store = deps.store || getStore();
   const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
+  const nlp = getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
+  if (nlp?.computeSmartGhost) {
+    return nlp.computeSmartGhost(rawText, { store, zh, overrideTarget: deps.overrideTarget || '' });
+  }
   const raw = String(rawText || '');
   const subjects = store?.activeSubjects?.() || [];
   const firstSub = subjects[0];
@@ -254,7 +266,8 @@ export function commitStructuredOmnibarEntry(draft, deps = {}) {
 
   if (target === 'alarm') {
     outTitle = title || (zh ? '学习提醒' : 'Study Bell');
-    const res = saveCustomAlarm({ time: timeStr || '08:00', label: outTitle, subjectId, days: [], enabled: true }, { store });
+    const days = Array.isArray(draft?.repeatDays) ? draft.repeatDays : [];
+    const res = saveAlarmCore({ time: timeStr || '08:00', label: outTitle, subjectId, days, enabled: true }, store);
     ok = Boolean(res);
     outId = res?.id || '';
     outTime = res?.time || timeStr || '08:00';
@@ -267,7 +280,7 @@ export function commitStructuredOmnibarEntry(draft, deps = {}) {
   } else if (target === 'event') {
     outId = `ev_${id}`;
     outDue = dueDate || u?.today?.() || '';
-    store.add('events', { id: outId, title: outTitle || (zh ? '日程' : 'Event'), date: outDue, time: timeStr, repeat: 'none', created: iso });
+    store.add('events', { id: outId, title: outTitle || (zh ? '日程' : 'Event'), date: outDue, time: timeStr, repeat: draft?.repeat || 'none', created: iso });
     outEst = 0;
   } else if (target === 'todo') {
     outId = `td_${id}`;
@@ -293,7 +306,7 @@ export function commitOmnibarEntry(rawText, overrideTarget = '', deps = {}) {
   const zh = typeof deps.zh === 'boolean' ? deps.zh : isZh();
   if (!store) return { ok: false, reason: 'no_store' };
 
-  const cls = classifyOmnibarInput(rawText, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice });
+  const cls = classifyOmnibarInput(rawText, { store, u, zh, now: deps.now, disambigChoice: deps.disambigChoice, suppressedSlots: deps.suppressedSlots });
   if (!cls.cleanTitle && !String(rawText || '').trim()) return { ok: false, reason: 'empty' };
   const target = OMNIBAR_TARGETS.includes(overrideTarget) ? overrideTarget : cls.target;
   const dismissed = new Set(Array.isArray(deps.dismissedTags) ? deps.dismissedTags : []);
@@ -309,6 +322,8 @@ export function commitOmnibarEntry(rawText, overrideTarget = '', deps = {}) {
     estMinutes: cls.estMinutes,
     priority: cls.priority,
     category: cls.category,
+    repeat: cls.repeat || 'none',
+    repeatDays: cls.repeatDays || [],
     tags: finalTags
   }, { store, u, zh });
 }

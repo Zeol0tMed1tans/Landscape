@@ -1,23 +1,25 @@
 /**
- * @fileoverview Clean bilingual EN / ZH dictionary for Landscape.
+ * @fileoverview Bilingual EN / ZH dictionary for Vanir.
  */
 import { getStore } from './env.js';
 
 export const DICT = {
   en: {
-    app_name: 'Landscape',
-    app_tag: 'Winter Solstice Folio',
-    nav_today: 'Decisions',
-    nav_tasks: 'Burdens',
-    nav_timetable: 'Hours',
-    nav_notes: 'Memories',
-    nav_study: 'Atelier',
+    app_name: 'Vanir',
+    app_tag: '',
+    nav_home: 'Home',
+    nav_today: 'Today',
+    nav_tasks: 'Tasks',
+    nav_timetable: 'Timetable',
+    nav_notes: 'Notes',
+    nav_study: 'Tools',
     nav_settings: 'Settings',
+    nav_customize: 'Customize Sidebar',
     menu: 'Menu',
     close: 'Close',
-    save: 'Preserve',
-    cancel: 'Leave As Is',
-    delete: 'Forget',
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
     edit: 'Edit',
     add: 'Add',
     undo: 'Undo',
@@ -27,17 +29,15 @@ export const DICT = {
     today: 'Today',
     tomorrow: 'Tomorrow',
     overdue: 'Overdue',
-    cmd_placeholder: 'Jump to tasks, notes, subjects, or studios…',
+    cmd_placeholder: 'Jump to tasks, notes, subjects, or tools…',
     cmd_empty: 'No matching results.',
     cmd_hint: 'Type to search or press Esc to close',
 
-    /* Today Command Center */
-
     /* Tasks Workspace */
-    quick_ph: 'Quick capture: e.g. Phy ws3 tmw 40m !! #exam',
+    quick_ph: 'Quick add: e.g. Phy ws3 tmw 40m !! #exam',
     quick_todo: 'To-Do',
     quick_hw: 'Homework',
-    task_empty: 'Nothing remains here. Silence holds.',
+    task_empty: 'All clear. Nothing due here.',
     task_defer: 'Tomorrow',
     task_new: 'New task',
     task_title_req: 'Please enter a title.',
@@ -63,36 +63,34 @@ export const DICT = {
     focus_btn: 'Focus',
     focus_pause: 'Pause',
     focus_resume: 'Resume',
-    focus_done: '✓ Done',
+    focus_done: 'Done',
     focus_logged: 'Logged {m}m & completed: {title}',
     breath_inhale: 'Inhale slowly…',
     breath_hold: 'Hold gently…',
     breath_exhale: 'Exhale & begin',
-    breath_skip: 'Skip → Start now',
-
-    /* Timetable */
+    breath_skip: 'Skip',
 
     /* Notes */
-    notes_to_galaxy: 'The Hollow',
+    notes_to_galaxy: '3D Galaxy',
     notes_to_list: 'Fast List',
 
-    /* Study Hub & Studios */
-    study_hub_sub: 'Quiet study tools arranged into six rooms — Draft to Complete.',
+    /* Study Hub */
+    study_hub_sub: 'Study tools organized in one place.',
 
     /* Settings */
     set_theme: 'Theme',
+    set_glass: 'Glass Effect',
+    glass_auto: 'Auto',
+    glass_full: 'Full',
+    glass_lite: 'Lite',
+    glass_solid: 'Solid',
     theme_auto: 'Auto',
     theme_light: 'Light',
     theme_dark: 'Dark',
+    theme_midnight: 'Midnight',
     theme_oled: 'OLED Black',
     density_comfortable: 'Comfortable',
     density_compact: 'Compact',
-    seasonal_on: 'On',
-    seasonal_off: 'Off',
-    snow_hide: 'Hide snow',
-    snow_show: 'Show snow',
-    santa_hint: 'Winter Vigil',
-    valley_title: 'The Hollow',
     set_sync: 'Sync & Backup',
     set_pair_confirm_title: 'Connect Sync Room?',
     set_pair_confirm_msg: 'Pair this device with room "{code}" on {host}? Local data will merge with this room.',
@@ -100,20 +98,20 @@ export const DICT = {
     storage_full_fix: 'Open Settings',
     focus_finished: 'Focus session complete: {title}',
     set_connect: 'Connect',
-    toast_saved: 'Preserved.',
-    toast_deleted: 'Left to be forgotten.',
-    toast_restored: 'Recalled from memory.',
+    toast_saved: 'Saved.',
+    toast_deleted: 'Deleted.',
+    toast_restored: 'Restored.',
     toast_error: 'Action failed — try again.',
     dev_default_phone: 'Phone',
     dev_default_tablet: 'Tablet',
     dev_default_computer: 'Computer',
     dev_default_device: 'Device',
-    alarm_title: 'Alarms & Study Bell',
+    alarm_title: 'Alarms',
     alarm_time_label: 'Time',
-    nav_home: 'Threshold',
-    nav_valley: 'The Hollow',
-    home_sub: 'Inscribe a thought — burden, exam, memory, or bell (Tab to complete)',
-    home_ph: 'Inscribe anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
+    home_sub: 'Quick capture for homework, tasks, notes, alarms, or events',
+    home_ph: 'Add anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
+    home_widgets_title: 'Widgets',
+    home_customize: 'Customize',
     omni_homework: 'Homework',
     omni_todo: 'Task',
     omni_note: 'Note',
@@ -121,35 +119,37 @@ export const DICT = {
     omni_event: 'Event',
     omni_next_step: 'Next ->',
     omni_back: '<- Edit text',
-    omni_review_title: 'Step 2 · Weigh & Decide',
-    omni_ai_local: 'Local AI',
-    omni_save_focus: 'Preserve & Keep Vigil',
-    omni_save_open: 'Preserve & Open',
-    omni_step_hint: 'Enter preserves now · Shift+Enter or Next inspects tags',
+    omni_review_title: 'Step 2 · Review Tags',
+    omni_ai_local: 'Local Parser',
+    omni_save_focus: 'Save & Focus',
+    omni_save_open: 'Save & Open',
+    omni_step_hint: 'Enter saves now · Shift+Enter or Next reviews tags',
     omni_tags_label: 'Tags',
     omni_disambig_q: 'Do you mean "{phrase}" as duration for your {item}, or {mins}m later ({time})?',
     omni_disambig_dur: '{mins}m duration',
     omni_disambig_later: 'Later ({time})',
     note_popout: 'Pop Out',
-    instant_btn_tip: 'Instant Note (Auto-saved)',
-    sw_update_ready: 'A new Landscape update is ready.',
+    instant_btn_tip: 'Quick Note (Auto-saved)',
+    sw_update_ready: 'A new Vanir update is ready.',
     sw_reload_now: 'Reload Now'
   },
 
   zh: {
-    app_name: 'Landscape',
-    app_tag: '冬至静录',
-    nav_today: '抉择',
-    nav_tasks: '负重',
-    nav_timetable: '时序',
-    nav_notes: '记忆',
-    nav_study: '研习斋',
+    app_name: 'Vanir',
+    app_tag: '',
+    nav_home: '首页',
+    nav_today: '今日',
+    nav_tasks: '任务',
+    nav_timetable: '课表',
+    nav_notes: '笔记',
+    nav_study: '工具',
     nav_settings: '设置',
+    nav_customize: '自定义侧边栏',
     menu: '菜单',
     close: '关闭',
-    save: '留存',
-    cancel: '作罢',
-    delete: '遗忘',
+    save: '保存',
+    cancel: '取消',
+    delete: '删除',
     edit: '编辑',
     add: '添加',
     undo: '撤销',
@@ -158,120 +158,111 @@ export const DICT = {
     all: '全部',
     today: '今天',
     tomorrow: '明天',
-    overdue: '已逾期',
-    cmd_placeholder: '快速跳转任务、笔记、科目或研习工具…',
-    cmd_empty: '没有匹配结果。',
-    cmd_hint: '输入关键词搜索，按 Esc 关闭',
+    overdue: '逾期',
+    cmd_placeholder: '跳转任务、笔记、学科或工具…',
+    cmd_empty: '没有找到匹配项。',
+    cmd_hint: '输入关键词搜索，或按 Esc 关闭',
 
-    /* Today Command Center */
-
-    /* Tasks Workspace */
-    quick_ph: '一行快记：例如 物理练习 明天 40分钟 !! #exam',
+    quick_ph: '快速添加：例如 物理 卷3 明天 40m !! #考试',
     quick_todo: '待办',
     quick_hw: '作业',
-    task_empty: '此处已空，唯有静默。',
-    task_defer: '明天再做',
+    task_empty: '当前没有待处理事项。',
+    task_defer: '明天',
     task_new: '新建任务',
-    task_title_req: '请输入任务名称。',
+    task_title_req: '请输入标题。',
     title_label: '标题',
-    subject_label: '科目',
+    subject_label: '学科',
     unfiled: '通用 / 未分类',
     due_label: '截止日期',
-    est_label: '预计耗时 (分钟)',
-    cat_label: '类别',
+    est_label: '预计耗时（分钟）',
+    cat_label: '分类',
     pri_label: '优先级',
     cat_homework: '作业',
-    cat_test: '测验',
+    cat_test: '测验 / 考试',
     cat_project: '项目',
-    cat_exam: '期中/期末',
-    pri_ui: '重要且紧急',
+    cat_exam: '期中 / 期末',
+    pri_ui: '紧急且重要',
     pri_i: '重要',
     pri_u: '紧急',
     pri_high: '高优先级',
     pri_normal: '普通',
     pri_low: '低优先级',
 
-    /* Focus Dock & Studio */
     focus_btn: '专注',
     focus_pause: '暂停',
     focus_resume: '继续',
-    focus_done: '✓ 完成',
+    focus_done: '完成',
     focus_logged: '已记录 {m} 分钟并完成：{title}',
-    breath_inhale: '缓缓吸气…',
-    breath_hold: '轻停片刻…',
-    breath_exhale: '慢慢呼气，开始专注',
-    breath_skip: '跳过 → 立即开始',
+    breath_inhale: '缓慢吸气…',
+    breath_hold: '轻柔屏息…',
+    breath_exhale: '呼气并开始',
+    breath_skip: '跳过',
 
-    /* Timetable */
+    notes_to_galaxy: '3D 星系',
+    notes_to_list: '列表',
 
-    /* Notes */
-    notes_to_galaxy: '寂谷',
-    notes_to_list: '静录列表',
+    study_hub_sub: '常用学习工具合集。',
 
-    /* Study Hub & Studios */
-    study_hub_sub: '六间静室里的学习工具 — 从草稿到完成。',
-
-    /* Settings */
-    set_theme: '主题模式',
+    set_theme: '主题',
+    set_glass: '毛玻璃效果',
+    glass_auto: '自动',
+    glass_full: '完整',
+    glass_lite: '轻量',
+    glass_solid: '纯色',
     theme_auto: '跟随系统',
-    theme_light: '浅色纸感',
-    theme_dark: '深色护眼',
-    theme_oled: '纯黑 OLED',
+    theme_light: '浅色',
+    theme_dark: '深色',
+    theme_midnight: '星夜深蓝',
+    theme_oled: 'OLED 纯黑',
     density_comfortable: '舒适',
     density_compact: '紧凑',
-    seasonal_on: '开启',
-    seasonal_off: '关闭',
-    snow_hide: '关闭飘雪',
-    snow_show: '开启飘雪',
-    santa_hint: '冬夜守灯',
-    valley_title: '寂谷',
     set_sync: '同步与备份',
-    set_pair_confirm_title: '加入同步房间？',
-    set_pair_confirm_msg: '确定将本机与 {host} 上的房间“{code}”配对吗？本机数据将与该房间合并同步。',
-    storage_full: '浏览器存储空间已满，请先导出 JSON 备份以免数据丢失。',
-    storage_full_fix: '前往设置',
-    focus_finished: '专注时段已完成：{title}',
-    set_connect: '连接同步',
-    toast_saved: '已留存。',
-    toast_deleted: '已付诸遗忘。',
-    toast_restored: '已自记忆召回。',
+    set_pair_confirm_title: '连接同步房间？',
+    set_pair_confirm_msg: '将本设备连接到 {host} 上的房间 “{code}”？本地数据将与房间合并。',
+    storage_full: '浏览器存储空间已满，请导出 JSON 备份以防数据丢失。',
+    storage_full_fix: '打开设置',
+    focus_finished: '专注结束：{title}',
+    set_connect: '连接',
+    toast_saved: '已保存。',
+    toast_deleted: '已删除。',
+    toast_restored: '已恢复。',
     toast_error: '操作失败，请重试。',
     dev_default_phone: '手机',
     dev_default_tablet: '平板',
     dev_default_computer: '电脑',
     dev_default_device: '设备',
-    alarm_title: '学习闹钟与提醒',
+    alarm_title: '闹钟提醒',
     alarm_time_label: '时间',
-    nav_home: '静阈',
-    nav_valley: '寂谷',
-    home_sub: '落笔任何念头 —— 负重、大考、记忆或响铃（Tab 补全）',
-    home_ph: '记下任何事…（例：物理练习3 明天 30m / 笔记: 错题总结 / 闹钟 07:30）',
+    home_sub: '快速记录作业、任务、笔记、闹钟或日程',
+    home_ph: '输入任意内容…（如 物理 卷3 明天 30m、笔记: 实验要点、闹钟 07:30）',
+    home_widgets_title: '小组件',
+    home_customize: '自定义',
     omni_homework: '作业',
-    omni_todo: '待办',
+    omni_todo: '任务',
     omni_note: '笔记',
     omni_alarm: '闹钟',
     omni_event: '日程',
     omni_next_step: '下一步 ->',
-    omni_back: '<- 返回修改',
-    omni_review_title: '第二步 · 权衡与抉择',
-    omni_ai_local: '本地AI',
-    omni_save_focus: '留存并守夜',
-    omni_save_open: '留存并打开',
-    omni_step_hint: 'Enter 直接留存 · Shift+Enter 或“下一步”核对标签',
-    omni_tags_label: '智能标签',
-    omni_disambig_q: '你说的“{phrase}”是指这个{item}的预计耗时，还是 {mins} 分钟后 ({time})？',
-    omni_disambig_dur: '预计耗时 {mins}m',
-    omni_disambig_later: '{mins} 分钟后 ({time})',
-    note_popout: '独立窗口',
-    instant_btn_tip: '随手悬浮记（自动保存）',
-    sw_update_ready: 'Landscape 有新版本可用。',
+    omni_back: '<- 编辑原文',
+    omni_review_title: '第二步 · 检查标签',
+    omni_ai_local: '本地解析',
+    omni_save_focus: '保存并专注',
+    omni_save_open: '保存并打开',
+    omni_step_hint: 'Enter 直接保存 · Shift+Enter 或“下一步”检查标签',
+    omni_tags_label: '标签',
+    omni_disambig_q: '“{phrase}”是指{item}的耗时，还是 {mins} 分钟后（{time}）？',
+    omni_disambig_dur: '耗时 {mins} 分钟',
+    omni_disambig_later: '{time} 提醒',
+    note_popout: '新窗口打开',
+    instant_btn_tip: '随手记（自动保存）',
+    sw_update_ready: 'Vanir 有新版本可用。',
     sw_reload_now: '立即更新'
   }
 };
 
 let currentLang = 'en';
 
-export function lang() {
+export function getLang() {
   return currentLang;
 }
 
@@ -279,54 +270,47 @@ export function isZh() {
   return currentLang === 'zh';
 }
 
-export function setLang(next) {
-  currentLang = next === 'zh' ? 'zh' : 'en';
-  try {
-    if (globalThis.document?.documentElement) {
-      globalThis.document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
-    }
-  } catch (_) {}
-}
-
 export function initLang() {
-  const s = getStore()?.settings?.();
-  if (s?.lang === 'zh' || s?.lang === 'en') {
-    setLang(s.lang);
-    return;
+  try {
+    const saved = getStore()?.settings?.()?.lang;
+    if (saved === 'zh' || saved === 'en') {
+      currentLang = saved;
+      return currentLang;
+    }
+    const nav = String(globalThis.navigator?.language || '').toLowerCase();
+    currentLang = nav.startsWith('zh') ? 'zh' : 'en';
+  } catch {
+    currentLang = 'en';
   }
-  const nav = (globalThis.navigator?.language || '').toLowerCase();
-  setLang(nav.startsWith('zh') ? 'zh' : 'en');
+  return currentLang;
 }
 
-/**
- * Translate a key with optional {token} interpolation.
- * @param {string} key
- * @param {Record<string, string|number>} [vars]
- * @returns {string}
- */
-export function t(key, vars) {
-  const table = DICT[currentLang] || DICT.en;
-  let str = Object.prototype.hasOwnProperty.call(table, key)
-    ? table[key]
-    : (Object.prototype.hasOwnProperty.call(DICT.en, key) ? DICT.en[key] : key);
-  if (vars) {
-    for (const k of Object.keys(vars)) {
-      str = str.split('{' + k + '}').join(String(vars[k]));
-    }
+export function setLang(lang, persist = true) {
+  currentLang = lang === 'zh' ? 'zh' : 'en';
+  if (globalThis.document?.documentElement) {
+    globalThis.document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  }
+  if (persist) {
+    try {
+      const store = getStore();
+      if (store?.settings?.()?.lang !== currentLang) store?.setSettings?.({ lang: currentLang });
+    } catch (_) {}
+  }
+  return currentLang;
+}
+
+export function t(key, vars = null) {
+  const dict = DICT[currentLang] || DICT.en;
+  let str = dict[key] !== undefined ? dict[key] : (DICT.en[key] !== undefined ? DICT.en[key] : key);
+  if (vars && typeof vars === 'object') {
+    Object.keys(vars).forEach((k) => {
+      str = str.replaceAll(`{${k}}`, String(vars[k]));
+    });
   }
   return str;
 }
 
-/** Install compatibility shims for legacy store.js / timetable-import.js */
 export function installLegacyI18nBridge() {
+  globalThis.I18N = { t, getLang, setLang, isZh };
   globalThis.T = t;
-  globalThis.I18N = {
-    t,
-    g: (a) => a,
-    sep: (a) => a,
-    colon: (a) => a,
-    getLang: () => currentLang,
-    setLang,
-    skin: () => false
-  };
 }

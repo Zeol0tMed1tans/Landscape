@@ -692,7 +692,7 @@ export function clearAllNotifications(deps = {}) {
     ? readRawNotifStore('v10Notifications', LS_NOTIFS, [], store)
     : [];
   const prevDismissed = { ...(readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store) || {}) };
-  const active = getNotifications({ store });
+  const active = getNotifications({ store, now: deps.now });
   const nextDismissed = { ...prevDismissed };
   for (const n of active) nextDismissed[n.id] = true;
   writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, nextDismissed, store);

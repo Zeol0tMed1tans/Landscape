@@ -34,6 +34,9 @@ export function el(tag, attrs, ...children) {
         if (tip) node.setAttribute('data-tip', tip);
       } else if (k === 'signal') {
         // consumed above
+      } else if (k === 'value') {
+        node.setAttribute('value', String(v));
+        if ('value' in node) node.value = String(v);
       } else if (k in node && typeof v === 'boolean') {
         node[k] = v;
       } else if (v === true) {

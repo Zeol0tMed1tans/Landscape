@@ -158,7 +158,18 @@ export function computeAdaptiveSchedule(input: ScheduleInput): ScheduleOutput {
   const tasks = Array.isArray(input?.tasks) ? input.tasks : [];
   const countdowns = Array.isArray(input?.countdowns) ? input.countdowns : [];
   const events = Array.isArray(input?.events) ? input.events : [];
+  const holidays = Array.isArray(input?.holidays) ? input.holidays : [];
   const lessonsByDay = input?.lessonsByDay || {};
+
+  const isRegisteredHoliday = (dk: string): boolean => {
+    for (const h of holidays) {
+      if (!h || h.autoShift === false) continue;
+      const st = String(h.start || '').slice(0, 10);
+      const en = String(h.end || st).slice(0, 10);
+      if (st && dk >= st && dk <= en) return true;
+    }
+    return false;
+  };
 
   const velocities = computeSubjectVelocities(sessions, tasks);
   const completedTodayMins = sessions
@@ -174,7 +185,8 @@ export function computeAdaptiveSchedule(input: ScheduleInput): ScheduleOutput {
     const dk = addDayKey(todayKey, d);
     dayKeys.push(dk);
     const floorStart = d === 0 ? Math.max(morningFloor, nowMinutes) : morningFloor;
-    const capLeft = d === 0 ? remainingTodayCap : dailyCapMins;
+    const isHol = isRegisteredHoliday(dk);
+    const capLeft = isHol ? 0 : (d === 0 ? remainingTodayCap : dailyCapMins);
     dayCapLeft.set(dk, capLeft);
 
     const busy: Interval[] = [];
@@ -401,6 +413,18 @@ export function buildScheduleInputFromStore(
       minutes: Number(s.minutes || s.durationMins || 0) || 0
     }));
 
+  const holidays = (store?.all?.('holidays') || [])
+    .filter((h) => h && !h._del && (h.start || h.date))
+    .map((h) => {
+      const start = String(h.start || h.date || '').slice(0, 10);
+      return {
+        start,
+        end: String(h.end || start).slice(0, 10),
+        name: h.name ? String(h.name) : undefined,
+        autoShift: h.autoShift !== false
+      };
+    });
+
   return {
     todayKey,
     nowMinutes,
@@ -412,6 +436,7 @@ export function buildScheduleInputFromStore(
     events,
     countdowns,
     studySessions,
+    holidays,
     tasks
   };
 }

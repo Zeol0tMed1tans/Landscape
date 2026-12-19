@@ -1925,7 +1925,17 @@ const sessions = Array.isArray(input?.studySessions) ? input.studySessions : [];
 const tasks = Array.isArray(input?.tasks) ? input.tasks : [];
 const countdowns = Array.isArray(input?.countdowns) ? input.countdowns : [];
 const events = Array.isArray(input?.events) ? input.events : [];
+const holidays = Array.isArray(input?.holidays) ? input.holidays : [];
 const lessonsByDay = input?.lessonsByDay || {};
+const isRegisteredHoliday = (dk) => {
+for (const h of holidays) {
+if (!h || h.autoShift === false) continue;
+const st = String(h.start || "").slice(0, 10);
+const en = String(h.end || st).slice(0, 10);
+if (st && dk >= st && dk <= en) return true;
+}
+return false;
+};
 const velocities = computeSubjectVelocities(sessions, tasks);
 const completedTodayMins = sessions.filter((s) => s && s.date === todayKey && Number(s.minutes || 0) > 0).reduce((acc, s) => acc + Math.round(Number(s.minutes || 0)), 0);
 const remainingTodayCap = Math.max(0, dailyCapMins - completedTodayMins);
@@ -1936,7 +1946,8 @@ for (let d = 0; d < horizonDays; d++) {
 const dk = addDayKey(todayKey, d);
 dayKeys.push(dk);
 const floorStart = d === 0 ? Math.max(morningFloor, nowMinutes) : morningFloor;
-const capLeft = d === 0 ? remainingTodayCap : dailyCapMins;
+const isHol = isRegisteredHoliday(dk);
+const capLeft = isHol ? 0 : d === 0 ? remainingTodayCap : dailyCapMins;
 dayCapLeft.set(dk, capLeft);
 const busy = [];
 for (const l of lessonsByDay[dk] || []) {
@@ -2123,6 +2134,15 @@ date: s.date ? String(s.date) : void 0,
 subjectId: s.subjectId ? String(s.subjectId) : void 0,
 minutes: Number(s.minutes || s.durationMins || 0) || 0
 }));
+const holidays = (store?.all?.("holidays") || []).filter((h) => h && !h._del && (h.start || h.date)).map((h) => {
+const start = String(h.start || h.date || "").slice(0, 10);
+return {
+start,
+end: String(h.end || start).slice(0, 10),
+name: h.name ? String(h.name) : void 0,
+autoShift: h.autoShift !== false
+};
+});
 return {
 todayKey,
 nowMinutes,
@@ -2134,6 +2154,7 @@ lessonsByDay,
 events,
 countdowns,
 studySessions,
+holidays,
 tasks
 };
 }
@@ -2532,6 +2553,7 @@ return hits.slice(0, Math.max(1, limit));
 function createComputeClient(opts) {
 let worker = null;
 let workerActive = false;
+let lastActiveAt = 0;
 let nextId = 1;
 const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts?.timeoutMs) : REQUEST_TIMEOUT_MS;
 const pending =  new Map();
@@ -2560,6 +2582,7 @@ return;
 }
 if (typeof msg.id !== "number") return;
 workerActive = true;
+lastActiveAt = Date.now();
 const job = pending.get(msg.id);
 if (!job) return;
 pending.delete(msg.id);
@@ -2637,6 +2660,7 @@ if (signal) signal.removeEventListener("abort", onAbort);
 }
 });
 try {
+lastActiveAt = Date.now();
 w.postMessage({ id, op, payload });
 } catch (err) {
 pending.delete(id);
@@ -2667,6 +2691,12 @@ copilotContext: (req, signal) => run("copilot.context", req, () => buildCopilotC
 isWorkerActive() {
 return workerActive;
 },
+getPendingCount() {
+return pending.size;
+},
+getLastActiveAt() {
+return lastActiveAt;
+},
 terminate() {
 workerActive = false;
 const w = worker;
@@ -2692,63 +2722,63 @@ __def("notes-desk/notes-i18n.js", function(__req, __exp) {
 const NOTES_DICT = {
 en: {
 note_popout: 'Pop Out',
-note_unsaved_title: 'Unpreserved Changes',
-note_unsaved_msg: 'Preserve these words before closing, or let them be forgotten?',
-note_dont_save: 'Let It Be Forgotten',
-note_dirty: 'Unpreserved',
-note_saved_badge: 'Preserved',
+note_unsaved_title: 'Unsaved Changes',
+note_unsaved_msg: 'Save changes before closing, or discard them?',
+note_dont_save: "Don't Save",
+note_dirty: 'Unsaved',
+note_saved_badge: 'Saved',
 note_tags_ph: 'Tags (comma separated)',
 note_write: 'Write',
 note_preview: 'Read',
 notes_starred: 'Starred',
 note_conflict_msg: 'Linked Instant Note has newer edits.',
 note_load_instant: 'Load Instant Note',
-note_keep_official: 'Keep Preserved Copy',
+note_keep_official: 'Keep Saved Copy',
 instant_btn_tip: 'Instant Note (Auto-saved)',
 instant_title_ph: 'Instant Note…',
 instant_autosaved: 'Auto-saved',
 instant_history: 'History',
 instant_history_empty: 'No instant notes yet.',
-instant_save_official: 'Preserve Memory',
-instant_preserve_short: 'Preserve',
+instant_save_official: 'Save as Note',
+instant_preserve_short: 'Save',
 instant_shade_tip: 'WindowShade (collapse / expand)',
 instant_ruler_tip: 'Toggle Formatting Ruler',
 instant_at_hint: '@ tools',
 instant_max5_warn: 'Maximum 5 hovering Instant Notes open.',
 instant_parked_msg: '{n} Instant Note(s) safely parked · auto-saved',
 instant_restore: 'Restore',
-instant_promoted: 'Preserved as Memory',
+instant_promoted: 'Saved as Note',
 instant_storage_warn: 'Recovered Instant Notes cache cleanly.',
 note_popup_blocked: 'Popup blocked — opened in full-window workspace.'
 },
 zh: {
 note_popout: '独立窗口',
-note_unsaved_title: '尚未留存的改动',
-note_unsaved_msg: '关闭前留存这些文字，还是任其遗忘？',
-note_dont_save: '任其遗忘',
-note_dirty: '未留存',
-note_saved_badge: '已留存',
+note_unsaved_title: '未保存的改动',
+note_unsaved_msg: '关闭前保存这些更改，还是放弃？',
+note_dont_save: '放弃更改',
+note_dirty: '未保存',
+note_saved_badge: '已保存',
 note_tags_ph: '标签（逗号分隔）',
 note_write: '编辑',
 note_preview: '预览',
 notes_starred: '星标',
 note_conflict_msg: '关联的随手记存在较新修改。',
 note_load_instant: '载入随手记内容',
-note_keep_official: '保留已留存版本',
+note_keep_official: '保留已保存版本',
 instant_btn_tip: '随手悬浮记（自动保存）',
 instant_title_ph: '随手记标题…',
 instant_autosaved: '自动保存',
 instant_history: '历史',
 instant_history_empty: '暂无随手记历史。',
-instant_save_official: '留存为记忆',
-instant_preserve_short: '留存',
+instant_save_official: '保存为笔记',
+instant_preserve_short: '保存',
 instant_shade_tip: '卷起 / 展开窗口',
 instant_ruler_tip: '显示 / 隐藏格式标尺',
 instant_at_hint: '@ 工具',
 instant_max5_warn: '最多同时悬浮打开 5 张随手记。',
 instant_parked_msg: '已安全暂存 {n} 张随手记 · 自动保存',
 instant_restore: '召回显示',
-instant_promoted: '已留存为记忆',
+instant_promoted: '已保存为笔记',
 instant_storage_warn: '已安全恢复随手记本地缓存。',
 note_popup_blocked: '弹窗被拦截，已在全屏窗口中打开。'
 }
@@ -2766,6 +2796,705 @@ str = str.split('{' + k + '}').join(String(vars[k]));
 return str;
 }
 Object.defineProperty(__exp, "nt", { enumerable: true, get: () => nt });
+});
+__def("core/alarms.js", function(__req, __exp) {
+const { getStore, getU, safeStorage } = __req("core/env.js");
+const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
+const LS_ALARMS = 'sp.v10.alarms';
+const LS_PREFS = 'sp.v10.alarmPrefs';
+const LS_NOTIFS = 'sp.v10.notifs';
+const LS_NOTIF_DISMISSED = 'sp.v10.notifDismissed';
+const DEFAULT_ALARM_PREFS = Object.freeze({
+enabled: true,
+hwLeadMins: 20,
+ictaEveTime: '20:00',
+ictaPreMins: 30,
+sound: true,
+mutedKeys: {}
+});
+const EXAM_RE = /\b(icta|test|quiz|exam|midterm|final)\b|测验|考试|小测/i;
+const firedKeys = new Set();
+let activeSnoozes = [];
+function resetAlarmRuntime() {
+firedKeys.clear();
+activeSnoozes = [];
+try {
+safeStorage()?.removeItem(LS_NOTIFS);
+safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
+} catch (_) {}
+}
+function pad2(n) {
+return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+}
+function parseHm(hhmm) {
+const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+if (!m) return null;
+const h = Number(m[1]);
+const min = Number(m[2]);
+if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
+}
+function shiftHm(hhmm, deltaMins) {
+const p = parseHm(hhmm);
+if (!p) return null;
+const clamped = Math.max(0, Math.min(23 * 60 + 59, p.totalMins + Math.round(deltaMins)));
+return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
+}
+function formatDayKeyLocal(d) {
+const dt = d instanceof Date ? d : new Date(d);
+return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+}
+function timestampForDayHm(dayKey, hhmm) {
+const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const hm = parseHm(hhmm);
+if (!m || !hm) return NaN;
+return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hm.h, hm.m, 0, 0).getTime();
+}
+function getAlarmPrefs(deps = {}) {
+const store = deps.store || getStore();
+let raw = store?.settings?.()?.v10AlarmPrefs;
+if (!raw || typeof raw !== 'object') {
+try {
+const ls = safeStorage()?.getItem(LS_PREFS);
+if (ls) raw = JSON.parse(ls);
+} catch (_) {}
+}
+const src = raw && typeof raw === 'object' ? raw : {};
+const ictaHm = parseHm(src.ictaEveTime)?.str || DEFAULT_ALARM_PREFS.ictaEveTime;
+const lead = Number(src.hwLeadMins);
+const pre = Number(src.ictaPreMins);
+return {
+enabled: src.enabled !== false,
+hwLeadMins: Number.isFinite(lead) && lead >= 5 && lead <= 120 ? Math.round(lead) : DEFAULT_ALARM_PREFS.hwLeadMins,
+ictaEveTime: ictaHm,
+ictaPreMins: Number.isFinite(pre) && pre >= 5 && pre <= 120 ? Math.round(pre) : DEFAULT_ALARM_PREFS.ictaPreMins,
+sound: src.sound !== false,
+mutedKeys: src.mutedKeys && typeof src.mutedKeys === 'object' ? { ...src.mutedKeys } : {}
+};
+}
+function setAlarmPrefs(patch = {}, deps = {}) {
+const store = deps.store || getStore();
+const next = { ...getAlarmPrefs({ store }), ...patch };
+if (patch.mutedKeys) next.mutedKeys = { ...patch.mutedKeys };
+try { safeStorage()?.setItem(LS_PREFS, JSON.stringify(next)); } catch (_) {}
+try { store?.setSettings?.({ v10AlarmPrefs: next }); } catch (_) {}
+return next;
+}
+function getCustomAlarms(deps = {}) {
+const store = deps.store || getStore();
+let raw = store?.settings?.()?.v10Alarms;
+if (!Array.isArray(raw)) {
+try {
+const ls = safeStorage()?.getItem(LS_ALARMS);
+if (ls) raw = JSON.parse(ls);
+} catch (_) {}
+}
+if (!Array.isArray(raw)) return [];
+return raw
+.filter((a) => a && typeof a === 'object' && parseHm(a.time))
+.map((a) => ({
+id: String(a.id || ''),
+time: parseHm(a.time).str,
+label: String(a.label || 'Alarm').slice(0, 120),
+enabled: a.enabled !== false,
+days: Array.isArray(a.days) ? a.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [],
+subjectId: String(a.subjectId || ''),
+kind: 'custom'
+}));
+}
+function writeCustomAlarms(list, deps = {}) {
+const store = deps.store || getStore();
+const clean = (Array.isArray(list) ? list : []).slice(0, 60);
+try { safeStorage()?.setItem(LS_ALARMS, JSON.stringify(clean)); } catch (_) {}
+try { store?.setSettings?.({ v10Alarms: clean }); } catch (_) {}
+return clean;
+}
+function saveCustomAlarm(input, deps = {}) {
+const hm = parseHm(input?.time);
+if (!hm) return null;
+const list = getCustomAlarms(deps).slice();
+const id = input.id ? String(input.id) : `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+const entry = {
+id,
+time: hm.str,
+label: String(input.label || 'Study Bell').trim().slice(0, 120) || 'Study Bell',
+enabled: input.enabled !== false,
+days: Array.isArray(input.days) ? [...new Set(input.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+subjectId: String(input.subjectId || ''),
+kind: 'custom'
+};
+const idx = list.findIndex((x) => x.id === id);
+if (idx >= 0) list[idx] = entry;
+else list.push(entry);
+writeCustomAlarms(list, deps);
+return entry;
+}
+function toggleCustomAlarm(id, enabled, deps = {}) {
+const list = getCustomAlarms(deps).map((a) => (a.id === id ? { ...a, enabled: typeof enabled === 'boolean' ? enabled : !a.enabled } : a));
+writeCustomAlarms(list, deps);
+return list.find((a) => a.id === id) || null;
+}
+function deleteCustomAlarm(id, deps = {}) {
+const next = getCustomAlarms(deps).filter((a) => a.id !== id);
+writeCustomAlarms(next, deps);
+return next;
+}
+function toggleSyncedAlarmMute(muteKey, muted, deps = {}) {
+const prefs = getAlarmPrefs(deps);
+const nextMuted = { ...prefs.mutedKeys };
+const willMute = typeof muted === 'boolean' ? muted : !nextMuted[muteKey];
+if (willMute) nextMuted[muteKey] = true;
+else delete nextMuted[muteKey];
+return setAlarmPrefs({ mutedKeys: nextMuted }, deps);
+}
+function isExamOrIctaTask(task) {
+if (!task) return false;
+const raw = task.raw || {};
+const cat = String(raw.category || '').toLowerCase();
+if (cat === 'exam' || cat === 'test' || cat === 'quiz' || cat === 'icta') return true;
+const tags = Array.isArray(raw.tags) ? raw.tags.map((x) => String(x).toLowerCase()) : [];
+if (tags.some((tg) => tg === 'exam' || tg === 'test' || tg === 'quiz' || tg === 'icta')) return true;
+return EXAM_RE.test(String(task.title || ''));
+}
+function isHighPriorityTask(task) {
+if (!task) return false;
+const p = String(task.priority || '').toLowerCase();
+const rp = String(task.raw?.priority || '').toLowerCase();
+return p === 'high' || p === 'urgent' || rp === 'ui' || rp === 'high' || rp === 'urgent';
+}
+function addDaysLocal(dayKey, delta) {
+const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return '';
+const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta);
+return formatDayKeyLocal(dt);
+}
+function diffDaysLocal(dayKeyA, dayKeyB) {
+const ma = String(dayKeyA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const mb = String(dayKeyB || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!ma || !mb) return 0;
+const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
+const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
+return Math.round((ub - ua) / 86400000);
+}
+function computeSyncedAlarms(now = new Date(), deps = {}) {
+const store = deps.store || getStore();
+const u = deps.u || getU();
+const prefs = getAlarmPrefs({ store });
+if (!store || !prefs.enabled) return [];
+const dt = now instanceof Date ? now : new Date(now);
+const todayKey = formatDayKeyLocal(dt);
+const tomorrowKey = addDaysLocal(todayKey, 1);
+const nowHm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+const todayLessons = typeof store.lessonsFor === 'function' ? (store.lessonsFor(todayKey) || []) : [];
+const tasks = getUnifiedTasks({ includeDone: false }, { store });
+const findSubjectLessonToday = (subjectId) => {
+if (!subjectId) return null;
+for (const l of todayLessons) {
+const lSid = l?.subjectId || l?.entry?.subjectId || '';
+if (lSid === subjectId && parseHm(l.start || l.period?.start)) return l;
+}
+return null;
+};
+const subjNameOf = (task) => {
+if (!task?.subjectId) return '';
+return (store.subjectName?.(task.subjectId) || store.subjectById?.(task.subjectId)?.name || '').trim();
+};
+const out = [];
+for (const task of tasks) {
+if (!task || task.done) continue;
+const exam = isExamOrIctaTask(task);
+const high = isHighPriorityTask(task);
+const due = task.dueDate || '';
+const subj = subjNameOf(task);
+const subjPrefix = subj ? `${subj} — ` : '';
+if (due && due < todayKey) {
+const daysOver = diffDaysLocal(due, todayKey);
+if (daysOver >= 1 && daysOver <= 2) {
+const muteKey = `overdue:${task.kind}:${task.id}`;
+out.push({
+id: muteKey,
+muteKey,
+category: 'overdue',
+time: nowHm,
+dayKey: todayKey,
+dueDate: due,
+daysOverdue: daysOver,
+triggerAt: dt.getTime(),
+title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
+shortTitle: task.title,
+meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
+notes: String(task.raw?.notes || ''),
+estMinutes: Number(task.estMinutes) || 25,
+subjectName: subj,
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+badgeText: `OVERDUE ${daysOver}D`,
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+}
+continue;
+}
+if (exam && due === tomorrowKey) {
+const muteKey = `icta_eve:${task.kind}:${task.id}`;
+const time = prefs.ictaEveTime;
+out.push({
+id: muteKey,
+muteKey,
+category: 'icta_eve',
+time,
+dayKey: todayKey,
+triggerAt: timestampForDayHm(todayKey, time),
+title: `Exam / ICTA Tomorrow · ${subjPrefix}${task.title}`,
+shortTitle: task.title,
+meta: `${subj ? subj + ' · ' : ''}Review tonight for tomorrow`,
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+badgeText: 'ICTA TMRW',
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+continue;
+}
+if (exam && due === todayKey) {
+const lesson = findSubjectLessonToday(task.subjectId);
+const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
+const time = lessonStart ? shiftHm(lessonStart, -prefs.ictaPreMins) : '07:30';
+const room = (lesson?.room || lesson?.entry?.room || '').trim();
+const muteKey = `icta_day:${task.kind}:${task.id}`;
+out.push({
+id: muteKey,
+muteKey,
+category: 'icta_day',
+time,
+dayKey: todayKey,
+triggerAt: timestampForDayHm(todayKey, time),
+title: `Exam / ICTA Today · ${subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
+shortTitle: task.title,
+meta: lessonStart
+? `${prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
+: 'Exam / ICTA readiness check',
+room,
+subjectId: task.subjectId || '',
+leadMins: lessonStart ? prefs.ictaPreMins : 0,
+badgeText: 'ICTA TODAY',
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+continue;
+}
+if (due === todayKey) {
+const lesson = findSubjectLessonToday(task.subjectId);
+const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
+const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
+const room = (lesson?.room || lesson?.entry?.room || '').trim();
+const muteKey = `handin:${task.kind}:${task.id}`;
+let time;
+let meta;
+if (lessonStart) {
+time = shiftHm(lessonStart, -prefs.hwLeadMins);
+meta = `Hand in in ${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
+} else if (explicitDueHm) {
+time = shiftHm(explicitDueHm, -prefs.hwLeadMins);
+meta = `Hand in in ${prefs.hwLeadMins}m before ${explicitDueHm}`;
+} else {
+time = nowHm < '08:00' ? '08:00' : '19:30';
+meta = 'Due today · Hand-in check';
+}
+out.push({
+id: muteKey,
+muteKey,
+category: 'handin',
+time,
+dayKey: todayKey,
+triggerAt: timestampForDayHm(todayKey, time),
+title: `Hand in in ${prefs.hwLeadMins}m · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+shortTitle: task.title,
+meta,
+room,
+subjectId: task.subjectId || '',
+leadMins: prefs.hwLeadMins,
+badgeText: room ? `RM ${room}` : `${prefs.hwLeadMins}M PRE`,
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+continue;
+}
+if (high) {
+const muteKey = `high:${task.kind}:${task.id}`;
+const lesson = findSubjectLessonToday(task.subjectId);
+const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
+if (due === tomorrowKey) {
+const time = prefs.ictaEveTime;
+out.push({
+id: muteKey,
+muteKey,
+category: 'high',
+time,
+dayKey: todayKey,
+triggerAt: timestampForDayHm(todayKey, time),
+title: `Important Tomorrow · ${subjPrefix}${task.title}`,
+shortTitle: task.title,
+meta: 'High-priority check for tomorrow',
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+badgeText: 'IMPORTANT',
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+} else {
+const room = (lesson?.room || lesson?.entry?.room || '').trim();
+const time = lessonStart ? shiftHm(lessonStart, -prefs.hwLeadMins) : (nowHm < '08:00' ? '08:00' : '19:30');
+out.push({
+id: muteKey,
+muteKey,
+category: 'high',
+time,
+dayKey: todayKey,
+triggerAt: timestampForDayHm(todayKey, time),
+title: `Important · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+shortTitle: task.title,
+meta: lessonStart ? `${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
+room,
+subjectId: task.subjectId || '',
+leadMins: lessonStart ? prefs.hwLeadMins : 0,
+badgeText: 'PRIORITY',
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced'
+});
+}
+}
+}
+out.sort((a, b) => (a.triggerAt || 0) - (b.triggerAt || 0));
+return out;
+}
+function getAllArmedAlarms(now = new Date(), deps = {}) {
+const dt = now instanceof Date ? now : new Date(now);
+const todayKey = formatDayKeyLocal(dt);
+const monIdx = (dt.getDay() + 6) % 7;
+const synced = computeSyncedAlarms(dt, deps);
+const custom = getCustomAlarms(deps).map((ca) => {
+const matchesToday = ca.days.length === 0 || ca.days.includes(monIdx);
+let triggerAt = timestampForDayHm(todayKey, ca.time);
+let targetDay = todayKey;
+if (!matchesToday || triggerAt < dt.getTime() - 60000) {
+for (let d = 1; d <= 7; d++) {
+const dKey = addDaysLocal(todayKey, d);
+const w = (monIdx + d) % 7;
+if (ca.days.length === 0 || ca.days.includes(w)) {
+targetDay = dKey;
+triggerAt = timestampForDayHm(dKey, ca.time);
+break;
+}
+}
+}
+return {
+...ca,
+dayKey: targetDay,
+triggerAt,
+title: ca.label,
+shortTitle: ca.label,
+meta: ca.days.length ? `${ca.days.length}d repeat` : 'Once',
+badgeText: 'CUSTOM'
+};
+});
+return { synced, custom };
+}
+function getNextUpcomingAlarm(now = new Date(), deps = {}) {
+const dt = now instanceof Date ? now : new Date(now);
+const nowMs = dt.getTime();
+const { synced, custom } = getAllArmedAlarms(dt, deps);
+const all = [...synced, ...custom].filter((a) => a.enabled && Number.isFinite(a.triggerAt) && a.triggerAt >= nowMs - 60000);
+if (!all.length) return null;
+all.sort((a, b) => a.triggerAt - b.triggerAt);
+const first = all[0];
+const minsUntil = Math.max(0, Math.round((first.triggerAt - nowMs) / 60000));
+return { ...first, minsUntil };
+}
+function checkDueAlarms(now = new Date(), deps = {}) {
+const dt = now instanceof Date ? now : new Date(now);
+const nowMs = dt.getTime();
+const todayKey = formatDayKeyLocal(dt);
+const monIdx = (dt.getDay() + 6) % 7;
+const due = [];
+const remainingSnoozes = [];
+for (const sn of activeSnoozes) {
+if (sn.triggerAt <= nowMs && nowMs - sn.triggerAt < 180000) {
+const occ = `snooze:${sn.occurrenceKey}@${sn.snoozeSeq}`;
+if (!firedKeys.has(occ)) {
+firedKeys.add(occ);
+due.push({ ...sn, occurrenceKey: occ, isSnoozed: true });
+}
+} else if (sn.triggerAt > nowMs) {
+remainingSnoozes.push(sn);
+}
+}
+activeSnoozes = remainingSnoozes;
+const synced = computeSyncedAlarms(dt, deps);
+for (const a of synced) {
+if (!a.enabled) continue;
+const occ = a.category === 'overdue'
+? `${a.id}@${a.dayKey}`
+: `${a.id}@${a.dayKey}@${a.time}`;
+const inWindow = a.category === 'overdue' || (a.triggerAt <= nowMs && nowMs - a.triggerAt < 120000);
+if (inWindow && !firedKeys.has(occ)) {
+firedKeys.add(occ);
+const item = { ...a, occurrenceKey: occ };
+due.push(item);
+pushNotification(item, { store: deps.store, now: dt });
+}
+}
+const custom = getCustomAlarms(deps);
+for (const ca of custom) {
+if (!ca.enabled) continue;
+const matchesToday = ca.days.length === 0 || ca.days.includes(monIdx);
+if (!matchesToday) continue;
+const trig = timestampForDayHm(todayKey, ca.time);
+if (trig <= nowMs && nowMs - trig < 120000) {
+const occ = `${ca.id}@${todayKey}@${ca.time}`;
+if (!firedKeys.has(occ)) {
+firedKeys.add(occ);
+const item = { ...ca, title: ca.label, shortTitle: ca.label, dayKey: todayKey, triggerAt: trig, occurrenceKey: occ };
+due.push(item);
+pushNotification(item, { store: deps.store, now: dt });
+}
+}
+}
+return due;
+}
+function readRawNotifStore(key, lsKey, fallback, store) {
+const st = store || getStore();
+let raw = st?.settings?.()?.[key];
+if (raw === undefined) {
+try {
+const s = safeStorage()?.getItem(lsKey);
+if (s) raw = JSON.parse(s);
+} catch (_) {}
+}
+return raw !== undefined ? raw : fallback;
+}
+function writeRawNotifStore(key, lsKey, val, store) {
+const st = store || getStore();
+try { safeStorage()?.setItem(lsKey, JSON.stringify(val)); } catch (_) {}
+try {
+if (st?.setSettings && JSON.stringify(st.settings?.()?.[key]) !== JSON.stringify(val)) {
+st.setSettings({ [key]: val });
+}
+} catch (_) {}
+}
+function serializeNotif(entry, nowMs) {
+const tRef = entry.taskRef;
+const kind = String(entry.kind === 'synced' && tRef ? tRef.kind : (entry.taskKind || tRef?.kind || ''));
+const taskId = String(tRef?.id || entry.taskId || '');
+const taskKey = entry.taskKey || (kind && taskId ? `${kind}:${taskId}` : '');
+const id = String(entry.id || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : entry.occurrenceKey || `ntf_${nowMs}`));
+return {
+id,
+category: String(entry.category || 'custom'),
+muteKey: String(entry.muteKey || (entry.category === 'overdue' && taskKey ? `overdue:${taskKey}` : '')),
+taskKey,
+taskKind: kind,
+taskId,
+occurrenceKey: String(entry.occurrenceKey || ''),
+badgeText: String(entry.badgeText || (entry.category === 'overdue' ? 'OVERDUE' : 'BELL')),
+title: String(entry.shortTitle || entry.title || 'Reminder').slice(0, 120),
+fullTitle: String(entry.title || entry.shortTitle || '').slice(0, 160),
+meta: String(entry.meta || '').slice(0, 180),
+time: String(entry.time || ''),
+dueDate: String(entry.dueDate || tRef?.dueDate || ''),
+daysOverdue: Number(entry.daysOverdue) || 0,
+estMinutes: Number(entry.estMinutes) || Number(tRef?.estMinutes) || 0,
+subjectName: String(entry.subjectName || ''),
+notes: String(entry.notes || tRef?.raw?.notes || '').slice(0, 300),
+createdAt: Number(entry.createdAt) || nowMs
+};
+}
+function getNotifications(deps = {}) {
+const store = deps.store || getStore();
+const prefs = getAlarmPrefs({ store });
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const list = Array.isArray(rawList) ? rawList : [];
+const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+const todayKey = formatDayKeyLocal(deps.now || new Date());
+const openMap = new Map();
+if (store) {
+for (const tk of getUnifiedTasks({ includeDone: false }, { store })) {
+openMap.set(`${tk.kind}:${tk.id}`, tk);
+}
+}
+return list.filter((n) => {
+if (!n || !n.id || dMap[n.id]) return false;
+if (n.muteKey && prefs.mutedKeys[n.muteKey]) return false;
+if (n.taskKey && store) {
+const tk = openMap.get(n.taskKey);
+if (!tk) return false;
+if (n.category === 'overdue') {
+const d = tk.dueDate ? diffDaysLocal(tk.dueDate, todayKey) : 0;
+if (d < 1 || d > 2) return false;
+}
+}
+return true;
+}).slice(0, 50);
+}
+function getUnreadNotificationCount(deps = {}) {
+return getNotifications(deps).length;
+}
+function pushNotification(entry, deps = {}) {
+if (!entry) return null;
+const store = deps.store || getStore();
+const nowMs = (deps.now instanceof Date ? deps.now : new Date(deps.now || Date.now())).getTime();
+const item = serializeNotif(entry, nowMs);
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const dMap = dismissed && typeof dismissed === 'object' ? dismissed : {};
+const prefs = getAlarmPrefs({ store });
+if (dMap[item.id] || (item.muteKey && prefs.mutedKeys[item.muteKey])) return null;
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const cur = Array.isArray(rawList) ? rawList.slice() : [];
+const idx = cur.findIndex((x) => x && x.id === item.id);
+if (idx >= 0) {
+const prev = cur[idx];
+if (prev.title === item.title && prev.meta === item.meta && prev.daysOverdue === item.daysOverdue) return prev;
+cur[idx] = { ...prev, ...item, createdAt: prev.createdAt || item.createdAt };
+} else {
+cur.unshift(item);
+}
+writeRawNotifStore('v10Notifications', LS_NOTIFS, cur.slice(0, 50), store);
+return item;
+}
+function syncOverdueNotifications(now = new Date(), deps = {}) {
+const store = deps.store || getStore();
+if (!store) return [];
+const dt = now instanceof Date ? now : new Date(now);
+const synced = computeSyncedAlarms(dt, { store });
+for (const a of synced) {
+if (a.category === 'overdue' && a.enabled) pushNotification(a, { store, now: dt });
+}
+return getNotifications({ store, now: dt });
+}
+function dismissNotification(id, deps = {}) {
+if (!id) return false;
+const store = deps.store || getStore();
+const dismissed = readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store);
+const dMap = { ...(dismissed && typeof dismissed === 'object' ? dismissed : {}), [id]: true };
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, dMap, store);
+const rawList = readRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+const next = (Array.isArray(rawList) ? rawList : []).filter((n) => n && n.id !== id);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, next, store);
+return true;
+}
+function clearAllNotifications(deps = {}) {
+const store = deps.store || getStore();
+const prevList = Array.isArray(readRawNotifStore('v10Notifications', LS_NOTIFS, [], store))
+? readRawNotifStore('v10Notifications', LS_NOTIFS, [], store)
+: [];
+const prevDismissed = { ...(readRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, {}, store) || {}) };
+const active = getNotifications({ store, now: deps.now });
+const nextDismissed = { ...prevDismissed };
+for (const n of active) nextDismissed[n.id] = true;
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, nextDismissed, store);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, [], store);
+return {
+count: active.length,
+undo: () => {
+writeRawNotifStore('v10NotifDismissed', LS_NOTIF_DISMISSED, prevDismissed, store);
+writeRawNotifStore('v10Notifications', LS_NOTIFS, prevList, store);
+}
+};
+}
+function ignoreAlarm(alarmOrNotif, deps = {}) {
+if (!alarmOrNotif) return false;
+const store = deps.store || getStore();
+const taskKey = alarmOrNotif.taskKey || (alarmOrNotif.taskRef ? `${alarmOrNotif.taskRef.kind}:${alarmOrNotif.taskRef.id}` : '');
+const muteKey = alarmOrNotif.muteKey || (taskKey ? `overdue:${taskKey}` : '');
+if (muteKey) toggleSyncedAlarmMute(muteKey, true, { store });
+if (alarmOrNotif.occurrenceKey) dismissAlarm(alarmOrNotif.occurrenceKey);
+if (alarmOrNotif.id) dismissNotification(alarmOrNotif.id, { store });
+if (muteKey && muteKey !== alarmOrNotif.id) dismissNotification(muteKey, { store });
+if (taskKey) {
+activeSnoozes = activeSnoozes.filter((s) => `${s.taskRef?.kind}:${s.taskRef?.id}` !== taskKey);
+}
+return true;
+}
+function completeNotificationTask(notif, deps = {}) {
+if (!notif) return false;
+const store = deps.store || getStore();
+const kind = notif.taskKind || notif.taskRef?.kind;
+const id = notif.taskId || notif.taskRef?.id;
+if (!kind || !id) return false;
+const ok = setTaskDone({ kind, id }, true, { store });
+if (notif.id) dismissNotification(notif.id, { store });
+if (notif.occurrenceKey) dismissAlarm(notif.occurrenceKey);
+return ok;
+}
+function snoozeAlarm(alarm, mins = 5, now = new Date()) {
+if (!alarm) return null;
+const baseMs = (now instanceof Date ? now : new Date(now)).getTime();
+const wake = baseMs + Math.max(1, Number(mins) || 5) * 60000;
+const wakeDt = new Date(wake);
+const seq = Date.now();
+const entry = {
+...alarm,
+time: `${pad2(wakeDt.getHours())}:${pad2(wakeDt.getMinutes())}`,
+triggerAt: wake,
+snoozeSeq: seq
+};
+activeSnoozes.push(entry);
+return entry;
+}
+function dismissAlarm(occurrenceKey) {
+if (!occurrenceKey) return;
+firedKeys.add(String(occurrenceKey));
+activeSnoozes = activeSnoozes.filter((s) => s.occurrenceKey !== occurrenceKey);
+}
+function completeAlarmTask(alarm, deps = {}) {
+if (!alarm?.taskRef) return false;
+setTaskDone(alarm.taskRef, true, deps);
+if (alarm.occurrenceKey) dismissAlarm(alarm.occurrenceKey);
+if (alarm.id) dismissNotification(alarm.id, deps);
+return true;
+}
+Object.defineProperty(__exp, "resetAlarmRuntime", { enumerable: true, get: () => resetAlarmRuntime });
+Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
+Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
+Object.defineProperty(__exp, "shiftHm", { enumerable: true, get: () => shiftHm });
+Object.defineProperty(__exp, "formatDayKeyLocal", { enumerable: true, get: () => formatDayKeyLocal });
+Object.defineProperty(__exp, "timestampForDayHm", { enumerable: true, get: () => timestampForDayHm });
+Object.defineProperty(__exp, "getAlarmPrefs", { enumerable: true, get: () => getAlarmPrefs });
+Object.defineProperty(__exp, "setAlarmPrefs", { enumerable: true, get: () => setAlarmPrefs });
+Object.defineProperty(__exp, "getCustomAlarms", { enumerable: true, get: () => getCustomAlarms });
+Object.defineProperty(__exp, "saveCustomAlarm", { enumerable: true, get: () => saveCustomAlarm });
+Object.defineProperty(__exp, "toggleCustomAlarm", { enumerable: true, get: () => toggleCustomAlarm });
+Object.defineProperty(__exp, "deleteCustomAlarm", { enumerable: true, get: () => deleteCustomAlarm });
+Object.defineProperty(__exp, "toggleSyncedAlarmMute", { enumerable: true, get: () => toggleSyncedAlarmMute });
+Object.defineProperty(__exp, "isExamOrIctaTask", { enumerable: true, get: () => isExamOrIctaTask });
+Object.defineProperty(__exp, "isHighPriorityTask", { enumerable: true, get: () => isHighPriorityTask });
+Object.defineProperty(__exp, "diffDaysLocal", { enumerable: true, get: () => diffDaysLocal });
+Object.defineProperty(__exp, "computeSyncedAlarms", { enumerable: true, get: () => computeSyncedAlarms });
+Object.defineProperty(__exp, "getAllArmedAlarms", { enumerable: true, get: () => getAllArmedAlarms });
+Object.defineProperty(__exp, "getNextUpcomingAlarm", { enumerable: true, get: () => getNextUpcomingAlarm });
+Object.defineProperty(__exp, "checkDueAlarms", { enumerable: true, get: () => checkDueAlarms });
+Object.defineProperty(__exp, "getNotifications", { enumerable: true, get: () => getNotifications });
+Object.defineProperty(__exp, "getUnreadNotificationCount", { enumerable: true, get: () => getUnreadNotificationCount });
+Object.defineProperty(__exp, "pushNotification", { enumerable: true, get: () => pushNotification });
+Object.defineProperty(__exp, "syncOverdueNotifications", { enumerable: true, get: () => syncOverdueNotifications });
+Object.defineProperty(__exp, "dismissNotification", { enumerable: true, get: () => dismissNotification });
+Object.defineProperty(__exp, "clearAllNotifications", { enumerable: true, get: () => clearAllNotifications });
+Object.defineProperty(__exp, "ignoreAlarm", { enumerable: true, get: () => ignoreAlarm });
+Object.defineProperty(__exp, "completeNotificationTask", { enumerable: true, get: () => completeNotificationTask });
+Object.defineProperty(__exp, "snoozeAlarm", { enumerable: true, get: () => snoozeAlarm });
+Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dismissAlarm });
+Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
+Object.defineProperty(__exp, "DEFAULT_ALARM_PREFS", { enumerable: true, get: () => DEFAULT_ALARM_PREFS });
 });
 __def("fsrs/note-extractor.ts", function(__req, __exp) {
 const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
@@ -3580,10 +4309,10 @@ category: "ACTIONS",
 tier: 3,
 title: "Start Focus",
 badge: "FOC",
-metaEn: "Launch Vigil (@focus: 25m Wave Optics)",
-metaZh: "\u5F00\u542F\u5B88\u591C\u8BA1\u65F6 (@focus: 25m \u5185\u5BB9)",
+metaEn: "Start focus timer (@focus: 25m Wave Optics)",
+metaZh: "\u5F00\u542F\u4E13\u6CE8\u8BA1\u65F6 (@focus: 25m \u5185\u5BB9)",
 insertText: "@focus: ",
-aliases: ["pomodoro", "timer", "\u5B88\u591C", "\u4E13\u6CE8", "\u8BA1\u65F6"]
+aliases: ["pomodoro", "timer", "focus", "\u4E13\u6CE8", "\u8BA1\u65F6"]
 },
 {
 id: "action:illuminate-plot",
@@ -3604,8 +4333,8 @@ category: "ACTIONS",
 tier: 3,
 title: "Illuminate: Echo",
 badge: "ECHO",
-metaEn: "Embed FSRS Remembrance block (@illuminate: echo optics)",
-metaZh: "\u5D4C\u5165\u6297\u9057\u5FD8\u56DE\u54CD\u5361 (@illuminate: echo \u5149\u5B66)",
+metaEn: "Embed flashcard recall block (@illuminate: echo optics)",
+metaZh: "\u5D4C\u5165\u95EA\u5361\u590D\u4E60\u5757 (@illuminate: echo \u5149\u5B66)",
 insertText: "@illuminate: echo ",
 aliases: ["illuminate", "echo", "recall", "\u56DE\u54CD", "\u95EA\u5361"]
 },
@@ -4672,7 +5401,7 @@ onClick: () => { backEl.hidden = !backEl.hidden; }
 echoWrap.appendChild(backEl);
 echoWrap.appendChild(revBtn);
 } else {
-echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching Remembrance cards logged yet.' }));
+echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching flashcards logged yet.' }));
 }
 return echoWrap;
 }
@@ -6143,7 +6872,7 @@ el('p', { text: nt('note_unsaved_msg', isZh?.()) })
 size: 'sm',
 actions: [
 {
-label: t?.('cancel') || 'Leave As Is',
+label: t?.('cancel') || 'Cancel',
 kind: 'ghost',
 onClick: () => true
 },
@@ -6156,7 +6885,7 @@ return true;
 }
 },
 {
-label: t?.('save') || 'Preserve',
+label: t?.('save') || 'Save',
 kind: 'primary',
 submit: true,
 onClick: () => onSaveChoice?.() !== false
@@ -6182,9 +6911,9 @@ el('div', { className: 'dlg dlg--sm' },
 el('div', { className: 'dlg__head' }, el('h3', { className: 'dlg__title', text: nt('note_unsaved_title', isZh?.()) })),
 el('div', { className: 'dlg__body' }, el('p', { text: nt('note_unsaved_msg', isZh?.()) })),
 el('div', { className: 'dlg__foot' },
-el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Leave As Is', onClick: () => wrap.remove?.() }),
+el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Cancel', onClick: () => wrap.remove?.() }),
 el('button', { type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'note-guard-discard', text: nt('note_dont_save', isZh?.()), onClick: () => { wrap.remove?.(); onDiscardChoice?.(); } }),
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Preserve', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Save', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
 )
 )
 );
@@ -6279,7 +7008,7 @@ tagsInp.value = Array.isArray(note.tags) ? note.tags.join(', ') : '';
 const bodyArea = el('textarea', {
 className: 'textarea note-desk__editor',
 'data-testid': 'note-desk-body',
-placeholder: t?.('notes_body') || 'Notes'
+placeholder: isZh?.() ? '写下笔记内容…' : 'Write your note here…'
 });
 bodyArea.value = note.body || '';
 const previewEl = el('div', {
@@ -6479,7 +7208,7 @@ type: 'button',
 className: 'btn btn--xs btn--danger',
 'data-testid': 'note-desk-delete',
 hidden: !currentExisting,
-text: t?.('delete') || 'Forget',
+text: t?.('delete') || 'Delete',
 onClick: () => {
 if (!currentExisting) return;
 storeRef?.remove?.('folio_note', currentExisting.id);
@@ -6495,7 +7224,7 @@ const saveBtn = el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'note-desk-save',
-text: t?.('save') || 'Preserve',
+text: t?.('save') || 'Save',
 onClick: () => { doSave(); }
 });
 const syncCardsBtn = el('button', {

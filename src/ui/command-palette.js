@@ -10,6 +10,7 @@ import { openDialog } from './dialog.js';
 import { openTaskEditor } from '../features/tasks/task-ui.js';
 import { openNoteModalById } from '../features/notes/notes-view.js';
 import { openAlarmPanelLazy } from './alarm-stub.js';
+import { isFluxMode, setFluxMode } from '../core/runtime-autophagy.js';
 
 /**
  * Open the Command Palette overlay.
@@ -28,16 +29,16 @@ export function openCommandPalette(navigate) {
     [st('task_tab_matrix'), t('nav_tasks'), () => navigate('tasks', 'matrix')],
     [t('nav_timetable'), st('tt_week_a') + ' / ' + st('tt_week_b'), () => navigate('timetable')],
     [t('nav_notes'), st('notes_fast_list'), () => navigate('notes')],
-    [t('nav_valley'), t('valley_title'), () => navigate('valley')],
     [st('studio_focus'), t('nav_study'), () => navigate('study', 'focus')],
     [st('studio_records'), t('nav_study'), () => navigate('study', 'records')],
     [st('studio_math'), t('nav_study'), () => navigate('study', 'math')],
     [st('studio_recall'), t('nav_study'), () => navigate('study', 'recall')],
     [st('studio_writing'), t('nav_study'), () => navigate('study', 'writing')],
-    [st('studio_utils'), `${t('nav_study')} · Remnants & Constants · Academic Utilities`, () => navigate('study', 'utilities')],
+    [st('studio_utils'), `${t('nav_study')} · Periodic Table & Formulas`, () => navigate('study', 'utilities')],
     [t('alarm_title'), st('alarm_cmd_meta'), () => openAlarmPanelLazy()],
     [t('nav_settings'), t('set_sync'), () => navigate('settings')],
-    [t('set_sync'), t('nav_settings'), () => navigate('settings', 'sync')]
+    [t('set_sync'), t('nav_settings'), () => navigate('settings', 'sync')],
+    [isFluxMode() ? 'Restore Structure' : 'Flux Mode', 'Runtime Shedding', () => setFluxMode(!isFluxMode(), { store, onRefresh: () => globalThis.App?.refresh?.() })]
   ];
   for (const [label, meta, go] of shortcuts) entries.push({ label, meta, go });
 

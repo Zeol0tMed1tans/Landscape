@@ -13,6 +13,16 @@ import {
   renderOmnibarPreview,
   renderOmnibarStep2Panel
 } from './nlp/omnibar-step2.js';
+import {
+  attachCaptureLayoutObserver,
+  computeSmartGhost,
+  createCaptureUndoManager,
+  handleExtendedOmnibarKey,
+  renderBatchCaptureBar,
+  saveCaptureInstantNote,
+  splitBatchCaptureLines,
+  syncBatchCaptureBox
+} from './nlp/quick-capture-ux.js';
 
 export const NLP_ENGINE = {
   version: 'noema-micro-nlu-v1',
@@ -24,6 +34,14 @@ export const NLP_ENGINE = {
   renderPreview: renderOmnibarPreview,
   renderStep2: renderOmnibarStep2Panel,
   renderAfterCommit: renderOmnibarAfterCommit,
+  splitBatchCaptureLines,
+  computeSmartGhost,
+  createCaptureUndoManager,
+  renderBatchCaptureBar,
+  syncBatchCaptureBox,
+  saveCaptureInstantNote,
+  handleExtendedOmnibarKey,
+  attachCaptureLayoutObserver,
   addMinutesToClock,
   SUBJECT_ALIASES: EXTENDED_SUBJECT_ALIASES,
   TAG_META

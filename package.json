@@ -1,9 +1,9 @@
 {
-  "name": "landscape",
+  "name": "vanir",
   "private": true,
-  "version": "10.1.10",
-  "author": "Sam Jiang",
-  "description": "Landscape — 16-bit Pixel Academic Flow on the unified ES-module Noema architecture.",
+  "version": "11.1.0-vanir",
+  "author": "Kairos",
+  "description": "Vanir student planner",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

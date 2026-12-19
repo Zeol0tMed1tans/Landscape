@@ -126,6 +126,9 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
   const storeRef = deps.store;
   const dateUtil = deps.u;
   const zh = Boolean(deps.zh);
+  const suppressed = deps.suppressedSlots
+    ? (deps.suppressedSlots instanceof Set ? deps.suppressedSlots : new Set(deps.suppressedSlots))
+    : null;
   const nowDate = deps.now instanceof Date
     ? deps.now
     : (typeof deps.now === 'number' ? new Date(deps.now) : new Date());
@@ -149,6 +152,9 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
       aiTags: [],
       timeStr: '',
       timePhrase: '',
+      repeat: 'none',
+      repeatDays: [],
+      repeatPhrase: '',
       confidence: 1,
       aiScores: {},
       aiSource: 'empty',
@@ -190,16 +196,17 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
   // Strip known shorthand tags like #exam/#quiz/#lab from work for clean title
   const workNoKnownTags = work.replace(KNOWN_STRIP_TAG_RE, ' ').replace(/\s+/g, ' ').trim();
 
-  // Order-independent temporal + duration + clock + priority + ambiguity parsing
+  // Order-independent temporal + duration + clock + priority + recurrence + ambiguity parsing
   const temp = parseTemporalEntities(workNoKnownTags, {
     baseDay,
     now: nowDate,
     zh,
-    disambigChoice: deps.disambigChoice || ''
+    disambigChoice: deps.disambigChoice || '',
+    suppressedSlots: suppressed
   });
 
   // Order-independent subject resolution
-  const subjectId = resolveSubjectId(work, temp.rest, storeRef);
+  const subjectId = suppressed?.has('subject') ? '' : resolveSubjectId(work, temp.rest, storeRef);
   const subjectName = subjectId && storeRef?.subjectName ? storeRef.subjectName(subjectId) : '';
 
   const hasExamCue = explicitCategory === 'exam' || explicitCategory === 'test'
@@ -294,14 +301,14 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
   const categorizedTags = [];
   const badges = [];
   if (subjectName) {
-    categorizedTags.push({ slot: 'subject', value: subjectId, label: subjectName, icon: 'book', source: 'lexicon', removable: false });
+    categorizedTags.push({ slot: 'subject', value: subjectId, label: subjectName, rawPhrase: subjectName, icon: 'book', source: 'lexicon', removable: false, restorable: true });
     badges.push(subjectName);
   }
   if (temp.timeStr) {
     const tLabel = temp.timePhrase && !/^\d{1,2}:\d{2}$/.test(temp.timePhrase)
       ? `${temp.timeStr} · ${temp.timePhrase}`
       : temp.timeStr;
-    categorizedTags.push({ slot: 'time', value: temp.timeStr, label: tLabel, rawPhrase: temp.timePhrase, icon: 'alarm', source: 'temporal', removable: false });
+    categorizedTags.push({ slot: 'time', value: temp.timeStr, label: tLabel, rawPhrase: temp.timePhrase, icon: 'alarm', source: 'temporal', removable: false, restorable: true });
     badges.push(temp.timeStr);
   }
   if (temp.dueDate) {
@@ -309,21 +316,33 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
     const fullDueLabel = temp.duePhrase && temp.duePhrase.toLowerCase() !== dueLabel.toLowerCase() && temp.duePhrase !== temp.dueDate
       ? `${dueLabel} · ${temp.duePhrase}`
       : dueLabel;
-    categorizedTags.push({ slot: 'dueDate', value: temp.dueDate, label: fullDueLabel, shortLabel: dueLabel, rawPhrase: temp.duePhrase, icon: 'calendar', source: 'temporal', removable: false });
+    categorizedTags.push({ slot: 'dueDate', value: temp.dueDate, label: fullDueLabel, shortLabel: dueLabel, rawPhrase: temp.duePhrase, icon: 'calendar', source: 'temporal', removable: false, restorable: true });
     badges.push(dueLabel);
+  }
+  if (temp.repeat && temp.repeat !== 'none') {
+    const dayNames = zh ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const baseRep = temp.repeat === 'daily'
+      ? (zh ? '每天' : 'Daily')
+      : temp.repeat === 'weekdays'
+        ? (zh ? '工作日' : 'Weekdays')
+        : (temp.repeatDays?.length
+            ? (zh ? `每周${temp.repeatDays.map((d) => dayNames[d]).join('')}` : `Every ${temp.repeatDays.map((d) => dayNames[d]).join(' ')}`)
+            : (zh ? '每周' : 'Weekly'));
+    categorizedTags.push({ slot: 'repeat', value: temp.repeat, days: temp.repeatDays, label: baseRep, rawPhrase: temp.repeatPhrase, icon: 'calendar', source: 'temporal', removable: false, restorable: true });
+    badges.push(baseRep);
   }
   if (temp.estMinutes > 0) {
     const estLabel = temp.estMinutes >= 60 && temp.estMinutes % 60 === 0
       ? `${temp.estMinutes / 60}${zh ? ' 小时' : 'h'}`
       : `${temp.estMinutes}${zh ? ' 分钟' : 'm'}`;
-    categorizedTags.push({ slot: 'duration', value: temp.estMinutes, label: estLabel, rawPhrase: temp.durationPhrase, icon: 'hourglass', source: 'duration', removable: false });
+    categorizedTags.push({ slot: 'duration', value: temp.estMinutes, label: estLabel, rawPhrase: temp.durationPhrase, icon: 'hourglass', source: 'duration', removable: false, restorable: true });
     badges.push(`${temp.estMinutes}m`);
   }
   if (effectivePriority === 'ui' || effectivePriority === 'high') {
-    categorizedTags.push({ slot: 'priority', value: effectivePriority, label: zh ? '高优先级 !!' : 'Urgent !!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false });
+    categorizedTags.push({ slot: 'priority', value: effectivePriority, label: zh ? '高优先级 !!' : 'Urgent !!', rawPhrase: temp.priorityPhrase || '!!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false, restorable: true });
     badges.push('!!');
   } else if (effectivePriority === 'i') {
-    categorizedTags.push({ slot: 'priority', value: 'i', label: zh ? '重要 !' : 'Important !', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false });
+    categorizedTags.push({ slot: 'priority', value: 'i', label: zh ? '重要 !' : 'Important !', rawPhrase: temp.priorityPhrase || '!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false, restorable: true });
     badges.push('!');
   }
   if (category === 'exam') {
@@ -384,6 +403,9 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
       priority: effectivePriority === 'ui' || effectivePriority === 'i' ? 'high' : effectivePriority,
       hwPriority: effectivePriority,
       ambiguity,
+      repeat: temp.repeat || 'none',
+      repeatDays: temp.repeatDays || [],
+      repeatPhrase: temp.repeatPhrase || '',
       badges: categorizedTags
     },
     subjectId,
@@ -397,6 +419,9 @@ export function analyzeOmnibarInput(rawText, deps = {}) {
     aiTags,
     timeStr: temp.timeStr,
     timePhrase: temp.timePhrase,
+    repeat: temp.repeat || 'none',
+    repeatDays: temp.repeatDays || [],
+    repeatPhrase: temp.repeatPhrase || '',
     confidence,
     aiScores: ai.intentScores,
     aiSource,

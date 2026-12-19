@@ -1,4 +1,4 @@
-/* Landscape — local-first store
+/* Vanir — local-first store (Schema v2)
  *
  * Every record carries sync metadata:
  *   _rev    Lamport-style revision (monotonic across devices)
@@ -13,33 +13,34 @@
 import { U } from './util.js';
 import { getStorageDriver, setStorageDriver } from './storage-driver.js';
 const global = globalThis;
-  var LS_KEY = 'landscape.data.v1';
-  var LS_META = 'landscape.meta.v1';
-  var LS_SNAP = 'landscape.snapshots.v1';
-  var LS_PRE_SQLITE_RESCUE = 'landscape.pre_sqlite_rescue.v1';
+  var LS_KEY = 'vanir.v1';
+  var LS_META = 'vanir.meta.v1';
+  var LS_SNAP = 'vanir.snaps.v1';
+  var LS_PRE_SQLITE_RESCUE = 'vanir.pre_sqlite_rescue.v1';
   var LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
   var LS_USAGE_LOG = 'sp.v10.usage_log.v1';
   var LS_USAGE_OUTBOX = 'sp.v10.usage_outbox.v1';
   var LS_CRASH_SEAL = 'sp.v10.crash_seal.v1';
   /* Written verbatim when the main blob cannot be parsed, so a corrupt
      read can never be the last time the data exists. */
-  var LS_RESCUE = 'landscape.rescue.v1';
+  var LS_RESCUE = 'vanir.rescue.v1';
   /* Two independent, automatically readable last-known-good copies. They are
      deliberately outside the snapshot list: a damaged or truncated snapshot
      write must not take the only other usable copy down with it. */
-  var LS_SAFE_A = 'landscape.safety.a.v1';
-  var LS_SAFE_B = 'landscape.safety.b.v1';
+  var LS_SAFE_A = 'vanir.safety.a.v1';
+  var LS_SAFE_B = 'vanir.safety.b.v1';
   var lastSafetyWrite = 0;
   /* The build that last opened this browser. A change here is an upgrade. */
-  var LS_LASTBUILD = 'landscape.lastBuild.v1';
-  var SCHEMA = 1;
-  var APP_ID = 'landscape';
+  var LS_LASTBUILD = 'vanir.lastBuild.v1';
+  var SCHEMA = 2;
+  var APP_ID = 'vanir';
 
   var COLLECTIONS = [
     'subjects', 'periods', 'timetable', 'homework', 'todos', 'events',
     'studySessions', 'flashcards', 'notes', 'attendance', 'countdowns',
     'toolLayout', 'habits', 'reading', 'budget', 'vocab', 'plans',
-    'mistakes', 'essays', 'folio_subject', 'folio_note', 'folio_review'
+    'mistakes', 'essays', 'formulas', 'holidays', 'hwFiles',
+    'folio_subject', 'folio_note', 'folio_review'
   ];
 
   var listeners = [];
@@ -133,6 +134,13 @@ const global = globalThis;
       greetingPhrases: [],
       theme: 'dark',
       uiMode: 'auto',
+      glassTier: 'auto',
+      vanirSidebarModules: null,
+      vanirHomeWidgets: null,
+      v10Accent: 'indigo',
+      syncNudgeDismissedAt: 0,
+      autoLocalBackup: true,
+      progressResetAt: '',
       weekStartMonday: true,
       cutoff: defaultCutoffDate(),
       method: 'mean',
@@ -150,9 +158,11 @@ const global = globalThis;
       pomodoroAuto: false,
       /* RAW GPA SCORE — the school's term-mark weighting.
          ICTA/Test 15% · Homework 10% · Daily 5% · Midterm 30% · Final 40%.
-         `project` is available but carries no weight by default, so the
-         school split above is preserved exactly until it is raised. */
-      weights: { test: 15, homework: 10, project: 0, daily: 5, mid: 30, final: 40 },
+         `project` and `essay` are available with 0 weight by default. */
+      weights: { test: 15, homework: 10, project: 0, essay: 0, daily: 5, mid: 30, final: 40 },
+      subjectWeights: {},
+      customCategories: [],
+      subjectPassports: {},
       /* Daily performance defaults to a full 100%, i.e. all 5% earned. */
       dailyScore: 100,
       /* Per-subject class level for the SHSID GPA tool: id -> regular|honors|ap */
@@ -165,7 +175,7 @@ const global = globalThis;
       letterValue: { mode: 'ask', custom: null },
       /* V3.0 — the user's own colour scheme. Kept in settings so it syncs like
          everything else: the laptop and the phone look the same. */
-      accent: { preset: 'cobalt', hex: '#2447f0', hex2: '#6f4ff2', hex2Manual: false, mode: 'solid', surface: 'glass', nav: 'float', glass: 'clear', blur: 18, opacity: 28, saturation: 160, radius: 26 },
+      accent: { preset: 'indigo', hex: '#5850ec', hex2: '#7c5cff', hex2Manual: false, mode: 'solid', surface: 'glass', nav: 'float', glass: 'clear', blur: 22, opacity: 58, saturation: 172, radius: 24 },
       /* V3.0 — the user's own photographs, one per slot. Empty by default:
          nothing is shipped with the app, the user adds their own. */
       art: { backdrop: { preset: 'prismrain', dim: 0.22 }, banner: { preset: 'horizon' } },
@@ -224,6 +234,9 @@ const global = globalThis;
       plans: [],
       mistakes: [],
       essays: [],
+      formulas: [],
+      holidays: [],
+      hwFiles: [],
       folio_subject: [],
       folio_note: [],
       folio_review: []
@@ -257,7 +270,7 @@ const global = globalThis;
   function looksLikeOldName(name) {
     var n = String(name || '').trim();
     if (!n) return true;
-    if (/^(landscape|device|this device)$/i.test(n)) return true;
+    if (/^(vanir|landscape|sams? planner|s-planner|device|this device)$/i.test(n)) return true;
     if (/^sam['\u2019]s?\s/i.test(n)) return true;
     return false;
   }
@@ -447,6 +460,15 @@ const global = globalThis;
     /* One default for every page: an unknown value counts as 'points'. */
     if (st.examMethod !== 'points' && st.examMethod !== 'midpoint') st.examMethod = def.examMethod;
     if (!st.gpaLevels || typeof st.gpaLevels !== 'object') st.gpaLevels = {};
+    if (!st.subjectWeights || typeof st.subjectWeights !== 'object' || Array.isArray(st.subjectWeights)) st.subjectWeights = {};
+    if (!Array.isArray(st.customCategories)) st.customCategories = [];
+    if (!st.subjectPassports || typeof st.subjectPassports !== 'object' || Array.isArray(st.subjectPassports)) st.subjectPassports = {};
+    if (st.glassTier !== 'auto' && st.glassTier !== 'full' && st.glassTier !== 'lite' && st.glassTier !== 'solid') st.glassTier = 'auto';
+    if (st.vanirSidebarModules !== null && !Array.isArray(st.vanirSidebarModules)) st.vanirSidebarModules = null;
+    if (st.vanirHomeWidgets !== null && !Array.isArray(st.vanirHomeWidgets)) st.vanirHomeWidgets = null;
+    if (typeof st.syncNudgeDismissedAt !== 'number' || !isFinite(st.syncNudgeDismissedAt)) st.syncNudgeDismissedAt = 0;
+    if (typeof st.autoLocalBackup !== 'boolean') st.autoLocalBackup = true;
+    if (typeof st.progressResetAt !== 'string') st.progressResetAt = '';
     if (global.SHSIDGPA) st.gpaModel = global.SHSIDGPA.sanitizeState(st.gpaModel);
     var oldE67 = st.e67;
     st.e67 = {
@@ -708,14 +730,18 @@ const global = globalThis;
     return false;
   }
 
+  var ACCEPTED_APPS = ['vanir', 'landscape', 'sams-planner'];
+  var ACCEPTED_SAFETY_KINDS = ['vanir-safety', 'landscape-safety', 'sams-planner-safety'];
+  var ACCEPTED_BACKUP_KINDS = ['vanir-backup', 'landscape-backup', 'sams-planner-backup'];
+
   function readSafetyBackups() {
     var out = [];
-    [LS_SAFE_A, LS_SAFE_B].forEach(function (key) {
+    [LS_SAFE_A, LS_SAFE_B, 'landscape.safety.a.v1', 'landscape.safety.b.v1'].forEach(function (key) {
       try {
         var raw = localStorage.getItem(key);
         if (!raw) return;
         var env = JSON.parse(raw);
-        if (!env || env.app !== APP_ID || env.kind !== 'landscape-safety' ||
+        if (!env || ACCEPTED_APPS.indexOf(env.app) === -1 || ACCEPTED_SAFETY_KINDS.indexOf(env.kind) === -1 ||
             !env.data || typeof env.data !== 'object' || Array.isArray(env.data)) return;
         out.push({ day: env.at && !isNaN(new Date(env.at)) ? global.U.toKey(new Date(env.at)) : String(env.at || '').slice(0, 10), at: env.at || '',
           reason: env.reason || 'safety', build: env.build || '', slot: key, data: env.data });
@@ -736,7 +762,7 @@ const global = globalThis;
       if (!dataHasUserRecords(data) && existing.some(function (s) { return dataHasUserRecords(s.data); })) return null;
       var slot = existing.length && existing[0].slot === LS_SAFE_A ? LS_SAFE_B : LS_SAFE_A;
       var env = {
-        app: APP_ID, kind: 'landscape-safety', schema: SCHEMA,
+        app: APP_ID, kind: 'vanir-safety', schema: SCHEMA,
         at: new Date(now).toISOString(), build: String(global.APP_BUILD || ''),
         reason: reason || 'autosave', data: global.U.deepClone(data)
       };
@@ -755,7 +781,18 @@ const global = globalThis;
     try { lastBuild = localStorage.getItem(LS_LASTBUILD) || ''; } catch (e) {}
 
     var raw = null;
-    try { raw = localStorage.getItem(LS_KEY); } catch (e) {}
+    var migratedFrom = '';
+    try {
+      raw = localStorage.getItem(LS_KEY);
+      if (!raw) {
+        var leg = localStorage.getItem('landscape.v1') || localStorage.getItem('landscape.data.v1');
+        if (leg) { raw = leg; migratedFrom = 'landscape'; }
+        else {
+          var sp = localStorage.getItem('samsplanner.v1') || localStorage.getItem('samsplanner.data.v1');
+          if (sp) { raw = sp; migratedFrom = 'sams-planner'; }
+        }
+      }
+    } catch (e) {}
 
     var parsed = null;
     if (raw) {
@@ -847,9 +884,10 @@ const global = globalThis;
     var rotationRecovery = { restored: 0 };
     if (!loadState.status) rotationRecovery = Store.recoverRotationData();
     loadState.rotationRecovered = rotationRecovery.restored || 0;
-    /* Rebuild the missing main blob from the recovered snapshot only after
-       normalization succeeds. The snapshots themselves remain untouched. */
-    if (loadState.status === 'recovered') saveNow();
+    /* Rebuild the missing main blob from the recovered snapshot or legacy migration only after
+       normalization succeeds. The snapshots and original legacy keys remain untouched. */
+    loadState.migratedFrom = migratedFrom;
+    if (loadState.status === 'recovered' || (migratedFrom && parsed && !loadState.status)) saveNow();
     if (build) { try { localStorage.setItem(LS_LASTBUILD, build); } catch (e) {} }
     // Adopt the highest revision we have ever seen.
     var maxRev = 0;
@@ -1434,7 +1472,7 @@ const global = globalThis;
      (storage disabled, a blocking policy, some embedded WebViews). The app
      still runs in memory in the last two cases, so the user must be told. */
   Store.storageStatus = function () {
-    var k = 'landscape.probe.v1';
+    var k = 'vanir.probe.v1';
     try {
       var ls = global.localStorage;
       ls.setItem(k, '1');
@@ -2091,7 +2129,7 @@ const global = globalThis;
     return {
       app: APP_ID,
       schema: SCHEMA,
-      kind: 'landscape-backup',
+      kind: 'vanir-backup',
       exportedAt: new Date().toISOString(),
       device: meta.deviceName,
       deviceId: meta.deviceId,
@@ -2117,7 +2155,11 @@ const global = globalThis;
 
   Store.validate = function (obj) {
     if (!obj || typeof obj !== 'object') return false;
-    if (obj.app !== APP_ID && obj.kind !== 'landscape-backup' && !(obj.schema === SCHEMA && Array.isArray(obj.data && obj.data.subjects))) return false;
+    var okApp = ACCEPTED_APPS.indexOf(obj.app) !== -1;
+    var okKind = ACCEPTED_BACKUP_KINDS.indexOf(obj.kind) !== -1;
+    var okSchema = obj.schema === 1 || obj.schema === SCHEMA;
+    if (!okApp && !okKind && !(okSchema && Array.isArray(obj.data && obj.data.subjects))) return false;
+    if (obj.schema !== undefined && !okSchema) return false;
     if (!obj.data || typeof obj.data !== 'object') return false;
     return true;
   };

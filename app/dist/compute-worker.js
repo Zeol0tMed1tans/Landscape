@@ -2071,6 +2071,49 @@ blockLines,
 source: blockLines.join(' | ')
 };
 }
+function extractImmutableTokens(raw) {
+const s = normalizeText(raw);
+if (!s) return '';
+const tokens = [];
+const xianMatches = s.match(/限\s*\d+/g) || [];
+for (const m of xianMatches) tokens.push(m.replace(/\s+/g, ''));
+const levelMatches = s.match(/\b(?:AB|BC|HL|SL|AP|IB|III|II|IV|I|V)\b/gi) || [];
+for (const m of levelMatches) tokens.push(m.toUpperCase());
+const cleaned = s.replace(/限\s*\d+/g, ' ');
+const numMatches = cleaned.match(/\d+/g) || [];
+for (const m of numMatches) tokens.push(`#${m}`);
+return tokens.sort().join('|');
+}
+function addReviewReason(ls, reason) {
+if (!ls.reviewReasons) ls.reviewReasons = [];
+if (!ls.reviewReasons.includes(reason)) ls.reviewReasons.push(reason);
+ls.reviewRequired = true;
+}
+function glitchSkeleton(text) {
+let out = normalizeText(text).toLowerCase();
+for (let pass = 0; pass < 3; pass++) {
+out = out.replace(/([a-z])([015])([a-z])/g, (_, a, d, b) => {
+if (d === '0') return `${a}o${b}`;
+if (d === '5') return `${a}s${b}`;
+return `${a}i${b}`;
+});
+}
+return out;
+}
+function glitchSkeletonAlt(text) {
+let out = normalizeText(text).toLowerCase();
+for (let pass = 0; pass < 3; pass++) {
+out = out.replace(/([a-z])([015])([a-z])/g, (_, a, d, b) => {
+if (d === '0') return `${a}o${b}`;
+if (d === '5') return `${a}s${b}`;
+return `${a}l${b}`;
+});
+}
+return out;
+}
+function canonicalSkeleton(text) {
+return normalizeText(text).toLowerCase();
+}
 function applyDynamicConsensus(lessons, knownSubjectSet) {
 if (!lessons.length) return;
 const confirmedRooms = new Set();
@@ -2137,7 +2180,13 @@ const fullRooms = new Map();
 const fullTeachers = [];
 const fullSubjects = [];
 const teacherToSubjects = new Map();
+const subjectFreq = new Map();
 for (const ls of lessons) {
+if (ls.subject && !/[A-Za-z][015][A-Za-z]/.test(ls.subject)) {
+const k = ls.subject.toLowerCase();
+const prev = subjectFreq.get(k);
+subjectFreq.set(k, { name: prev?.name || ls.subject, count: (prev?.count || 0) + 1 });
+}
 if (ls._clippedCol) continue;
 if (ls.room) {
 const rmLow = ls.room.toLowerCase();
@@ -2161,15 +2210,20 @@ const fullRoomList = Array.from(fullRooms.values());
 for (const ls of lessons) {
 if (ls._clippedCol) {
 if (ls.room) {
+const rmLock = extractImmutableTokens(ls.room);
 const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
 if (prefixM) {
 const codePrefix = prefixM[1].toLowerCase();
-const roomHits = fullRoomList.filter((r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length);
+const roomHits = fullRoomList.filter(
+(r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+);
 const uniqRooms = Array.from(new Set(roomHits));
 if (uniqRooms.length === 1) ls.room = uniqRooms[0];
 } else {
 const rmLow = ls.room.toLowerCase();
-const hits = fullRoomList.filter((r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length);
+const hits = fullRoomList.filter(
+(r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+);
 if (hits.length === 1) ls.room = hits[0];
 }
 }
@@ -2180,17 +2234,40 @@ if (hits.length === 1) ls.teacher = hits[0];
 }
 if (ls.subject && ls.subject.length >= 3) {
 const subLow = ls.subject.toLowerCase();
+const subLock = extractImmutableTokens(ls.subject);
 const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
-const scopedHits = teacherSubs.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+const scopedHits = teacherSubs.filter(
+(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
+);
 if (scopedHits.length === 1) {
 ls.subject = scopedHits[0];
 } else {
-const globalHits = fullSubjects.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+const globalHits = fullSubjects.filter(
+(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
+);
 if (globalHits.length === 1) ls.subject = globalHits[0];
 }
 }
 }
 delete ls._clippedCol;
+if (ls.subject && /(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) {
+const strippedSubj = ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2');
+const lock = extractImmutableTokens(strippedSubj);
+const sk1 = glitchSkeleton(ls.subject);
+const sk2 = glitchSkeletonAlt(ls.subject);
+const minCount = lessons.length <= 4 ? 1 : 2;
+const candidates = [];
+for (const entry of subjectFreq.values()) {
+if (entry.count < minCount) continue;
+if (extractImmutableTokens(entry.name) !== lock) continue;
+const cSk = canonicalSkeleton(entry.name);
+if (cSk === sk1 || cSk === sk2) candidates.push(entry);
+}
+if (candidates.length === 1 && candidates[0].name !== ls.subject) {
+ls.subject = candidates[0].name;
+addReviewReason(ls, 'script_repair');
+}
+}
 }
 for (let i = 0; i < lessons.length; i++) {
 const row = lessons[i];
@@ -2219,6 +2296,19 @@ if (!existing.teacher && ls.teacher) existing.teacher = ls.teacher;
 if (!existing.room && ls.room) existing.room = ls.room;
 if (!existing.note && ls.note) existing.note = ls.note;
 if (existing.week === 'all' && ls.week && ls.week !== 'all') existing.week = ls.week;
+if ((ls.periodSpan || 1) > (existing.periodSpan || 1)) existing.periodSpan = ls.periodSpan;
+if (!existing.detectedColorHex && ls.detectedColorHex) existing.detectedColorHex = ls.detectedColorHex;
+if (!existing.bbox && ls.bbox) existing.bbox = ls.bbox;
+if (Array.isArray(ls.reviewReasons)) {
+for (const r of ls.reviewReasons) addReviewReason(existing, r);
+}
+if (ls.minTokenConfidence != null && (existing.minTokenConfidence == null || ls.minTokenConfidence < existing.minTokenConfidence)) {
+existing.minTokenConfidence = ls.minTokenConfidence;
+}
+if (ls.cellConfidence != null && (existing.cellConfidence == null || ls.cellConfidence < existing.cellConfidence)) {
+existing.cellConfidence = ls.cellConfidence;
+}
+if (ls.reviewRequired) existing.reviewRequired = true;
 } else {
 merged.push(ls);
 }
@@ -2251,7 +2341,107 @@ if (rm?.room) return rm.room;
 }
 return '';
 }
-function parseSinglePage(page, knownSubjectSet, isOcr) {
+function computeCellConfidence(cellItems) {
+const confItems = (cellItems || []).filter((it) => Number.isFinite(Number(it?.confidence)));
+if (!confItems.length) return { minTokenConfidence: null, cellConfidence: null };
+let minConf = Infinity;
+let weightedSum = 0;
+let totalWeight = 0;
+for (const it of confItems) {
+const c = Number(it.confidence);
+if (c < minConf) minConf = c;
+const w = Math.max(1, String(it.s || '').replace(/\s+/g, '').length);
+weightedSum += c * w;
+totalWeight += w;
+}
+return {
+minTokenConfidence: Math.round(minConf),
+cellConfidence: totalWeight > 0 ? Math.round(weightedSum / totalWeight) : Math.round(minConf)
+};
+}
+function isNeutralHex(hex) {
+const m = String(hex || '').match(/^#([0-9a-f]{6})$/i);
+if (!m) return true;
+const n = parseInt(m[1], 16);
+const r = (n >> 16) & 255;
+const g = (n >> 8) & 255;
+const b = n & 255;
+if (r > 246 && g > 246 && b > 246) return true;
+return Math.max(r, g, b) - Math.min(r, g, b) < 16;
+}
+function matchColorCard(cards, x0, y0, x1, y1) {
+if (!cards?.length) return null;
+const cx = (x0 + x1) * 0.5;
+const cy = (y0 + y1) * 0.5;
+let best = null;
+let bestArea = Infinity;
+for (const card of cards) {
+if (cx >= card.x0 - 2 && cx <= card.x1 + 2 && cy >= card.y0 - 2 && cy <= card.y1 + 2) {
+const area = Math.max(1, (card.x1 - card.x0) * (card.y1 - card.y0));
+if (area < bestArea) {
+bestArea = area;
+best = card;
+}
+}
+}
+return best;
+}
+function hasAnyBoundaryRule(hSegments, y) {
+if (!hSegments?.length) return false;
+return hSegments.some((s) => Math.abs(s.y - y) <= 8);
+}
+function hasHorizontalDividerBetween(hSegments, x0, x1, y) {
+if (!hSegments?.length || x1 <= x0) return false;
+const width = x1 - x0;
+const spans = [];
+for (const s of hSegments) {
+if (Math.abs(s.y - y) > 8) continue;
+const ox0 = Math.max(x0, s.x0);
+const ox1 = Math.min(x1, s.x1);
+if (ox1 > ox0) spans.push([ox0, ox1]);
+}
+if (!spans.length) return false;
+spans.sort((a, b) => a[0] - b[0]);
+let covered = 0;
+let cur0 = spans[0][0];
+let cur1 = spans[0][1];
+for (let i = 1; i < spans.length; i++) {
+if (spans[i][0] <= cur1 + 2) {
+cur1 = Math.max(cur1, spans[i][1]);
+} else {
+covered += cur1 - cur0;
+cur0 = spans[i][0];
+cur1 = spans[i][1];
+}
+}
+covered += cur1 - cur0;
+return covered / width >= 0.6;
+}
+function attachCellTelemetry(parsed, pageNum, box, cellItems, cards, span = 1) {
+const { minTokenConfidence, cellConfidence } = computeCellConfidence(cellItems);
+const card = matchColorCard(cards, box.x0, box.y0, box.x1, box.y1);
+const hex = card?.hex && !isNeutralHex(card.hex) ? String(card.hex).toLowerCase() : '';
+parsed.periodSpan = span;
+parsed.bbox = {
+page: pageNum,
+x0: Math.round(box.x0),
+y0: Math.round(box.y0),
+x1: Math.round(box.x1),
+y1: Math.round(box.y1)
+};
+parsed.detectedColorHex = hex;
+parsed.minTokenConfidence = minTokenConfidence;
+parsed.cellConfidence = cellConfidence;
+parsed.reviewReasons = [];
+parsed.reviewRequired = false;
+if (span > 1) addReviewReason(parsed, 'merged_span');
+if (cellConfidence !== null && (minTokenConfidence < 78 || cellConfidence < 84)) {
+addReviewReason(parsed, 'low_confidence');
+}
+return parsed;
+}
+function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
+const pageNum = Number(page.page) || (pageIdx + 1);
 const items = (page.items || [])
 .map((it) => ({
 ...it,
@@ -2275,6 +2465,11 @@ if (it.y > maxY) maxY = it.y;
 }
 const spanW = Math.max(maxX - minX, 1);
 const spanH = Math.max(maxY - minY, 1);
+const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
+const cards = [
+...(Array.isArray(page.filledCells) ? page.filledCells : []),
+...(Array.isArray(page.coloredCells) ? page.coloredCells : [])
+];
 const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
 const yBands = [];
 for (const it of dayCandidates) {
@@ -2347,6 +2542,7 @@ parsed.periodIndex = cb.index;
 parsed.start = cb.start;
 parsed.end = cb.end;
 parsed.parseMethod = 'transposed-grid';
+attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
 lessons.push(parsed);
 }
 }
@@ -2471,23 +2667,57 @@ clipped: Boolean(dc.clipped)
 });
 });
 }
-const lessons = [];
-for (const col of colBands) {
-for (const row of rowBands) {
-const cellItems = items.filter((it) => {
+const itemsInBand = (col, row) => items.filter((it) => {
 const cy = it.y - (it.h || 8) * 0.35;
 return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
 });
-if (!cellItems.length) continue;
+const lessons = [];
+for (const col of colBands) {
+const consumedRows = new Set();
+for (let rIdx = 0; rIdx < rowBands.length; rIdx++) {
+if (consumedRows.has(rIdx)) continue;
+const startRow = rowBands[rIdx];
+const baseItems = itemsInBand(col, startRow);
+if (!baseItems.length) continue;
+let endIdx = rIdx;
+const cellItems = baseItems.slice();
+while (endIdx + 1 < rowBands.length && (endIdx - rIdx + 1) < 4) {
+const curBottom = rowBands[endIdx].bottom;
+const nextRow = rowBands[endIdx + 1];
+const nextItems = itemsInBand(col, nextRow);
+const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, rowBands[endIdx].bottom);
+const cardSpansNext = Boolean(activeCard && activeCard.y1 > curBottom + Math.max(8, (nextRow.bottom - nextRow.top) * 0.25));
+const missingDivider = hSegments.length > 0 &&
+hasAnyBoundaryRule(hSegments, curBottom) &&
+!hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
+if (!cardSpansNext && !missingDivider) break;
+if (nextItems.length > 0 && !cardSpansNext) {
+const nextCls = classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet);
+if (nextCls && nextCls.subject) break;
+}
+endIdx++;
+consumedRows.add(endIdx);
+if (nextItems.length) cellItems.push(...nextItems);
+}
+const endRow = rowBands[endIdx];
+const periodSpan = endIdx - rIdx + 1;
 for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
 const parsed = classifyCellLines(blk, knownSubjectSet);
 if (!parsed) continue;
 parsed.day = col.day;
-parsed.periodIndex = row.index;
-parsed.start = row.start;
-parsed.end = row.end;
+parsed.periodIndex = startRow.index;
+parsed.start = startRow.start;
+parsed.end = endRow.end || startRow.end;
 parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
 parsed._clippedCol = Boolean(col.clipped);
+attachCellTelemetry(
+parsed,
+pageNum,
+{ x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom },
+cellItems,
+cards,
+periodSpan
+);
 lessons.push(parsed);
 }
 }
@@ -2505,8 +2735,10 @@ const allLessons = [];
 const periodMap = new Map();
 let defaultRoom = '';
 let transposed = false;
-for (const page of pages || []) {
-const res = parseSinglePage(page, knownSubjectSet, Boolean(opts.isOcr || page.ocr));
+const pageList = pages || [];
+for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
+const page = pageList[pIdx];
+const res = parseSinglePage(page, knownSubjectSet, Boolean(opts.isOcr || page.ocr), pIdx);
 if (res.defaultRoom && !defaultRoom) defaultRoom = res.defaultRoom;
 if (res.transposed) transposed = true;
 for (const p of res.periods) {
@@ -2801,7 +3033,17 @@ const sessions = Array.isArray(input?.studySessions) ? input.studySessions : [];
 const tasks = Array.isArray(input?.tasks) ? input.tasks : [];
 const countdowns = Array.isArray(input?.countdowns) ? input.countdowns : [];
 const events = Array.isArray(input?.events) ? input.events : [];
+const holidays = Array.isArray(input?.holidays) ? input.holidays : [];
 const lessonsByDay = input?.lessonsByDay || {};
+const isRegisteredHoliday = (dk) => {
+for (const h of holidays) {
+if (!h || h.autoShift === false) continue;
+const st = String(h.start || "").slice(0, 10);
+const en = String(h.end || st).slice(0, 10);
+if (st && dk >= st && dk <= en) return true;
+}
+return false;
+};
 const velocities = computeSubjectVelocities(sessions, tasks);
 const completedTodayMins = sessions.filter((s) => s && s.date === todayKey && Number(s.minutes || 0) > 0).reduce((acc, s) => acc + Math.round(Number(s.minutes || 0)), 0);
 const remainingTodayCap = Math.max(0, dailyCapMins - completedTodayMins);
@@ -2812,7 +3054,8 @@ for (let d = 0; d < horizonDays; d++) {
 const dk = addDayKey(todayKey, d);
 dayKeys.push(dk);
 const floorStart = d === 0 ? Math.max(morningFloor, nowMinutes) : morningFloor;
-const capLeft = d === 0 ? remainingTodayCap : dailyCapMins;
+const isHol = isRegisteredHoliday(dk);
+const capLeft = isHol ? 0 : d === 0 ? remainingTodayCap : dailyCapMins;
 dayCapLeft.set(dk, capLeft);
 const busy = [];
 for (const l of lessonsByDay[dk] || []) {
@@ -2999,6 +3242,15 @@ date: s.date ? String(s.date) : void 0,
 subjectId: s.subjectId ? String(s.subjectId) : void 0,
 minutes: Number(s.minutes || s.durationMins || 0) || 0
 }));
+const holidays = (store?.all?.("holidays") || []).filter((h) => h && !h._del && (h.start || h.date)).map((h) => {
+const start = String(h.start || h.date || "").slice(0, 10);
+return {
+start,
+end: String(h.end || start).slice(0, 10),
+name: h.name ? String(h.name) : void 0,
+autoShift: h.autoShift !== false
+};
+});
 return {
 todayKey,
 nowMinutes,
@@ -3010,6 +3262,7 @@ lessonsByDay,
 events,
 countdowns,
 studySessions,
+holidays,
 tasks
 };
 }

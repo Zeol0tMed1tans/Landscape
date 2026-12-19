@@ -555,7 +555,7 @@ export async function packageRelease(opts = {}) {
   }
 
   // 3. Minify CSS in release-out/app/dist/ before computing SRI (zero comments)
-  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css']) {
+  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css']) {
     const cssAbs = path.join(REL_APP, cssRel);
     if (!fs.existsSync(cssAbs)) continue;
     const rawCss = fs.readFileSync(cssAbs, 'utf8');
@@ -585,6 +585,7 @@ export async function packageRelease(opts = {}) {
       minifySyntax: true,
       legalComments: 'none',
       drop: ['debugger'],
+      define: { IS_RELEASE_BUILD: 'true' },
       pure: ['console.log', 'console.info', 'console.debug'],
       sourcemap: 'external',
       sourcefile: path.basename(rel),
@@ -627,6 +628,7 @@ export async function packageRelease(opts = {}) {
       minifySyntax: true,
       legalComments: 'none',
       drop: ['debugger'],
+      define: { IS_RELEASE_BUILD: 'true' },
       pure: ['console.log', 'console.info', 'console.debug'],
       sourcemap: isMod ? 'external' : false,
       sourcefile: isMod ? 'galaxy.inline.js' : `galaxy.boot.${i}.js`,
@@ -661,6 +663,7 @@ export async function packageRelease(opts = {}) {
       minifySyntax: true,
       legalComments: 'none',
       drop: ['debugger'],
+      define: { IS_RELEASE_BUILD: 'true' },
       pure: ['console.log', 'console.info', 'console.debug'],
       target: ['es2020']
     });
@@ -750,12 +753,11 @@ export async function packageRelease(opts = {}) {
     }
   }
 
-  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css']) {
+  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css']) {
     const cssTxt = fs.readFileSync(path.join(REL_APP, cssRel), 'utf8');
     assert.ok(cssTxt.startsWith(`${RELEASE_LEGAL_BANNER}\n`), `Release ${cssRel} missing Alleda legal header`);
     assert.equal(cssTxt.slice(RELEASE_LEGAL_BANNER.length + 1).includes('/*'), false, `Release ${cssRel} must contain zero CSS block comments after legal banner`);
     assert.equal(/!important\b/i.test(cssTxt), false, `Release ${cssRel} must contain 0 !important`);
-    assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(cssTxt), false, `Release ${cssRel} must contain 0 backdrop-filter blur`);
   }
 
   const relCoreTxt = fs.readFileSync(path.join(REL_APP, 'dist/core.js'), 'utf8');
@@ -771,13 +773,19 @@ export async function packageRelease(opts = {}) {
   assert.ok(relSizes['dist/core.js'].gz < 90 * 1024, `Release core.js gz too big (>90KB): ${relSizes['dist/core.js'].gz}`);
   assert.ok(relSizes['dist/compute-worker.js'].gz < 48 * 1024, `Release compute-worker.js gz too big (>48KB): ${relSizes['dist/compute-worker.js'].gz}`);
 
+  // Zero-leak assertion: dev telemetry endpoint must NEVER survive into release-out/app/
+  for (const rel of [...CHUNK_FILES, ...STANDALONE_JS]) {
+    const txt = fs.readFileSync(path.join(REL_APP, rel), 'utf8');
+    assert.equal(txt.includes('/api/telemetry/parser'), false, `Zero-Leak Audit FAILED: dev telemetry endpoint leaked in release ${rel}`);
+  }
+
   // 9. Build Minified Web Release .zip & SHA256SUMS.txt in release-assets/
   let webZipName = '';
   if (!opts.skipZip) {
-    webZipName = `Landscape_${cleanVer}_Web_Release.zip`;
+    webZipName = `Vanir_${cleanVer}_Web_Release.zip`;
     const webZipPath = path.join(REL_ASSETS, webZipName);
     fs.rmSync(webZipPath, { force: true });
-    const stageTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'landscape-webrel-'));
+    const stageTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vanir-webrel-'));
     try {
       const rawServer = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
       const minSrv = await esbuild.transform(rawServer, {
@@ -796,7 +804,7 @@ export async function packageRelease(opts = {}) {
       fs.writeFileSync(path.join(stageTmp, 'NOTICE.txt'), `${RELEASE_LEGAL_TEXT}\n`, 'utf8');
 
       const rawPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-      const cleanPkg = { name: 'landscape', private: true, version: rawPkg.version, main: 'server.js', scripts: { start: 'LANDSCAPE_RELEASE=1 node server.js' }, engines: rawPkg.engines };
+      const cleanPkg = { name: 'vanir', private: true, version: rawPkg.version, author: 'Kairos', main: 'server.js', scripts: { start: 'VANIR_RELEASE=1 node server.js' }, engines: rawPkg.engines };
       fs.writeFileSync(path.join(stageTmp, 'package.json'), JSON.stringify(cleanPkg, null, 2) + '\n', 'utf8');
       fs.cpSync(REL_APP, path.join(stageTmp, 'app'), { recursive: true });
       writeZipSync(webZipPath, stageTmp, ['server.js', 'package.json', 'NOTICE.txt', 'app']);

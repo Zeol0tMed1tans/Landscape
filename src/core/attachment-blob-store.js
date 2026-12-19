@@ -121,6 +121,99 @@ export async function getAttachmentBlob(id) {
 }
 
 /**
+ * Enumerate stored attachment metadata using an IDB cursor without retaining `.blob` references.
+ * @returns {Promise<Array<{ id: string, name: string, mime: string, size: number, updatedAt: number }>>}
+ */
+export async function listAttachmentBlobMeta() {
+  const out = [];
+  const seen = new Set();
+  const pickMeta = (r) => ({
+    id: String(r.id),
+    name: String(r.name || 'attachment'),
+    mime: String(r.mime || 'application/octet-stream'),
+    size: Number(r.size ?? r.blob?.size) || 0,
+    updatedAt: Number(r.updatedAt) || 0
+  });
+  const db = await openBlobDb();
+  if (db) {
+    const idbRows = await new Promise((resolve) => {
+      const list = [];
+      try {
+        const tx = db.transaction(BLOB_STORE, 'readonly');
+        const os = tx.objectStore(BLOB_STORE);
+        if (typeof os.openCursor === 'function') {
+          const req = os.openCursor();
+          req.onsuccess = () => {
+            const cur = req.result;
+            if (!cur) { resolve(list); return; }
+            if (cur.value?.id) list.push(pickMeta(cur.value));
+            cur.continue();
+          };
+          req.onerror = () => resolve(list);
+        } else if (typeof os.getAll === 'function') {
+          const req = os.getAll();
+          req.onsuccess = () => {
+            for (const r of (req.result || [])) if (r?.id) list.push(pickMeta(r));
+            resolve(list);
+          };
+          req.onerror = () => resolve(list);
+        } else {
+          resolve(list);
+        }
+      } catch (_) {
+        resolve(list);
+      }
+    });
+    for (const m of idbRows) {
+      if (!seen.has(m.id)) { seen.add(m.id); out.push(m); }
+    }
+  }
+  for (const r of memoryBlobs.values()) {
+    if (r?.id && !seen.has(r.id)) {
+      seen.add(r.id);
+      out.push(pickMeta(r));
+    }
+  }
+  return out;
+}
+
+/**
+ * Check whether an attachment Blob exists without loading Blob bytes into memory.
+ * @param {string} id
+ * @returns {Promise<boolean>}
+ */
+export async function hasAttachmentBlob(id) {
+  if (!id) return false;
+  const key = String(id);
+  const db = await openBlobDb();
+  if (db) {
+    const found = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(BLOB_STORE, 'readonly');
+        const os = tx.objectStore(BLOB_STORE);
+        if (typeof os.count === 'function') {
+          const req = os.count(key);
+          req.onsuccess = () => resolve(Number(req.result) > 0);
+          req.onerror = () => resolve(false);
+        } else if (typeof os.getKey === 'function') {
+          const req = os.getKey(key);
+          req.onsuccess = () => resolve(Boolean(req.result));
+          req.onerror = () => resolve(false);
+        } else {
+          const req = os.get(key);
+          req.onsuccess = () => resolve(Boolean(req.result?.blob));
+          req.onerror = () => resolve(false);
+        }
+      } catch (_) {
+        resolve(false);
+      }
+    });
+    if (found) return true;
+  }
+  return memoryBlobs.has(key);
+}
+
+/**
  * Delete a single attachment Blob from IndexedDB & memory fallback.
  * @param {string} id
  * @returns {Promise<boolean>}

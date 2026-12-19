@@ -16,6 +16,7 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { renderQuickCapture, renderTaskRow } from '../tasks/task-ui.js';
 import { showToast } from '../../ui/toast.js';
+import { openDialog } from '../../ui/dialog.js';
 import { getNextUpcomingAlarm } from '../../core/alarms.js';
 import { openAlarmPanelLazy } from '../../ui/alarm-stub.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
@@ -24,17 +25,21 @@ import { startFocusTask } from '../../ui/focus-dock.js';
 import { getComputeClient } from '../../core/compute-client.ts';
 import { buildScheduleInputFromStore, computeAdaptiveSchedule } from '../../planner/scheduler.ts';
 import { createCardShadeControl } from '../../ui/card-shade.js';
+import { openHolidaysManagerModal } from '../../ui/holidays-modal.js';
+import { renderContextualTipBanner } from '../../ui/contextual-tips.js';
 
 let selectedDay = '';
 let showMonth = false;
 let monthCursor = '';
 let lastTodayKey = '';
+let todayMode = 'today';
 
 export function resetTodayState() {
   selectedDay = '';
   showMonth = false;
   monthCursor = '';
   lastTodayKey = '';
+  todayMode = 'today';
 }
 
 function parseHmMin(hhmm) {
@@ -83,7 +88,7 @@ function buildNowCard(today) {
       className: 'chip alarm-today-pill',
       'data-testid': 'today-next-bell',
       onClick: () => openAlarmPanelLazy()
-    }, createPixelIcon('alarm', 12), el('span', { text: `${st('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
+    }, icon('clock', 15), el('span', { text: `${st('alarm_next_bell')}: ${nextBell.time} · ${nextBell.shortTitle}` })));
   }
   return card;
 }
@@ -227,7 +232,7 @@ function buildForgivenessBanner(overdueCount, onRefresh, horizon = 'today') {
         onClick: () => move(today)
       }),
       el('button', { type: 'button', className: 'btn btn--sm', text: st('forgive_tomorrow'), onClick: () => move(tomorrow) }),
-      el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'forgive-forget-btn', text: isZh() ? '任其皆归遗忘' : 'Let Them Be Forgotten', onClick: forgetAll })
+      el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'forgive-forget-btn', text: isZh() ? '删除逾期项' : 'Delete Overdue', onClick: forgetAll })
     )
   );
 }
@@ -369,7 +374,7 @@ function buildAdaptivePlanCard(today, store, u, onRefresh) {
     : [el('div', { className: 'cmdk__meta', text: zh ? '暂无待决时序，点击「重决时序」推演今日。' : 'No hours queued today — select Redecide Hours to project.' })];
 
   const metaChips = el('div', 'row row--wrap',
-    plansFresh ? el('span', { className: 'chip chip--ok', text: zh ? '已留存时序' : 'Preserved Hours' }) : null,
+    plansFresh ? el('span', { className: 'chip chip--ok', text: zh ? '日程已就绪' : 'Schedule Ready' }) : null,
     previewOut.overloadMins > 0
       ? el('span', { className: 'chip chip--danger', text: zh ? `过重 +${previewOut.overloadMins}m` : `Overweight +${previewOut.overloadMins}m` })
       : null
@@ -444,6 +449,10 @@ export function renderTodayView(ctx) {
     const frag = document.createDocumentFragment();
     const silenceOn = getSilencePref();
     const zh = isZh();
+    if (ctx?.sub === 'calendar' && todayMode === 'today') {
+      todayMode = 'month';
+      showMonth = true;
+    }
     const qn = budget.topQueue.length;
     topTitleEl.textContent = qn === 0
       ? (zh ? '今日抉择' : 'Decisions')
@@ -453,23 +462,104 @@ export function renderTodayView(ctx) {
           ? (zh ? '两项抉择' : 'Two Decisions')
           : (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
 
-    // Top-right Silence Sanctuary Trigger
-    frag.appendChild(el('div', 'row row--between',
-      el('span', { className: 'cmdk__meta', text: zh ? '抉择，而非训令。' : 'Decision over obedience.' }),
+    const modeDefs = [
+      ['today', zh ? '今日' : 'Today'],
+      ['month', zh ? '月历' : 'Month'],
+      ['week', zh ? '周视图' : 'Week'],
+      ['agenda', zh ? '议程' : 'Agenda']
+    ];
+    const modeBar = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'today-mode-bar' },
+      ...modeDefs.map(([mId, lbl]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': `today-mode-${mId}`,
+        'aria-selected': String(todayMode === mId),
+        className: `seg__btn${todayMode === mId ? ' is-active' : ''}`,
+        text: lbl,
+        onClick: () => {
+          todayMode = mId;
+          showMonth = (mId === 'month');
+          rerender();
+        }
+      }))
+    );
+
+    const jumpTodayBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--xs btn--soft',
+      'data-testid': 'today-jump-btn',
+      text: zh ? '回到今天' : 'Today',
+      onClick: () => {
+        selectedDay = today;
+        monthCursor = today.slice(0, 7);
+        rerender();
+      }
+    });
+
+    // Top mode switcher + compact Today jump + Quiet Mode toggle
+    frag.appendChild(renderContextualTipBanner('today', {
+      onAction: () => openHolidaysManagerModal(rerender)
+    }));
+    frag.appendChild(el('div', 'vanir-filter-strip',
+      el('div', 'row row--wrap', modeBar, jumpTodayBtn),
       el('button', {
         type: 'button',
         className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`,
         'data-testid': 'decisions-silence-btn',
         'aria-pressed': String(silenceOn),
         onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
-      }, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '缄默: 开' : 'Silence: ON') : (zh ? '缄默' : 'Silence') }))
+      }, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '免打扰: 开' : 'Quiet: ON') : (zh ? '免打扰' : 'Quiet') }))
     ));
 
-    // Top 2-column command grid: Now Card + Weight Strip
-    frag.appendChild(el('div', 'today-grid',
-      buildNowCard(today),
-      buildBudgetCard(budget, rerender, horizon)
+    // Holiday / Next School Day Banner + Holiday Registration & Auto-Deadline Shift Modal
+    const holidays = (store.all('holidays') || []).filter((h) => h && !h._del);
+    const activeHol = u.holidayOn ? u.holidayOn(today, holidays) : null;
+    const nextDay = u.nextSchoolDay ? u.nextSchoolDay(today, holidays) : u.addDays(today, 1);
+    frag.appendChild(el('div', { className: 'card card--pad row row--between row--wrap', 'data-testid': 'today-school-day-banner' },
+      el('span', {
+        className: 'cmdk__meta',
+        text: activeHol
+          ? (zh ? `假期：${activeHol.name || '休息日'} · 下次上学：${nextDay}（截止日期已自动顺延）` : `Holiday: ${activeHol.name || 'Break'} · Next school day: ${nextDay} (deadlines auto-shifted)`)
+          : (zh ? `下次上学：${nextDay}` : `Next school day: ${nextDay}`)
+      }),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'today-add-holiday-btn',
+        text: zh ? '+ 假期' : '+ Holiday',
+        onClick: () => openHolidaysManagerModal(rerender)
+      })
     ));
+
+    // Agenda mode: chronological 14-day view
+    if (todayMode === 'agenda') {
+      const agendaCard = el('div', { className: 'card card--pad stack', 'data-testid': 'today-agenda-view' });
+      let any = false;
+      for (let i = 0; i < 14; i++) {
+        const dk = u.addDays(today, i);
+        const hws = store.homeworkFor(dk);
+        const evs = store.eventsFor(dk);
+        const hol = u.holidayOn ? u.holidayOn(dk, holidays) : null;
+        if (!hws.length && !evs.length && !hol) continue;
+        any = true;
+        agendaCard.appendChild(el('div', 'stack',
+          el('strong', { text: `${dk}${hol ? ` · ${hol.name}` : ''}` }),
+          ...evs.map((ev) => el('div', { className: 'cmdk__meta', text: `• ${ev.time ? ev.time + ' ' : ''}${ev.title}` })),
+          ...hws.map((hw) => el('div', { className: 'cmdk__meta', text: `• ${hw.title} (${store.subjectName(hw.subjectId) || t('quick_hw')})` }))
+        ));
+      }
+      if (!any) agendaCard.appendChild(el('div', { className: 'empty', text: t('task_empty') }));
+      frag.appendChild(agendaCard);
+      return frag;
+    }
+
+    // Top 2-column command grid: Now Card + Weight Strip
+    if (todayMode === 'today') {
+      frag.appendChild(el('div', 'today-grid',
+        buildNowCard(today),
+        buildBudgetCard(budget, rerender, horizon)
+      ));
+    }
 
     // Long-Horizon Predicted Execution Omen Strip (7 / 14 / 30d window)
     const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
@@ -483,19 +573,19 @@ export function renderTodayView(ctx) {
       'data-testid': 'long-horizon-foresight-strip'
     },
     el('div', 'row',
-      createPixelIcon('decision', 10),
-      el('strong', { text: zh ? `${horizonDays}日远期推演` : `${horizonDays}d Long-Horizon Foresight` }),
+      icon('chart', 15),
+      el('strong', { text: zh ? `${horizonDays}日负荷概览` : `${horizonDays}d Workload Outlook` }),
       el('span', {
         className: 'cmdk__meta',
         text: zh
-          ? `${openH.length} 项负重 (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} 场远考 · ${dueCardsAll.length} 张回响衰减`
-          : `${openH.length} burdens (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} exam horizons · ${dueCardsAll.length} decaying memories`
+          ? `${openH.length} 项任务 (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} 场考试 · ${dueCardsAll.length} 张待复习闪卡`
+          : `${openH.length} tasks (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} upcoming exams · ${dueCardsAll.length} flashcards due`
       })
     ),
     el('button', {
       type: 'button',
       className: 'btn btn--xs btn--ghost',
-      text: zh ? '远期推演 →' : 'Forecast →',
+      text: zh ? '工作量预测 →' : 'Forecast →',
       onClick: () => ctx.navigate('tasks', 'forecast')
     })));
 
@@ -522,7 +612,7 @@ export function renderTodayView(ctx) {
         type: 'button',
         className: 'btn btn--xs btn--soft',
         'data-testid': 'today-due-recall-pill',
-        text: zh ? `待回响记忆 · ${dueCards.length} 条 →` : `Remembrance Due · ${dueCards.length} →`,
+        text: zh ? `待复习闪卡 · ${dueCards.length} 张 →` : `Flashcards Due · ${dueCards.length} →`,
         onClick: () => ctx.navigate('study', 'recall')
       }));
     }

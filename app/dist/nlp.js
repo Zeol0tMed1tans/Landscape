@@ -510,6 +510,13 @@ const baseDay = opts.baseDay && /^\d{4}-\d{2}-\d{2}$/.test(opts.baseDay)
 : formatDateKey(nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate());
 const baseParts = parseDateKeyParts(baseDay);
 let rest = String(rawText || '').trim();
+const skip = (slot) => Boolean(opts.suppressedSlots && (opts.suppressedSlots instanceof Set ? opts.suppressedSlots.has(slot) : opts.suppressedSlots.includes?.(slot)));
+const maskedLiterals = [];
+rest = rest.replace(/"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」/g, (full) => {
+const token = `\uE001${maskedLiterals.length}\uE002`;
+maskedLiterals.push(full);
+return token;
+});
 let dueDate = '';
 let duePhrase = '';
 let timeStr = '';
@@ -523,7 +530,75 @@ let hwPriority = '';
 let priorityPhrase = '';
 let ambiguity = null;
 let offsetMinutes = 0;
-if (!dueDate) {
+let repeat = 'none';
+let repeatDays = [];
+let repeatPhrase = '';
+if (!skip('repeat')) {
+const enEveryDaysRe = new RegExp(
+`(?:^|\\s)every\\s+(${WEEKDAY_PAT}(?:(?:\\s*,\\s*|\\s+and\\s+|\\s+)${WEEKDAY_PAT})*)(?=\\s|$|[.,;!?])`,
+'i'
+);
+const enEveryHit = stripFirst(rest, enEveryDaysRe);
+if (enEveryHit) {
+const daysSet = new Set();
+const wdTokRe = new RegExp(`\\b(${WEEKDAY_PAT})\\b`, 'gi');
+let wm;
+while ((wm = wdTokRe.exec(enEveryHit.match[1])) !== null) {
+const d = EN_WEEKDAYS[wm[1].toLowerCase()];
+if (d !== undefined) daysSet.add(d);
+}
+if (daysSet.size) {
+repeat = 'weekly';
+repeatDays = Array.from(daysSet).sort((a, b) => a - b);
+repeatPhrase = enEveryHit.matchedText;
+rest = enEveryHit.rest;
+}
+}
+if (repeat === 'none') {
+const zhEveryDaysHit = stripFirst(rest, /每(?:周|星期|礼拜)([一二三四五六日天七](?:[、,，\s和与]?[一二三四五六日天七])*)/);
+if (zhEveryDaysHit) {
+const daysSet = new Set();
+for (const ch of zhEveryDaysHit.match[1]) {
+const d = ZH_WEEKDAYS[ch];
+if (d !== undefined) daysSet.add(d);
+}
+if (daysSet.size) {
+repeat = 'weekly';
+repeatDays = Array.from(daysSet).sort((a, b) => a - b);
+repeatPhrase = zhEveryDaysHit.matchedText;
+rest = zhEveryDaysHit.rest;
+}
+}
+}
+if (repeat === 'none') {
+const dailyHit = stripFirst(rest, /(?:^|\s)(?:every\s+day|daily)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每天|每日/);
+if (dailyHit) {
+repeat = 'daily';
+repeatDays = [0, 1, 2, 3, 4, 5, 6];
+repeatPhrase = dailyHit.matchedText;
+rest = dailyHit.rest;
+}
+}
+if (repeat === 'none') {
+const wdHit = stripFirst(rest, /(?:^|\s)(?:every\s+weekday|weekdays)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每?工作日/);
+if (wdHit) {
+repeat = 'weekdays';
+repeatDays = [0, 1, 2, 3, 4];
+repeatPhrase = wdHit.matchedText;
+rest = wdHit.rest;
+}
+}
+if (repeat === 'none') {
+const wkHit = stripFirst(rest, /(?:^|\s)(?:every\s+week|weekly)(?=\s|$|[.,;!?])/i) || stripFirst(rest, /每周|每星期|每礼拜/);
+if (wkHit) {
+repeat = 'weekly';
+repeatDays = [];
+repeatPhrase = wkHit.matchedText;
+rest = wkHit.rest;
+}
+}
+}
+if (!dueDate && !skip('dueDate')) {
 const hit = stripFirst(rest, /(?:^|\s)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?=\s|$)/);
 if (hit) {
 const y = parseInt(hit.match[1], 10);
@@ -536,7 +611,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const hit = stripFirst(rest, /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
 if (hit) {
 const y = parseInt(hit.match[1], 10);
@@ -549,7 +624,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enFullRe = new RegExp(`(?:^|\\s)(${MONTH_PAT})\\.?\\s+(${EN_ORD_PAT}),?\\s+(\\d{4})(?=\\s|$)`, 'i');
 const hit = stripFirst(rest, enFullRe);
 if (hit) {
@@ -563,7 +638,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhYearMonthDayRe = /(明年|后年|大后年|今年)\s*(?:(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*月(?:\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[日号]?)?|(春天|春季|春|夏天|夏季|夏|秋天|秋季|秋|冬天|冬季|冬))/;
 const hit = stripFirst(rest, zhYearMonthDayRe);
 if (hit) {
@@ -586,7 +661,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enNextYearCompoundRe = new RegExp(
 `(?:^|\\s)(this|next)\\s+year(?:\\s+(?:in|on))?\\s+(?:(${MONTH_PAT})(?:\\s+(${EN_ORD_PAT}))?|(spring|summer|autumn|fall|winter))(?=\\s|$)`,
 'i'
@@ -611,7 +686,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const nextMonthDayRe = /(下下个月|下个月|下月|这个月|本月)\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[日号]/;
 const hit = stripFirst(rest, nextMonthDayRe);
 if (hit) {
@@ -625,7 +700,7 @@ duePhrase = hit.matchedText;
 rest = hit.rest;
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enPostRe = new RegExp(
 `(?:^|\\s)(${EN_NUM_SEQ})\\s+(fortnights?|days?|weeks?|months?|years?)\\s+(?:later|from\\s+now|afterwards?|ahead|hence|away)(?=\\s|$|[.,;!?])`,
 'i'
@@ -640,7 +715,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enPreRe = new RegExp(
 `(?:^|\\s)(in|after|within)\\s+(${EN_NUM_SEQ})\\s+(fortnights?|days?|weeks?|months?|years?)(?=\\s|$|[.,;!?])`,
 'i'
@@ -655,7 +730,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const plusHit = stripFirst(rest, /(?:^|\s)\+(\d{1,3})(d|w|m)?(?=\s|$)/i);
 if (plusHit) {
 const n = Math.min(365, parseInt(plusHit.match[1], 10));
@@ -665,7 +740,7 @@ duePhrase = plusHit.matchedText;
 rest = plusHit.rest;
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhPostRe = new RegExp(`(?:过|再过)?(${ZH_NUM_SEQ})\\s*(个)?(天|日|周|星期|礼拜|月|年)(?:之后|以后|后)`);
 const hit = stripFirst(rest, zhPostRe);
 if (hit) {
@@ -677,7 +752,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhGuoRe = new RegExp(`(?:过|再过)(${ZH_NUM_SEQ})(个)?(天|日|周|星期|礼拜|月|年)`);
 const hit = stripFirst(rest, zhGuoRe);
 if (hit) {
@@ -689,7 +764,7 @@ rest = hit.rest;
 }
 }
 }
-{
+if (!skip('time')) {
 const enMinPostRe = new RegExp(
 `(?:^|\\s)(${EN_NUM_SEQ})\\s*(hrs?|hours?|mins?|minutes?|m|h)\\s+(?:later|from\\s+now|afterwards?|ahead|hence|away)(?=\\s|$|[.,;!?])`,
 'i'
@@ -703,7 +778,7 @@ offsetMinutes = Math.round(qty * (isHr ? 60 : 1));
 const clk = addMinutesToClock(nowDate, offsetMinutes);
 timeStr = clk.timeStr;
 timePhrase = hit.matchedText;
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 dueDate = clk.dateKey;
 duePhrase = hit.matchedText;
 }
@@ -711,7 +786,7 @@ rest = hit.rest;
 }
 }
 }
-if (!offsetMinutes) {
+if (!offsetMinutes && !skip('time')) {
 const enMinPreRe = new RegExp(
 `(?:^|\\s)(in|after|within)\\s+(${EN_NUM_SEQ})\\s*(hrs?|hours?|mins?|minutes?|m|h)(?=\\s|$|[.,;!?])`,
 'i'
@@ -725,7 +800,7 @@ offsetMinutes = Math.round(qty * (isHr ? 60 : 1));
 const clk = addMinutesToClock(nowDate, offsetMinutes);
 timeStr = clk.timeStr;
 timePhrase = hit.matchedText;
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 dueDate = clk.dateKey;
 duePhrase = hit.matchedText;
 }
@@ -733,7 +808,7 @@ rest = hit.rest;
 }
 }
 }
-if (!offsetMinutes) {
+if (!offsetMinutes && !skip('time')) {
 const zhMinOffsetRe = new RegExp(`(?:过|再过)?(${ZH_NUM_SEQ})(个)?(分钟|分|小时|钟头|刻钟)(?:之后|以后|后)`);
 const hit = stripFirst(rest, zhMinOffsetRe);
 if (hit) {
@@ -745,7 +820,7 @@ offsetMinutes = Math.round(qty * mult);
 const clk = addMinutesToClock(nowDate, offsetMinutes);
 timeStr = clk.timeStr;
 timePhrase = hit.matchedText;
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 dueDate = clk.dateKey;
 duePhrase = hit.matchedText;
 }
@@ -753,7 +828,7 @@ rest = hit.rest;
 }
 }
 }
-if (!offsetMinutes) {
+if (!offsetMinutes && !skip('time')) {
 const zhGuoMinRe = new RegExp(`(?:过|再过)(${ZH_NUM_SEQ})(个)?(分钟|分|小时|钟头|刻钟)`);
 const hit = stripFirst(rest, zhGuoMinRe);
 if (hit) {
@@ -765,7 +840,7 @@ offsetMinutes = Math.round(qty * mult);
 const clk = addMinutesToClock(nowDate, offsetMinutes);
 timeStr = clk.timeStr;
 timePhrase = hit.matchedText;
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 dueDate = clk.dateKey;
 duePhrase = hit.matchedText;
 }
@@ -773,7 +848,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enAnchorRes = [
 { re: /(?:^|\s)(?:the\s+)?day\s+after\s+tomorrow(?=\s|$|[.,;!?])/i, fn: () => addCalendarDays(baseDay, 2) },
 { re: /(?:^|\s)overmorrow(?=\s|$|[.,;!?])/i, fn: () => addCalendarDays(baseDay, 2) },
@@ -829,7 +904,7 @@ break;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhAnchorRes = [
 { re: /大后天/, fn: () => addCalendarDays(baseDay, 3) },
 { re: /后天/, fn: () => addCalendarDays(baseDay, 2) },
@@ -876,7 +951,7 @@ break;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhWdRe = /(下周|下星期|下礼拜|本周|这周|周|星期|礼拜)([一二三四五六日天七])/;
 const hit = stripFirst(rest, zhWdRe);
 if (hit) {
@@ -889,7 +964,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhNextWeekHit = stripFirst(rest, /(?:下周|下星期|下礼拜)/);
 if (zhNextWeekHit) {
 dueDate = addCalendarDays(baseDay, 7 - mondayIndexOf(baseDay));
@@ -897,7 +972,7 @@ duePhrase = zhNextWeekHit.matchedText;
 rest = zhNextWeekHit.rest;
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enWdRe = new RegExp(`(?:^|\\s)(?:(next|this|coming)\\s+)?(${WEEKDAY_PAT})(?=\\s|$|[.,;!?])`, 'i');
 const hit = stripFirst(rest, enWdRe);
 if (hit) {
@@ -908,7 +983,7 @@ duePhrase = hit.matchedText;
 rest = hit.rest;
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const zhMdRe = /(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/;
 const hit = stripFirst(rest, zhMdRe);
 if (hit) {
@@ -921,7 +996,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enMdRe = new RegExp(`(?:^|\\s)(${MONTH_PAT})\\.?\\s+(${EN_ORD_PAT})(?=\\s|$|[.,;!?])`, 'i');
 const hit = stripFirst(rest, enMdRe);
 if (hit) {
@@ -934,7 +1009,7 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 const enDmRe = new RegExp(`(?:^|\\s)(${EN_ORD_PAT})\\s+(?:of\\s+)?(${MONTH_PAT})\\.?(?=\\s|$|[.,;!?])`, 'i');
 const hit = stripFirst(rest, enDmRe);
 if (hit) {
@@ -947,19 +1022,29 @@ rest = hit.rest;
 }
 }
 }
-if (!dueDate) {
-const slashMdHit = stripFirst(rest, /(?:^|\s)(\d{1,2})\/(\d{1,2})(?=\s|$|[.,;!?])/);
-if (slashMdHit) {
-const m = parseInt(slashMdHit.match[1], 10);
-const d = parseInt(slashMdHit.match[2], 10);
-if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+if (!dueDate && !skip('dueDate')) {
+const slashRe = /(?:^|\s)(\d{1,2})\/(\d{1,2})(?=\s|$|[.,;!?])/g;
+let sm;
+while ((sm = slashRe.exec(rest)) !== null) {
+const m = parseInt(sm[1], 10);
+const d = parseInt(sm[2], 10);
+if (m < 1 || m > 12 || d < 1 || d > 31) continue;
+const leadLen = (sm[0].match(/^\s+/) || [''])[0].length;
+const matchStart = sm.index + leadLen;
+const matchEnd = sm.index + sm[0].length;
+const preCtx = rest.slice(0, matchStart);
+const postCtx = rest.slice(matchEnd);
+const isNonDatePre = /(?:^|\s)(?:fraction|score|got|page|p\.?|ch(?:apter)?|problem|prob|q\.?|#)\s*$/i.test(preCtx) || /(?:题|页|分之|第)\s*$/.test(preCtx);
+const isNonDatePost = /^\s*(?:fraction|ratio|of|score|points?|pts?|正确|分之)\b/i.test(postCtx);
+if (isNonDatePre || isNonDatePost) continue;
 dueDate = nextOccurrenceOfMonthDay(baseDay, m, d);
-duePhrase = slashMdHit.matchedText;
-rest = slashMdHit.rest;
+duePhrase = rest.slice(matchStart, matchEnd).trim();
+const cleanBefore = preCtx.replace(/(?:^|\s)(?:due\s+(?:on|by|at|in)?|due|by|on|at|before|until|within)\s*$/i, ' ').replace(/(在|于|将于)\s*$/, '');
+rest = `${cleanBefore} ${postCtx}`.replace(/\s+/g, ' ').trim();
+break;
 }
 }
-}
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 for (const hol of HOLIDAY_ANCHORS) {
 const hit = stripFirst(rest, hol.re);
 if (hit) {
@@ -970,7 +1055,7 @@ break;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const zhClockRe = new RegExp(
 `(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明晚|明早)?(\\d{1,2}|[零一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|(\\d{1,2}|[零一二三四五六七八九十]{1,3})分?)?`
 );
@@ -993,7 +1078,7 @@ if (hr >= 0 && hr <= 23 && min >= 0 && min <= 59) {
 timeStr = `${pad2Str(hr)}:${pad2Str(min)}`;
 timePhrase = hit.matchedText;
 if (period === '明早' || period === '明晚') {
-if (!dueDate) {
+if (!dueDate && !skip('dueDate')) {
 dueDate = addCalendarDays(baseDay, 1);
 duePhrase = period;
 }
@@ -1002,7 +1087,7 @@ rest = hit.rest;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const colonRe = /(?:^|\s)(\d{1,2}):(\d{2})(?:\s*(am|pm))?(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, colonRe, '(?:at|by|around|before)');
 if (hit) {
@@ -1018,7 +1103,7 @@ rest = hit.rest;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const ampmRe = /(?:^|\s)(\d{1,2})\s*(am|pm)(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, ampmRe, '(?:at|by|around|before)');
 if (hit) {
@@ -1033,7 +1118,7 @@ rest = hit.rest;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const pastToRe = /(?:^|\s)(half\s+past|quarter\s+past|quarter\s+to)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s*(am|pm))?(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, pastToRe, '(?:at|by|around)');
 if (hit) {
@@ -1054,7 +1139,7 @@ rest = hit.rest;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const oclockRe = /(?:^|\s)(?:at\s+)?(\d{1,2})\s*o'?clock(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, oclockRe);
 if (hit) {
@@ -1066,7 +1151,7 @@ rest = hit.rest;
 }
 }
 }
-if (!timeStr) {
+if (!timeStr && !skip('time')) {
 const specialClockRe = /(?:^|\s)(at\s+)?(noon|midday|midnight)(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, specialClockRe);
 if (hit) {
@@ -1075,7 +1160,7 @@ timePhrase = hit.matchedText;
 rest = hit.rest;
 }
 }
-if (!timeStr && impliedTimeStr) {
+if (!timeStr && !skip('time') && impliedTimeStr) {
 timeStr = impliedTimeStr;
 }
 let rawDurMins = 0;
@@ -1086,6 +1171,7 @@ const tail = String(beforeText || '').trim();
 return /(?:^|\s)(?:for|takes?|taking|about|around|approx(?:imately)?|estimated?|est\.?|spend(?:ing)?|lasts?|duration)$/i.test(tail)
 || /(用时|耗时|预计|大概|大约|大约需要|需要|持续)$/.test(tail);
 };
+if (!skip('duration')) {
 {
 const compEnRe = /(?:^|\s)(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\s*(?:and\s+)?(\d+)\s*(?:m|min|mins|minutes?)(?=\s|$|[.,;!?])/i;
 const hit = stripFirst(rest, compEnRe, '(?:for|takes?|about|around|est(?:imated)?)');
@@ -1206,10 +1292,14 @@ resolved: opts.disambigChoice === 'later'
 : (opts.disambigChoice === 'duration' ? 'duration' : '')
 };
 if (opts.disambigChoice === 'later') {
+if (!skip('time')) {
 timeStr = laterClk.timeStr;
-dueDate = laterClk.dateKey;
 timePhrase = durationPhrase;
+}
+if (!skip('dueDate')) {
+dueDate = laterClk.dateKey;
 duePhrase = durationPhrase;
+}
 estMinutes = 0;
 durationPhrase = '';
 } else {
@@ -1219,7 +1309,8 @@ estMinutes = clampedDur;
 estMinutes = clampedDur;
 }
 }
-{
+}
+if (!skip('priority')) {
 const explicitPriHit = stripFirst(rest, /(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$|[.,;!?])/i);
 if (explicitPriHit) {
 const tok = explicitPriHit.match[1].toLowerCase();
@@ -1237,7 +1328,7 @@ hwPriority = 'ui';
 rest = explicitPriHit.rest;
 }
 }
-if (!priority) {
+if (!priority && !skip('priority')) {
 const natUrgRe = /(?:^|\s)(?:super\s+important|high\s+priority|top\s+priority|critical|urgent|asap)(?=\s|$|[.,;!?])/i;
 const urgHit = stripFirst(rest, natUrgRe);
 if (urgHit) {
@@ -1247,7 +1338,7 @@ priorityPhrase = urgHit.matchedText;
 rest = urgHit.rest;
 }
 }
-if (!priority) {
+if (!priority && !skip('priority')) {
 const zhUrgHit = stripFirst(rest, /(十万火急|非常紧急|超级急|很急|加急|紧急|极其重要|非常重要)/);
 if (zhUrgHit) {
 priority = 'high';
@@ -1256,7 +1347,7 @@ priorityPhrase = zhUrgHit.matchedText;
 rest = zhUrgHit.rest;
 }
 }
-if (!priority) {
+if (!priority && !skip('priority')) {
 const lowHit = stripFirst(rest, /(?:^|\s)(?:low\s+priority|no\s+rush|whenever)(?=\s|$|[.,;!?])/i);
 if (lowHit) {
 priority = 'low';
@@ -1274,6 +1365,9 @@ rest = zhLowHit.rest;
 }
 }
 rest = rest.replace(/^[,.\-—:\s]+|[,.\s]+$/g, '').replace(/\s+/g, ' ').trim();
+if (maskedLiterals.length) {
+rest = rest.replace(/\uE001(\d+)\uE002/g, (_, idx) => maskedLiterals[Number(idx)] ?? '');
+}
 return {
 dueDate,
 duePhrase,
@@ -1286,6 +1380,9 @@ priority,
 hwPriority,
 priorityPhrase,
 ambiguity,
+repeat,
+repeatDays,
+repeatPhrase,
 rest
 };
 }
@@ -1690,6 +1787,9 @@ function analyzeOmnibarInput(rawText, deps = {}) {
 const storeRef = deps.store;
 const dateUtil = deps.u;
 const zh = Boolean(deps.zh);
+const suppressed = deps.suppressedSlots
+? (deps.suppressedSlots instanceof Set ? deps.suppressedSlots : new Set(deps.suppressedSlots))
+: null;
 const nowDate = deps.now instanceof Date
 ? deps.now
 : (typeof deps.now === 'number' ? new Date(deps.now) : new Date());
@@ -1712,6 +1812,9 @@ tags: [],
 aiTags: [],
 timeStr: '',
 timePhrase: '',
+repeat: 'none',
+repeatDays: [],
+repeatPhrase: '',
 confidence: 1,
 aiScores: {},
 aiSource: 'empty',
@@ -1751,9 +1854,10 @@ const temp = parseTemporalEntities(workNoKnownTags, {
 baseDay,
 now: nowDate,
 zh,
-disambigChoice: deps.disambigChoice || ''
+disambigChoice: deps.disambigChoice || '',
+suppressedSlots: suppressed
 });
-const subjectId = resolveSubjectId(work, temp.rest, storeRef);
+const subjectId = suppressed?.has('subject') ? '' : resolveSubjectId(work, temp.rest, storeRef);
 const subjectName = subjectId && storeRef?.subjectName ? storeRef.subjectName(subjectId) : '';
 const hasExamCue = explicitCategory === 'exam' || explicitCategory === 'test'
 || /\b(icta|quiz|exam|test|midterm|final)\b|测验|考试|小测|大考|期中|期末/i.test(work);
@@ -1830,14 +1934,14 @@ ambiguity.itemLabel = (zh ? namesZh[target] : namesEn[target]) || (zh ? '任务'
 const categorizedTags = [];
 const badges = [];
 if (subjectName) {
-categorizedTags.push({ slot: 'subject', value: subjectId, label: subjectName, icon: 'book', source: 'lexicon', removable: false });
+categorizedTags.push({ slot: 'subject', value: subjectId, label: subjectName, rawPhrase: subjectName, icon: 'book', source: 'lexicon', removable: false, restorable: true });
 badges.push(subjectName);
 }
 if (temp.timeStr) {
 const tLabel = temp.timePhrase && !/^\d{1,2}:\d{2}$/.test(temp.timePhrase)
 ? `${temp.timeStr} · ${temp.timePhrase}`
 : temp.timeStr;
-categorizedTags.push({ slot: 'time', value: temp.timeStr, label: tLabel, rawPhrase: temp.timePhrase, icon: 'alarm', source: 'temporal', removable: false });
+categorizedTags.push({ slot: 'time', value: temp.timeStr, label: tLabel, rawPhrase: temp.timePhrase, icon: 'alarm', source: 'temporal', removable: false, restorable: true });
 badges.push(temp.timeStr);
 }
 if (temp.dueDate) {
@@ -1845,21 +1949,33 @@ const dueLabel = formatDueBadge(temp.dueDate, baseDay, dateUtil, zh);
 const fullDueLabel = temp.duePhrase && temp.duePhrase.toLowerCase() !== dueLabel.toLowerCase() && temp.duePhrase !== temp.dueDate
 ? `${dueLabel} · ${temp.duePhrase}`
 : dueLabel;
-categorizedTags.push({ slot: 'dueDate', value: temp.dueDate, label: fullDueLabel, shortLabel: dueLabel, rawPhrase: temp.duePhrase, icon: 'calendar', source: 'temporal', removable: false });
+categorizedTags.push({ slot: 'dueDate', value: temp.dueDate, label: fullDueLabel, shortLabel: dueLabel, rawPhrase: temp.duePhrase, icon: 'calendar', source: 'temporal', removable: false, restorable: true });
 badges.push(dueLabel);
+}
+if (temp.repeat && temp.repeat !== 'none') {
+const dayNames = zh ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const baseRep = temp.repeat === 'daily'
+? (zh ? '每天' : 'Daily')
+: temp.repeat === 'weekdays'
+? (zh ? '工作日' : 'Weekdays')
+: (temp.repeatDays?.length
+? (zh ? `每周${temp.repeatDays.map((d) => dayNames[d]).join('')}` : `Every ${temp.repeatDays.map((d) => dayNames[d]).join(' ')}`)
+: (zh ? '每周' : 'Weekly'));
+categorizedTags.push({ slot: 'repeat', value: temp.repeat, days: temp.repeatDays, label: baseRep, rawPhrase: temp.repeatPhrase, icon: 'calendar', source: 'temporal', removable: false, restorable: true });
+badges.push(baseRep);
 }
 if (temp.estMinutes > 0) {
 const estLabel = temp.estMinutes >= 60 && temp.estMinutes % 60 === 0
 ? `${temp.estMinutes / 60}${zh ? ' 小时' : 'h'}`
 : `${temp.estMinutes}${zh ? ' 分钟' : 'm'}`;
-categorizedTags.push({ slot: 'duration', value: temp.estMinutes, label: estLabel, rawPhrase: temp.durationPhrase, icon: 'hourglass', source: 'duration', removable: false });
+categorizedTags.push({ slot: 'duration', value: temp.estMinutes, label: estLabel, rawPhrase: temp.durationPhrase, icon: 'hourglass', source: 'duration', removable: false, restorable: true });
 badges.push(`${temp.estMinutes}m`);
 }
 if (effectivePriority === 'ui' || effectivePriority === 'high') {
-categorizedTags.push({ slot: 'priority', value: effectivePriority, label: zh ? '高优先级 !!' : 'Urgent !!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false });
+categorizedTags.push({ slot: 'priority', value: effectivePriority, label: zh ? '高优先级 !!' : 'Urgent !!', rawPhrase: temp.priorityPhrase || '!!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false, restorable: true });
 badges.push('!!');
 } else if (effectivePriority === 'i') {
-categorizedTags.push({ slot: 'priority', value: 'i', label: zh ? '重要 !' : 'Important !', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false });
+categorizedTags.push({ slot: 'priority', value: 'i', label: zh ? '重要 !' : 'Important !', rawPhrase: temp.priorityPhrase || '!', icon: 'flame', source: temp.priorityPhrase ? 'temporal' : 'ai', removable: false, restorable: true });
 badges.push('!');
 }
 if (category === 'exam') {
@@ -1918,6 +2034,9 @@ category,
 priority: effectivePriority === 'ui' || effectivePriority === 'i' ? 'high' : effectivePriority,
 hwPriority: effectivePriority,
 ambiguity,
+repeat: temp.repeat || 'none',
+repeatDays: temp.repeatDays || [],
+repeatPhrase: temp.repeatPhrase || '',
 badges: categorizedTags
 },
 subjectId,
@@ -1931,6 +2050,9 @@ tags: mergedTags,
 aiTags,
 timeStr: temp.timeStr,
 timePhrase: temp.timePhrase,
+repeat: temp.repeat || 'none',
+repeatDays: temp.repeatDays || [],
+repeatPhrase: temp.repeatPhrase || '',
 confidence,
 aiScores: ai.intentScores,
 aiSource,
@@ -1986,6 +2108,7 @@ const {
 el, clear, t, zh, storeRef, dateUtil,
 categories, hwPriorities, tdPriorities, catLabel, normalizePriority,
 targets, cls, overrideTarget, rawInput, dismissedAiTags,
+existingDraft, onDraftMutate,
 onOverrideTarget, onBack, onCommit
 } = opts;
 clear(panelEl);
@@ -1994,8 +2117,11 @@ panelEl.hidden = true;
 return;
 }
 panelEl.hidden = false;
-const activeTarget = overrideTarget || cls.target;
-const draft = {
+const activeTarget = existingDraft?.target || overrideTarget || cls.target;
+const draft = existingDraft ? {
+...existingDraft,
+target: activeTarget
+} : {
 target: activeTarget,
 title: cls.cleanTitle || String(rawInput || '').trim(),
 body: String(rawInput || '').trim(),
@@ -2005,30 +2131,48 @@ timeStr: cls.timeStr || (activeTarget === 'alarm' ? '08:00' : ''),
 estMinutes: cls.estMinutes || Number(storeRef?.settings?.()?.defaultEstimate) || 30,
 priority: cls.priority || 'normal',
 category: cls.category || 'homework',
+repeat: cls.repeat || 'none',
+repeatDays: Array.isArray(cls.repeatDays) ? cls.repeatDays.slice() : [],
 tags: (cls.tags || []).filter((tg) => !dismissedAiTags?.has?.(tg))
 };
+const notifyMutate = () => onDraftMutate?.(draft);
+notifyMutate();
 const titleInp = el('input', {
 type: 'text',
 className: 'input',
 'data-testid': 'omni-s2-title'
 });
 titleInp.value = draft.title;
-titleInp.addEventListener('input', () => { draft.title = titleInp.value; });
+titleInp.addEventListener('input', () => { draft.title = titleInp.value; notifyMutate(); });
+titleInp.addEventListener('keydown', (e) => {
+if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+e.preventDefault();
+onCommit?.(draft, Boolean(e.metaKey || e.ctrlKey));
+}
+});
+const bodyInp = el('textarea', {
+className: 'textarea',
+rows: 3,
+'data-testid': 'omni-s2-body',
+style: { resize: 'vertical', minHeight: '64px', width: '100%', boxSizing: 'border-box' }
+});
+bodyInp.value = draft.body || '';
+bodyInp.addEventListener('input', () => { draft.body = bodyInp.value; notifyMutate(); });
 const subjSel = el('select', { className: 'select', 'data-testid': 'omni-s2-subject' },
 el('option', { value: '', text: t('unfiled') }),
 ...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: s.id, text: storeRef.subjectName(s.id) }))
 );
 subjSel.value = draft.subjectId;
-subjSel.addEventListener('change', () => { draft.subjectId = subjSel.value; });
+subjSel.addEventListener('change', () => { draft.subjectId = subjSel.value; notifyMutate(); });
 const dateInp = el('input', { type: 'date', className: 'input', 'data-testid': 'omni-s2-date' });
 dateInp.value = draft.dueDate;
-dateInp.addEventListener('input', () => { draft.dueDate = dateInp.value; });
+dateInp.addEventListener('input', () => { draft.dueDate = dateInp.value; notifyMutate(); });
 const timeInp = el('input', { type: 'time', className: 'input', 'data-testid': 'omni-s2-time' });
 timeInp.value = draft.timeStr;
-timeInp.addEventListener('input', () => { draft.timeStr = timeInp.value; });
+timeInp.addEventListener('input', () => { draft.timeStr = timeInp.value; notifyMutate(); });
 const estInp = el('input', { type: 'number', className: 'input', 'data-testid': 'omni-s2-est', min: 5, max: 480, step: 5 });
 estInp.value = String(draft.estMinutes);
-estInp.addEventListener('input', () => { draft.estMinutes = Number(estInp.value) || 30; });
+estInp.addEventListener('input', () => { draft.estMinutes = Number(estInp.value) || 30; notifyMutate(); });
 const priSel = el('select', { className: 'select', 'data-testid': 'omni-s2-priority' });
 const refreshPri = () => {
 clear(priSel);
@@ -2038,16 +2182,17 @@ draft.priority = normalizePriority(draft.priority, draft.target === 'todo' ? 'to
 priSel.value = draft.priority;
 };
 refreshPri();
-priSel.addEventListener('change', () => { draft.priority = priSel.value; });
+priSel.addEventListener('change', () => { draft.priority = priSel.value; notifyMutate(); });
 const catSel = el('select', { className: 'select', 'data-testid': 'omni-s2-category' },
 ...categories.map((c) => el('option', { value: c, text: catLabel(c, zh) }))
 );
 catSel.value = draft.category;
-catSel.addEventListener('change', () => { draft.category = catSel.value; });
+catSel.addEventListener('change', () => { draft.category = catSel.value; notifyMutate(); });
 const mkField = (lbl, ctrl, wide = false) => el('label', { className: wide ? 'field field--wide' : 'field' },
 el('span', { className: 'field__label', text: lbl }),
 ctrl
 );
+const bodyField = mkField(zh ? '内容' : 'Body', bodyInp, true);
 const subjField = mkField(t('subject_label'), subjSel);
 const dateField = mkField(t('due_label'), dateInp);
 const timeField = mkField(t('alarm_time_label'), timeInp);
@@ -2056,6 +2201,7 @@ const priField = mkField(t('pri_label'), priSel);
 const catField = mkField(t('cat_label'), catSel);
 const syncVis = () => {
 const tgt = draft.target;
+bodyField.hidden = tgt !== 'note';
 subjField.hidden = tgt === 'event';
 dateField.hidden = tgt === 'note' || tgt === 'alarm';
 timeField.hidden = !(tgt === 'alarm' || tgt === 'event' || Boolean(draft.timeStr));
@@ -2074,6 +2220,7 @@ className: `chip${draft.target === tgt ? ' is-active' : ''}`,
 text: t(`omni_${tgt}`),
 onClick: () => {
 draft.target = tgt;
+notifyMutate();
 onOverrideTarget?.(tgt);
 refreshPri();
 syncVis();
@@ -2095,6 +2242,7 @@ className: `chip${active ? ' is-active' : ''}`,
 text: `#${tg}`,
 onClick: () => {
 draft.tags = active ? draft.tags.filter((x) => x !== tg) : [...draft.tags, tg];
+notifyMutate();
 renderTags();
 }
 }));
@@ -2127,7 +2275,7 @@ el('strong', { text: t('omni_review_title') }),
 el('span', { className: 'cmdk__meta', text: `${t('omni_ai_local')} · ${Math.round((cls.confidence || 1) * 100)}%` })
 ));
 panelEl.appendChild(targetRow);
-panelEl.appendChild(el('div', { className: 'formgrid' }, mkField(t('title_label'), titleInp, true), subjField, dateField, timeField, estField, priField, catField));
+panelEl.appendChild(el('div', { className: 'formgrid' }, mkField(t('title_label'), titleInp, true), bodyField, subjField, dateField, timeField, estField, priField, catField));
 panelEl.appendChild(el('div', { className: 'stack' }, el('span', { className: 'field__label', text: t('omni_tags_label') }), tagRow));
 panelEl.appendChild(el('div', { className: 'row row--between row--wrap' }, backBtn, el('div', { className: 'row' }, saveBtn, goBtn)));
 }
@@ -2166,7 +2314,7 @@ barEl.appendChild(el('span', { className: 'cmdk__meta', text: `${t(`omni_${res.t
 barEl.appendChild(el('div', { className: 'row' }, ...btns));
 }
 function renderOmnibarPreview(previewEl, opts = {}) {
-const { el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags, onToggleAiTag, hasText } = opts;
+const { el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags, onToggleAiTag, onToggleSlot, hasText } = opts;
 clear(previewEl);
 if (!hasText) return;
 const pct = Math.round((cls.confidence || 1) * 100);
@@ -2193,10 +2341,23 @@ if (muted) aiBtn.style.opacity = '0.45';
 previewEl.appendChild(aiBtn);
 } else {
 const danger = item.slot === 'priority' && (item.value === 'ui' || item.value === 'high');
+const restoreBtn = item.restorable && onToggleSlot
+? el('button', {
+type: 'button',
+'data-testid': `omni-restore-${item.slot}`,
+'aria-label': 'Keep literal text',
+text: '×',
+style: { border: 0, background: 'transparent', color: 'inherit', padding: '0 2px', marginLeft: '2px', cursor: 'pointer', fontSize: '12px', lineHeight: 1 },
+onClick: (e) => {
+e.stopPropagation?.();
+onToggleSlot(item.slot);
+}
+})
+: null;
 previewEl.appendChild(el('span', {
 className: `chip omni-tag${danger ? ' chip--danger' : ''}`,
 'data-testid': `omni-cat-${item.slot}`
-}, createPixelIcon(item.icon || 'tag', 11), el('span', { text: item.label })));
+}, createPixelIcon(item.icon || 'tag', 11), el('span', { text: item.label }), restoreBtn));
 }
 }
 }
@@ -2205,6 +2366,348 @@ Object.defineProperty(__exp, "renderOmnibarStep2Panel", { enumerable: true, get:
 Object.defineProperty(__exp, "renderOmnibarAfterCommit", { enumerable: true, get: () => renderOmnibarAfterCommit });
 Object.defineProperty(__exp, "renderOmnibarPreview", { enumerable: true, get: () => renderOmnibarPreview });
 });
+__def("nlp/quick-capture-ux.js", function(__req, __exp) {
+const KNOWN_HASHTAG_COMPLETIONS = [
+'exam', 'quiz', 'lab', 'essay', 'reading', 'project',
+'correction', 'review', 'homework', 'icta'
+];
+function splitBatchCaptureLines(rawText) {
+const text = String(rawText || '');
+const trimmedAll = text.trim();
+if (!trimmedAll || /```/.test(text)) {
+return { isBatch: false, items: [], noteBody: trimmedAll };
+}
+const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+if (lines.length < 2 || lines.length > 25) {
+return { isBatch: false, items: [], noteBody: trimmedAll };
+}
+let bulletCount = 0;
+let totalLen = 0;
+const cleaned = [];
+for (const ln of lines) {
+if (ln.length > 90) {
+return { isBatch: false, items: [], noteBody: trimmedAll };
+}
+const bulletMatch = ln.match(/^(?:[-*•]\s+|\[[ xX]?\]\s+|\d+[.)]\s+)(.+)$/);
+const body = bulletMatch ? bulletMatch[1].trim() : ln;
+if (bulletMatch) bulletCount++;
+if (!body) continue;
+totalLen += body.length;
+cleaned.push(body);
+}
+if (cleaned.length < 2) {
+return { isBatch: false, items: [], noteBody: trimmedAll };
+}
+const avgLen = totalLen / cleaned.length;
+const looksLikeProse = bulletCount === 0 && (avgLen > 60 || cleaned.some((c) => /[,，]\s*$/.test(c)));
+if (looksLikeProse) {
+return { isBatch: false, items: [], noteBody: trimmedAll };
+}
+return { isBatch: true, items: cleaned, noteBody: trimmedAll };
+}
+function computeSmartGhost(rawText, deps = {}) {
+const storeRef = deps.store;
+const zh = Boolean(deps.zh);
+const raw = String(rawText || '');
+if (raw.includes('\n')) return { full: raw, suffix: '' };
+const subjects = storeRef?.activeSubjects?.() || [];
+const firstSub = subjects[0];
+const subCode = firstSub ? String(firstSub.code || storeRef.subjectName(firstSub.id) || '').trim() : (zh ? '物理' : 'Phy');
+const subFull = firstSub ? String(storeRef.subjectName(firstSub.id) || '').trim() : (zh ? '物理' : 'Physics');
+if (!raw.trim()) {
+const full = zh ? `${subCode} 练习3 明天 30m !! #exam` : `${subCode} ws3 tmw 30m !! #exam`;
+return { full, suffix: full };
+}
+const suppressTaskTail = deps.overrideTarget === 'note' || deps.overrideTarget === 'alarm' ||
+/^(?:note|formula|alarm|bell|remind|笔记|公式|闹钟|提醒)\s*[:：]?/i.test(raw.trim());
+if (/^alarm\s*$/i.test(raw)) return { full: `${raw}07:30 Pack bag`, suffix: '07:30 Pack bag' };
+if (/^alarm\s+\d{2}$/i.test(raw)) return { full: `${raw}:30 Study Bell`, suffix: ':30 Study Bell' };
+if (/^note:\s*$/i.test(raw)) {
+const s = `${subFull} — key takeaways`;
+return { full: `${raw}${s}`, suffix: s };
+}
+if (/^#ic$/i.test(raw.trim())) return { full: `${raw}ta tmw`, suffix: 'ta tmw' };
+if (/two days\s*$/i.test(raw)) return { full: `${raw.replace(/\s+$/, '')} later`, suffix: raw.endsWith(' ') ? 'later' : ' later' };
+if (/next y$/i.test(raw)) return { full: `${raw}ear`, suffix: 'ear' };
+const tailMatch = raw.match(/(?:^|\s)([#@])([A-Za-z0-9_\u4e00-\u9fff-]{1,24})$/);
+if (tailMatch) {
+const sigil = tailMatch[1];
+const partial = tailMatch[2].toLowerCase();
+if (sigil === '#') {
+const hit = KNOWN_HASHTAG_COMPLETIONS.find((tg) => tg.startsWith(partial) && tg.length > partial.length);
+if (hit) {
+const suffix = hit.slice(partial.length);
+return { full: `${raw}${suffix}`, suffix };
+}
+} else if (sigil === '@') {
+for (const s of subjects) {
+const name = String(storeRef.subjectName(s.id) || '').trim();
+if (name && name.toLowerCase().startsWith(partial) && name.length > partial.length) {
+const suffix = name.slice(partial.length);
+return { full: `${raw}${suffix}`, suffix };
+}
+}
+}
+}
+const trimmedLeft = raw.replace(/^\s+/, '');
+if (trimmedLeft.length >= 2 && !/\s/.test(trimmedLeft)) {
+const low = trimmedLeft.toLowerCase();
+for (const s of subjects) {
+const name = String(storeRef.subjectName(s.id) || '').trim();
+if (name && name.toLowerCase().startsWith(low) && name.length > trimmedLeft.length) {
+const tail = suppressTaskTail ? '' : ' tmw 30m';
+const suffix = `${name.slice(trimmedLeft.length)}${tail}`;
+return { full: `${raw}${suffix}`, suffix };
+}
+}
+}
+return { full: raw, suffix: '' };
+}
+function createCaptureUndoManager(maxDepth = 10) {
+const stack = [];
+let lastRawText = '';
+return {
+recordBatch(entries, rawText = '') {
+const list = Array.isArray(entries) ? entries.filter((e) => e && e.id && e.target) : [];
+if (rawText) lastRawText = String(rawText);
+if (!list.length) return;
+stack.push({ entries: list, rawText: String(rawText || '') });
+if (stack.length > maxDepth) stack.shift();
+},
+peekLastRaw() {
+return lastRawText || '';
+},
+depth() {
+return stack.length;
+},
+undoLast(storeRef, deps = {}) {
+const item = stack.pop();
+if (!item || !item.entries.length) return { ok: false, count: 0, summary: '' };
+let removed = 0;
+for (const ent of item.entries) {
+try {
+if (ent.target === 'homework') {
+if (storeRef?.remove?.('homework', ent.id)) removed++;
+} else if (ent.target === 'todo') {
+if (storeRef?.remove?.('todos', ent.id)) removed++;
+} else if (ent.target === 'note') {
+if (storeRef?.remove?.('folio_note', ent.id)) removed++;
+} else if (ent.target === 'event') {
+if (storeRef?.remove?.('events', ent.id)) removed++;
+} else if (ent.target === 'alarm') {
+const cur = Array.isArray(storeRef?.settings?.()?.v10Alarms) ? storeRef.settings().v10Alarms : [];
+const next = cur.filter((a) => a && a.id !== ent.id);
+try { globalThis.localStorage?.setItem?.('sp.v10.alarms', JSON.stringify(next)); } catch (_) {}
+storeRef?.setSettings?.({ v10Alarms: next });
+removed++;
+} else if (ent.target === 'instant_note') {
+let list = [];
+try {
+list = JSON.parse(globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1') || '[]');
+if (!Array.isArray(list)) list = [];
+} catch (_) { list = []; }
+const next = list.filter((n) => n && n.id !== ent.id);
+const rawJson = JSON.stringify(next);
+try { globalThis.localStorage?.setItem?.('sp.v10.instant_notes.v1', rawJson); } catch (_) {}
+deps.storageDriver?.upsertBatch?.([], [{ key: 'sp.v10.instant_notes.v1', value_json: rawJson }], storeRef?.meta?.()?.rev || 0);
+removed++;
+}
+} catch (_) {}
+}
+try { storeRef?.flushDriverNow?.(); } catch (_) {}
+try { (deps.syncNow || globalThis.SYNC?.now)?.(); } catch (_) {}
+const firstTitle = item.entries[0]?.title || '';
+const summary = removed === 1 ? firstTitle : `${removed} items`;
+return { ok: removed > 0, count: removed, summary };
+}
+};
+}
+function renderBatchCaptureBar(hostEl, opts = {}) {
+const { el, clear, zh, items = [], onCommitBatch, onSaveAsNote, onDismiss } = opts;
+clear(hostEl);
+if (!Array.isArray(items) || items.length < 2) {
+hostEl.hidden = true;
+return;
+}
+hostEl.hidden = false;
+hostEl.setAttribute('data-testid', 'omni-batch-bar');
+hostEl.appendChild(el('span', {
+className: 'cmdk__meta',
+text: zh ? `检测到 ${items.length} 行待录入条目` : `Detected ${items.length} multi-line items`
+}));
+hostEl.appendChild(el('div', { className: 'row row--wrap', style: { gap: '6px' } },
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'omni-batch-commit',
+text: zh ? `批量创建 ${items.length} 项` : `Create ${items.length} items`,
+onClick: () => onCommitBatch?.(items)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'omni-batch-note',
+text: zh ? '存为 1 条笔记' : 'Save as 1 Note',
+onClick: () => onSaveAsNote?.()
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'omni-batch-dismiss',
+'aria-label': zh ? '忽略批量提示' : 'Dismiss batch prompt',
+text: '×',
+onClick: () => onDismiss?.()
+})
+));
+}
+function syncBatchCaptureBox(batchBox, val, ctx) {
+const { el, clear, zh, batchDismissed, commitEntry, overrideTarget, store, u, recordCommitted, finishCommitEffects, inp, onDismiss, onHeightChange } = ctx;
+if (!val.includes('\n') || batchDismissed) {
+clear(batchBox);
+batchBox.hidden = true;
+return false;
+}
+const info = splitBatchCaptureLines(val);
+if (!info.isBatch) {
+clear(batchBox);
+batchBox.hidden = true;
+return false;
+}
+renderBatchCaptureBar(batchBox, {
+el,
+clear,
+zh,
+items: info.items,
+onCommitBatch: (items) => {
+const entries = [];
+for (const ln of items) {
+const r = commitEntry(ln, overrideTarget, { store, u, zh });
+if (r?.ok) entries.push({ target: r.target, id: r.id, title: r.title });
+}
+if (!entries.length) return;
+recordCommitted(entries, val);
+finishCommitEffects({ ok: true, target: entries[0].target, id: entries[0].id, title: `${entries.length} items` }, inp.getBoundingClientRect?.() || null, false);
+},
+onSaveAsNote: () => {
+const r = commitEntry(val, 'note', { store, u, zh });
+if (!r?.ok) return;
+recordCommitted([{ target: r.target, id: r.id, title: r.title }], val);
+finishCommitEffects(r, inp.getBoundingClientRect?.() || null, false);
+},
+onDismiss: () => {
+onDismiss?.();
+clear(batchBox);
+batchBox.hidden = true;
+onHeightChange?.();
+}
+});
+return true;
+}
+async function saveCaptureInstantNote(body, ctx) {
+const { u, store, storageDriver, recordCommitted } = ctx;
+const id = u.uid('inst');
+const now = Date.now();
+let list = [];
+try {
+const raw = globalThis.localStorage?.getItem?.('sp.v10.instant_notes.v1');
+list = raw ? JSON.parse(raw) : [];
+if (!Array.isArray(list)) list = [];
+} catch (_) { list = []; }
+const item = { id, title: body.slice(0, 48), body, x: 48, y: 84, open: true, updated: now };
+list.push(item);
+const rawJson = JSON.stringify(list);
+try { globalThis.localStorage?.setItem?.('sp.v10.instant_notes.v1', rawJson); } catch (_) {}
+await Promise.resolve(storageDriver?.upsertBatch?.([], [{ key: 'sp.v10.instant_notes.v1', value_json: rawJson }], store?.meta?.()?.rev || 0));
+recordCommitted?.([{ target: 'instant_note', id, title: item.title }], body);
+return { ok: true, target: 'instant_note', id, title: item.title };
+}
+function handleExtendedOmnibarKey(e, ctx) {
+const { inp, targets, undoMgr, fallbackLastRaw, store, storageDriver, syncNow, zh, showToast, statusEl, onSelectTarget, syncBar } = ctx;
+const keyLower = String(e.key || '').toLowerCase();
+if (e.key === 'ArrowUp' && !inp.value) {
+const prev = undoMgr?.peekLastRaw?.() || fallbackLastRaw;
+if (prev) {
+e.preventDefault();
+inp.value = prev;
+syncBar();
+return true;
+}
+}
+if ((e.metaKey || e.ctrlKey) && !e.shiftKey && keyLower === 'z' && inp.value === '') {
+const uRes = undoMgr?.undoLast?.(store, { storageDriver, syncNow });
+if (uRes?.ok) {
+e.preventDefault();
+const msg = zh ? `已撤销 ${uRes.summary}` : `Undid ${uRes.summary}`;
+if (statusEl) statusEl.textContent = msg;
+showToast?.(msg, 'ok');
+syncBar();
+return true;
+}
+}
+if (e.altKey && e.key >= '1' && e.key <= '5') {
+e.preventDefault();
+onSelectTarget?.(targets[Number(e.key) - 1] || '');
+syncBar();
+return true;
+}
+if (e.key === 'Enter' && e.altKey && !ctx.imeBusy) {
+e.preventDefault();
+const s = inp.selectionStart ?? inp.value.length;
+const end = inp.selectionEnd ?? inp.value.length;
+inp.value = `${inp.value.slice(0, s)}\n${inp.value.slice(end)}`;
+syncBar();
+return true;
+}
+return false;
+}
+function attachCaptureLayoutObserver(opts) {
+const { card, onHeightChange, onPopoverPin, getExpandedHeight } = opts;
+let lastH = 0;
+let rafId = 0;
+let focusTimer = null;
+const flush = () => {
+rafId = 0;
+const sh = Number(card?.scrollHeight || 0);
+const nextH = Math.max(250, Math.min(620, sh > 40 ? Math.ceil(sh + 20) : getExpandedHeight()));
+if (Math.abs(nextH - lastH) >= 4) {
+lastH = nextH;
+onHeightChange?.(nextH);
+}
+};
+const schedule = () => {
+if (!lastH || typeof globalThis.requestAnimationFrame !== 'function') {
+flush();
+return;
+}
+if (!rafId) rafId = globalThis.requestAnimationFrame(flush);
+};
+if (typeof globalThis.ResizeObserver === 'function' && card) {
+const ro = new globalThis.ResizeObserver(() => schedule());
+ro.observe(card);
+}
+card?.addEventListener('focusin', (e) => {
+const tag = e?.target?.tagName;
+const tp = e?.target?.type;
+if (tag === 'SELECT' || tp === 'date' || tp === 'time') {
+if (focusTimer) clearTimeout(focusTimer);
+onPopoverPin?.(true);
+}
+});
+card?.addEventListener('focusout', () => {
+if (focusTimer) clearTimeout(focusTimer);
+focusTimer = setTimeout(() => onPopoverPin?.(false), 180);
+});
+return { schedule };
+}
+Object.defineProperty(__exp, "saveCaptureInstantNote", { enumerable: true, get: () => saveCaptureInstantNote });
+Object.defineProperty(__exp, "splitBatchCaptureLines", { enumerable: true, get: () => splitBatchCaptureLines });
+Object.defineProperty(__exp, "computeSmartGhost", { enumerable: true, get: () => computeSmartGhost });
+Object.defineProperty(__exp, "createCaptureUndoManager", { enumerable: true, get: () => createCaptureUndoManager });
+Object.defineProperty(__exp, "renderBatchCaptureBar", { enumerable: true, get: () => renderBatchCaptureBar });
+Object.defineProperty(__exp, "syncBatchCaptureBox", { enumerable: true, get: () => syncBatchCaptureBox });
+Object.defineProperty(__exp, "handleExtendedOmnibarKey", { enumerable: true, get: () => handleExtendedOmnibarKey });
+Object.defineProperty(__exp, "attachCaptureLayoutObserver", { enumerable: true, get: () => attachCaptureLayoutObserver });
+});
 __def("nlp-entry.js", function(__req, __exp) {
 const { registerChunk } = __req("core/chunks.js");
 const { EXTENDED_SUBJECT_ALIASES, TAG_META, addMinutesToClock } = __req("nlp/temporal-db.js");
@@ -2212,6 +2715,7 @@ const { parseTemporalEntities } = __req("nlp/temporal-parser.js");
 const { predictOmnibarAI } = __req("nlp/ai-classifier.js");
 const { analyzeOmnibarInput, resolveSubjectId } = __req("nlp/omnibar-analyzer.js");
 const { renderOmnibarAfterCommit, renderOmnibarDisambigBanner, renderOmnibarPreview, renderOmnibarStep2Panel } = __req("nlp/omnibar-step2.js");
+const { attachCaptureLayoutObserver, computeSmartGhost, createCaptureUndoManager, handleExtendedOmnibarKey, renderBatchCaptureBar, saveCaptureInstantNote, splitBatchCaptureLines, syncBatchCaptureBox } = __req("nlp/quick-capture-ux.js");
 const NLP_ENGINE = {
 version: 'noema-micro-nlu-v1',
 parseTemporal: parseTemporalEntities,
@@ -2222,6 +2726,14 @@ renderDisambig: renderOmnibarDisambigBanner,
 renderPreview: renderOmnibarPreview,
 renderStep2: renderOmnibarStep2Panel,
 renderAfterCommit: renderOmnibarAfterCommit,
+splitBatchCaptureLines,
+computeSmartGhost,
+createCaptureUndoManager,
+renderBatchCaptureBar,
+syncBatchCaptureBox,
+saveCaptureInstantNote,
+handleExtendedOmnibarKey,
+attachCaptureLayoutObserver,
 addMinutesToClock,
 SUBJECT_ALIASES: EXTENDED_SUBJECT_ALIASES,
 TAG_META

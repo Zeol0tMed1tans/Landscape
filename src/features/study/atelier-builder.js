@@ -13,10 +13,10 @@ import { startFocusTask } from '../../ui/focus-dock.js';
 import { createCardShadeControl } from '../../ui/card-shade.js';
 
 export const ATELIER_INSTRUMENTS = [
-  { id: 'inst_principia', order: 0, hidden: false, en: 'Principia Evaluator', zh: '公理速算器' },
-  { id: 'inst_echo', order: 1, hidden: false, en: 'Remembrance Peek', zh: '抗遗忘回响' },
-  { id: 'inst_vigil', order: 2, hidden: false, en: 'Vigil Watch', zh: '守夜计时' },
-  { id: 'inst_omen', order: 3, hidden: false, en: 'Long-Horizon Omen', zh: '远期推演' }
+  { id: 'inst_principia', order: 0, hidden: false, en: 'Quick Calculator', zh: '快捷计算器' },
+  { id: 'inst_echo', order: 1, hidden: false, en: 'Flashcard Peek', zh: '待复习闪卡' },
+  { id: 'inst_vigil', order: 2, hidden: false, en: 'Quick Focus Timer', zh: '快速专注计时' },
+  { id: 'inst_omen', order: 3, hidden: false, en: 'Upcoming Deadlines', zh: '近期任务与大考' }
 ];
 
 export const OPUS_STAGES = ['Draft', 'Notes', 'Guide', 'Complete'];
@@ -83,20 +83,20 @@ export function compileSubjectBroadsheet(subjectId, deps = {}) {
   const lines = [
     `# ${sName} — Study Summary`,
     '',
-    `## Preserved Memories (${notes.length})`,
+    `## Notes (${notes.length})`,
     ...(notes.length
       ? notes.slice(0, 12).map((n) => `- **${n.title || 'Untitled'}**: ${String(n.body || '').replace(/\s+/g, ' ').slice(0, 140)}`)
-      : ['- (None preserved yet)']),
+      : ['- (None saved yet)']),
     '',
-    `## Remembrance Echoes (${cards.length})`,
+    `## Flashcards (${cards.length})`,
     ...(cards.length
       ? cards.slice(0, 12).map((c) => `- **Q:** ${c.front || ''} · **A:** ${c.back || ''}`)
-      : ['- (No echoes logged yet)']),
+      : ['- (No flashcards yet)']),
     '',
-    `## Mistake Scars (${mistakes.length})`,
+    `## Mistake Log (${mistakes.length})`,
     ...(mistakes.length
       ? mistakes.slice(0, 10).map((m) => `- **${m.topic || m.title || 'Error'}**: ${m.fix || m.correction || m.notes || ''}`)
-      : ['- (No scars recorded)'])
+      : ['- (No mistakes recorded)'])
   ];
 
   const nowIso = new Date().toISOString();
@@ -143,8 +143,8 @@ function renderInstrumentBody(instId, ctx, zh) {
     const headCard = due[0];
     if (!headCard) {
       return el('div', 'stack',
-        el('span', { className: 'cmdk__meta', text: zh ? '今日暂无待回响卡片。' : 'No Remembrance cards due right now.' }),
-        el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '前往回响室' : 'Open Remembrance', onClick: () => ctx.navigate?.('study', 'recall') })
+        el('span', { className: 'cmdk__meta', text: zh ? '今日暂无待复习卡片。' : 'No flashcards due right now.' }),
+        el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '前往闪卡复习' : 'Open Flashcards', onClick: () => ctx.navigate?.('study', 'recall') })
       );
     }
     const ans = el('div', { className: 'cmdk__meta', hidden: true, text: headCard.back || '' });
@@ -159,15 +159,15 @@ function renderInstrumentBody(instId, ctx, zh) {
   }
   if (instId === 'inst_vigil') {
     return el('div', 'stack',
-      el('span', { className: 'cmdk__meta', text: zh ? '保持二十五分钟静默守夜。' : 'Hold a quiet 25-minute Vigil without distraction.' }),
+      el('span', { className: 'cmdk__meta', text: zh ? '开始 25 分钟无干扰专注计时。' : 'Start a focused 25-minute timer without distraction.' }),
       el('div', 'row',
         el('button', {
           type: 'button',
           className: 'btn btn--xs btn--primary',
-          text: zh ? '开始 25m 守夜' : 'Begin 25m Vigil',
-          onClick: () => startFocusTask({ id: 'atelier_vigil', kind: 'free', title: zh ? '研习斋守夜' : 'Atelier Vigil', estMinutes: 25, withBreath: false })
+          text: zh ? '开始 25m 专注' : 'Start 25m Focus',
+          onClick: () => startFocusTask({ id: 'atelier_vigil', kind: 'free', title: zh ? '快速专注' : 'Quick Focus', estMinutes: 25, withBreath: false })
         }),
-        el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '进入守夜室' : 'Open Vigil', onClick: () => ctx.navigate?.('study', 'focus') })
+        el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '打开专注计时' : 'Open Focus Timer', onClick: () => ctx.navigate?.('study', 'focus') })
       )
     );
   }
@@ -179,10 +179,10 @@ function renderInstrumentBody(instId, ctx, zh) {
     el('span', {
       className: 'cmdk__meta',
       text: zh
-        ? `未来 ${days} 日视野：${openHw} 项未决负重 · ${exams} 场远期大考`
-        : `${days}d Foresight: ${openHw} open burdens · ${exams} distant exam horizons`
+        ? `未来 ${days} 天：${openHw} 项待办任务 · ${exams} 场考试倒计时`
+        : `Next ${days} days: ${openHw} open tasks · ${exams} upcoming exams`
     }),
-    el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '查看抉择视野' : 'Inspect Horizon', onClick: () => ctx.navigate?.('today') })
+    el('button', { type: 'button', className: 'btn btn--xs', text: zh ? '查看今日计划' : 'Open Today', onClick: () => ctx.navigate?.('today') })
   );
 }
 
@@ -227,9 +227,9 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
   el('div', 'row row--between row--wrap',
     el('div', 'card__title',
       createPixelIcon('decision', 10),
-      el('span', { text: zh ? '当前器物陈列 · 研习台' : 'Active Arrangement' })
+      el('span', { text: zh ? '置顶快捷工具' : 'Pinned Quick Tools' })
     ),
-    el('span', { className: 'cmdk__meta', text: zh ? '点击器物名切换显隐（已持久同步）' : 'Toggle instruments (persisted in toolLayout)' })
+    el('span', { className: 'cmdk__meta', text: zh ? '点击标签切换显示或隐藏' : 'Toggle quick widgets (saved automatically)' })
   ),
   cfgBar,
   visible.length
@@ -256,7 +256,7 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
           renderInstrumentBody(item.id, ctx, zh)
         ))
       )
-    : el('p', { className: 'cmdk__meta', text: zh ? '所有器物已收起，点击上方芯片重新陈列。' : 'All instruments veiled — select any chip above to arrange.' })
+    : el('p', { className: 'cmdk__meta', text: zh ? '所有快捷工具已隐藏，点击上方标签重新显示。' : 'All quick widgets hidden — click any pill above to show it.' })
   );
 
   const opuses = computeCourseOpuses(store);

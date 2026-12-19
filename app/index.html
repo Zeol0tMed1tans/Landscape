@@ -3,38 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Landscape</title>
-<meta name="theme-color" content="#15100e">
-<link rel="manifest" href="manifest.webmanifest?v=2026-12-13.274-landscape">
-<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2026-12-13.274-landscape">
-<link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=2026-12-13.274-landscape">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2026-12-13.274-landscape">
-<link rel="preload" href="dist/core.js?v=2026-12-13.274-landscape" as="script">
-<link rel="stylesheet" href="dist/v10.css?v=2026-12-13.274-landscape">
+<title>Vanir</title>
+<meta name="theme-color" content="#dde5f1">
+<link rel="manifest" href="manifest.webmanifest?v=2026-12-19.317-vanir">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2026-12-19.317-vanir">
+<link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=2026-12-19.317-vanir">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2026-12-19.317-vanir">
+<link rel="preload" href="dist/core.js?v=2026-12-19.317-vanir" as="script">
+<link rel="stylesheet" href="dist/v10.css?v=2026-12-19.317-vanir">
 <style>
-  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#15100e;color:#eef0f4;z-index:9999;font-family:"Pixelify Sans","Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
-  html[data-theme="oled"] #boot{background:#000;color:#f3f3ef}
-  html[data-theme="light"] #boot{background:#f6efe4;color:#16181d}
+  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
+  html[data-theme="dark"] #boot{background:#090b10;color:#e6ecf8}
+  html[data-oled="1"] #boot{background:#000;color:#f4f6fb}
   #boot.is-gone{opacity:0;pointer-events:none}
 </style>
 <script>
 try{
-  var _t=localStorage.getItem('sp.theme')||'dark';
-  var _eff=(_t==='light'||_t==='dark'||_t==='oled')?_t:(matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
-  document.documentElement.setAttribute('data-theme',_eff);
-  var _a=localStorage.getItem('sp.v10.accent')||'amber'; document.documentElement.setAttribute('data-accent',_a);
-  var _d=localStorage.getItem('sp.v10.density')||'compact'; document.documentElement.setAttribute('data-density',_d);
-  document.documentElement.setAttribute('data-surface','pixel');
-  var _p=localStorage.getItem('sp.v10.pixel')||'hearth'; document.documentElement.setAttribute('data-pixel',_p);
-  var _s=localStorage.getItem('sp.v10.seasonal'); document.documentElement.setAttribute('data-seasonal',_s==='0'?'0':'1');
-  var _sn=localStorage.getItem('sp.v10.snow'); document.documentElement.setAttribute('data-snow',_sn==='0'?'0':'1');
+  var _t=localStorage.getItem('vanir.theme.v1')||'light';
+  var _eff=(_t==='light'||_t==='dark'||_t==='midnight'||_t==='oled')?_t:(matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  document.documentElement.setAttribute('data-theme',(_eff==='oled'||_eff==='midnight')?'dark':_eff);
+  document.documentElement.setAttribute('data-oled',_eff==='oled'?'1':'0');
+  document.documentElement.setAttribute('data-midnight',_eff==='midnight'?'1':'0');
+  var _a=localStorage.getItem('vanir.accent.v1')||'custom'; document.documentElement.setAttribute('data-accent',_a);
+  if(_a==='custom'){var _c=localStorage.getItem('vanir.custom_accent.v1')||'#b4b6fd';document.documentElement.style.setProperty('--accent',_c);}
+  var _d=localStorage.getItem('vanir.density.v1')||'comfortable'; document.documentElement.setAttribute('data-density',_d);
+  var _g=localStorage.getItem('vanir.glass_tier.v1')||'auto';
+  var _gt=(_g==='full'||_g==='lite'||_g==='solid')?_g:(innerWidth<=768?'lite':'full');
+  document.documentElement.setAttribute('data-glass-tier',_gt);
 }catch(e){}
 </script>
 </head>
 <body>
 <div id="boot">
-  <strong>Landscape</strong>
-  <span style="font-size:12px;opacity:.65">Landscape · 16-Bit Pixel Edition</span>
+  <strong>Vanir</strong>
 </div>
 <div id="app" class="app">
   <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>
@@ -44,7 +45,7 @@ try{
 </div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
-<script src="dist/core.js?v=2026-12-13.274-landscape" defer></script>
+<script src="dist/core.js?v=2026-12-19.317-vanir" defer></script>
 <script>
 (function(){
   var boot=document.getElementById('boot');

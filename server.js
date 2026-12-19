@@ -33,6 +33,8 @@
 'use strict';
 
 var http = require('http');
+var https = require('https');
+var net = require('net');
 var fs = require('fs');
 var path = require('path');
 var crypto = require('crypto');
@@ -41,6 +43,16 @@ var zlib = require('zlib');
 var PORT = (process.env.PORT !== undefined && process.env.PORT !== '') ? Number(process.env.PORT) : 3000;
 var HOST = process.env.HOST || '0.0.0.0';
 var TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+var TRUSTED_PROXY_RAW = String(process.env.TRUSTED_PROXY_CIDRS || '127.0.0.1/8,::1/128');
+var ALLOWED_ORIGINS = String(process.env.VANIR_ALLOWED_ORIGINS || '').split(',').map(function (x) { return x.trim().replace(/\/+$/, ''); }).filter(Boolean);
+var PUBLIC_ORIGIN_RAW = String(process.env.VANIR_PUBLIC_ORIGIN || '').trim().replace(/\/+$/, '');
+var PUBLIC_ORIGIN = /^https?:\/\/[^/\s]+$/.test(PUBLIC_ORIGIN_RAW) ? PUBLIC_ORIGIN_RAW : '';
+var TLS_CERT_PATH = String(process.env.VANIR_TLS_CERT || '').trim();
+var TLS_KEY_PATH = String(process.env.VANIR_TLS_KEY || '').trim();
+var TLS_DIR = String(process.env.VANIR_TLS_DIR || '').trim();
+var HTTP_REDIRECT_PORT = process.env.VANIR_HTTP_REDIRECT_PORT ? Number(process.env.VANIR_HTTP_REDIRECT_PORT) : 0;
+var BLOCKLIST_FILE = String(process.env.VANIR_BLOCKLIST_FILE || '').trim();
+var ALLOWLIST_RAW = String(process.env.VANIR_ALLOWLIST_CIDRS || '').trim();
 
 function parseReqUrl(rawUrl) {
   var u = new URL(rawUrl || '/', 'http://localhost');
@@ -57,6 +69,8 @@ var DATA_DIR = process.env.DATA_DIR || path.join(ROOT, '.data');
 var ROOM_DIR = path.join(DATA_DIR, 'rooms');
 var FILES_DIR = path.join(DATA_DIR, 'files');
 var BACKUP_DIR = path.join(DATA_DIR, 'backups');
+var PERMANENT_BACKUP_DIR = path.join(BACKUP_DIR, 'permanent');
+var TELEMETRY_DIR = path.join(DATA_DIR, 'telemetry');
 var ALIAS_FILE = path.join(DATA_DIR, 'aliases.json');
 
 var STARTED = Date.now();
@@ -64,6 +78,7 @@ var STARTED = Date.now();
 try { fs.mkdirSync(ROOM_DIR, { recursive: true }); } catch (e) {}
 try { fs.mkdirSync(FILES_DIR, { recursive: true }); } catch (e) {}
 try { fs.mkdirSync(BACKUP_DIR, { recursive: true }); } catch (e) {}
+try { fs.mkdirSync(PERMANENT_BACKUP_DIR, { recursive: true }); } catch (e) {}
 
 /* ------------------------------------------------------------------ */
 /* Rooms                                                               */
@@ -339,7 +354,9 @@ function touchDevice(code, body, req) {
    answer to "the live file is gone" — a bad deploy, an emptied data
    directory, a half-written rename. Restoring is a gunzip, not a rebuild. */
 var BACKUP_KEEP_DAYS = 14;
-var backupState = { last: 0, files: 0, restored: 0 };
+var backupState = { last: 0, files: 0, restored: 0, permanent: 0 };
+var permArchiveTimers = Object.create(null);
+var telemetryQueue = Promise.resolve();
 
 function dayKey(ts) {
   var d = new Date(ts || Date.now());
@@ -348,6 +365,42 @@ function dayKey(ts) {
 }
 
 function backupDirFor(day) { return path.join(BACKUP_DIR, day); }
+
+async function writePermanentArchive(file) {
+  try {
+    if (!file || !fs.existsSync(file)) return false;
+    await fs.promises.mkdir(PERMANENT_BACKUP_DIR, { recursive: true });
+    var buf = await fs.promises.readFile(file);
+    if (!buf.length) return false;
+    var zipped = await new Promise(function (resolve, reject) {
+      zlib.gzip(buf, { level: 6 }, function (err, out) { if (err) reject(err); else resolve(out); });
+    });
+    var dest = path.join(PERMANENT_BACKUP_DIR, path.basename(file) + '.gz');
+    await fs.promises.writeFile(dest + '.tmp', zipped);
+    await fs.promises.rename(dest + '.tmp', dest);
+    backupState.permanent++;
+    return true;
+  } catch (e) { return false; }
+}
+
+function schedulePermanentArchive(file, delayMs) {
+  if (!file) return;
+  if (permArchiveTimers[file]) return;
+  permArchiveTimers[file] = setTimeout(function () {
+    delete permArchiveTimers[file];
+    writePermanentArchive(file);
+  }, typeof delayMs === 'number' ? delayMs : 800);
+  if (permArchiveTimers[file] && permArchiveTimers[file].unref) permArchiveTimers[file].unref();
+}
+
+function scrubTelemetryText(text) {
+  var out = String(text || '');
+  out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]');
+  out = out.replace(/https?:\/\/[^\s"'<>]+/gi, '[url]');
+  out = out.replace(/\b\d{6,}\b/g, '[id]');
+  out = out.replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[phone]');
+  return out.slice(0, 600);
+}
 
 async function backupOne(file, day) {
   try {
@@ -385,10 +438,14 @@ async function backupTick(force) {
       try { st = await fs.promises.stat(full); } catch (e) { continue; }
       if (!force && st.mtimeMs < since) continue;
       if (await backupOne(full, day)) count++;
+      await writePermanentArchive(full);
     }
     /* aliases are tiny and absolutely must survive: without them an old code
        stops reaching its room. */
-    if (fs.existsSync(ALIAS_FILE)) await backupOne(ALIAS_FILE, day);
+    if (fs.existsSync(ALIAS_FILE)) {
+      await backupOne(ALIAS_FILE, day);
+      await writePermanentArchive(ALIAS_FILE);
+    }
     backupState.last = Date.now();
   } catch (e) { /* a backup that fails must never take the relay down */ }
 
@@ -405,14 +462,27 @@ async function backupTick(force) {
 
 /* Newest snapshot for one room file, or null. */
 function newestBackup(fileName) {
+  var best = null;
+  var bestMtime = -1;
+  try {
+    var perm = path.join(PERMANENT_BACKUP_DIR, fileName + '.gz');
+    if (fs.existsSync(perm)) {
+      best = perm;
+      bestMtime = fs.statSync(perm).mtimeMs;
+    }
+  } catch (e) {}
   try {
     var days = fs.readdirSync(BACKUP_DIR).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort().reverse();
     for (var i = 0; i < days.length; i++) {
       var p = path.join(BACKUP_DIR, days[i], fileName + '.gz');
-      if (fs.existsSync(p)) return p;
+      if (fs.existsSync(p)) {
+        var mt = fs.statSync(p).mtimeMs;
+        if (!best || mt > bestMtime) { best = p; bestMtime = mt; }
+        break;
+      }
     }
   } catch (e) {}
-  return null;
+  return best;
 }
 
 function restoreFromBackup(code) {
@@ -832,6 +902,7 @@ function serveStatic(req, res, pathname) {
         if (e2) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
         var enc0 = pickEncoding(req, '.html');
         var headers0 = { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding' };
+        if (shouldEmitHsts(req)) headers0['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
         if (RELEASE_MODE) {
           headers0['X-Content-Type-Options'] = 'nosniff';
           headers0['X-Frame-Options'] = 'SAMEORIGIN';
@@ -888,6 +959,7 @@ function serveStatic(req, res, pathname) {
         'ETag': etag,
         'Vary': 'Accept-Encoding'
       };
+      if (shouldEmitHsts(req)) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
       if (RELEASE_MODE) {
         headers['X-Content-Type-Options'] = 'nosniff';
         headers['X-Frame-Options'] = 'SAMEORIGIN';
@@ -925,15 +997,24 @@ function serveStatic(req, res, pathname) {
 /* ------------------------------------------------------------------ */
 var MAX_BODY = 128 * 1024 * 1024; // 128 MB — accommodates large synced attachments
 
-function readBody(req) {
+function readBody(req, maxBytes) {
+  var limit = (typeof maxBytes === 'number' && maxBytes > 0) ? maxBytes : MAX_BODY;
   return new Promise(function (resolve, reject) {
-    var chunks = [], size = 0;
+    var chunks = [], size = 0, exceeded = false;
     req.on('data', function (c) {
+      if (exceeded) return;
       size += c.length;
-      if (size > MAX_BODY) { reject(new Error('payload too large')); req.destroy(); return; }
+      if (size > limit) {
+        exceeded = true;
+        var err = new Error('payload too large');
+        err.syncStatus = 413;
+        reject(err);
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', function () {
+      if (exceeded) return;
       var raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
       try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('invalid JSON')); }
@@ -951,6 +1032,173 @@ var CORS = {
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400'
 };
+
+function normalizeIp(ip) {
+  var sIp = String(ip || '').trim();
+  if (sIp.indexOf('::ffff:') === 0) return sIp.slice(7);
+  return sIp;
+}
+
+function ipv4ToInt(ip) {
+  var parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  var n = 0;
+  for (var i = 0; i < 4; i++) {
+    var o = Number(parts[i]);
+    if (!Number.isInteger(o) || o < 0 || o > 255) return null;
+    n = (n * 256) + o;
+  }
+  return n >>> 0;
+}
+
+function expandIpv6(ip) {
+  if (ip.indexOf(':') < 0) return null;
+  var parts = ip.split('::');
+  if (parts.length > 2) return null;
+  var left = parts[0] ? parts[0].split(':') : [];
+  var right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  var missing = 8 - (left.length + right.length);
+  if (parts.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+  var full = left.concat(new Array(missing).fill('0'), right);
+  if (full.length !== 8) return null;
+  var out = [];
+  for (var i = 0; i < 8; i++) {
+    var v = parseInt(full[i], 16);
+    if (isNaN(v) || v < 0 || v > 0xffff) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+function parseCidr(raw) {
+  var t = String(raw || '').trim();
+  if (!t || t.charAt(0) === '#') return null;
+  var slash = t.indexOf('/');
+  var addr = normalizeIp(slash >= 0 ? t.slice(0, slash) : t);
+  var fam = net.isIP(addr);
+  if (fam === 4) {
+    var bits4 = slash >= 0 ? Number(t.slice(slash + 1)) : 32;
+    if (!Number.isInteger(bits4) || bits4 < 0 || bits4 > 32) return null;
+    var mask4 = bits4 === 0 ? 0 : ((0xffffffff << (32 - bits4)) >>> 0);
+    return { family: 4, base: (ipv4ToInt(addr) & mask4) >>> 0, mask: mask4 };
+  }
+  if (fam === 6) {
+    var bits6 = slash >= 0 ? Number(t.slice(slash + 1)) : 128;
+    if (!Number.isInteger(bits6) || bits6 < 0 || bits6 > 128) return null;
+    var g = expandIpv6(addr);
+    if (!g) return null;
+    return { family: 6, groups: g, bits: bits6 };
+  }
+  return null;
+}
+
+function parseCidrList(text) {
+  return String(text || '').split(/[s,;]+/).map(parseCidr).filter(Boolean);
+}
+
+function ipMatchesCidr(rawIp, c) {
+  var addr = normalizeIp(rawIp);
+  var fam = net.isIP(addr);
+  if (fam !== c.family) return false;
+  if (fam === 4) {
+    var iv = ipv4ToInt(addr);
+    return iv !== null && (((iv & c.mask) >>> 0) === c.base);
+  }
+  var g = expandIpv6(addr);
+  if (!g) return false;
+  var rem = c.bits;
+  for (var i = 0; i < 8 && rem > 0; i++) {
+    var take = Math.min(16, rem);
+    var mask = (0xffff << (16 - take)) & 0xffff;
+    if ((g[i] & mask) !== (c.groups[i] & mask)) return false;
+    rem -= take;
+  }
+  return true;
+}
+
+function ipInCidrs(ip, list) {
+  for (var i = 0; i < list.length; i++) {
+    if (ipMatchesCidr(ip, list[i])) return true;
+  }
+  return false;
+}
+
+var TRUSTED_PROXY_CIDRS = parseCidrList(TRUSTED_PROXY_RAW);
+var LOOPBACK_CIDRS = parseCidrList('127.0.0.1/8,::1/128');
+
+function isLoopbackIp(ip) {
+  return ipInCidrs(ip, LOOPBACK_CIDRS);
+}
+
+var accessPolicy = { allow: [], block: [] };
+function reloadAccessPolicy() {
+  var nextAllow = ALLOWLIST_RAW ? parseCidrList(ALLOWLIST_RAW) : [];
+  var nextBlock = [];
+  if (BLOCKLIST_FILE) {
+    try { nextBlock = parseCidrList(fs.readFileSync(BLOCKLIST_FILE, 'utf8')); } catch (e) {}
+  }
+  accessPolicy = { allow: nextAllow, block: nextBlock };
+}
+reloadAccessPolicy();
+
+function isIpBlocked(ip) {
+  if (isLoopbackIp(ip)) return false;
+  var snap = accessPolicy;
+  if (snap.allow.length && !ipInCidrs(ip, snap.allow)) return true;
+  if (snap.block.length && ipInCidrs(ip, snap.block)) return true;
+  return false;
+}
+
+var tlsActive = false;
+function resolveTlsPaths() {
+  if (TLS_CERT_PATH && TLS_KEY_PATH) return { cert: TLS_CERT_PATH, key: TLS_KEY_PATH };
+  if (TLS_DIR) {
+    var fc = path.join(TLS_DIR, 'fullchain.pem');
+    var pk = path.join(TLS_DIR, 'privkey.pem');
+    if (fs.existsSync(fc) && fs.existsSync(pk)) return { cert: fc, key: pk };
+    try {
+      var ents = fs.readdirSync(TLS_DIR);
+      var crt = ents.find(function (f) { return /\.crt$|\.pem$/i.test(f) && !/key/i.test(f); });
+      var key = ents.find(function (f) { return /\.key$/i.test(f) || /privkey\.pem$/i.test(f); });
+      if (crt && key) return { cert: path.join(TLS_DIR, crt), key: path.join(TLS_DIR, key) };
+    } catch (e) {}
+  }
+  return null;
+}
+
+function loadTlsCredentials() {
+  var paths = resolveTlsPaths();
+  if (!paths) return null;
+  return { cert: fs.readFileSync(paths.cert), key: fs.readFileSync(paths.key), paths: paths };
+}
+
+function shouldEmitHsts(req) {
+  if (!RELEASE_MODE) return false;
+  if (tlsActive) return true;
+  return TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+}
+
+function corsHeaders(req) {
+  var base = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400'
+  };
+  if (ALLOWED_ORIGINS.length) {
+    var reqOrigin = String(req.headers.origin || '').trim().replace(/\/+$/, '');
+    if (reqOrigin && ALLOWED_ORIGINS.indexOf(reqOrigin) >= 0) {
+      base['Access-Control-Allow-Origin'] = reqOrigin;
+    }
+    base['Vary'] = 'Origin';
+  } else {
+    base['Access-Control-Allow-Origin'] = '*';
+  }
+  if (shouldEmitHsts(req)) {
+    base['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  return base;
+}
 
 /* A code shorter than MIN_CODE_LEN may keep being used if that room already
    exists, so an existing pairing never breaks on upgrade — but it cannot
@@ -987,11 +1235,18 @@ function rateLimited(ip) {
 }
 
 function clientIp(req) {
-  if (TRUST_PROXY) {
+  var remote = (req.socket && req.socket.remoteAddress) || 'unknown';
+  if (TRUST_PROXY && ipInCidrs(remote, TRUSTED_PROXY_CIDRS)) {
     var fwd = req.headers['x-forwarded-for'];
-    if (fwd) return String(fwd).split(',')[0].trim();
+    if (fwd) {
+      var hops = String(fwd).split(',').map(function (h) { return h.trim(); }).filter(Boolean);
+      for (var i = hops.length - 1; i >= 0; i--) {
+        if (!ipInCidrs(hops[i], TRUSTED_PROXY_CIDRS)) return normalizeIp(hops[i]);
+      }
+      if (hops.length) return normalizeIp(hops[0]);
+    }
   }
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+  return normalizeIp(remote);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1063,7 +1318,7 @@ function withFileLock(code, fn) {
   return next;
 }
 
-function handleFiles(req, res, parsed) {
+function handleFiles(req, res, parsed, CORS) {
   var p = parsed.pathname;
   var q = parsed.query || {};
 
@@ -1222,12 +1477,12 @@ function handleFiles(req, res, parsed) {
   return sendJson(res, 404, { ok: false, error: 'no such endpoint' }, CORS);
 }
 
-function handleApi(req, res, parsed) {
+function handleApi(req, res, parsed, CORS) {
   var p = parsed.pathname;
 
   if (req.method === 'OPTIONS') return send(res, 204, null, CORS);
 
-  if (p.indexOf('/api/files/') === 0) return handleFiles(req, res, parsed);
+  if (p.indexOf('/api/files/') === 0) return handleFiles(req, res, parsed, CORS);
 
   /* Public, no-store version payload for update checks from any app origin. */
   if (p === '/api/version' && req.method === 'GET') {
@@ -1240,12 +1495,79 @@ function handleApi(req, res, parsed) {
     }
   }
 
+  if (p === '/api/telemetry/parser' && req.method === 'POST') {
+    if (process.env.VANIR_TELEMETRY === '0') return sendJson(res, 404, { ok: false, error: 'telemetry disabled' }, CORS);
+    return new Promise(function (resolve) {
+      var chunks = [];
+      var total = 0;
+      var aborted = false;
+      req.on('data', function (chunk) {
+        if (aborted) return;
+        total += chunk.length;
+        if (total > 64 * 1024) {
+          aborted = true;
+          sendJson(res, 413, { ok: false, error: 'payload too large' }, CORS);
+          resolve();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', function () {
+        if (aborted) return;
+        try {
+          var body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          var samples = Array.isArray(body.samples) ? body.samples.slice(0, 50) : (body.raw ? [body] : []);
+          var lines = samples.map(function (it) {
+            var safe = {
+              at: new Date().toISOString(),
+              raw: scrubTelemetryText(it && it.raw),
+              parsed: it && it.parsed && typeof it.parsed === 'object' ? {
+                kind: String(it.parsed.kind || '').slice(0, 32),
+                subject: String(it.parsed.subject || '').slice(0, 64),
+                hasDue: !!it.parsed.hasDue,
+                hasDuration: !!it.parsed.hasDuration,
+                lang: String(it.parsed.lang || 'en').slice(0, 8)
+              } : null,
+              corrected: !!(it && it.corrected)
+            };
+            return JSON.stringify(safe);
+          });
+          if (!lines.length) {
+            sendJson(res, 200, { ok: true, accepted: 0 }, CORS);
+            return resolve();
+          }
+          telemetryQueue = telemetryQueue.then(function () {
+            return fs.promises.mkdir(TELEMETRY_DIR, { recursive: true }).then(function () {
+              return fs.promises.appendFile(path.join(TELEMETRY_DIR, 'parser-samples.jsonl'), lines.join('\n') + '\n', 'utf8');
+            });
+          }).then(function () {
+            sendJson(res, 200, { ok: true, accepted: lines.length }, CORS);
+            resolve();
+          }).catch(function () {
+            sendJson(res, 500, { ok: false, error: 'write failed' }, CORS);
+            resolve();
+          });
+        } catch (e) {
+          sendJson(res, 400, { ok: false, error: 'invalid json' }, CORS);
+          resolve();
+        }
+      });
+      req.on('error', function () {
+        if (!aborted) { aborted = true; resolve(); }
+      });
+    });
+  }
+
   if (p === '/api/health' || p === '/api/sync/health') {
     var residentRows = 0;
     rooms.forEach(function (r) { residentRows += r.log.length; });
     return sendJson(res, 200, {
       ok: true,
-      app: 'Landscape relay',
+      app: 'Vanir relay',
+      publicOrigin: PUBLIC_ORIGIN || null,
+      tls: !!tlsActive,
+      permanentBackups: true,
+      capabilities: { e2ee: true, permanentArchive: true, telemetry: process.env.VANIR_TELEMETRY !== '0', swappableStorage: true },
       version: 3,
       uptimeSeconds: Math.round((Date.now() - STARTED) / 1000),
       rooms: rooms.size,
@@ -1258,6 +1580,7 @@ function handleApi(req, res, parsed) {
         backups: backupState.files,
         lastBackup: backupState.last,
         restored: backupState.restored,
+        permanentArchives: backupState.permanent,
         keptDays: BACKUP_KEEP_DAYS
       },
       limits: {
@@ -1284,8 +1607,132 @@ function handleApi(req, res, parsed) {
       deviceLimit: MAX_DEVICES,
       count: liveRows(roomR).length,
       created: reg.created,
-      server: 'Landscape relay'
+      server: 'Vanir relay'
     }, CORS);
+  }
+
+  /* ---- encrypted permanent archives (list / checkpoint / restore) -- */
+  if (p === '/api/sync/archives' && req.method === 'GET') {
+    var qa = parsed.query || {};
+    var ca = resolveCode(safeCode(qa.code));
+    var bada = codeRejection(ca);
+    if (bada) return sendJson(res, 400, { ok: false, error: bada }, CORS);
+    var baseName = path.basename(roomFile(ca));
+    var stem = baseName.replace(/\.ndjson$/, '');
+    var archives = [];
+    try {
+      fs.mkdirSync(PERMANENT_BACKUP_DIR, { recursive: true });
+      var pFiles = fs.readdirSync(PERMANENT_BACKUP_DIR);
+      for (var ai = 0; ai < pFiles.length; ai++) {
+        var fn = pFiles[ai];
+        if (fn === baseName + '.gz' || (fn.indexOf(stem + '--') === 0 && fn.slice(-10) === '.ndjson.gz')) {
+          var stArch = fs.statSync(path.join(PERMANENT_BACKUP_DIR, fn));
+          archives.push({
+            id: fn,
+            size: stArch.size,
+            mtimeMs: stArch.mtimeMs,
+            createdAt: new Date(stArch.mtimeMs).toISOString()
+          });
+        }
+      }
+      archives.sort(function (x, y) { return y.mtimeMs - x.mtimeMs; });
+    } catch (e) {}
+    return sendJson(res, 200, { ok: true, code: ca, archives: archives }, CORS);
+  }
+
+  if (p === '/api/sync/archives/create' && req.method === 'POST') {
+    return readBody(req, 64 * 1024).then(function (body) {
+      var cc = resolveCode(safeCode(body && body.code));
+      var badc = codeRejection(cc);
+      if (badc) return sendJson(res, 400, { ok: false, error: badc }, CORS);
+      return withFileLock(cc, function () {
+        var rm = roomFor(cc);
+        return rm.pending.catch(function () {}).then(function () {
+          var rf = roomFile(cc);
+          var rawBuf = fs.existsSync(rf)
+            ? fs.readFileSync(rf)
+            : Buffer.from(rm.log.map(function (r) { return JSON.stringify(r); }).join('\n') + (rm.log.length ? '\n' : ''), 'utf8');
+          fs.mkdirSync(PERMANENT_BACKUP_DIR, { recursive: true });
+          var stemC = path.basename(rf).replace(/\.ndjson$/, '');
+          var archId = stemC + '--' + Date.now() + '.ndjson.gz';
+          var gzBuf = zlib.gzipSync(rawBuf);
+          fs.writeFileSync(path.join(PERMANENT_BACKUP_DIR, archId), gzBuf);
+          fs.writeFileSync(path.join(PERMANENT_BACKUP_DIR, path.basename(rf) + '.gz'), gzBuf);
+          backupState.permanent++;
+          return sendJson(res, 200, {
+            ok: true,
+            code: cc,
+            archive: { id: archId, size: gzBuf.length, createdAt: new Date().toISOString() }
+          }, CORS);
+        });
+      });
+    }).catch(function (err) {
+      sendJson(res, err && err.statusCode ? err.statusCode : 400, { ok: false, error: String((err && err.message) || err) }, CORS);
+    });
+  }
+
+  if (p === '/api/sync/archives/restore' && req.method === 'POST') {
+    return readBody(req, 64 * 1024).then(function (body) {
+      var crst = resolveCode(safeCode(body && body.code));
+      var badrst = codeRejection(crst);
+      if (badrst) return sendJson(res, 400, { ok: false, error: badrst }, CORS);
+      var archId = String((body && body.archiveId) || '').trim();
+      var rf = roomFile(crst);
+      var baseN = path.basename(rf);
+      var stemR = baseN.replace(/\.ndjson$/, '');
+      var validId = archId === baseN + '.gz' || (archId.indexOf(stemR + '--') === 0 && archId.slice(-10) === '.ndjson.gz' && archId.indexOf('/') === -1 && archId.indexOf('\\') === -1 && archId.indexOf('..') === -1);
+      if (!validId) return sendJson(res, 400, { ok: false, error: 'invalid archiveId for room' }, CORS);
+      var archPath = path.join(PERMANENT_BACKUP_DIR, archId);
+      if (!fs.existsSync(archPath)) return sendJson(res, 404, { ok: false, error: 'archive not found' }, CORS);
+
+      return withFileLock(crst, function () {
+        var existingRoom = roomFor(crst);
+        return existingRoom.pending.catch(function () {}).then(function () {
+          // Safety checkpoint current ciphertext before restoring
+          if (fs.existsSync(rf)) {
+            try {
+              var curGz = zlib.gzipSync(fs.readFileSync(rf));
+              fs.writeFileSync(path.join(PERMANENT_BACKUP_DIR, stemR + '--pre-' + Date.now() + '.ndjson.gz'), curGz);
+              backupState.permanent++;
+            } catch (e) {}
+          }
+          var restoredRaw = zlib.gunzipSync(fs.readFileSync(archPath)).toString('utf8');
+          var lines = restoredRaw.split('\n');
+          var baseSeq = existingRoom.seq;
+          var newLog = [];
+          var newByKey = Object.create(null);
+          var newLatest = Object.create(null);
+          for (var li = 0; li < lines.length; li++) {
+            var ln = lines[li].trim();
+            if (!ln) continue;
+            var parsedRow;
+            try { parsedRow = JSON.parse(ln); } catch (e) { continue; }
+            if (!parsedRow || !parsedRow.collection || !parsedRow.record_id) continue;
+            baseSeq += 1;
+            parsedRow.seq = baseSeq;
+            var rk = parsedRow.collection + '|' + parsedRow.record_id;
+            newLog.push(parsedRow);
+            newLatest[rk] = parsedRow;
+            if (parsedRow.deleted) delete newByKey[rk];
+            else newByKey[rk] = parsedRow;
+          }
+          var outNdjson = newLog.map(function (r) { return JSON.stringify(r); }).join('\n') + (newLog.length ? '\n' : '');
+          fs.writeFileSync(rf + '.restore', outNdjson, 'utf8');
+          fs.renameSync(rf + '.restore', rf);
+          existingRoom.seq = baseSeq;
+          existingRoom.log = newLog;
+          existingRoom.byKey = newByKey;
+          existingRoom.latest = newLatest;
+          existingRoom.minSeq = newLog.length ? newLog[0].seq : 1;
+          existingRoom.touched = Date.now();
+          backupState.restored++;
+          broadcast(existingRoom);
+          return sendJson(res, 200, { ok: true, code: crst, restoredRows: newLog.length, seq: baseSeq }, CORS);
+        });
+      });
+    }).catch(function (err) {
+      sendJson(res, err && err.statusCode ? err.statusCode : 400, { ok: false, error: String((err && err.message) || err) }, CORS);
+    });
   }
 
   /* ---- rekey: move a legacy code to the current format ------------- */
@@ -1294,7 +1741,7 @@ function handleApi(req, res, parsed) {
      recorded as an alias of the new one forever, so an installed device that
      has not updated yet keeps reaching exactly the same data. */
   if (p === '/api/sync/rekey' && req.method === 'POST') {
-    return readBody(req).then(function (body) {
+    return readBody(req, 256 * 1024).then(function (body) {
       var c = safeCode(body.code);
       if (!c) return sendJson(res, 400, { ok: false, error: 'code required' }, CORS);
       if (isCurrentCode(c)) {
@@ -1344,16 +1791,18 @@ function handleApi(req, res, parsed) {
 
           aliases[c] = next;
           saveAliases();
+          schedulePermanentArchive(roomFile(next), 50);
+          schedulePermanentArchive(ALIAS_FILE, 50);
           console.log('[relay] rekeyed ' + c + ' -> ' + next);
           return sendJson(res, 200, { ok: true, code: next, changed: true }, CORS);
         });
       });
-    }).catch(function (e) { sendJson(res, 400, { ok: false, error: e.message }, CORS); });
+    }).catch(function (e) { sendJson(res, e.syncStatus || 400, { ok: false, error: e.message }, CORS); });
   }
 
   /* ---- device registry: rename or remove --------------------------- */
   if (p === '/api/sync/device' && req.method === 'POST') {
-    return readBody(req).then(function (body) {
+    return readBody(req, 256 * 1024).then(function (body) {
       var cd = resolveCode(safeCode(body.code));
       var badd = codeRejection(cd);
       if (badd) return sendJson(res, 400, { ok: false, error: badd }, CORS);
@@ -1381,11 +1830,11 @@ function handleApi(req, res, parsed) {
         }, CORS);
       }
       return sendJson(res, 400, { ok: false, error: 'unknown op' }, CORS);
-    }).catch(function (e) { sendJson(res, 400, { ok: false, error: e.message }, CORS); });
+    }).catch(function (e) { sendJson(res, e.syncStatus || 400, { ok: false, error: e.message }, CORS); });
   }
 
   if (p === '/api/sync/handshake' && req.method === 'POST') {
-    return readBody(req).then(function (body) {
+    return readBody(req, 256 * 1024).then(function (body) {
       var code = resolveCode(safeCode(body.code));
       var bad = codeRejection(code);
       if (bad) return sendJson(res, 400, { ok: false, error: bad, minLength: MIN_CODE_LEN }, CORS);
@@ -1419,9 +1868,9 @@ function handleApi(req, res, parsed) {
         deviceLimit: MAX_DEVICES,
         deviceId: dev.device.id,
         created: dev.reg.created,
-        server: 'Landscape relay'
+        server: 'Vanir relay'
       }, CORS);
-    }).catch(function (e) { sendJson(res, 400, { ok: false, error: e.message }, CORS); });
+    }).catch(function (e) { sendJson(res, e.syncStatus || 400, { ok: false, error: e.message }, CORS); });
   }
 
   if (p === '/api/sync/push' && req.method === 'POST') {
@@ -1449,6 +1898,7 @@ function handleApi(req, res, parsed) {
 
       var room = roomFor(code);
       return commitRoomRows(room, rows).then(function (result) {
+        schedulePermanentArchive(roomFile(code), 300);
         sendJson(res, 200, { ok: true, seq: result.seq, cursor: result.cursor }, CORS);
       });
     }).catch(function (e) {
@@ -1522,15 +1972,19 @@ function handleApi(req, res, parsed) {
 /* ------------------------------------------------------------------ */
 /* Server                                                              */
 /* ------------------------------------------------------------------ */
-var server = http.createServer(function (req, res) {
+function requestHandler(req, res) {
+  var reqIp = clientIp(req);
+  if (isIpBlocked(reqIp)) {
+    return sendJson(res, 403, { ok: false, error: 'forbidden' }, corsHeaders(req));
+  }
   var parsed;
   try { parsed = parseReqUrl(req.url); } catch (e) { return send(res, 400, 'Bad request'); }
   var pathname = parsed.pathname || '/';
 
   if (pathname.indexOf('/api/') === 0) {
-    var ip = clientIp(req);
-    if (rateLimited(ip)) {
-      return sendJson(res, 429, { ok: false, error: 'too many requests' }, CORS);
+    var reqCors = corsHeaders(req);
+    if (rateLimited(reqIp)) {
+      return sendJson(res, 429, { ok: false, error: 'too many requests' }, reqCors);
     }
     /* The SSE stream is long-lived by design, so it is not counted against
        the in-flight ceiling — otherwise 400 synced devices would look like
@@ -1538,7 +1992,7 @@ var server = http.createServer(function (req, res) {
     var isStream = pathname === '/api/sync/stream';
     if (!isStream && inflight >= MAX_INFLIGHT) {
       return sendJson(res, 503, { ok: false, error: 'busy' },
-        Object.assign({ 'Retry-After': '2' }, CORS));
+        Object.assign({ 'Retry-After': '2' }, reqCors));
     }
     if (!isStream) {
       inflight++;
@@ -1547,13 +2001,19 @@ var server = http.createServer(function (req, res) {
       res.on('close', release);
       res.on('finish', release);
     }
-    try { handleApi(req, res, parsed); }
-    catch (e) { if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal' }, CORS); }
+    try { handleApi(req, res, parsed, reqCors); }
+    catch (e) { if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal' }, reqCors); }
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   serveStatic(req, res, pathname);
-});
+}
+
+var tlsCreds = loadTlsCredentials();
+var server = tlsCreds
+  ? (tlsActive = true, https.createServer({ cert: tlsCreds.cert, key: tlsCreds.key }, requestHandler))
+  : http.createServer(requestHandler);
+var redirectServer = null;
 
 server.on('clientError', function (err, socket) {
   try { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); } catch (e) {}
@@ -1576,10 +2036,19 @@ server.listen(PORT, HOST, function () {
   bootReady = true;
   while (pendingSignals.length) shutdown(pendingSignals.shift());
   var boundPort = (server.address() && server.address().port) || PORT;
-  console.log('[Landscape] relay + app listening on http://' + HOST + ':' + boundPort);
-  console.log('[Landscape] serving static files from ' + APP_DIR);
-  console.log('[Landscape] room data directory ' + ROOM_DIR);
-  console.log('[Landscape] capacity: ' + MAX_ROOMS + ' rooms, ' +
+  console.log('[Vanir] relay + app listening on ' + (tlsActive ? 'https' : 'http') + '://' + HOST + ':' + boundPort);
+  if (tlsActive && HTTP_REDIRECT_PORT > 0) {
+    redirectServer = http.createServer(function (req, res) {
+      var hostHdr = String(req.headers.host || HOST).replace(/:\d+$/, '');
+      var dest = 'https://' + hostHdr + (boundPort !== 443 ? ':' + boundPort : '') + (req.url || '/');
+      res.writeHead(308, { Location: dest });
+      res.end();
+    });
+    redirectServer.listen(HTTP_REDIRECT_PORT, HOST);
+  }
+  console.log('[Vanir] serving static files from ' + APP_DIR);
+  console.log('[Vanir] room data directory ' + ROOM_DIR);
+  console.log('[Vanir] capacity: ' + MAX_ROOMS + ' rooms, ' +
     MAX_LIVE_ROWS + ' rows/room, ' + MAX_INFLIGHT + ' in flight, ' +
     MAX_DEVICES + ' devices/code');
   /* Pre-warm BOTH Brotli & Gzip compression caches for the critical shell and
@@ -1587,7 +2056,7 @@ server.listen(PORT, HOST, function () {
   setTimeout(function () {
     [
       'index.html', 'dist/v10.css', 'dist/core.js', 'dist/study.js',
-      'dist/nlp.js', 'dist/notes-desk.js', 'dist/notes-desk.css',
+      'dist/nlp.js', 'dist/notes-desk.js', 'dist/notes-desk.css', 'dist/study-tools.css',
       'js/build.js', 'folio/folio-bundle.js', 'folio/galaxy.html'
     ].forEach(function (relPath) {
       var p = path.join(APP_DIR, relPath);
@@ -1666,12 +2135,22 @@ function shutdown(signal) {
   /* Stop accepting work immediately, but do not exit until every accepted edit
      has either reached disk or reported its failure to the waiting client. */
   try { server.close(); } catch (e) {}
+  if (redirectServer) { try { redirectServer.close(); } catch (e) {} }
   Promise.all(flushing).then(function () { process.exit(0); }, function () { process.exit(1); });
 
   var force = setTimeout(function () { process.exit(1); }, 10000);
   if (force.unref) force.unref();
 }
 
+process.on('SIGHUP', function () {
+  reloadAccessPolicy();
+  if (tlsActive && typeof server.setSecureContext === 'function') {
+    try {
+      var next = loadTlsCredentials();
+      if (next) server.setSecureContext({ cert: next.cert, key: next.key });
+    } catch (e) { console.error('[relay] TLS reload failed:', e.message); }
+  }
+});
 process.on('SIGTERM', function () { shutdown('SIGTERM'); });
 process.on('SIGINT', function () { shutdown('SIGINT'); });
 process.on('uncaughtException', function (e) {

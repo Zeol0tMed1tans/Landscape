@@ -377,12 +377,62 @@ function classifyCellLines(blockLines, knownSubjectSet) {
   };
 }
 
+function extractImmutableTokens(raw) {
+  const s = normalizeText(raw);
+  if (!s) return '';
+  const tokens = [];
+  const xianMatches = s.match(/限\s*\d+/g) || [];
+  for (const m of xianMatches) tokens.push(m.replace(/\s+/g, ''));
+  const levelMatches = s.match(/\b(?:AB|BC|HL|SL|AP|IB|III|II|IV|I|V)\b/gi) || [];
+  for (const m of levelMatches) tokens.push(m.toUpperCase());
+  const cleaned = s.replace(/限\s*\d+/g, ' ');
+  const numMatches = cleaned.match(/\d+/g) || [];
+  for (const m of numMatches) tokens.push(`#${m}`);
+  return tokens.sort().join('|');
+}
+
+function addReviewReason(ls, reason) {
+  if (!ls.reviewReasons) ls.reviewReasons = [];
+  if (!ls.reviewReasons.includes(reason)) ls.reviewReasons.push(reason);
+  ls.reviewRequired = true;
+}
+
+function glitchSkeleton(text) {
+  let out = normalizeText(text).toLowerCase();
+  for (let pass = 0; pass < 3; pass++) {
+    out = out.replace(/([a-z])([015])([a-z])/g, (_, a, d, b) => {
+      if (d === '0') return `${a}o${b}`;
+      if (d === '5') return `${a}s${b}`;
+      return `${a}i${b}`;
+    });
+  }
+  return out;
+}
+
+function glitchSkeletonAlt(text) {
+  let out = normalizeText(text).toLowerCase();
+  for (let pass = 0; pass < 3; pass++) {
+    out = out.replace(/([a-z])([015])([a-z])/g, (_, a, d, b) => {
+      if (d === '0') return `${a}o${b}`;
+      if (d === '5') return `${a}s${b}`;
+      return `${a}l${b}`;
+    });
+  }
+  return out;
+}
+
+function canonicalSkeleton(text) {
+  return normalizeText(text).toLowerCase();
+}
+
 /**
  * Pass 2 Dynamic Statistical Consensus across all extracted lesson cells:
  * - Infers line-slot roles (e.g. if >=45% of multi-line cells place a room on
  *   their last line, promotes short leftover tokens in that same slot like
  *   "West-2" or "308" to `room`!).
  * - Propagates confirmed teacher & room vocabulary across ambiguous cells.
+ * - Repairs single-char cross-script OCR typos while strictly locking numbers,
+ *   course levels (AB/BC/HL/SL), Roman numerals, and CJK elective markers.
  */
 function applyDynamicConsensus(lessons, knownSubjectSet) {
   if (!lessons.length) return;
@@ -440,7 +490,6 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
         : (ls.blockLines.length >= 2 && !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase()) ? lastText : '');
 
       if (candidate && candidate.length <= 22 && !/^[\W_]+$/.test(candidate) && !COURSE_CODE_NOISE_RE.test(candidate)) {
-        // Guard: don't promote a clear 2-3 word human teacher name without digits if teacher is empty unless it has digits or hyphen or is already leftover
         if (isLeftover || /\d|[-#]/.test(candidate)) {
           ls.room = candidate;
           if (ls.leftovers) {
@@ -457,13 +506,19 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
     delete ls.blockLines;
   }
 
-  // 3. Pair-cell A/B stamp recovery & right-edge PDF clip recovery
+  // 3. Pair-cell A/B stamp recovery & right-edge PDF clip recovery (locked on immutable tokens)
   const fullRooms = new Map();
   const fullTeachers = [];
   const fullSubjects = [];
   const teacherToSubjects = new Map();
+  const subjectFreq = new Map();
 
   for (const ls of lessons) {
+    if (ls.subject && !/[A-Za-z][015][A-Za-z]/.test(ls.subject)) {
+      const k = ls.subject.toLowerCase();
+      const prev = subjectFreq.get(k);
+      subjectFreq.set(k, { name: prev?.name || ls.subject, count: (prev?.count || 0) + 1 });
+    }
     if (ls._clippedCol) continue;
     if (ls.room) {
       const rmLow = ls.room.toLowerCase();
@@ -489,15 +544,20 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
     if (ls._clippedCol) {
       // Complete clipped campus room (e.g. "zxl 409 Xing B" -> "zxl 409 Zhong Xing Building")
       if (ls.room) {
+        const rmLock = extractImmutableTokens(ls.room);
         const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
         if (prefixM) {
           const codePrefix = prefixM[1].toLowerCase();
-          const roomHits = fullRoomList.filter((r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length);
+          const roomHits = fullRoomList.filter(
+            (r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+          );
           const uniqRooms = Array.from(new Set(roomHits));
           if (uniqRooms.length === 1) ls.room = uniqRooms[0];
         } else {
           const rmLow = ls.room.toLowerCase();
-          const hits = fullRoomList.filter((r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length);
+          const hits = fullRoomList.filter(
+            (r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+          );
           if (hits.length === 1) ls.room = hits[0];
         }
       }
@@ -509,20 +569,45 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
         if (hits.length === 1) ls.teacher = hits[0];
       }
 
-      // Complete clipped subject (e.g. "Honors" + "Mr. Hoorn" -> "Honors English", "Hist" -> "History")
+      // Complete clipped subject (e.g. "Honors" + "Mr. Hoorn" -> "Honors English")
       if (ls.subject && ls.subject.length >= 3) {
         const subLow = ls.subject.toLowerCase();
+        const subLock = extractImmutableTokens(ls.subject);
         const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
-        const scopedHits = teacherSubs.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+        const scopedHits = teacherSubs.filter(
+          (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
+        );
         if (scopedHits.length === 1) {
           ls.subject = scopedHits[0];
         } else {
-          const globalHits = fullSubjects.filter((s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length);
+          const globalHits = fullSubjects.filter(
+            (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
+          );
           if (globalHits.length === 1) ls.subject = globalHits[0];
         }
       }
     }
     delete ls._clippedCol;
+
+    // 4. Cross-script interior glitch repair ("Phys1cs" -> "Physics") without ever touching numbers/levels/限N
+    if (ls.subject && /(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) {
+      const strippedSubj = ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2');
+      const lock = extractImmutableTokens(strippedSubj);
+      const sk1 = glitchSkeleton(ls.subject);
+      const sk2 = glitchSkeletonAlt(ls.subject);
+      const minCount = lessons.length <= 4 ? 1 : 2;
+      const candidates = [];
+      for (const entry of subjectFreq.values()) {
+        if (entry.count < minCount) continue;
+        if (extractImmutableTokens(entry.name) !== lock) continue;
+        const cSk = canonicalSkeleton(entry.name);
+        if (cSk === sk1 || cSk === sk2) candidates.push(entry);
+      }
+      if (candidates.length === 1 && candidates[0].name !== ls.subject) {
+        ls.subject = candidates[0].name;
+        addReviewReason(ls, 'script_repair');
+      }
+    }
   }
 
   for (let i = 0; i < lessons.length; i++) {
@@ -553,6 +638,19 @@ function mergeSplitLessons(lessons) {
       if (!existing.room && ls.room) existing.room = ls.room;
       if (!existing.note && ls.note) existing.note = ls.note;
       if (existing.week === 'all' && ls.week && ls.week !== 'all') existing.week = ls.week;
+      if ((ls.periodSpan || 1) > (existing.periodSpan || 1)) existing.periodSpan = ls.periodSpan;
+      if (!existing.detectedColorHex && ls.detectedColorHex) existing.detectedColorHex = ls.detectedColorHex;
+      if (!existing.bbox && ls.bbox) existing.bbox = ls.bbox;
+      if (Array.isArray(ls.reviewReasons)) {
+        for (const r of ls.reviewReasons) addReviewReason(existing, r);
+      }
+      if (ls.minTokenConfidence != null && (existing.minTokenConfidence == null || ls.minTokenConfidence < existing.minTokenConfidence)) {
+        existing.minTokenConfidence = ls.minTokenConfidence;
+      }
+      if (ls.cellConfidence != null && (existing.cellConfidence == null || ls.cellConfidence < existing.cellConfidence)) {
+        existing.cellConfidence = ls.cellConfidence;
+      }
+      if (ls.reviewRequired) existing.reviewRequired = true;
     } else {
       merged.push(ls);
     }
@@ -588,7 +686,115 @@ function detectHeaderRoom(items, headerBoundaryY) {
   return '';
 }
 
-function parseSinglePage(page, knownSubjectSet, isOcr) {
+function computeCellConfidence(cellItems) {
+  const confItems = (cellItems || []).filter((it) => Number.isFinite(Number(it?.confidence)));
+  if (!confItems.length) return { minTokenConfidence: null, cellConfidence: null };
+  let minConf = Infinity;
+  let weightedSum = 0;
+  let totalWeight = 0;
+  for (const it of confItems) {
+    const c = Number(it.confidence);
+    if (c < minConf) minConf = c;
+    const w = Math.max(1, String(it.s || '').replace(/\s+/g, '').length);
+    weightedSum += c * w;
+    totalWeight += w;
+  }
+  return {
+    minTokenConfidence: Math.round(minConf),
+    cellConfidence: totalWeight > 0 ? Math.round(weightedSum / totalWeight) : Math.round(minConf)
+  };
+}
+
+function isNeutralHex(hex) {
+  const m = String(hex || '').match(/^#([0-9a-f]{6})$/i);
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  if (r > 246 && g > 246 && b > 246) return true;
+  return Math.max(r, g, b) - Math.min(r, g, b) < 16;
+}
+
+function matchColorCard(cards, x0, y0, x1, y1) {
+  if (!cards?.length) return null;
+  const cx = (x0 + x1) * 0.5;
+  const cy = (y0 + y1) * 0.5;
+  let best = null;
+  let bestArea = Infinity;
+  for (const card of cards) {
+    if (cx >= card.x0 - 2 && cx <= card.x1 + 2 && cy >= card.y0 - 2 && cy <= card.y1 + 2) {
+      const area = Math.max(1, (card.x1 - card.x0) * (card.y1 - card.y0));
+      if (area < bestArea) {
+        bestArea = area;
+        best = card;
+      }
+    }
+  }
+  return best;
+}
+
+function hasAnyBoundaryRule(hSegments, y) {
+  if (!hSegments?.length) return false;
+  return hSegments.some((s) => Math.abs(s.y - y) <= 8);
+}
+
+function hasHorizontalDividerBetween(hSegments, x0, x1, y) {
+  if (!hSegments?.length || x1 <= x0) return false;
+  const width = x1 - x0;
+  const spans = [];
+  for (const s of hSegments) {
+    if (Math.abs(s.y - y) > 8) continue;
+    const ox0 = Math.max(x0, s.x0);
+    const ox1 = Math.min(x1, s.x1);
+    if (ox1 > ox0) spans.push([ox0, ox1]);
+  }
+  if (!spans.length) return false;
+  spans.sort((a, b) => a[0] - b[0]);
+  let covered = 0;
+  let cur0 = spans[0][0];
+  let cur1 = spans[0][1];
+  for (let i = 1; i < spans.length; i++) {
+    if (spans[i][0] <= cur1 + 2) {
+      cur1 = Math.max(cur1, spans[i][1]);
+    } else {
+      covered += cur1 - cur0;
+      cur0 = spans[i][0];
+      cur1 = spans[i][1];
+    }
+  }
+  covered += cur1 - cur0;
+  return covered / width >= 0.6;
+}
+
+function attachCellTelemetry(parsed, pageNum, box, cellItems, cards, span = 1) {
+  const { minTokenConfidence, cellConfidence } = computeCellConfidence(cellItems);
+  const card = matchColorCard(cards, box.x0, box.y0, box.x1, box.y1);
+  const hex = card?.hex && !isNeutralHex(card.hex) ? String(card.hex).toLowerCase() : '';
+
+  parsed.periodSpan = span;
+  parsed.bbox = {
+    page: pageNum,
+    x0: Math.round(box.x0),
+    y0: Math.round(box.y0),
+    x1: Math.round(box.x1),
+    y1: Math.round(box.y1)
+  };
+  parsed.detectedColorHex = hex;
+  parsed.minTokenConfidence = minTokenConfidence;
+  parsed.cellConfidence = cellConfidence;
+  parsed.reviewReasons = [];
+  parsed.reviewRequired = false;
+
+  if (span > 1) addReviewReason(parsed, 'merged_span');
+  if (cellConfidence !== null && (minTokenConfidence < 78 || cellConfidence < 84)) {
+    addReviewReason(parsed, 'low_confidence');
+  }
+  return parsed;
+}
+
+function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
+  const pageNum = Number(page.page) || (pageIdx + 1);
   const items = (page.items || [])
     .map((it) => ({
       ...it,
@@ -614,6 +820,12 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
   }
   const spanW = Math.max(maxX - minX, 1);
   const spanH = Math.max(maxY - minY, 1);
+
+  const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
+  const cards = [
+    ...(Array.isArray(page.filledCells) ? page.filledCells : []),
+    ...(Array.isArray(page.coloredCells) ? page.coloredCells : [])
+  ];
 
   // Detect standard (horizontal weekday header band anywhere in upper half) vs transposed (days in left column)
   const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
@@ -652,7 +864,6 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
   const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
 
   if (transposed) {
-    // Days are stacked vertically on the left; periods/times run horizontally at top
     const periodHeaders = items
       .filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
       .sort((a, b) => a.x - b.x)
@@ -696,6 +907,7 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
           parsed.start = cb.start;
           parsed.end = cb.end;
           parsed.parseMethod = 'transposed-grid';
+          attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
           lessons.push(parsed);
         }
       }
@@ -746,7 +958,6 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
     : periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
 
   if (!rowAnchors.length) {
-    // Borderless fallback: cluster non-header Y bands separated by >= 18pt
     const bodyYs = items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b);
     const clusters = [];
     for (const y of bodyYs) {
@@ -755,7 +966,6 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
     rowAnchors = clusters.slice(0, 12).map((y, idx) => ({ y, start: '', end: '', index: idx + 1 }));
   }
 
-  // Dedupe double-stroke outer horizontal borders (< 14pt) and bracket each row anchor
   const mergedHLines = [];
   for (const y of hLines) {
     if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) {
@@ -804,7 +1014,6 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
     });
   }
 
-  // Center-bracket column boundaries using vertical vector rules (gracefully handles right-edge clipping)
   let colBands = [];
   if (vLines.length >= 2) {
     const bracketed = dayCols.map((dc) => {
@@ -837,23 +1046,66 @@ function parseSinglePage(page, knownSubjectSet, isOcr) {
     });
   }
 
+  const itemsInBand = (col, row) => items.filter((it) => {
+    const cy = it.y - (it.h || 8) * 0.35;
+    return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
+  });
+
   const lessons = [];
   for (const col of colBands) {
-    for (const row of rowBands) {
-      const cellItems = items.filter((it) => {
-        const cy = it.y - (it.h || 8) * 0.35;
-        return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
-      });
-      if (!cellItems.length) continue;
+    const consumedRows = new Set();
+
+    for (let rIdx = 0; rIdx < rowBands.length; rIdx++) {
+      if (consumedRows.has(rIdx)) continue;
+      const startRow = rowBands[rIdx];
+      const baseItems = itemsInBand(col, startRow);
+      if (!baseItems.length) continue;
+
+      let endIdx = rIdx;
+      const cellItems = baseItems.slice();
+
+      while (endIdx + 1 < rowBands.length && (endIdx - rIdx + 1) < 4) {
+        const curBottom = rowBands[endIdx].bottom;
+        const nextRow = rowBands[endIdx + 1];
+        const nextItems = itemsInBand(col, nextRow);
+        const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, rowBands[endIdx].bottom);
+        const cardSpansNext = Boolean(activeCard && activeCard.y1 > curBottom + Math.max(8, (nextRow.bottom - nextRow.top) * 0.25));
+        const missingDivider = hSegments.length > 0 &&
+          hasAnyBoundaryRule(hSegments, curBottom) &&
+          !hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
+
+        if (!cardSpansNext && !missingDivider) break;
+
+        if (nextItems.length > 0 && !cardSpansNext) {
+          const nextCls = classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet);
+          if (nextCls && nextCls.subject) break;
+        }
+
+        endIdx++;
+        consumedRows.add(endIdx);
+        if (nextItems.length) cellItems.push(...nextItems);
+      }
+
+      const endRow = rowBands[endIdx];
+      const periodSpan = endIdx - rIdx + 1;
+
       for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
         const parsed = classifyCellLines(blk, knownSubjectSet);
         if (!parsed) continue;
         parsed.day = col.day;
-        parsed.periodIndex = row.index;
-        parsed.start = row.start;
-        parsed.end = row.end;
+        parsed.periodIndex = startRow.index;
+        parsed.start = startRow.start;
+        parsed.end = endRow.end || startRow.end;
         parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
         parsed._clippedCol = Boolean(col.clipped);
+        attachCellTelemetry(
+          parsed,
+          pageNum,
+          { x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom },
+          cellItems,
+          cards,
+          periodSpan
+        );
         lessons.push(parsed);
       }
     }
@@ -879,8 +1131,10 @@ export function parsePages(pages, opts = {}) {
   let defaultRoom = '';
   let transposed = false;
 
-  for (const page of pages || []) {
-    const res = parseSinglePage(page, knownSubjectSet, Boolean(opts.isOcr || page.ocr));
+  const pageList = pages || [];
+  for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
+    const page = pageList[pIdx];
+    const res = parseSinglePage(page, knownSubjectSet, Boolean(opts.isOcr || page.ocr), pIdx);
     if (res.defaultRoom && !defaultRoom) defaultRoom = res.defaultRoom;
     if (res.transposed) transposed = true;
     for (const p of res.periods) {

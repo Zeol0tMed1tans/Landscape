@@ -210,3 +210,6 @@ export function playKairiosBoom() {
     }
   });
 }
+
+globalThis.__VANIR_AUDIO__ = { initAudioUnlock, playUiTick, playSuccessChime, playAlarmChime, playFanfare };
+initAudioUnlock();

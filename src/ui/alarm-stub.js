@@ -8,20 +8,16 @@ import { isZh, t } from '../core/i18n.js';
 import { getStore } from '../core/env.js';
 import { getChunk } from '../core/chunks.js';
 import { ensureStudyLoaded, withStudy } from '../core/loader.js';
-import { initAudioUnlock } from '../core/audio.js';
-import {
-  checkDueAlarms, formatDayKeyLocal, getNextUpcomingAlarm,
-  getUnreadNotificationCount, syncOverdueNotifications
-} from '../core/alarms.js';
+import { initAudioUnlock } from '../core/audio-stub.js';
 
 let pollTimer = 0;
 let storeUnsub = null;
-let onGlobalRefresh = null;
 
-function formatCountdownBadge(alarm, now = new Date()) {
+function formatCountdownBadge(alarm, study, now = new Date()) {
   if (!alarm) return '';
   const mins = Math.max(0, Math.round(((alarm.triggerAt || 0) - now.getTime()) / 60000));
-  if (alarm.dayKey && alarm.dayKey !== formatDayKeyLocal(now)) return isZh() ? '明日' : 'Tmrw';
+  const todayKey = study?.formatDayKeyLocal?.(now) || '';
+  if (alarm.dayKey && todayKey && alarm.dayKey !== todayKey) return isZh() ? '明日' : 'Tmrw';
   if (mins <= 1) return isZh() ? '即将' : 'Now';
   if (mins < 60) return `${mins}m`;
   const h = Math.floor(mins / 60);
@@ -48,14 +44,14 @@ export function updateNotifBadge() {
   if (!btn) return;
   const badge = btn.querySelector('[data-testid="notif-badge"]');
   if (!badge) return;
-  const count = getUnreadNotificationCount();
+  const count = getChunk('study')?.getUnreadNotificationCount?.() || 0;
   badge.hidden = count <= 0;
   badge.textContent = count > 9 ? '9+' : (count > 0 ? String(count) : '');
   btn.classList.toggle('is-armed', count > 0);
 }
 
 export function createTopbarNotifButton(navigate) {
-  const count = getUnreadNotificationCount();
+  const count = getChunk('study')?.getUnreadNotificationCount?.() || 0;
   const badge = el('span', {
     className: 'notif-badge mono',
     'data-testid': 'notif-badge',
@@ -77,12 +73,14 @@ export function createTopbarNotifButton(navigate) {
  * Update the topbar `#alarm-btn` countdown badge in place without rebuilding `#topbar`.
  */
 export function updateAlarmBadge() {
-  syncOverdueNotifications(new Date());
+  const study = getChunk('study');
+  const now = new Date();
+  study?.syncOverdueNotifications?.(now);
   updateNotifBadge();
   const btn = globalThis.document?.getElementById('alarm-btn');
   if (!btn) return;
   const badge = btn.querySelector('[data-testid="alarm-badge"]');
-  const next = getNextUpcomingAlarm(new Date());
+  const next = study?.getNextUpcomingAlarm?.(now) || null;
   if (!badge) return;
   if (!next) {
     badge.hidden = true;
@@ -93,20 +91,22 @@ export function updateAlarmBadge() {
   }
   const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
   badge.hidden = !showQuick;
-  badge.textContent = showQuick ? formatCountdownBadge(next) : '';
+  badge.textContent = showQuick ? formatCountdownBadge(next, study, now) : '';
   btn.classList.toggle('is-alarm-hot', next.minsUntil <= 30);
   btn.setAttribute('data-tip', `${next.time} · ${next.shortTitle || next.title}`);
 }
 
 export function createTopbarAlarmButton() {
+  const study = getChunk('study');
+  const now = new Date();
   const badge = el('span', { className: 'alarm-badge mono', 'data-testid': 'alarm-badge', hidden: true });
-  const next = getNextUpcomingAlarm(new Date());
+  const next = study?.getNextUpcomingAlarm?.(now) || null;
   const hot = Boolean(next && next.minsUntil <= 30);
   if (next) {
     const showQuick = next.minsUntil <= 90 || next.category === 'icta_eve' || next.category === 'icta_day';
     if (showQuick) {
       badge.hidden = false;
-      badge.textContent = formatCountdownBadge(next);
+      badge.textContent = formatCountdownBadge(next, study, now);
     }
   }
   return el('button', {
@@ -126,13 +126,14 @@ export function initAlarmEngine() {
 
   const tick = () => {
     updateAlarmBadge();
-    const due = checkDueAlarms(new Date());
+    const due = getChunk('study')?.checkDueAlarms?.(new Date()) || [];
     if (due.length) {
       showRingingAlarmLazy(due[0]);
     }
   };
 
   tick();
+  withStudy(() => tick());
   if (typeof globalThis.setInterval === 'function') {
     pollTimer = setInterval(tick, 15000);
   }

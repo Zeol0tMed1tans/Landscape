@@ -6,37 +6,41 @@ const NS = 'http://www.w3.org/2000/svg';
 
 /** @type {Record<string, Array<[string, Record<string, string|number>]>>} */
 export const ICON_DEFS = {
-  // Threshold: austere stone portal / archway
+  // Home: clean geometric house
   home: [
-    ['path', { d: 'M3 20h18M5 20V6h14v14M9 20V10h6v10M7 6V4h10v2' }]
+    ['path', { d: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z' }]
   ],
   valley: [
-    ['path', { d: 'M2 20h20M4 20v-7l4-4 4 4v7M14 20v-5l3-4 3 4v5M8 16v4' }]
+    ['path', { d: 'M3 19h18M4 19l5-8 4 5 3-4 4 7' }]
   ],
-  // Decisions: hourglass / sundial meridian meeting at a decision point
+  // Today: clean sun/focus ring
   today: [
-    ['path', { d: 'M6 4h12M6 20h12M7 4l5 8 5-8M7 20l5-8 5 8' }]
+    ['circle', { cx: 12, cy: 12, r: 4.5 }],
+    ['path', { d: 'M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]
   ],
-  // Burdens: sharp inscribed stone tablet
+  // Tasks: clean rounded checklist card
   tasks: [
-    ['rect', { x: 4, y: 4, width: 16, height: 16 }],
-    ['path', { d: 'M8 9h8M8 13h6M8 17h4' }]
+    ['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }],
+    ['path', { d: 'M8 9.5l1.5 1.5L12 8.5M14 9.5h3M8 14.5h9' }]
   ],
   timetable: [
-    ['rect', { x: 3, y: 4, width: 18, height: 16 }],
+    ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 3 }],
     ['path', { d: 'M3 10h18M9 4v16M15 4v16' }]
   ],
-  // Memories: bound manuscript folio with ribbon
+  // Notes: clean document sheet
   notes: [
-    ['path', { d: 'M5 3h10l4 4v14H5z' }],
-    ['path', { d: 'M15 3v4h4M9 3v7l2-1.5L13 10V3M9 14h6M9 17h4' }]
+    ['path', { d: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z' }],
+    ['path', { d: 'M14 3v5h5M8.5 13h7M8.5 16.5h5' }]
   ],
-  // Atelier: Architect's compass & plumb-line (zero generic AI sparkle stars)
+  // Tools: clean 4-tile grid
   study: [
-    ['path', { d: 'M12 3v3M5 20l7-14 7 14M7.5 14h9M12 10v9M10 19h4' }]
+    ['rect', { x: 4, y: 4, width: 7, height: 7, rx: 2 }],
+    ['rect', { x: 13, y: 4, width: 7, height: 7, rx: 2 }],
+    ['rect', { x: 4, y: 13, width: 7, height: 7, rx: 2 }],
+    ['rect', { x: 13, y: 13, width: 7, height: 7, rx: 2 }]
   ],
   calendar: [
-    ['rect', { x: 3, y: 5, width: 18, height: 16 }],
+    ['rect', { x: 3, y: 5, width: 18, height: 16, rx: 3 }],
     ['path', { d: 'M8 3v4M16 3v4M3 10h18' }]
   ],
   clock: [
@@ -67,11 +71,11 @@ export const ICON_DEFS = {
   chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
   chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
   calc: [
-    ['rect', { x: 5, y: 3, width: 14, height: 18 }],
+    ['rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }],
     ['path', { d: 'M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01' }]
   ],
   cards: [
-    ['rect', { x: 3, y: 7, width: 14, height: 12 }],
+    ['rect', { x: 3, y: 7, width: 14, height: 12, rx: 2.5 }],
     ['path', { d: 'M7 7V3h13v12h-3' }]
   ],
   book: [
@@ -84,16 +88,16 @@ export const ICON_DEFS = {
   menu: [['path', { d: 'M4 7h16M4 12h16M4 17h16' }]],
   close: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
   grid: [
-    ['rect', { x: 3, y: 3, width: 8, height: 8 }],
-    ['rect', { x: 13, y: 3, width: 8, height: 8 }],
-    ['rect', { x: 3, y: 13, width: 8, height: 8 }],
-    ['rect', { x: 13, y: 13, width: 8, height: 8 }]
+    ['rect', { x: 3, y: 3, width: 8, height: 8, rx: 2 }],
+    ['rect', { x: 13, y: 3, width: 8, height: 8, rx: 2 }],
+    ['rect', { x: 3, y: 13, width: 8, height: 8, rx: 2 }],
+    ['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
   ],
   command: [
-    ['rect', { x: 4, y: 4, width: 5, height: 5 }],
-    ['rect', { x: 15, y: 4, width: 5, height: 5 }],
-    ['rect', { x: 4, y: 15, width: 5, height: 5 }],
-    ['rect', { x: 15, y: 15, width: 5, height: 5 }],
+    ['rect', { x: 4, y: 4, width: 5, height: 5, rx: 1.5 }],
+    ['rect', { x: 15, y: 4, width: 5, height: 5, rx: 1.5 }],
+    ['rect', { x: 4, y: 15, width: 5, height: 5, rx: 1.5 }],
+    ['rect', { x: 15, y: 15, width: 5, height: 5, rx: 1.5 }],
     ['rect', { x: 9, y: 9, width: 6, height: 6 }]
   ],
   upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
@@ -118,6 +122,43 @@ export const ICON_DEFS = {
   ],
   silence: [
     ['path', { d: 'M4 12h16M7 7l10 10M17 7L7 17' }]
+  ],
+  bell: [
+    ['path', { d: 'M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8' }],
+    ['path', { d: 'M10 19a2 2 0 0 0 4 0' }]
+  ],
+  user: [
+    ['circle', { cx: 12, cy: 8, r: 4 }],
+    ['path', { d: 'M5 20a7 7 0 0 1 14 0' }]
+  ],
+  sticky: [
+    ['path', { d: 'M5 4h14v11l-5 5H5z' }],
+    ['path', { d: 'M14 15v5M14 15h5' }]
+  ],
+  popout: [
+    ['path', { d: 'M14 4h6v6M10 14L20 4' }],
+    ['path', { d: 'M18 13v6H5V6h6' }]
+  ],
+  tag: [
+    ['path', { d: 'M4 12V4h8l8 8-8 8-8-8z' }],
+    ['circle', { cx: 8.5, cy: 8.5, r: 1.3, fill: 'currentColor', stroke: 'none' }]
+  ],
+  sparkle: [
+    ['path', { d: 'M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z' }]
+  ],
+  bolt: [
+    ['polygon', { points: '13,2 4,14 11,14 10,22 20,10 13,10' }]
+  ],
+  hourglass: [
+    ['path', { d: 'M6 3h12M6 21h12' }],
+    ['path', { d: 'M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4' }]
+  ],
+  flame: [
+    ['path', { d: 'M12 3c3 3.5 6 6.5 6 10.5a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.5.2 1.8 1.2 2.8 2 3.2-.5-2.6.2-5 1-7.2z' }]
+  ],
+  orbit: [
+    ['circle', { cx: 12, cy: 12, r: 3.2 }],
+    ['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]
   ]
 };
 
@@ -135,8 +176,8 @@ export function icon(name, size = 18) {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.9');
-  svg.setAttribute('stroke-linecap', 'square');
-  svg.setAttribute('stroke-linejoin', 'miter');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
 
   const specs = ICON_DEFS[name] || ICON_DEFS.grid;

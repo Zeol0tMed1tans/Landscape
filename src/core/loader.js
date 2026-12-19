@@ -66,6 +66,7 @@ export function isStudyLoaded() {
 }
 
 export function ensureStudyLoaded() {
+  loadStylesheetOnce('study-css', 'dist/study-tools.css');
   return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
 }
 

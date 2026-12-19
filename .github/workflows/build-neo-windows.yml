@@ -1,4 +1,4 @@
-name: Build Landscape Desktop (macOS + Windows x64 User Release)
+name: Build Vanir Desktop (macOS Apple Silicon + Windows x64 — User Release & Unrestricted Dev)
 
 on:
   workflow_dispatch:
@@ -7,9 +7,7 @@ on:
       - "main"
       - "noema/neo"
     tags:
-      - "v*-neo*"
-      - "v*-mac*"
-      - "v*-win*"
+      - "v*"
 
 permissions:
   contents: read
@@ -68,17 +66,17 @@ jobs:
         run: |
           rm -rf dmg-stage
           mkdir -p dmg-stage release-assets
-          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Landscape.app" dmg-stage/
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Vanir.app" dmg-stage/
           ln -s /Applications dmg-stage/Applications
           VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
-          hdiutil create -volname "Landscape" -srcfolder dmg-stage -ov -format UDZO "release-assets/Landscape_${VER}_AppleSilicon.dmg"
-          (cd release-assets && rm -f SHA256SUMS.txt && shasum -a 256 Landscape_* > SHA256SUMS.txt)
+          hdiutil create -volname "Vanir" -srcfolder dmg-stage -ov -format UDZO "release-assets/Vanir_${VER}_AppleSilicon.dmg"
+          (cd release-assets && rm -f SHA256SUMS.txt && shasum -a 256 Vanir_* > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Upload User Release Artifact (Hardened DMG + Web Zip + SHA256SUMS)
         uses: actions/upload-artifact@v4
         with:
-          name: Landscape-User-Release-AppleSilicon
+          name: Vanir-User-Release-AppleSilicon
           path: release-assets/*
           retention-days: 90
 
@@ -95,24 +93,26 @@ jobs:
           retention-days: 90
 
       - name: Build Unrestricted Dev Apple Silicon .app bundle (readable app/ + devtools)
-        run: npm --prefix desktop-tauri run build:mac:dev
+        run: |
+          rm -rf "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos"
+          npm --prefix desktop-tauri run build:mac:dev
 
       - name: Package Unrestricted Dev DMG & Web Zip
         run: |
           rm -rf dmg-stage-dev dev-assets
           mkdir -p dmg-stage-dev dev-assets
-          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Landscape.app" dmg-stage-dev/
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Vanir.app" dmg-stage-dev/
           ln -s /Applications dmg-stage-dev/Applications
           VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
-          hdiutil create -volname "Landscape Dev" -srcfolder dmg-stage-dev -ov -format UDZO "dev-assets/Landscape_${VER}_Dev_AppleSilicon.dmg"
-          zip -rq "dev-assets/Landscape_${VER}_Dev_Web.zip" server.js package.json app src scripts
-          (cd dev-assets && shasum -a 256 Landscape_* > SHA256SUMS_DEV.txt)
+          hdiutil create -volname "Vanir Dev" -srcfolder dmg-stage-dev -ov -format UDZO "dev-assets/Vanir_${VER}_Dev_AppleSilicon.dmg"
+          zip -rq "dev-assets/Vanir_${VER}_Dev_Web.zip" server.js package.json app src scripts
+          (cd dev-assets && shasum -a 256 Vanir_* > SHA256SUMS_DEV.txt)
           ls -lh dev-assets
 
       - name: Upload Unrestricted Dev Apple Silicon Artifact (DMG + Dev Web Zip)
         uses: actions/upload-artifact@v4
         with:
-          name: Landscape-Dev-Unrestricted-AppleSilicon
+          name: Vanir-Dev-Unrestricted-AppleSilicon
           path: dev-assets/*
           retention-days: 30
 
@@ -166,31 +166,81 @@ jobs:
       - name: Package Windows Installer, Portable EXE, SmartScreen Note & SHA256SUMS_WIN.txt
         shell: pwsh
         run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue win-release-assets
           New-Item -ItemType Directory -Force -Path win-release-assets | Out-Null
           $ver = node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))"
-          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" "win-release-assets/" -Force
-          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/landscape.exe" "win-release-assets/Landscape_${ver}_Windows_Portable_x64.exe" -Force
+          $setupExe = Get-ChildItem "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $setupExe) { throw "Missing hardened NSIS setup.exe" }
+          Copy-Item $setupExe.FullName "win-release-assets/Vanir_${ver}_Windows_x64-setup.exe" -Force
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe" "win-release-assets/Vanir_${ver}_Windows_Portable_x64.exe" -Force
           Copy-Item "release-assets/*_Web_Release.zip" "win-release-assets/" -Force
           @(
-            "Landscape Windows x64 Release ($ver)",
+            "Vanir Windows x64 User Release ($ver)",
             "",
-            "Includes both:",
-            "- NSIS Installer (*-setup.exe) for Start Menu installation + uninstall",
-            "- Standalone Portable Binary (Landscape_${ver}_Windows_Portable_x64.exe)",
+            "Includes:",
+            "- NSIS Installer (Vanir_${ver}_Windows_x64-setup.exe) for Start Menu installation + uninstall",
+            "- Standalone Portable Binary (Vanir_${ver}_Windows_Portable_x64.exe)",
             "",
             "SmartScreen Note:",
             "Unsigned binaries trigger Windows SmartScreen on first launch.",
             "Click 'More info' -> 'Run anyway' to proceed."
           ) | Set-Content -Path "win-release-assets/README_WINDOWS_SMARTSCREEN.txt" -Encoding UTF8
-          Get-ChildItem "win-release-assets" -File | Sort-Object Name | ForEach-Object {
+          $sums = Get-ChildItem "win-release-assets" -File | Where-Object { $_.Name -ne 'SHA256SUMS_WIN.txt' } | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
-          } | Set-Content -Path "win-release-assets/SHA256SUMS_WIN.txt" -Encoding UTF8
+          }
+          $sums | Set-Content -Path "win-release-assets/SHA256SUMS_WIN.txt" -Encoding UTF8
           Get-ChildItem "win-release-assets"
 
       - name: Upload Windows x64 User Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Landscape-User-Release-Windows-x64
+          name: Vanir-User-Release-Windows-x64
           path: win-release-assets/*
           retention-days: 90
+
+      - name: Build Unrestricted Dev Windows x64 (readable app/ + devtools)
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          Remove-Item -Force -ErrorAction SilentlyContinue "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe"
+          npm --prefix desktop-tauri run build:win:dev
+
+      - name: Package Windows Dev Installer, Portable EXE, Dev Web Zip & SHA256SUMS_WIN_DEV.txt
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue win-dev-assets
+          New-Item -ItemType Directory -Force -Path win-dev-assets | Out-Null
+          $ver = node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))"
+          $devSetupExe = Get-ChildItem "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $devSetupExe) { throw "Missing dev NSIS setup.exe" }
+          Copy-Item $devSetupExe.FullName "win-dev-assets/Vanir_${ver}_Dev_Windows_x64-setup.exe" -Force
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe" "win-dev-assets/Vanir_${ver}_Dev_Windows_Portable_x64.exe" -Force
+          Compress-Archive -Path server.js, package.json, app, src, scripts -DestinationPath "win-dev-assets/Vanir_${ver}_Dev_Windows_Web.zip" -Force
+          @(
+            "Vanir Windows x64 Unrestricted Dev Build ($ver)",
+            "",
+            "Includes:",
+            "- NSIS Installer (Vanir_${ver}_Dev_Windows_x64-setup.exe)",
+            "- Standalone Portable Binary (Vanir_${ver}_Dev_Windows_Portable_x64.exe)",
+            "- Dev Web Source Bundle (Vanir_${ver}_Dev_Windows_Web.zip)",
+            "",
+            "DevTools are enabled and the readable app/ bundle is included.",
+            "",
+            "SmartScreen Note:",
+            "Unsigned binaries trigger Windows SmartScreen on first launch.",
+            "Click 'More info' -> 'Run anyway' to proceed."
+          ) | Set-Content -Path "win-dev-assets/README_WINDOWS_DEV.txt" -Encoding UTF8
+          $sums = Get-ChildItem "win-dev-assets" -File | Where-Object { $_.Name -ne 'SHA256SUMS_WIN_DEV.txt' } | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $sums | Set-Content -Path "win-dev-assets/SHA256SUMS_WIN_DEV.txt" -Encoding UTF8
+          Get-ChildItem "win-dev-assets"
+
+      - name: Upload Windows x64 Unrestricted Dev Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vanir-Dev-Unrestricted-Windows-x64
+          path: win-dev-assets/*
+          retention-days: 30

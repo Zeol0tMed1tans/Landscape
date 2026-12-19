@@ -158,25 +158,20 @@
   .tasklist {
     display: flex;
     flex-direction: column;
+    gap: 0;
   }
 
   .taskrow {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: var(--row-pad) var(--pad-card);
-    border-bottom: 1px solid var(--border);
+    gap: 12px;
     min-width: 0;
     cursor: pointer;
-    transition: background-color 0.12s ease;
-  }
-
-  .taskrow:last-child {
-    border-bottom: 0;
+    transition: border-color 0.14s ease, transform 0.14s ease;
   }
 
   .taskrow:hover {
-    background: var(--surface-2);
+    border-color: var(--border-strong);
   }
 
   .taskrow.is-done {
@@ -184,12 +179,21 @@
   }
 
   .taskrow__check {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    border: 1.5px solid rgba(190, 204, 242, 0.24);
+    background: rgba(14, 17, 27, 0.78);
     display: grid;
     place-items: center;
     flex-shrink: 0;
     color: transparent;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+  }
+
+  html[data-theme="light"] .taskrow__check {
+    background: rgba(255, 255, 255, 0.85);
+    border-color: rgba(18, 20, 26, 0.24);
   }
 
   .taskrow__check.is-done {
@@ -203,12 +207,13 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 6px;
   }
 
   .taskrow__title {
-    font-size: var(--fs-sm);
-    font-weight: 620;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -223,23 +228,38 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    font-size: var(--fs-xs);
-    color: var(--text-faint);
+    font-size: 12px;
+    color: var(--text-dim);
   }
 
   .taskrow__subj {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-weight: 600;
-    color: var(--text-dim);
+    padding: 2.5px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--text);
+    background: color-mix(in srgb, var(--subj-col, var(--accent)) 22%, rgba(30, 38, 56, 0.78));
+    border: 1px solid color-mix(in srgb, var(--subj-col, var(--accent)) 46%, rgba(220, 232, 255, 0.28));
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html[data-theme="light"] .taskrow__subj {
+    background: color-mix(in srgb, var(--subj-col, var(--accent)) 14%, #ffffff);
+    border-color: color-mix(in srgb, var(--subj-col, var(--accent)) 40%, rgba(18, 20, 26, 0.12));
   }
 
   .taskrow__dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
     flex-shrink: 0;
+    box-shadow: 0 0 8px var(--subj-col, currentColor);
   }
 
   .taskrow__actions {

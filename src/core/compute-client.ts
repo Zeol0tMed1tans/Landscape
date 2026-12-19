@@ -36,6 +36,7 @@ function rankNotesLocal(query: string, docs: readonly NoteSearchDoc[], limit: nu
 export function createComputeClient(opts?: { timeoutMs?: number }): ComputeClientApi {
   let worker: Worker | null = null;
   let workerActive = false;
+  let lastActiveAt = 0;
   let nextId = 1;
   const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts?.timeoutMs) : REQUEST_TIMEOUT_MS;
   const pending = new Map<number, PendingJob>();
@@ -66,6 +67,7 @@ export function createComputeClient(opts?: { timeoutMs?: number }): ComputeClien
         }
         if (typeof msg.id !== 'number') return;
         workerActive = true;
+        lastActiveAt = Date.now();
         const job = pending.get(msg.id);
         if (!job) return;
         pending.delete(msg.id);
@@ -139,6 +141,7 @@ export function createComputeClient(opts?: { timeoutMs?: number }): ComputeClien
       });
 
       try {
+        lastActiveAt = Date.now();
         w.postMessage({ id, op, payload } satisfies ComputeWorkerRequest);
       } catch (err) {
         pending.delete(id);
@@ -175,6 +178,12 @@ export function createComputeClient(opts?: { timeoutMs?: number }): ComputeClien
       run('copilot.context', req, () => buildCopilotContext(req), signal),
     isWorkerActive(): boolean {
       return workerActive;
+    },
+    getPendingCount(): number {
+      return pending.size;
+    },
+    getLastActiveAt(): number {
+      return lastActiveAt;
     },
     terminate(): void {
       workerActive = false;

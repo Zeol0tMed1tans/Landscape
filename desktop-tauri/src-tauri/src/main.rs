@@ -5,10 +5,23 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::sync::Mutex;
-use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 struct DirtyWindows(Mutex<HashSet<String>>);
+struct QuickCaptureGuard {
+    pinned: bool,
+    last_summoned_ms: u64,
+}
+struct QuickCaptureGuardState(Mutex<QuickCaptureGuard>);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 struct DbInner {
     conn: Connection,
     integrity_ok: bool,
@@ -159,6 +172,34 @@ fn extract_note_fts_fields(payload_json: &str) -> (String, String, String, bool)
     (title, body, tags, is_unspoken)
 }
 
+fn extract_holiday_fields(payload_json: &str) -> (String, String, String, i32, i32) {
+    let val: serde_json::Value = match serde_json::from_str(payload_json) {
+        Ok(v) => v,
+        Err(_) => return ("Holiday".to_string(), String::new(), String::new(), 1, 1),
+    };
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Holiday")
+        .to_string();
+    let start_date = val
+        .get("start")
+        .or_else(|| val.get("startDate"))
+        .or_else(|| val.get("date"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let end_date = val
+        .get("end")
+        .or_else(|| val.get("endDate"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(&start_date)
+        .to_string();
+    let auto_shift = if val.get("autoShift").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 1 };
+    let spread_load = if val.get("spreadLoad").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 1 };
+    (name, start_date, end_date, auto_shift, spread_load)
+}
+
 fn build_fts_query(raw: &str) -> String {
     let mut tokens: Vec<String> = Vec::new();
     for part in raw.split_whitespace() {
@@ -176,13 +217,51 @@ fn build_fts_query(raw: &str) -> String {
     tokens.join(" AND ")
 }
 
+fn position_quick_capture_on_cursor_monitor(app: &tauri::AppHandle, wv: &tauri::WebviewWindow) {
+    let mut positioned = false;
+    if let (Ok(cursor), Ok(monitors)) = (app.cursor_position(), wv.available_monitors()) {
+        for mon in monitors {
+            let pos = mon.position();
+            let sz = mon.size();
+            let left = pos.x as f64;
+            let top = pos.y as f64;
+            let right = left + sz.width as f64;
+            let bottom = top + sz.height as f64;
+            if cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom {
+                let win_w = wv.outer_size().map(|s| s.width as i32).unwrap_or(660);
+                let x = pos.x + ((sz.width as i32 - win_w) / 2).max(0);
+                let y = pos.y + ((sz.height as f64) * 0.22) as i32;
+                if wv.set_position(Position::Physical(PhysicalPosition::new(x, y))).is_ok() {
+                    positioned = true;
+                }
+                break;
+            }
+        }
+    }
+    if !positioned {
+        let _ = wv.center();
+    }
+}
+
 fn toggle_quick_capture(app: &tauri::AppHandle) {
     if let Some(wv) = app.get_webview_window("quick-capture") {
         let visible = wv.is_visible().unwrap_or(false);
         if visible {
+            {
+                let qg = app.state::<QuickCaptureGuardState>();
+                if let Ok(mut guard) = qg.0.lock() {
+                    guard.pinned = false;
+                };
+            }
             let _ = wv.hide();
         } else {
-            let _ = wv.center();
+            {
+                let qg = app.state::<QuickCaptureGuardState>();
+                if let Ok(mut guard) = qg.0.lock() {
+                    guard.last_summoned_ms = now_ms();
+                };
+            }
+            position_quick_capture_on_cursor_monitor(app, &wv);
             let _ = wv.show();
             let _ = wv.set_focus();
             let _ = wv.eval("window.__onQuickCaptureSummoned && window.__onQuickCaptureSummoned()");
@@ -232,9 +311,9 @@ async fn open_note_window(app: tauri::AppHandle, note_id: String, title: String)
     }
     let url = format!("index.html?window=note&noteId={}", url_encode_component(&note_id));
     let win_title = if title.trim().is_empty() {
-        "Landscape Note".to_string()
+        "Vanir Note".to_string()
     } else {
-        format!("{} — Landscape", title.trim())
+        format!("{} — Vanir", title.trim())
     };
     WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(win_title)
@@ -373,6 +452,9 @@ fn storage_upsert_batch(
             .map_err(map_db_err)?;
 
         {
+            let mut select_prev = tx
+                .prepare("SELECT rev, del FROM records WHERE collection = ?1 AND id = ?2")
+                .map_err(|e| e.to_string())?;
             let mut upsert_rec = tx
                 .prepare(
                     "INSERT INTO records (collection, id, rev, upd, dev, del, dirty, payload_json)
@@ -393,8 +475,29 @@ fn storage_upsert_batch(
             let mut ins_fts = tx
                 .prepare("INSERT INTO notes_fts (note_id, collection, title, body, tags) VALUES (?1, ?2, ?3, ?4, ?5)")
                 .map_err(|e| e.to_string())?;
+            let mut del_hol = tx
+                .prepare("DELETE FROM holiday_periods WHERE id = ?1")
+                .map_err(|e| e.to_string())?;
+            let mut upsert_hol = tx
+                .prepare(
+                    "INSERT INTO holiday_periods (id, name, start_date, end_date, auto_shift, spread_load, rev, upd, del)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     ON CONFLICT(id) DO UPDATE SET
+                       name = excluded.name,
+                       start_date = excluded.start_date,
+                       end_date = excluded.end_date,
+                       auto_shift = excluded.auto_shift,
+                       spread_load = excluded.spread_load,
+                       rev = excluded.rev,
+                       upd = excluded.upd,
+                       del = excluded.del",
+                )
+                .map_err(|e| e.to_string())?;
 
             for row in &rows {
+                let prev_rev_del: Option<(i64, i32)> = select_prev
+                    .query_row(params![row.collection, row.id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .ok();
                 let affected = upsert_rec
                     .execute(params![
                         row.collection,
@@ -408,7 +511,10 @@ fn storage_upsert_batch(
                     ])
                     .map_err(map_db_err)?;
 
-                if affected > 0 && (row.collection == "notes" || row.collection == "folio_note") {
+                if affected > 0
+                    && (row.collection == "notes" || row.collection == "folio_note")
+                    && prev_rev_del != Some((row.rev, row.del))
+                {
                     del_fts
                         .execute(params![row.id, row.collection])
                         .map_err(map_db_err)?;
@@ -419,6 +525,27 @@ fn storage_upsert_batch(
                                 .execute(params![row.id, row.collection, title, body, tags])
                                 .map_err(map_db_err)?;
                         }
+                    }
+                }
+
+                if affected > 0 && row.collection == "holidays" {
+                    if row.del != 0 {
+                        del_hol.execute(params![row.id]).map_err(map_db_err)?;
+                    } else {
+                        let (h_name, h_start, h_end, h_shift, h_spread) = extract_holiday_fields(&row.payload_json);
+                        upsert_hol
+                            .execute(params![
+                                row.id,
+                                h_name,
+                                h_start,
+                                h_end,
+                                h_shift,
+                                h_spread,
+                                row.rev,
+                                row.upd,
+                                row.del
+                            ])
+                            .map_err(map_db_err)?;
                     }
                 }
             }
@@ -543,7 +670,8 @@ fn storage_wipe(
             "DELETE FROM records;
              DELETE FROM kv_meta;
              DELETE FROM snapshots;
-             DELETE FROM notes_fts;",
+             DELETE FROM notes_fts;
+             DELETE FROM holiday_periods;",
         )
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -589,7 +717,18 @@ fn get_quick_capture_shortcut_status(sc_state: State<'_, ShortcutCfgState>) -> S
 }
 
 #[tauri::command]
-fn hide_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
+fn set_quick_capture_pinned(state: State<'_, QuickCaptureGuardState>, pinned: bool) -> Result<(), String> {
+    if let Ok(mut guard) = state.0.lock() {
+        guard.pinned = pinned;
+    };
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_quick_capture(app: tauri::AppHandle, state: State<'_, QuickCaptureGuardState>) -> Result<(), String> {
+    if let Ok(mut guard) = state.0.lock() {
+        guard.pinned = false;
+    };
     if let Some(wv) = app.get_webview_window("quick-capture") {
         wv.hide().map_err(|e| e.to_string())?;
     }
@@ -598,7 +737,7 @@ fn hide_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn resize_quick_capture(app: tauri::AppHandle, height: f64) -> Result<(), String> {
-    let clamped = height.clamp(220.0, 480.0);
+    let clamped = height.clamp(180.0, 620.0);
     if let Some(wv) = app.get_webview_window("quick-capture") {
         wv.set_size(Size::Logical(LogicalSize::new(660.0, clamped)))
             .map_err(|e| e.to_string())?;
@@ -620,6 +759,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(DirtyWindows(Mutex::new(HashSet::new())))
+        .manage(QuickCaptureGuardState(Mutex::new(QuickCaptureGuard {
+            pinned: false,
+            last_summoned_ms: 0,
+        })))
         .manage(ShortcutCfgState(Mutex::new(ShortcutStatus {
             active: false,
             conflict: false,
@@ -662,7 +805,19 @@ fn main() {
                    title,
                    body,
                    tags
-                 );";
+                 );
+                 CREATE TABLE IF NOT EXISTS holiday_periods (
+                   id TEXT PRIMARY KEY,
+                   name TEXT NOT NULL,
+                   start_date TEXT NOT NULL,
+                   end_date TEXT NOT NULL,
+                   auto_shift INTEGER NOT NULL DEFAULT 1,
+                   spread_load INTEGER NOT NULL DEFAULT 1,
+                   rev INTEGER NOT NULL DEFAULT 1,
+                   upd TEXT NOT NULL DEFAULT '',
+                   del INTEGER NOT NULL DEFAULT 0
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_holiday_dates ON holiday_periods(start_date, end_date);";
 
             let check_conn = |p: &std::path::Path| -> Result<Connection, String> {
                 let c = Connection::open(p).map_err(|e| e.to_string())?;
@@ -761,6 +916,7 @@ fn main() {
             storage_wipe,
             configure_quick_capture_shortcut,
             get_quick_capture_shortcut_status,
+            set_quick_capture_pinned,
             hide_quick_capture,
             resize_quick_capture,
             compute_kernel_exec
@@ -770,7 +926,17 @@ fn main() {
             match event {
                 WindowEvent::Focused(false) => {
                     if label == "quick-capture" {
-                        let _ = window.hide();
+                        let allow_hide = {
+                            let state = window.state::<QuickCaptureGuardState>();
+                            state
+                                .0
+                                .lock()
+                                .map(|g| !g.pinned && now_ms().saturating_sub(g.last_summoned_ms) >= 220)
+                                .unwrap_or(true)
+                        };
+                        if allow_hide {
+                            let _ = window.hide();
+                        }
                     }
                 }
                 WindowEvent::CloseRequested { api, .. } => {

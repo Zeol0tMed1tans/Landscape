@@ -239,7 +239,7 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
       echoWrap.appendChild(backEl);
       echoWrap.appendChild(revBtn);
     } else {
-      echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching Remembrance cards logged yet.' }));
+      echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching flashcards logged yet.' }));
     }
     return echoWrap;
   }

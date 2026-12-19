@@ -12,16 +12,17 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureFolioLoaded, ensureNotesDeskLoaded } from '../../core/loader.js';
 import { openDialog } from '../../ui/dialog.js';
 import { showToast } from '../../ui/toast.js';
-import { mountNpcPerchLazy, mountSeasonalTraceLazy } from '../../ui/ambient-bridge.js';
 import { getNotesModePref, setNotesModePref } from './notes-shell.js';
 import { downloadAttachment, formatFileSize, openAttachment } from '../../core/attachments.js';
 import { resolveSubjectMeta } from '../../core/subject-meta.js';
+import { recordFeatureInteraction, renderContextualTipBanner } from '../../ui/contextual-tips.js';
 
 export { getNotesModePref, setNotesModePref };
 
 let filterQ = '';
 let filterSubject = 'all';
 let notesSubTab = 'memories';
+let notesLayout = 'list';
 let lastForgottenNotice = '';
 
 export function getUnspokenPages(storeOverride) {
@@ -54,6 +55,7 @@ export function resetNotesFilterState() {
   filterQ = '';
   filterSubject = 'all';
   notesSubTab = 'memories';
+  notesLayout = 'list';
   lastForgottenNotice = '';
 }
 
@@ -304,12 +306,75 @@ export function renderFastNotesList(onToggleGalaxy) {
       'aria-selected': String(notesSubTab === 'unspoken'),
       className: `seg__btn${notesSubTab === 'unspoken' ? ' is-active' : ''}`,
       'data-testid': 'memories-unspoken-tab',
-      text: isZh() ? '未言之页' : 'The Unspoken',
+      text: isZh() ? '私密随笔' : 'Private Notes',
       onClick: () => { notesSubTab = 'unspoken'; renderUnspokenOrMemories(); }
     })
   );
 
   const bodyHost = el('div', 'stack');
+  const dotIndexSlot = el('div', { className: 'notes-dot-index', 'data-testid': 'notes-dot-index' });
+
+  function drawDotIndex() {
+    clear(dotIndexSlot);
+    const zh = isZh();
+    const notes = store.all('folio_note')
+      .filter((n) => n && !n._del && !n.unspoken)
+      .slice()
+      .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    if (!notes.length) {
+      dotIndexSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') })));
+      return;
+    }
+
+    // Continue Writing hero glass pill
+    const latest = notes[0];
+    const latestSm = resolveSubjectMeta(store, latest.subjectId);
+    dotIndexSlot.appendChild(el('button', {
+      type: 'button',
+      className: 'notes-continue-pill',
+      'data-testid': 'notes-continue-writing',
+      onClick: () => openNoteModal(latest)
+    },
+    el('div', { className: 'stack', style: { gap: '2px', minWidth: '0', textAlign: 'left', flex: '1 1 auto' } },
+      el('span', { className: 'eyebrow', text: zh ? '继续写作' : 'Continue Writing' }),
+      el('strong', { className: 'display-num truncate', style: { fontSize: '20px' }, text: latest.title || (zh ? '无标题笔记' : 'Untitled') }),
+      el('span', { className: 'cmdk__meta truncate', text: latestSm ? latestSm.name : (zh ? '通用笔记' : 'General') })
+    ),
+    icon('chevronRight', 18)));
+
+    // Group by subject constellation cards
+    const groups = new Map();
+    for (const n of notes) {
+      const key = n.subjectId || '__general__';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(n);
+    }
+    const grid = el('div', 'dotindex-grid');
+    for (const [sid, list] of groups.entries()) {
+      const sm = sid === '__general__' ? null : resolveSubjectMeta(store, sid);
+      const col = sm?.color || 'var(--accent)';
+      const dots = el('div', 'dotindex-dots');
+      for (const item of list) {
+        dots.appendChild(el('button', {
+          type: 'button',
+          className: 'dotindex-dot-btn',
+          'aria-label': item.title || 'Untitled',
+          'data-tip': item.title || 'Untitled',
+          onClick: () => openNoteModal(item)
+        }, el('span', { className: 'dotindex-dot', style: { background: col } })));
+      }
+      grid.appendChild(el('div', 'card dotindex-card',
+        el('span', { className: 'taskrow__rail', 'aria-hidden': 'true', style: { background: col } }),
+        el('div', { className: 'row row--between', style: { paddingLeft: '8px' } },
+          el('strong', { className: 'truncate', text: sm?.name || (zh ? '通用' : 'General') }),
+          el('span', { className: 'chip mono', text: String(list.length) })
+        ),
+        dots
+      ));
+    }
+    dotIndexSlot.appendChild(grid);
+  }
+
   function renderUnspokenOrMemories() {
     clear(bodyHost);
     Array.from(subTabs.children).forEach((b, i) => {
@@ -322,13 +387,13 @@ export function renderFastNotesList(onToggleGalaxy) {
       const zh = isZh();
       const pages = getUnspokenPages(store);
       const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
-      const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的无人之页：不被检索，不计入学科进度，随时化雪而忘。' : 'Private unspoken words: excluded from search, links, and Subject Progress. Release to winter ash anytime.' });
+      const bInp = el('textarea', { className: 'textarea', rows: 4, 'data-testid': 'unspoken-body-input', placeholder: zh ? '仅属于你的私密笔记：不被检索，不计入学科进度，可随时删除。' : 'Private note: excluded from search, links, and Subject Progress. Delete anytime.' });
       const ashCanvas = el('canvas', { width: 220, height: 72, className: 'unspoken-canvas', hidden: true });
       const notice = el('div', { className: 'chip', hidden: !lastForgottenNotice, text: lastForgottenNotice || '' });
 
       const burnEntry = (pageId) => {
         forgetUnspokenPage(pageId, store);
-        lastForgottenNotice = zh ? '已归于遗忘。' : 'It has been forgotten.';
+        lastForgottenNotice = zh ? '已删除。' : 'Deleted.';
         ashCanvas.hidden = false;
         const ctx = ashCanvas.getContext?.('2d');
         if (ctx) {
@@ -350,8 +415,8 @@ export function renderFastNotesList(onToggleGalaxy) {
 
       const compCard = el('div', { className: 'card card--pad stack unspoken-card', 'data-testid': 'unspoken-composer' },
         el('div', 'row row--between',
-          el('strong', { text: zh ? '未言之页' : 'The Unspoken' }),
-          el('span', { className: 'cmdk__meta', text: zh ? '不索引 · 不进检索 · 仅留于你或归于遗忘' : 'Unindexed · Private · Release to oblivion anytime' })
+          el('strong', { text: zh ? '私密随笔' : 'Private Notes' }),
+          el('span', { className: 'cmdk__meta', text: zh ? '不索引 · 不进全局检索 · 可随时彻底清除' : 'Unindexed · Excluded from search & @refs · Delete anytime' })
         ),
         tInp,
         bInp,
@@ -373,7 +438,7 @@ export function renderFastNotesList(onToggleGalaxy) {
                 type: 'button',
                 className: 'btn btn--sm btn--ghost',
                 'data-testid': 'unspoken-forget-btn',
-                text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+                text: zh ? '永久删除' : 'Delete Permanently',
                 onClick: () => burnEntry(pages[0].id)
               })
             : null
@@ -390,7 +455,7 @@ export function renderFastNotesList(onToggleGalaxy) {
               className: 'btn btn--xs btn--ghost',
               'data-testid': 'unspoken-forget-btn',
               style: { flexShrink: '0' },
-              text: zh ? '任此页归于遗忘' : 'Let This Be Forgotten',
+              text: zh ? '永久删除' : 'Delete Permanently',
               onClick: () => burnEntry(pg.id)
             })
           ),
@@ -400,29 +465,70 @@ export function renderFastNotesList(onToggleGalaxy) {
       return;
     }
 
+    const layoutSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'notes-layout-seg' },
+      ...[['list', isZh() ? '列表' : 'Fast List'], ['dots', isZh() ? '点阵索引' : 'Dot Index']].map(([mode, lbl]) => el('button', {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(notesLayout === mode),
+        className: `seg__btn${notesLayout === mode ? ' is-active' : ''}`,
+        text: lbl,
+        onClick: () => {
+          notesLayout = mode;
+          renderUnspokenOrMemories();
+        }
+      })),
+      el('button', {
+        type: 'button',
+        role: 'tab',
+        'data-testid': 'notes-layout-galaxy-btn',
+        'aria-selected': 'false',
+        className: 'seg__btn',
+        text: t('notes_to_galaxy'),
+        onClick: () => {
+          recordFeatureInteraction('galaxy_fly_or_at');
+          onToggleGalaxy?.();
+        }
+      })
+    );
+
     const headerCard = el('div', 'card card--pad stack',
       el('div', 'row row--between row--wrap',
-        el('strong', { text: st('notes_fast_list') }),
-        el('div', 'row',
+        el('strong', { text: notesLayout === 'dots' ? (isZh() ? '学科点阵索引' : 'Dot Index') : st('notes_fast_list') }),
+        el('div', 'row row--wrap',
+          layoutSeg,
           el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: st('notes_new'), onClick: () => openNoteModal(null) }),
-          el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => onToggleGalaxy?.() })
+          el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--soft',
+            text: t('notes_to_galaxy'),
+            onClick: () => {
+              recordFeatureInteraction('galaxy_fly_or_at');
+              onToggleGalaxy?.();
+            }
+          })
         )
       ),
       subTitle,
-      searchInp,
-      chipsSlot
+      notesLayout === 'list' ? searchInp : null,
+      notesLayout === 'list' ? chipsSlot : null
     );
-    if (store.all('folio_note').filter((n) => n && !n._del && !n.unspoken).length === 0) {
-      mountNpcPerchLazy(headerCard, { character: 'nori', slot: 'notes_empty' });
-    } else {
-      mountSeasonalTraceLazy(headerCard);
-    }
     bodyHost.appendChild(headerCard);
-    bodyHost.appendChild(listSlot);
-    drawChips();
-    drawCards();
+    if (notesLayout === 'dots') {
+      bodyHost.appendChild(dotIndexSlot);
+      drawDotIndex();
+    } else {
+      bodyHost.appendChild(listSlot);
+      drawChips();
+      drawCards();
+    }
   }
 
+  root.appendChild(renderContextualTipBanner('notes', {
+    onAction: () => {
+      recordFeatureInteraction('galaxy_fly_or_at');
+      onToggleGalaxy?.();
+    }
+  }));
   root.appendChild(subTabs);
   root.appendChild(bodyHost);
   renderUnspokenOrMemories();
@@ -438,9 +544,9 @@ export async function activateGalaxyStage(folioStage) {
   await ensureFolioLoaded();
   const fh = getFolioHost();
   if (!fh?.mount) return;
-  if (!folioStage.querySelector('#folio-host')) {
+  if (!folioStage.querySelector('#folio-host') || fh.isHibernated?.()) {
     const mounted = fh.mount();
-    if (mounted) folioStage.appendChild(mounted);
+    if (mounted && !folioStage.querySelector('#folio-host')) folioStage.appendChild(mounted);
   }
   folioStage.classList.remove('folio-stage--hidden');
   folioStage.setAttribute('aria-hidden', 'false');
