@@ -211,7 +211,7 @@ export function renderAtelierTopSection(ctx = {}, onRefresh) {
       return el('button', {
         type: 'button',
         className: `chip${!item.hidden ? ' is-active' : ''}`,
-        text: `${idx + 1}. ${label}`,
+        text: label,
         onClick: () => {
           store?.setToolFlag?.(item.id, 'hidden', !item.hidden);
           onRefresh?.();

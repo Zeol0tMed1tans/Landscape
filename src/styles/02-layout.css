@@ -232,16 +232,17 @@
   }
 
   .topbar__title {
+    flex: 0 0 auto;
     font-family: var(--font-display);
     font-size: var(--fs-lg);
     font-weight: 680;
     letter-spacing: -0.02em;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .topbar__sub {
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: var(--fs-sm);
     color: var(--muted-foreground);
     white-space: nowrap;

@@ -65,11 +65,10 @@ export function renderStudyFeature(ctx) {
   const store = getStore();
   const root = el('div', 'stack');
   let query = '';
-  let activeCat = 'all';
 
   const tipBanner = renderContextualTipBanner('study');
   const topSlot = el('div');
-  const gridSlot = el('div', { className: 'tool-catalog-grid studio-grid', 'data-testid': 'tools-catalog-grid' });
+  const gridSlot = el('div', { className: 'tool-list', 'data-testid': 'tools-catalog-grid' });
 
   const zh = isZh();
   const searchInp = el('input', {
@@ -78,39 +77,16 @@ export function renderStudyFeature(ctx) {
     'data-testid': 'tools-catalog-search',
     placeholder: zh ? '搜索工具（如 GPA、函数图像、错题本、元素周期表）…' : 'Search tools (GPA, Grapher, Mistake Log, Periodic Table)…',
     'aria-label': t('search'),
-    style: { flex: '1 1 220px' }
+    style: { width: '100%' }
   });
 
-  const cats = [
-    ['all', zh ? '全部' : 'All'],
-    ['grades', zh ? '成绩与大考' : 'Grades & Exams'],
+  const catGroups = [
+    ['grades', zh ? '成绩与大考' : 'Grades & exams'],
     ['focus', zh ? '专注计时' : 'Focus'],
-    ['math', zh ? '数学与函数' : 'Math & Grapher'],
-    ['learn', zh ? '记忆与错题' : 'Recall & Mistakes'],
+    ['math', zh ? '数学与函数' : 'Math & grapher'],
+    ['learn', zh ? '记忆与错题' : 'Recall & mistakes'],
     ['ref', zh ? '理科速查' : 'Reference']
   ];
-  const catBtns = new Map();
-  const catSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'tools-catalog-cats', style: { flexWrap: 'wrap' } },
-    ...cats.map(([cid, lbl]) => {
-      const b = el('button', {
-        type: 'button',
-        role: 'tab',
-        'aria-selected': String(activeCat === cid),
-        className: `seg__btn${activeCat === cid ? ' is-active' : ''}`,
-        text: lbl,
-        onClick: () => {
-          activeCat = cid;
-          for (const [k, btn] of catBtns.entries()) {
-            btn.classList.toggle('is-active', k === activeCat);
-            btn.setAttribute('aria-selected', String(k === activeCat));
-          }
-          drawCards();
-        }
-      });
-      catBtns.set(cid, b);
-      return b;
-    })
-  );
 
   const drawCards = () => {
     clear(gridSlot);
@@ -119,7 +95,6 @@ export function renderStudyFeature(ctx) {
     const q = query.trim().toLowerCase();
 
     const matches = TOOL_CATALOG.filter((item) => {
-      if (activeCat !== 'all' && item.cat !== activeCat) return false;
       if (!q) return true;
       const title = item.titleKey ? st(item.titleKey) : (zh ? item.zh : item.en);
       const desc = item.descKey ? st(item.descKey) : (zh ? item.descZh : item.descEn);
@@ -131,70 +106,74 @@ export function renderStudyFeature(ctx) {
       return;
     }
 
-    for (const item of matches) {
-      const title = item.titleKey ? st(item.titleKey) : (zh ? item.zh : item.en);
-      const desc = item.descKey ? st(item.descKey) : (zh ? item.descZh : item.descEn);
-      const inSidebar = sbIds.includes(item.modId);
-      const inHome = hwIds.includes(item.modId);
+    for (const [cid, groupTitle] of catGroups) {
+      const groupItems = matches.filter((item) => item.cat === cid);
+      if (!groupItems.length) continue;
+      gridSlot.appendChild(el('div', { className: 'tool-group__title', text: groupTitle }));
+      for (const item of groupItems) {
+        const title = item.titleKey ? st(item.titleKey) : (zh ? item.zh : item.en);
+        const desc = item.descKey ? st(item.descKey) : (zh ? item.descZh : item.descEn);
+        const inSidebar = sbIds.includes(item.modId);
+        const inHome = hwIds.includes(item.modId);
 
-      const pinSbBtn = el('button', {
-        type: 'button',
-        className: `chip${inSidebar ? ' is-active' : ''}`,
-        'data-testid': `tool-pin-sidebar-${item.modId}`,
-        'aria-pressed': String(inSidebar),
-        text: inSidebar ? (zh ? '✓ 已在侧边栏' : '✓ In Sidebar') : (zh ? '+ 固定侧边栏' : '+ Pin Sidebar'),
-        onClick: (e) => {
-          e.stopPropagation();
-          recordFeatureInteraction('tool_sidebar_pin');
-          toggleSidebarModule(store, item.modId);
-          ctx.refreshChrome?.();
-          drawCards();
-          showToast(
-            !inSidebar
-              ? (zh ? `已固定至侧边栏：${title}` : `Pinned to Sidebar: ${title}`)
-              : (zh ? `已从侧边栏移除：${title}` : `Unpinned from Sidebar: ${title}`),
-            'ok'
-          );
-        }
-      });
-
-      const pinHomeBtn = item.canHome
-        ? el('button', {
-            type: 'button',
-            className: `chip${inHome ? ' is-active' : ''}`,
-            'data-testid': `tool-pin-home-${item.modId}`,
-            'aria-pressed': String(inHome),
-            text: inHome ? (zh ? '✓ 首页组件' : '✓ On Home') : (zh ? '+ 首页组件' : '+ Pin Home'),
-            onClick: (e) => {
-              e.stopPropagation();
-              recordFeatureInteraction('widget_customize');
-              toggleHomeWidget(store, item.modId);
-              drawCards();
-            }
-          })
-        : null;
-
-      gridSlot.appendChild(el('div', {
-        className: 'tool-cat-card studio-card',
-        'data-studio': item.studioId,
-        role: 'button',
-        tabIndex: 0,
-        onClick: () => ctx.navigate('study', item.sub),
-        onKeydown: (e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-            e.preventDefault();
-            ctx.navigate('study', item.sub);
+        const pinSbBtn = el('button', {
+          type: 'button',
+          className: `chip chip--toggle${inSidebar ? ' is-active' : ''}`,
+          'data-testid': `tool-pin-sidebar-${item.modId}`,
+          'aria-pressed': String(inSidebar),
+          text: zh ? '侧边栏' : 'Sidebar',
+          onClick: (e) => {
+            e.stopPropagation();
+            recordFeatureInteraction('tool_sidebar_pin');
+            toggleSidebarModule(store, item.modId);
+            ctx.refreshChrome?.();
+            drawCards();
+            showToast(
+              !inSidebar
+                ? (zh ? `已固定至侧边栏：${title}` : `Pinned to Sidebar: ${title}`)
+                : (zh ? `已从侧边栏移除：${title}` : `Unpinned from Sidebar: ${title}`),
+              'ok'
+            );
           }
-        }
-      },
-      el('div', 'stack',
-        el('div', 'row row--between',
-          el('div', 'row', icon(item.icon, 20), el('strong', { text: title })),
-          el('span', { className: 'cmdk__meta', text: '→' })
+        });
+
+        const pinHomeBtn = item.canHome
+          ? el('button', {
+              type: 'button',
+              className: `chip chip--toggle${inHome ? ' is-active' : ''}`,
+              'data-testid': `tool-pin-home-${item.modId}`,
+              'aria-pressed': String(inHome),
+              text: zh ? '首页' : 'Home',
+              onClick: (e) => {
+                e.stopPropagation();
+                recordFeatureInteraction('widget_customize');
+                toggleHomeWidget(store, item.modId);
+                drawCards();
+              }
+            })
+          : null;
+
+        gridSlot.appendChild(el('div', {
+          className: 'tool-row',
+          'data-studio': item.studioId,
+          role: 'button',
+          tabIndex: 0,
+          onClick: () => ctx.navigate('study', item.sub),
+          onKeydown: (e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+              e.preventDefault();
+              ctx.navigate('study', item.sub);
+            }
+          }
+        },
+        icon(item.icon, 18),
+        el('div', 'tool-row__text',
+          el('strong', { text: title }),
+          el('span', { className: 'tool-row__desc', text: desc })
         ),
-        el('span', { className: 'cmdk__meta', text: desc })
-      ),
-      el('div', 'row row--wrap', pinSbBtn, pinHomeBtn)));
+        el('div', 'tool-row__pins', pinSbBtn, pinHomeBtn),
+        el('span', { className: 'tool-row__go', 'aria-hidden': 'true', text: '\u203a' })));
+      }
     }
   };
 
@@ -208,15 +187,17 @@ export function renderStudyFeature(ctx) {
     topSlot.appendChild(renderAtelierTopSection(ctx, () => { drawTop(); drawCards(); }));
   };
 
+  const quickDetails = el('details', { className: 'disclosure', 'data-testid': 'tools-quick-section' },
+    el('summary', { className: 'disclosure__sum', text: zh ? '快捷工具与学科进度' : 'Quick tools & subject progress' }),
+    el('div', 'disclosure__body', topSlot)
+  );
+
   drawTop();
   drawCards();
 
-  root.appendChild(tipBanner);
-  root.appendChild(topSlot);
-  root.appendChild(el('div', 'tasks-glass-card',
-    el('div', 'row row--between row--wrap', searchInp),
-    catSeg
-  ));
+  root.appendChild(searchInp);
   root.appendChild(gridSlot);
+  root.appendChild(quickDetails);
+  root.appendChild(tipBanner);
   return root;
 }

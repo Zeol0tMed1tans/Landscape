@@ -89,8 +89,7 @@ export function renderHomeView(ctx = {}) {
   });
 
   root.appendChild(cover);
-  root.appendChild(tipSlot);
-  root.appendChild(el('div', 'home-layout', el('div', 'home-main', omniWidget.el, belowSlot, widgetsHead, widgetsGrid), el('aside', 'home-rail', kpiEl, nextCard, durBtn)));
+  root.appendChild(el('div', 'home-layout', el('div', 'home-main', omniWidget.el, belowSlot, widgetsHead, widgetsGrid, tipSlot), el('aside', 'home-rail', kpiEl, nextCard, durBtn)));
   refreshAll();
   return root;
 }

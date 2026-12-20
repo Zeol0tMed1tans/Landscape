@@ -107,7 +107,7 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-19.319-vanir';
+const APP_BUILD = '2026-12-19.320-vanir';
 const APP_VERSION = 'V11.1.0-vanir';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -8485,14 +8485,17 @@ handleSubmit(stay);
 }
 });
 submitBtn.addEventListener('click', () => handleSubmit(false));
+const moreDetails = el('details', { className: 'disclosure omni-more', 'data-testid': 'omni-more' },
+el('summary', { className: 'disclosure__sum', text: zh ? '标签与类型' : 'Tags & type' }),
+el('div', 'disclosure__body', isCapture ? null : tagShelf.el, targetRow)
+);
 const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' } },
 el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '120px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
 disambigBox,
 batchBox,
-isCapture ? null : tagShelf.el,
 previewRow,
 step2Panel,
-el('div', 'row row--between row--wrap', targetRow, statusEl),
+el('div', 'row row--between row--wrap', moreDetails, statusEl),
 isCapture ? null : afterCommitEl
 );
 syncBar();
@@ -8601,8 +8604,7 @@ text: zh ? '耐久备份：本地 + 安全副本' : 'Backups: Local + Safety Cop
 onClick: () => ctx.navigate?.('settings', 'data')
 });
 root.appendChild(cover);
-root.appendChild(tipSlot);
-root.appendChild(el('div', 'home-layout', el('div', 'home-main', omniWidget.el, belowSlot, widgetsHead, widgetsGrid), el('aside', 'home-rail', kpiEl, nextCard, durBtn)));
+root.appendChild(el('div', 'home-layout', el('div', 'home-main', omniWidget.el, belowSlot, widgetsHead, widgetsGrid, tipSlot), el('aside', 'home-rail', kpiEl, nextCard, durBtn)));
 refreshAll();
 return root;
 }

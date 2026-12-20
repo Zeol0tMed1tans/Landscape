@@ -360,138 +360,28 @@ function makeHomeAttachmentControls(hw, store, zh, redraw) {
 
 function makeDeskRow(leftNodes, rightNodes) {
   return el('div', {
-    'data-testid': 'home-desk-row',
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: '8px',
-      flexWrap: 'wrap',
-      padding: '6px 9px',
-      border: '1px solid var(--px-edge)',
-      background: 'var(--px-panel-2)',
-      minWidth: 0,
-      width: '100%',
-      maxWidth: '100%',
-      overflow: 'hidden',
-      boxSizing: 'border-box'
-    }
+    className: 'home-desk-row',
+    'data-testid': 'home-desk-row'
   },
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      flex: '1 1 140px',
-      minWidth: 0,
-      maxWidth: '100%',
-      overflow: 'hidden'
-    }
-  }, ...leftNodes),
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-      gap: '5px',
-      flexWrap: 'wrap',
-      flex: '0 1 auto',
-      maxWidth: '100%',
-      minWidth: 0
-    }
-  }, ...rightNodes));
+  el('div', { className: 'home-desk-row__l1', 'data-testid': 'home-desk-line1' },
+    el('div', 'home-desk-row__left', ...leftNodes),
+    el('div', 'home-desk-row__right', ...rightNodes)
+  ));
 }
 
 function makeDoubleLineDeskRow(line1Left, line1Right, line2Left, line2Right) {
   return el('div', {
-    'data-testid': 'home-desk-row',
-    style: {
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '6px',
-      padding: '8px 10px',
-      border: '1px solid var(--px-edge)',
-      background: 'var(--px-panel-2)',
-      width: '100%',
-      minWidth: 0,
-      maxWidth: '100%',
-      overflow: 'hidden',
-      boxSizing: 'border-box'
-    }
+    className: 'home-desk-row',
+    'data-testid': 'home-desk-row'
   },
-  el('div', {
-    'data-testid': 'home-desk-line1',
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: '8px',
-      flexWrap: 'wrap',
-      width: '100%',
-      minWidth: 0,
-      maxWidth: '100%',
-      overflow: 'hidden'
-    }
-  },
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '7px',
-      flex: '1 1 140px',
-      minWidth: 0,
-      maxWidth: '100%',
-      overflow: 'hidden'
-    }
-  }, ...line1Left),
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-      gap: '6px',
-      flexWrap: 'wrap',
-      flex: '0 1 auto',
-      maxWidth: '100%',
-      minWidth: 0
-    }
-  }, ...line1Right)),
-  el('div', {
-    'data-testid': 'home-desk-line2',
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: '6px',
-      flexWrap: 'wrap',
-      width: '100%',
-      minWidth: 0,
-      maxWidth: '100%',
-      paddingTop: '6px',
-      borderTop: '1px solid var(--px-edge)'
-    }
-  },
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '5px',
-      flexWrap: 'wrap',
-      minWidth: 0,
-      maxWidth: '100%'
-    }
-  }, ...line2Left),
-  el('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-      gap: '5px',
-      flexWrap: 'wrap',
-      minWidth: 0,
-      maxWidth: '100%'
-    }
-  }, ...line2Right)));
+  el('div', { className: 'home-desk-row__l1', 'data-testid': 'home-desk-line1' },
+    el('div', 'home-desk-row__left', ...line1Left),
+    el('div', 'home-desk-row__right', ...line1Right)
+  ),
+  el('div', { className: 'home-desk-row__l2', 'data-testid': 'home-desk-line2' },
+    el('div', 'home-desk-row__left', ...line2Left),
+    el('div', 'home-desk-row__right', ...line2Right)
+  ));
 }
 
 function makeDeskDismissBtn(key, label, zh, dismissState, redraw) {
@@ -600,14 +490,12 @@ export function renderHomeDesk(container, ctx = {}) {
   }
   const dueEvents = dueEventsAll.filter(({ ev }) => !isDeskItemHidden(`event:${ev.id}`, dismissState));
 
-  const cardStyle = { minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'hidden', padding: '10px 12px', gap: '6px', boxSizing: 'border-box' };
-  const headStyle = { gap: '6px', minWidth: 0, borderBottom: '1px solid var(--px-edge)', paddingBottom: '6px' };
   const chipTruncStyle = { flexShrink: '0', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
   // Row Group 1 (Combined): Homework · Dues & Focus (Double-lined row)
-  const duesBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
-  const duesFocusCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-hw-dues', style: cardStyle },
-    el('div', { className: 'row row--between row--wrap', style: headStyle },
+  const duesBody = el('div', { className: 'home-desk-list' });
+  const duesFocusCard = el('div', { className: 'card card--quiet home-desk-card', 'data-testid': 'home-hw-dues' },
+    el('div', { className: 'home-desk-card__head' },
       el('strong', { text: zh ? '作业 · 截止与专注' : 'Homework · Dues & Focus' }),
       el('div', { className: 'row', style: { gap: '5px' } },
         el('button', {
@@ -664,9 +552,9 @@ export function renderHomeDesk(container, ctx = {}) {
   }
 
   // Row Group 2: Important Stuff (Urgent/Important tasks, Exams/ICTA, Events)
-  const impBody = el('div', { className: 'stack', style: { gap: '6px', width: '100%', minWidth: 0 } });
-  const impCard = el('div', { className: 'card card--quiet stack', 'data-testid': 'home-important', style: cardStyle },
-    el('div', { className: 'row row--between row--wrap', style: headStyle },
+  const impBody = el('div', { className: 'home-desk-list' });
+  const impCard = el('div', { className: 'card card--quiet home-desk-card', 'data-testid': 'home-important' },
+    el('div', { className: 'home-desk-card__head' },
       el('strong', { text: zh ? '重要事项' : 'Important' }),
       el('div', { className: 'row', style: { gap: '5px' } },
         el('button', {

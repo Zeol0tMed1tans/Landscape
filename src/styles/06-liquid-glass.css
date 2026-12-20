@@ -95,11 +95,11 @@
 
   .editorial-cover {
     border-radius: var(--lg-radius);
-    padding: 22px 24px;
+    padding: 18px 22px;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
 
   .nc-panel,
@@ -560,30 +560,44 @@
   }
 
   .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 4px 14px;
+    background: var(--lg-card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-card);
   }
 
   .kpi-tile {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 13px 14px;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
     text-align: left;
     cursor: pointer;
   }
 
+  .kpi-tile:last-child {
+    border-bottom: 0;
+  }
+
   .kpi-tile__val {
-    font-size: var(--fs-xl);
+    font-size: var(--fs-lg);
     font-weight: 700;
     line-height: 1.1;
     color: var(--foreground);
   }
 
   .kpi-tile__lbl {
-    font-size: var(--fs-xs);
-    font-weight: 600;
+    font-size: var(--fs-sm);
+    font-weight: 560;
     color: var(--text-faint);
   }
 
@@ -595,7 +609,7 @@
     color: var(--success);
   }
 
-  /* Home Live Widget Bento */
+  /* Home Live Widget Compact List */
   .home-widgets__head {
     display: flex;
     align-items: center;
@@ -605,44 +619,26 @@
 
   .home-widgets-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 8px;
     min-width: 0;
   }
 
-  .home-widgets-grid > :first-child {
-    grid-column: 1 / -1;
-  }
-
   .home-widget-card {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 15px 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 12px 14px;
     min-width: 0;
     max-width: 100%;
     text-align: left;
     cursor: pointer;
   }
 
-  @media (hover: hover) {
-    .home-widget-card:hover,
-    .kpi-tile:hover,
-    .note-card:hover,
-    .studio-card:hover {
-      border-color: var(--accent-border);
-      background-color: color-mix(in srgb, var(--hover) 45%, var(--lg-card-bg));
-    }
-  }
-
-  .home-widget-card:active,
-  .kpi-tile:active,
-  .note-card:active {
-    transform: scale(0.985);
-    transition-duration: 0.08s;
-  }
-
   .home-widget-card__head {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -650,9 +646,9 @@
   }
 
   .home-widget-card__ico {
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
     display: grid;
     place-items: center;
     background: var(--accent-soft);
@@ -661,24 +657,28 @@
   }
 
   .home-widget-card__title {
-    font-weight: 650;
+    font-weight: 620;
     font-size: var(--fs-sm);
-    color: var(--text);
+    color: var(--foreground);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .home-widget-card__metric {
-    font-family: var(--font-sans);
-    font-size: 22px;
+    grid-column: 2;
+    grid-row: 1;
+    font-family: var(--font-display);
+    font-size: var(--fs-md);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     line-height: 1.15;
-    color: var(--text);
+    color: var(--foreground);
   }
 
   .home-widget-card__meta {
+    grid-column: 1 / -1;
     font-size: var(--fs-xs);
     color: var(--text-dim);
     overflow: hidden;
@@ -942,10 +942,15 @@
     white-space: pre;
   }
 
-  .omni-input {
+  .omni-stack .omni-input {
     position: relative;
     z-index: 1;
     background: transparent;
+  }
+
+  .menu__list {
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
   }
 
   .quickcap__tokens {

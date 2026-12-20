@@ -487,14 +487,18 @@ export function renderOmnibarWidget(opts = {}) {
   });
   submitBtn.addEventListener('click', () => handleSubmit(false));
 
+  const moreDetails = el('details', { className: 'disclosure omni-more', 'data-testid': 'omni-more' },
+    el('summary', { className: 'disclosure__sum', text: zh ? '标签与类型' : 'Tags & type' }),
+    el('div', 'disclosure__body', isCapture ? null : tagShelf.el, targetRow)
+  );
+
   const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' } },
     el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '120px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
     disambigBox,
     batchBox,
-    isCapture ? null : tagShelf.el,
     previewRow,
     step2Panel,
-    el('div', 'row row--between row--wrap', targetRow, statusEl),
+    el('div', 'row row--between row--wrap', moreDetails, statusEl),
     isCapture ? null : afterCommitEl
   );
 

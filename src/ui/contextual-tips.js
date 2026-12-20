@@ -141,8 +141,8 @@ const TIP_CATALOG = [
     id: 'tip_study_pin',
     page: 'study',
     featureId: 'tool_sidebar_pin',
-    en: 'Click "Pin to Sidebar" on any tool card below to dock it into your main navigation bar.',
-    zh: '点击任意工具卡片上的「固定至侧边栏」，即可将其常驻在左侧导航栏。',
+    en: 'Click "Sidebar" on any tool below to dock it into your main navigation bar.',
+    zh: '点击任意工具上的「侧边栏」，即可将其常驻在左侧导航栏。',
     ctaEn: 'Got it',
     ctaZh: '知道了'
   }

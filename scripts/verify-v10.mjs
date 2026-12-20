@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.319-vanir';
+  const BUILD = '2026-12-19.320-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -5806,7 +5806,7 @@ await asyncTest('Gate V12: S-Planner V9.3.1 Dark Indigo Liquid Glass UI, Double-
   resetTasksViewState();
   const tv = renderTasksView({ sub: 'todo' });
   assert.ok(tv.querySelector('[data-testid="tasks-tab-list"]') && tv.querySelector('[data-testid="tasks-tab-todo"]') && tv.querySelector('[data-testid="tasks-tab-files"]') && tv.querySelector('[data-testid="tasks-tab-done"]'), 'Tasks top 4-tab modebar missing');
-  assert.ok(tv.querySelector('[data-testid="tasks-kpi-grid"]')?.children.length === 4, 'Tasks workspace must render 1x4 KPI tiles');
+  assert.ok(tv.querySelector('[data-testid="tasks-kpi-grid"]')?.children.length === 6, 'Tasks workspace must render 6 stat-filter tabs');
   assert.ok(tv.querySelector('[data-testid="tasks-progress-card"]'), 'Tasks workspace must render right-hand Progress Ring card');
   assert.ok(tv.querySelector('[data-testid="tasks-inline-composer"]'), 'Tasks workspace must render inline Liquid Glass composer');
 
@@ -6173,6 +6173,48 @@ test('Gate AT: Semantic tokens, Solid neutral skin, Bricolage/Atkinson pairing &
 
   const v10Bytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
   assert.ok(v10Bytes < 49000, `app/dist/v10.css must stay < 49000 B, got ${v10Bytes}`);
+});
+
+await asyncTest('Gate AU: Minimal Home/Homework/Tools structure (disclosures, menus, list rows, single status filter)', async () => {
+  Store.wipe();
+  const { renderTasksView, resetTasksViewState } = await import('../src/features/tasks/tasks-view.js');
+  const { renderHomeView } = await import('../src/features/home/home-view.js');
+  const { renderStudyFeature } = await import('../src/features/study/study-hub.js');
+
+  // 1) Tasks: 4 bridge items inside More menu, 6 stat-filter tabs, disclosure composer options, subject <select>
+  resetTasksViewState();
+  const tv = renderTasksView({ sub: 'homework', navigate: () => {} });
+  const bridges = tv.querySelector('[data-testid="tasks-bridges"]');
+  assert.ok(bridges, 'tasks-bridges menu list must exist');
+  assert.equal(bridges.children.length, 4, `tasks-bridges must contain exactly 4 items, got ${bridges.children.length}`);
+  for (const gone of ['tasks-bridge-board', 'tasks-bridge-correction', 'tasks-bridge-table', 'tasks-bridge-quickadd']) {
+    assert.equal(Boolean(tv.querySelector(`[data-testid="${gone}"]`)), false, `Duplicate bridge ${gone} must be removed`);
+  }
+  assert.equal(tv.querySelector('[data-testid="tasks-kpi-grid"]')?.children.length, 6, 'tasks-kpi-grid must render 6 stat-filter tabs');
+  assert.ok(tv.querySelector('[data-testid="tasks-composer-options"]'), 'tasks-composer-options disclosure must exist');
+  const subjSel = tv.querySelector('[data-testid="tasks-composer-subject"]');
+  assert.ok(subjSel && subjSel.tagName === 'SELECT', 'tasks-composer-subject must be a SELECT element');
+
+  // 2) Home: Omnibar tags & target selector wrapped inside closed omni-more disclosure
+  const hv = renderHomeView({ navigate: () => {} });
+  const omniMore = hv.querySelector('[data-testid="omni-more"]');
+  assert.ok(omniMore, 'Home Omnibar omni-more disclosure must exist');
+  assert.ok(omniMore.querySelector('[data-testid="home-omni-tokens"]'), 'omni-more must contain home-omni-tokens');
+  assert.ok(omniMore.querySelector('[data-testid="omni-bottom-selector"]'), 'omni-more must contain omni-bottom-selector');
+
+  // 3) Tools Hub: grouped list rows + no numbered Atelier chips
+  const stEl = renderStudyFeature({ sub: '', navigate: () => {} });
+  const catGrid = stEl.querySelector('[data-testid="tools-catalog-grid"]');
+  assert.ok(catGrid?.querySelector('[data-studio="math"]'), 'tools-catalog-grid must render math tool row');
+  const atelierEl = stEl.querySelector('[data-testid="atelier-arrangement-table"]');
+  const numberedChips = (atelierEl?.querySelectorAll('.chip') || []).filter((c) => /^\d+\. /.test(c.textContent || ''));
+  assert.equal(numberedChips.length, 0, 'Atelier quick chips must not use numbered "1. " labels');
+
+  // 4) CSS: shared .disclosure and .menu__list exist, v10.css < 49000 B
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(v10Css.includes('.disclosure') && v10Css.includes('.menu__list'), 'v10.css must define .disclosure and .menu__list');
+  assert.ok(Buffer.byteLength(v10Css, 'utf8') < 49000, `v10.css must stay < 49000 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
+  Store.wipe();
 });
 
 console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);
