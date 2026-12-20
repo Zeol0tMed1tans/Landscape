@@ -483,23 +483,6 @@
     flex-shrink: 0;
   }
 
-  /* Command Palette */
-  .cmdk__item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    padding: 9px 11px;
-    text-align: left;
-  }
-
-  .cmdk__item:hover,
-  .cmdk__item.is-selected {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-
   .cmdk__meta {
     font-size: var(--fs-xs);
     color: var(--text-faint);

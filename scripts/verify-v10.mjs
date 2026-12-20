@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.321-vanir';
+  const BUILD = '2026-12-19.323-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -6295,6 +6295,19 @@ await asyncTest('Gate AV: Recurring icons, Correction box containment, Linux-sty
   const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
   assert.ok(coreGz < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGz}`);
   Store.wipe();
+});
+
+test('Gate AW: Left-to-right glowing text shimmer on active sidebar, tabs, 4 columns, multi-color Vanir & green Flux', () => {
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  const studyCss = fs.readFileSync(path.join(ROOT, 'app/dist/study-tools.css'), 'utf8');
+  assert.ok(v10Css.includes('vanirGlowSweep'), 'v10.css must define @keyframes vanirGlowSweep');
+  assert.ok(v10Css.includes('background-clip:text') || v10Css.includes('background-clip: text'), 'v10.css must clip glowing text shimmer');
+  assert.ok(v10Css.includes('.navitem.is-active .navitem__label') && v10Css.includes('.navitem.is-active::after'), 'v10.css must glow active sidebar label and bar sheen');
+  assert.ok(v10Css.includes('.brand__name') && v10Css.includes('#c084fc') && v10Css.includes('#38bdf8'), 'v10.css must style multi-color glowing Vanir brand name');
+  assert.ok(v10Css.includes('.flux-btn') && v10Css.includes('#34d399'), 'v10.css must style emerald green glowing Flux button');
+  assert.ok(studyCss.includes('.tasks-kpi-tile.is-active') && studyCss.includes('.vanir-tabs__btn.is-active') && studyCss.includes('.kanban-col__pill--prog') && studyCss.includes('.kanban-col__pill--corr'), 'study-tools.css must apply glowing text shimmer across active view controls & 4 Kanban columns');
+  assert.ok(studyCss.includes('.tasks-ring__comet') && studyCss.includes('vRingSweep') && (studyCss.includes('overflow:visible') || studyCss.includes('overflow: visible')), 'study-tools.css must render unclipped clockwise SVG comet glow on tasks progress ring');
+  assert.ok(Buffer.byteLength(v10Css, 'utf8') < 49000, `v10.css must stay < 49000 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
 });
 
 console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);

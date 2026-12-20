@@ -8,6 +8,22 @@
     overflow-x: auto;
   }
 
+  .cmdk__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    text-align: left;
+  }
+
+  .cmdk__item:hover,
+  .cmdk__item.is-selected {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+
   .studio-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -54,6 +70,249 @@
     font-weight: 700;
     letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
+  }
+
+  .today-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: var(--gap-stack);
+    align-items: start;
+  }
+
+  @media (max-width: 899px) {
+    .today-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .hero-now {
+    padding: var(--pad-card);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hero-now__eyebrow {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+
+  .hero-now__title {
+    font-family: var(--font-display);
+    font-size: var(--fs-xl);
+    font-weight: 720;
+    letter-spacing: -0.03em;
+  }
+
+  .hero-now__meta {
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+  }
+
+  .budget-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .budget-card__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .forgiveness-card {
+    background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+    border-color: color-mix(in srgb, var(--warn) 30%, var(--border));
+  }
+
+  .weekstrip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .weekstrip__day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px;
+    min-width: 0;
+  }
+
+  .weekstrip__day.is-today {
+    border-color: var(--accent);
+  }
+
+  .weekstrip__dow {
+    font-size: 11px;
+    opacity: 0.78;
+  }
+
+  .weekstrip__num {
+    font-size: var(--fs-md);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .weekstrip__dots {
+    display: flex;
+    gap: 3px;
+    height: 6px;
+  }
+
+  .weekstrip__dot {
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+    opacity: 0.7;
+  }
+
+  .notes-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+  }
+
+  .note-card {
+    padding: var(--pad-card);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    cursor: pointer;
+    text-align: left;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .note-card:hover {
+    border-color: var(--accent);
+  }
+
+  .quickcap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .quickcap__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .quickcap__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .tasklist {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .taskrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    cursor: pointer;
+    transition: border-color 0.14s ease, transform 0.14s ease;
+  }
+
+  .taskrow:hover {
+    border-color: var(--border-strong);
+  }
+
+  .taskrow.is-done {
+    opacity: 0.6;
+  }
+
+  .taskrow__check {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-xs);
+    border: 1.5px solid var(--border-strong);
+    background: var(--popover);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .taskrow__check.is-done {
+    background: var(--success);
+    border-color: var(--success);
+    color: var(--primary-foreground);
+  }
+
+  .taskrow__body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .taskrow__title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .taskrow.is-done .taskrow__title {
+    text-decoration: line-through;
+  }
+
+  .taskrow__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .taskrow__subj {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2.5px 9px;
+    border-radius: var(--r-pill);
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--subj-col, var(--accent)) 18%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--subj-col, var(--accent)) 42%, var(--border));
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .taskrow__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 8px var(--subj-col, currentColor);
+  }
+
+  .taskrow__actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
   }
 
   .vanir-grade-trend-svg {
@@ -132,7 +391,7 @@
   }
 
   .vanir-tabs[data-seg-ready="1"] .vanir-tabs__btn.is-active {
-    background: transparent;
+    background-color: transparent;
     border-color: transparent;
     box-shadow: none;
   }
@@ -484,6 +743,7 @@
     width: 44px;
     height: 44px;
     transform: rotate(-90deg);
+    overflow: visible;
   }
 
   .tasks-ring__track {
@@ -498,6 +758,26 @@
     stroke-width: 5.5;
     stroke-linecap: round;
     transition: stroke-dashoffset 280ms ease;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 42%, transparent));
+  }
+
+  html[data-theme="light"] .tasks-ring__arc {
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 26%, transparent));
+  }
+
+  .tasks-ring__comet {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.82);
+    stroke-width: 5.5;
+    stroke-linecap: round;
+    stroke-dasharray: 28 142;
+    animation: vRingSweep 2.4s linear infinite;
+    pointer-events: none;
+  }
+
+  @keyframes vRingSweep {
+    from { stroke-dashoffset: 170; }
+    to { stroke-dashoffset: 0; }
   }
 
   .tasks-ring__pct {
@@ -1790,6 +2070,200 @@
 
   .ob-modal__foot {
     padding: 12px 18px;
+  }
+
+  /* Glowing progress bars (Home Today widget + Today workload bar) */
+  .progress__fill {
+    background-image: linear-gradient(90deg, var(--accent) 20%, color-mix(in srgb, var(--accent) 45%, #ffffff) 50%, var(--accent) 80%);
+    background-size: 240% 100%;
+    animation: vanirGlowSweep 2.3s linear infinite;
+    box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 56%, transparent);
+  }
+
+  .progress__fill.is-warn {
+    background-image: linear-gradient(90deg, var(--warning) 20%, #fef08a 50%, var(--warning) 80%);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--warning) 56%, transparent);
+  }
+
+  .progress__fill.is-over {
+    background-image: linear-gradient(90deg, var(--destructive) 20%, #fecdd3 50%, var(--destructive) 80%);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--destructive) 56%, transparent);
+  }
+
+  /* Hover & active glowing text across Tools, Home widgets, Tasks KPIs, Kanban & Setup Guide */
+  :is(
+    .tasks-kpi-tile.is-active .tasks-kpi-tile__lbl,
+    .tasks-kpi-tile.is-active .tasks-kpi-tile__val,
+    .tasks-kpi-tile:hover .tasks-kpi-tile__lbl,
+    .tasks-ring__pct,
+    .tasks-inc-hw.is-active > span,
+    .ob-step-pill.is-active .ob-step-pill__lbl,
+    .ob-pin-tile.is-active .ob-pin-tile__label,
+    .ob-pin-tile:hover .ob-pin-tile__label,
+    .tool-row:hover strong,
+    .home-widget-card:hover .home-widget-card__title,
+    .home-widget-card:hover .home-widget-card__metric,
+    .kanban-card:hover .kanban-card__title
+  ) {
+    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.8s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 42%, transparent));
+  }
+
+  html[data-theme="light"] :is(
+    .tasks-kpi-tile.is-active .tasks-kpi-tile__lbl,
+    .tasks-kpi-tile.is-active .tasks-kpi-tile__val,
+    .tasks-kpi-tile:hover .tasks-kpi-tile__lbl,
+    .tasks-ring__pct,
+    .tasks-inc-hw.is-active > span,
+    .ob-step-pill.is-active .ob-step-pill__lbl,
+    .ob-pin-tile.is-active .ob-pin-tile__label,
+    .ob-pin-tile:hover .ob-pin-tile__label,
+    .tool-row:hover strong,
+    .home-widget-card:hover .home-widget-card__title,
+    .home-widget-card:hover .home-widget-card__metric,
+    .kanban-card:hover .kanban-card__title
+  ) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 34%, transparent));
+  }
+
+  :is(.vanir-tabs[data-seg-ready="1"] .vanir-tabs__btn.is-active, .task-status-seg .seg__btn.is-active > span) {
+    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.8s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 44%, transparent));
+  }
+
+  html[data-theme="light"] :is(.vanir-tabs[data-seg-ready="1"] .vanir-tabs__btn.is-active, .task-status-seg .seg__btn.is-active > span) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 34%, transparent));
+  }
+
+  /* Glowing left-to-right shimmer across all 4 Kanban columns, In Progress, Correction, Done & live status badges */
+  :is(.kanban-col__pill--todo > span, .hero-now__eyebrow > span) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, #ffffff 50%, var(--foreground) 66%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 3.2s linear infinite;
+  }
+
+  :is(.kanban-col__pill--prog > span, .chip--inprogress > span, [data-testid="tasks-kpi-in_progress"] .tasks-kpi-tile__lbl, [data-testid="cover-chip-inprogress"] > span, .ob-stage.is-prog > span) {
+    background-image: linear-gradient(90deg, var(--info) 32%, #ffffff 50%, var(--info) 68%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.4s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--info) 46%, transparent));
+  }
+
+  :is(.kanban-col__pill--corr > span, .chip--correction > span, .kanban-act--corr > span, [data-testid="tasks-kpi-correction"] .tasks-kpi-tile__lbl, [data-testid="cover-chip-correction"] > span, .ob-stage.is-corr > span) {
+    background-image: linear-gradient(90deg, var(--warning) 32%, #fef9c3 50%, var(--warning) 68%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.7s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warning) 44%, transparent));
+  }
+
+  :is(.kanban-col__pill--done > span, .chip--ok > span, [data-testid="tasks-kpi-done"] .tasks-kpi-tile__lbl, .ob-stage.is-done > span) {
+    background-image: linear-gradient(90deg, var(--success) 32%, #d1fae5 50%, var(--success) 68%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 3.0s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--success) 42%, transparent));
+  }
+
+  .focus-hero[data-running="1"] .focus-clock {
+    background-image: linear-gradient(90deg, var(--foreground) 32%, var(--accent-ink) 50%, var(--foreground) 68%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.4s linear infinite;
+  }
+
+  html[data-theme="light"] :is(.kanban-col__pill--todo > span, .hero-now__eyebrow > span) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
+  }
+
+  html[data-theme="light"] :is(.kanban-col__pill--prog > span, .chip--inprogress > span, [data-testid="tasks-kpi-in_progress"] .tasks-kpi-tile__lbl, [data-testid="cover-chip-inprogress"] > span, .ob-stage.is-prog > span) {
+    background-image: linear-gradient(90deg, var(--info) 32%, color-mix(in srgb, var(--info) 55%, #0284c7) 50%, var(--info) 68%);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--info) 34%, transparent));
+  }
+
+  html[data-theme="light"] :is(.kanban-col__pill--corr > span, .chip--correction > span, .kanban-act--corr > span, [data-testid="tasks-kpi-correction"] .tasks-kpi-tile__lbl, [data-testid="cover-chip-correction"] > span, .ob-stage.is-corr > span) {
+    background-image: linear-gradient(90deg, var(--warning) 32%, color-mix(in srgb, var(--warning) 55%, #f59e0b) 50%, var(--warning) 68%);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warning) 34%, transparent));
+  }
+
+  html[data-theme="light"] :is(.kanban-col__pill--done > span, .chip--ok > span, [data-testid="tasks-kpi-done"] .tasks-kpi-tile__lbl, .ob-stage.is-done > span) {
+    background-image: linear-gradient(90deg, var(--success) 32%, color-mix(in srgb, var(--success) 55%, #10b981) 50%, var(--success) 68%);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--success) 34%, transparent));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tasks-ring__comet,
+    .progress__fill {
+      animation: none;
+    }
+    :is(
+      .tasks-kpi-tile.is-active .tasks-kpi-tile__lbl,
+      .tasks-kpi-tile.is-active .tasks-kpi-tile__val,
+      .tasks-kpi-tile:hover .tasks-kpi-tile__lbl,
+      .tasks-ring__pct,
+      .tasks-inc-hw.is-active > span,
+      .ob-step-pill.is-active .ob-step-pill__lbl,
+      .ob-pin-tile.is-active .ob-pin-tile__label,
+      .ob-pin-tile:hover .ob-pin-tile__label,
+      .tool-row:hover strong,
+      .home-widget-card:hover .home-widget-card__title,
+      .home-widget-card:hover .home-widget-card__metric,
+      .kanban-card:hover .kanban-card__title,
+      .vanir-tabs[data-seg-ready="1"] .vanir-tabs__btn.is-active,
+      .task-status-seg .seg__btn.is-active > span,
+      .kanban-col__pill--todo > span,
+      .kanban-col__pill--prog > span,
+      .kanban-col__pill--corr > span,
+      .kanban-col__pill--done > span,
+      .chip--inprogress > span,
+      .chip--correction > span,
+      .chip--ok > span,
+      .kanban-act--corr > span,
+      .hero-now__eyebrow > span,
+      .focus-hero[data-running="1"] .focus-clock,
+      .ob-stage.is-prog > span,
+      .ob-stage.is-corr > span,
+      .ob-stage.is-done > span
+    ) {
+      animation: none;
+      background-image: none;
+      -webkit-background-clip: border-box;
+      background-clip: border-box;
+      color: inherit;
+      -webkit-text-fill-color: currentColor;
+      filter: none;
+    }
   }
 
   .tag-drag-ghost,

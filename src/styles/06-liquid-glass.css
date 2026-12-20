@@ -238,11 +238,93 @@
   }
 
   .navitem.is-active {
+    position: relative;
+    overflow: hidden;
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: var(--accent-ink);
     font-weight: 650;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 6px 14px -8px var(--accent-border);
+  }
+
+  .navitem.is-active::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 32%, rgba(255, 255, 255, 0.22) 50%, transparent 68%);
+    background-size: 240% 100%;
+    animation: vanirGlowSweep 2.8s linear infinite;
+  }
+
+  @keyframes vanirGlowSweep {
+    from { background-position: 115% 0; }
+    to { background-position: -15% 0; }
+  }
+
+  :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .topbar__title, .home-greeting, .brand__name, .flux-btn > span) {
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.8s linear infinite;
+  }
+
+  :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title) {
+    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 44%, transparent));
+  }
+
+  :is(.topbar__title, .home-greeting) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, color-mix(in srgb, var(--accent) 62%, #ffffff) 50%, var(--foreground) 66%);
+    animation-duration: 4.4s;
+  }
+
+  .brand__name {
+    background-image: linear-gradient(90deg, #818cf8 0%, #c084fc 22%, #38bdf8 44%, #34d399 66%, #f472b6 84%, #818cf8 100%);
+    background-size: 300% 100%;
+    animation-duration: 5.2s;
+    filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.45));
+  }
+
+  html[data-theme="light"] .brand__name {
+    background-image: linear-gradient(90deg, #4f46e5 0%, #9333ea 22%, #0284c7 44%, #059669 66%, #db2777 84%, #4f46e5 100%);
+    filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.30));
+  }
+
+  .flux-btn {
+    border-color: color-mix(in srgb, var(--success) 44%, transparent);
+    box-shadow: 0 0 14px -4px color-mix(in srgb, var(--success) 52%, transparent);
+  }
+
+  .flux-btn > span {
+    background-image: linear-gradient(90deg, #34d399 30%, #d1fae5 50%, #34d399 70%);
+    animation-duration: 2.6s;
+    filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.58));
+  }
+
+  html[data-theme="light"] .flux-btn > span {
+    background-image: linear-gradient(90deg, #047857 30%, #10b981 50%, #047857 70%);
+    filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.38));
+  }
+
+  html[data-theme="light"] :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .topbar__title, .home-greeting) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 30%, transparent));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .navitem.is-active::after { animation: none; opacity: 0; }
+    :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .brand__name, .flux-btn > span, .topbar__title, .home-greeting, .seg[data-seg-ready="1"] .seg__btn.is-active) {
+      animation: none;
+      background-image: none;
+      -webkit-background-clip: border-box;
+      background-clip: border-box;
+      color: inherit;
+      -webkit-text-fill-color: currentColor;
+      filter: none;
+    }
   }
 
   @media (min-width: 900px) {
@@ -448,9 +530,22 @@
   }
 
   .seg[data-seg-ready="1"] .seg__btn.is-active {
-    background: transparent;
+    background-color: transparent;
     border-color: transparent;
     box-shadow: none;
+    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: vanirGlowSweep 2.8s linear infinite;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 44%, transparent));
+  }
+
+  html[data-theme="light"] .seg[data-seg-ready="1"] .seg__btn.is-active {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 34%, transparent));
   }
 
   .chip--inprogress {

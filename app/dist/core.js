@@ -107,7 +107,7 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-19.321-vanir';
+const APP_BUILD = '2026-12-19.323-vanir';
 const APP_VERSION = 'V11.1.0-vanir';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -9061,11 +9061,10 @@ const fluxOn = document.documentElement.getAttribute('data-flux') === '1';
 const fluxBtn = el('button', {
 type: 'button',
 'data-testid': fluxOn ? 'flux-restore-btn' : 'flux-toggle-btn',
-className: `btn btn--xs${fluxOn ? ' btn--soft is-armed' : ''}`,
+className: `btn btn--xs flux-btn${fluxOn ? ' btn--soft is-armed' : ''}`,
 'aria-label': fluxOn ? (isZh() ? '恢复特效' : 'Restore Effects') : (isZh() ? '省电模式' : 'Flux Mode'),
-onClick: () => withStudy((s) => s.setFluxMode?.(!fluxOn, { store: getStore(), onRefresh: () => renderShell() })),
-text: fluxOn ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '省电' : 'Flux')
-});
+onClick: () => withStudy((s) => s.setFluxMode?.(!fluxOn, { store: getStore(), onRefresh: () => renderShell() }))
+}, el('span', { text: fluxOn ? (isZh() ? '恢复' : 'Restore') : (isZh() ? '省电' : 'Flux') }));
 bar.appendChild(el('div', 'topbar__actions', flyBtn, modeBtn, fluxBtn, notifBtn, alarmBtn, cmdBtn, syncBtn, themeBtn));
 }
 function renderCurrentView(keepScroll) {

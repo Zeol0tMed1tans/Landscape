@@ -16162,6 +16162,7 @@ viewState.wfCap = 90;
 viewState.wfMode = 'due';
 viewState.selectedDay = '';
 }
+let _ringMaskUid = 0;
 function makeProgressRingSvg(pct) {
 const r = 27;
 const circ = 2 * Math.PI * r;
@@ -16185,7 +16186,34 @@ arc.setAttribute('r', String(r));
 arc.setAttribute('class', 'tasks-ring__arc');
 arc.setAttribute('stroke-dasharray', `${circ.toFixed(2)}`);
 arc.setAttribute('stroke-dashoffset', `${offset.toFixed(2)}`);
+if (clamped <= 0) arc.setAttribute('stroke-opacity', '0');
 svg.appendChild(arc);
+if (clamped > 0) {
+const maskId = `vr-ring-${++_ringMaskUid}`;
+const defs = document.createElementNS(NS, 'defs');
+const mask = document.createElementNS(NS, 'mask');
+mask.setAttribute('id', maskId);
+const maskArc = document.createElementNS(NS, 'circle');
+maskArc.setAttribute('cx', '32');
+maskArc.setAttribute('cy', '32');
+maskArc.setAttribute('r', String(r));
+maskArc.setAttribute('fill', 'none');
+maskArc.setAttribute('stroke', '#ffffff');
+maskArc.setAttribute('stroke-width', '6.5');
+maskArc.setAttribute('stroke-linecap', 'round');
+maskArc.setAttribute('stroke-dasharray', `${circ.toFixed(2)}`);
+maskArc.setAttribute('stroke-dashoffset', `${offset.toFixed(2)}`);
+mask.appendChild(maskArc);
+defs.appendChild(mask);
+svg.appendChild(defs);
+const comet = document.createElementNS(NS, 'circle');
+comet.setAttribute('cx', '32');
+comet.setAttribute('cy', '32');
+comet.setAttribute('r', String(r));
+comet.setAttribute('class', 'tasks-ring__comet');
+comet.setAttribute('mask', `url(#${maskId})`);
+svg.appendChild(comet);
+}
 return svg;
 }
 function countVaultFiles(store) {
@@ -16915,8 +16943,8 @@ const cap = Math.max(30, Number(budget?.capMins || 90));
 const planned = Math.max(0, Number(budget?.openMins || 0));
 const pct = Math.min(100, Math.round((planned / cap) * 100));
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: `${planned} / ${cap}m` }));
-card.appendChild(el('div', { className: 'progress', style: { height: '6px', borderRadius: '999px' } },
-el('div', { style: { width: `${pct}%`, height: '100%', borderRadius: '999px', background: 'var(--grad-brand)' } })
+card.appendChild(el('div', { className: 'progress home-today-prog', style: { height: '6px', borderRadius: '999px' } },
+el('div', { className: 'progress__fill', style: { width: `${pct}%`, height: '100%', borderRadius: '999px' } })
 ));
 const top = allOpen[0];
 if (top) {

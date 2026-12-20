@@ -88,8 +88,8 @@ export function renderLiveHomeWidgets(gridEl, ctx = {}) {
       const planned = Math.max(0, Number(budget?.openMins || 0));
       const pct = Math.min(100, Math.round((planned / cap) * 100));
       card.appendChild(el('span', { className: 'home-widget-card__metric', text: `${planned} / ${cap}m` }));
-      card.appendChild(el('div', { className: 'progress', style: { height: '6px', borderRadius: '999px' } },
-        el('div', { style: { width: `${pct}%`, height: '100%', borderRadius: '999px', background: 'var(--grad-brand)' } })
+      card.appendChild(el('div', { className: 'progress home-today-prog', style: { height: '6px', borderRadius: '999px' } },
+        el('div', { className: 'progress__fill', style: { width: `${pct}%`, height: '100%', borderRadius: '999px' } })
       ));
       const top = allOpen[0];
       if (top) {
