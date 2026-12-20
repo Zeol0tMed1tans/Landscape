@@ -157,16 +157,7 @@ function clusterAxis(vals, tol = 4) {
  * @param {number} height
  * @returns {{ hSegments: Array<{y:number,x0:number,x1:number}>, vSegments: Array<{x:number,y0:number,y1:number}>, hLines: number[], vLines: number[], coloredCells: Array<{x0:number,y0:number,x1:number,y1:number,hex:string}> }}
  */
-export function detectColoredCellGrid(rgba, width, height) {
-  const empty = { hSegments: [], vSegments: [], hLines: [], vLines: [], coloredCells: [] };
-  if (!rgba || rgba.length < width * height * 4 || width < 24 || height < 16) return empty;
-
-  const maxDim = Math.max(width, height);
-  const scale = Math.min(1, 480 / maxDim);
-  const dw = Math.max(16, Math.round(width * scale));
-  const dh = Math.max(12, Math.round(height * scale));
-  const invScale = 1 / scale;
-
+function downsampleToRgb(rgba, width, height, dw, dh, invScale) {
   const ds = new Uint8Array(dw * dh * 3);
   for (let y = 0; y < dh; y++) {
     const sy = clampInt(Math.floor(y * invScale), 0, height - 1);
@@ -179,13 +170,14 @@ export function detectColoredCellGrid(rgba, width, height) {
       ds[doff + 2] = rgba[so + 2];
     }
   }
+  return ds;
+}
 
-  // High-pass directional chrominance edge detection (immune to smooth gradients)
+function computeChromaEdges(ds, dw, dh) {
   const hEdge = new Uint8Array(dw * dh);
   const vEdge = new Uint8Array(dw * dh);
   let edgeCount = 0;
   let interiorPixels = 0;
-
   for (let y = 2; y < dh - 2; y++) {
     for (let x = 2; x < dw - 2; x++) {
       interiorPixels++;
@@ -194,7 +186,6 @@ export function detectColoredCellGrid(rgba, width, height) {
       const dn = ((y + 2) * dw + x) * 3;
       const lf = (y * dw + (x - 2)) * 3;
       const rt = (y * dw + (x + 2)) * 3;
-
       const dcV = deltaC(ds[up], ds[up + 1], ds[up + 2], ds[dn], ds[dn + 1], ds[dn + 2]);
       const dcH = deltaC(ds[lf], ds[lf + 1], ds[lf + 2], ds[rt], ds[rt + 1], ds[rt + 2]);
       if (dcV >= 20) hEdge[p] = 1;
@@ -202,174 +193,131 @@ export function detectColoredCellGrid(rgba, width, height) {
       if (dcV >= 20 || dcH >= 20) edgeCount++;
     }
   }
+  return { hEdge, vEdge, edgeRatio: interiorPixels ? edgeCount / interiorPixels : 1 };
+}
 
-  if (!interiorPixels || edgeCount / interiorPixels > 0.25) return empty;
-
-  const minHRun = Math.max(12, Math.round(dw * 0.05));
-  const minVRun = Math.max(10, Math.round(dh * 0.04));
-  const rawH = [];
-  const rawV = [];
-
-  for (let y = 2; y < dh - 2; y++) {
+function scanAxisEdgeRuns(edgeBuf, dw, dh, invScale, minRun, horizontal) {
+  const outerMax = (horizontal ? dh : dw) - 2;
+  const innerMax = (horizontal ? dw : dh) - 2;
+  const out = [];
+  for (let o = 2; o < outerMax; o++) {
     let start = -1;
     let gap = 0;
-    for (let x = 2; x < dw - 2; x++) {
-      if (hEdge[y * dw + x]) {
-        if (start < 0) start = x;
-        gap = 0;
-      } else if (start >= 0) {
-        if (++gap > 2) {
-          const end = x - gap;
-          if (end - start + 1 >= minHRun) {
-            rawH.push({ y: y * invScale, x0: start * invScale, x1: (end + 1) * invScale });
-          }
-          start = -1;
-          gap = 0;
-        }
+    for (let i = 2; i < innerMax; i++) {
+      const hit = edgeBuf[horizontal ? (o * dw + i) : (i * dw + o)];
+      if (hit) { if (start < 0) start = i; gap = 0; continue; }
+      if (start < 0 || ++gap <= 2) continue;
+      const end = i - gap;
+      if (end - start + 1 >= minRun) {
+        out.push(horizontal
+          ? { y: o * invScale, x0: start * invScale, x1: (end + 1) * invScale }
+          : { x: o * invScale, y0: start * invScale, y1: (end + 1) * invScale });
       }
+      start = -1;
+      gap = 0;
     }
-    if (start >= 0) {
-      const end = dw - 3 - gap;
-      if (end - start + 1 >= minHRun) {
-        rawH.push({ y: y * invScale, x0: start * invScale, x1: (end + 1) * invScale });
-      }
-    }
-  }
-
-  for (let x = 2; x < dw - 2; x++) {
-    let start = -1;
-    let gap = 0;
-    for (let y = 2; y < dh - 2; y++) {
-      if (vEdge[y * dw + x]) {
-        if (start < 0) start = y;
-        gap = 0;
-      } else if (start >= 0) {
-        if (++gap > 2) {
-          const end = y - gap;
-          if (end - start + 1 >= minVRun) {
-            rawV.push({ x: x * invScale, y0: start * invScale, y1: (end + 1) * invScale });
-          }
-          start = -1;
-          gap = 0;
-        }
-      }
-    }
-    if (start >= 0) {
-      const end = dh - 3 - gap;
-      if (end - start + 1 >= minVRun) {
-        rawV.push({ x: x * invScale, y0: start * invScale, y1: (end + 1) * invScale });
-      }
+    if (start < 0) continue;
+    const end = innerMax - 1 - gap;
+    if (end - start + 1 >= minRun) {
+      out.push(horizontal
+        ? { y: o * invScale, x0: start * invScale, x1: (end + 1) * invScale }
+        : { x: o * invScale, y0: start * invScale, y1: (end + 1) * invScale });
     }
   }
+  return out;
+}
 
-  let hSegments = dedupeH(rawH);
-  let vSegments = dedupeV(rawV);
+function estimatePerimeterBackground(ds, dw, dh) {
+  const bgR = [], bgG = [], bgB = [];
+  const pushPx = (x, y) => { const o = (y * dw + x) * 3; bgR.push(ds[o]); bgG.push(ds[o + 1]); bgB.push(ds[o + 2]); };
+  for (let x = 0; x < dw; x += 2) { pushPx(x, 0); pushPx(x, dh - 1); }
+  for (let y = 1; y < dh - 1; y += 2) { pushPx(0, y); pushPx(dw - 1, y); }
+  return [medianByte(bgR), medianByte(bgG), medianByte(bgB)];
+}
+
+function floodFillComponent(fg, visited, queue, startP, dw, dh) {
+  let head = 0, tail = 0, area = 0;
+  let minBx = dw, maxBx = 0, minBy = dh, maxBy = 0;
+  queue[tail++] = startP;
+  visited[startP] = 1;
+  const tryPush = (np) => { if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; } };
+  while (head < tail) {
+    const cur = queue[head++];
+    const cy = Math.floor(cur / dw);
+    const cx = cur - cy * dw;
+    area++;
+    if (cx < minBx) minBx = cx;
+    if (cx > maxBx) maxBx = cx;
+    if (cy < minBy) minBy = cy;
+    if (cy > maxBy) maxBy = cy;
+    if (cx > 0) tryPush(cur - 1);
+    if (cx + 1 < dw) tryPush(cur + 1);
+    if (cy > 0) tryPush(cur - dw);
+    if (cy + 1 < dh) tryPush(cur + dw);
+  }
+  return { minBx, maxBx, minBy, maxBy, area };
+}
+
+function extractPastelCellBoxes(rgba, width, height, ds, hEdge, vEdge, dw, dh, invScale) {
+  const [baseR, baseG, baseB] = estimatePerimeterBackground(ds, dw, dh);
+  const fg = new Uint8Array(dw * dh);
+  for (let y = 1; y < dh - 1; y++) {
+    for (let x = 1; x < dw - 1; x++) {
+      const p = y * dw + x;
+      if (hEdge[p] || vEdge[p]) continue;
+      const o = p * 3;
+      if (deltaC(ds[o], ds[o + 1], ds[o + 2], baseR, baseG, baseB) >= 16) fg[p] = 1;
+    }
+  }
+  const visited = new Uint8Array(dw * dh);
+  const queue = new Int32Array(dw * dh);
+  const origAreaLimit = width * height * 0.75;
   const coloredCells = [];
 
+  for (let p = 0; p < dw * dh; p++) {
+    if (!fg[p] || visited[p]) continue;
+    const { minBx, maxBx, minBy, maxBy, area } = floodFillComponent(fg, visited, queue, p, dw, dh);
+    const dBoxW = maxBx - minBx + 1;
+    const dBoxH = maxBy - minBy + 1;
+    if (dBoxW < 6 || dBoxH < 5 || area / (dBoxW * dBoxH) < 0.50) continue;
+    const x0 = clampInt(Math.round((minBx - 1) * invScale), 0, width - 1);
+    const y0 = clampInt(Math.round((minBy - 1) * invScale), 0, height - 1);
+    const x1 = clampInt(Math.round((maxBx + 2) * invScale), 0, width);
+    const y1 = clampInt(Math.round((maxBy + 2) * invScale), 0, height);
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    if (bw < 24 || bh < 16 || bw * bh >= origAreaLimit) continue;
+    const hex = sampleCellBackgroundHex(rgba, width, height, { x0, y0, x1, y1 });
+    const rgb = hexToRgb(hex);
+    if (!rgb || deltaC(rgb[0], rgb[1], rgb[2], baseR, baseG, baseB) < 16) continue;
+    coloredCells.push({ x0, y0, x1, y1, hex });
+  }
+  return coloredCells;
+}
+
+export function detectColoredCellGrid(rgba, width, height) {
+  const empty = { hSegments: [], vSegments: [], hLines: [], vLines: [], coloredCells: [] };
+  if (!rgba || rgba.length < width * height * 4 || width < 24 || height < 16) return empty;
+
+  const scale = Math.min(1, 480 / Math.max(width, height));
+  const dw = Math.max(16, Math.round(width * scale));
+  const dh = Math.max(12, Math.round(height * scale));
+  const invScale = 1 / scale;
+
+  const ds = downsampleToRgb(rgba, width, height, dw, dh, invScale);
+  const { hEdge, vEdge, edgeRatio } = computeChromaEdges(ds, dw, dh);
+  if (edgeRatio > 0.25) return empty;
+
+  let hSegments = dedupeH(scanAxisEdgeRuns(hEdge, dw, dh, invScale, Math.max(12, Math.round(dw * 0.05)), true));
+  let vSegments = dedupeV(scanAxisEdgeRuns(vEdge, dw, dh, invScale, Math.max(10, Math.round(dh * 0.04)), false));
+  let coloredCells = [];
+
   if (hSegments.length >= 2 && vSegments.length >= 2) {
-    // Estimate outer background color along image perimeter
-    const bgR = [];
-    const bgG = [];
-    const bgB = [];
-    for (let x = 0; x < dw; x += 2) {
-      for (const y of [0, dh - 1]) {
-        const o = (y * dw + x) * 3;
-        bgR.push(ds[o]);
-        bgG.push(ds[o + 1]);
-        bgB.push(ds[o + 2]);
-      }
+    coloredCells = extractPastelCellBoxes(rgba, width, height, ds, hEdge, vEdge, dw, dh, invScale);
+    for (const c of coloredCells) {
+      hSegments.push({ y: c.y0, x0: c.x0, x1: c.x1 }, { y: c.y1, x0: c.x0, x1: c.x1 });
+      vSegments.push({ x: c.x0, y0: c.y0, y1: c.y1 }, { x: c.x1, y0: c.y0, y1: c.y1 });
     }
-    for (let y = 1; y < dh - 1; y += 2) {
-      for (const x of [0, dw - 1]) {
-        const o = (y * dw + x) * 3;
-        bgR.push(ds[o]);
-        bgG.push(ds[o + 1]);
-        bgB.push(ds[o + 2]);
-      }
-    }
-    const baseR = medianByte(bgR);
-    const baseG = medianByte(bgG);
-    const baseB = medianByte(bgB);
-
-    const fg = new Uint8Array(dw * dh);
-    for (let y = 1; y < dh - 1; y++) {
-      for (let x = 1; x < dw - 1; x++) {
-        const p = y * dw + x;
-        if (hEdge[p] || vEdge[p]) continue;
-        const o = p * 3;
-        if (deltaC(ds[o], ds[o + 1], ds[o + 2], baseR, baseG, baseB) >= 16) {
-          fg[p] = 1;
-        }
-      }
-    }
-
-    const visited = new Uint8Array(dw * dh);
-    const queue = new Int32Array(dw * dh);
-    const origAreaLimit = width * height * 0.75;
-
-    for (let p = 0; p < dw * dh; p++) {
-      if (!fg[p] || visited[p]) continue;
-      let head = 0;
-      let tail = 0;
-      queue[tail++] = p;
-      visited[p] = 1;
-
-      let minBx = dw;
-      let maxBx = 0;
-      let minBy = dh;
-      let maxBy = 0;
-      let area = 0;
-
-      while (head < tail) {
-        const cur = queue[head++];
-        const cy = Math.floor(cur / dw);
-        const cx = cur - cy * dw;
-        area++;
-        if (cx < minBx) minBx = cx;
-        if (cx > maxBx) maxBx = cx;
-        if (cy < minBy) minBy = cy;
-        if (cy > maxBy) maxBy = cy;
-
-        if (cx > 0) {
-          const np = cur - 1;
-          if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
-        }
-        if (cx + 1 < dw) {
-          const np = cur + 1;
-          if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
-        }
-        if (cy > 0) {
-          const np = cur - dw;
-          if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
-        }
-        if (cy + 1 < dh) {
-          const np = cur + dw;
-          if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
-        }
-      }
-
-      const dBoxW = maxBx - minBx + 1;
-      const dBoxH = maxBy - minBy + 1;
-      if (dBoxW < 6 || dBoxH < 5) continue;
-      if (area / (dBoxW * dBoxH) < 0.50) continue;
-
-      const x0 = clampInt(Math.round((minBx - 1) * invScale), 0, width - 1);
-      const y0 = clampInt(Math.round((minBy - 1) * invScale), 0, height - 1);
-      const x1 = clampInt(Math.round((maxBx + 2) * invScale), 0, width);
-      const y1 = clampInt(Math.round((maxBy + 2) * invScale), 0, height);
-      const bw = x1 - x0;
-      const bh = y1 - y0;
-      if (bw < 24 || bh < 16 || bw * bh >= origAreaLimit) continue;
-
-      const hex = sampleCellBackgroundHex(rgba, width, height, { x0, y0, x1, y1 });
-      const rgb = hexToRgb(hex);
-      if (!rgb || deltaC(rgb[0], rgb[1], rgb[2], baseR, baseG, baseB) < 16) continue;
-
-      coloredCells.push({ x0, y0, x1, y1, hex });
-      hSegments.push({ y: y0, x0, x1 }, { y: y1, x0, x1 });
-      vSegments.push({ x: x0, y0, y1 }, { x: x1, y0, y1 });
-    }
-
     hSegments = dedupeH(hSegments);
     vSegments = dedupeV(vSegments);
   }

@@ -8,8 +8,10 @@ import { getChunk } from './chunks.js';
 import { parseQuickLine } from './parser.js';
 import { isZh } from './i18n.js';
 
-const pad2 = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-function parseHm(hhmm) {
+export function pad2(n) {
+  return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+}
+export function parseHm(hhmm) {
   const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
   if (!m) return null;
   const h = Number(m[1]), min = Number(m[2]);

@@ -107,7 +107,7 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-20.326-bridgewater';
+const APP_BUILD = '2026-12-20.327-bridgewater';
 const APP_VERSION = 'V11.2.0-bridgewater';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -7389,7 +7389,9 @@ const { getStore, getU, safeStorage } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
 const { parseQuickLine } = __req("core/parser.js");
 const { isZh } = __req("core/i18n.js");
-const pad2 = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+function pad2(n) {
+return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
+}
 function parseHm(hhmm) {
 const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
 if (!m) return null;
@@ -7663,6 +7665,8 @@ repeatDays: cls.repeatDays || [],
 tags: finalTags
 }, { store, u, zh });
 }
+Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
+Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
 Object.defineProperty(__exp, "getPoeticGreeting", { enumerable: true, get: () => getPoeticGreeting });
 Object.defineProperty(__exp, "classifyOmnibarInput", { enumerable: true, get: () => classifyOmnibarInput });
 Object.defineProperty(__exp, "computeOmnibarGhost", { enumerable: true, get: () => computeOmnibarGhost });
@@ -7687,6 +7691,146 @@ const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { playSuccessChime, playUiTick } = __req("core/audio-stub.js");
 const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost } = __req("core/omnibar.js");
+function renderTargetSelectorChips(targetRow, activeTarget, onToggleTarget) {
+clear(targetRow);
+for (const tgt of OMNIBAR_TARGETS) {
+targetRow.appendChild(el('button', {
+type: 'button',
+className: `chip${activeTarget === tgt ? ' is-active' : ''}`,
+'data-testid': `omni-target-${tgt}`,
+text: t(`omni_${tgt}`),
+onClick: () => onToggleTarget(tgt)
+}));
+}
+}
+function renderFallbackBadgeChips(previewRow, hasText, badges, onToggleSlot) {
+clear(previewRow);
+if (!hasText) return;
+badges.forEach((b, idx) => {
+previewRow.appendChild(el('button', {
+type: 'button',
+className: 'chip',
+'data-testid': `omni-chip-${idx}`,
+text: b,
+onClick: () => onToggleSlot(idx === 0 ? 'subject' : idx === 1 ? 'due' : 'duration')
+}));
+});
+}
+function runPostStep2Navigation(res, navigate) {
+if (res.target === 'homework' || res.target === 'todo') {
+startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
+} else if (res.target === 'alarm') {
+openAlarmPanelLazy();
+} else if (res.navigateTo) {
+navigate?.(res.navigateTo);
+}
+}
+function handleOmnibarTextareaKeydown(e, ctrl) {
+const imeBusy = Boolean(e.isComposing || e.keyCode === 229 || ctrl.isComposing());
+if (ctrl.handleExtended(e, imeBusy)) return;
+if (e.key === 'Tab' && ctrl.hasGhostSuffix()) {
+e.preventDefault(); ctrl.acceptGhost(); return;
+}
+if (e.key === 'ArrowRight' && ctrl.hasGhostSuffix() && ctrl.isCaretAtEnd()) {
+e.preventDefault(); ctrl.acceptGhost(); return;
+}
+if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'i') {
+e.preventDefault(); ctrl.captureInstantNote(); return;
+}
+if (e.key === 'Escape') {
+e.preventDefault(); ctrl.handleEscape(); return;
+}
+if (e.key === 'Enter' && e.shiftKey && !imeBusy) {
+e.preventDefault(); ctrl.openStep2(); return;
+}
+if (e.key === 'Enter' && !imeBusy) {
+e.preventDefault(); ctrl.submit(Boolean(e.metaKey || e.ctrlKey));
+}
+}
+function runInstantNoteCapture(inp, ctx) {
+const { isCapture, statusEl, zh, getNlp, loadNlp, u, store, recordCommitted, onCommitted } = ctx;
+if (!isCapture) {
+const loaded = getChunk('notes');
+if (loaded?.openInstantNote) { loaded.openInstantNote(); return Promise.resolve(); }
+return ensureNotesDeskLoaded().then((ok) => { if (ok) getChunk('notes')?.openInstantNote?.(); });
+}
+const body = inp.value.trim();
+if (!body) {
+statusEl.textContent = zh ? '请先输入内容再保存便签' : 'Type a note first';
+try { inp.focus(); } catch (_) {}
+return Promise.resolve();
+}
+const proceed = async () => {
+if (!getNlp()) await Promise.race([loadNlp().catch(() => false), new Promise((r) => setTimeout(() => r(false), 250))]);
+const fn = getNlp()?.saveCaptureInstantNote;
+const res = fn ? await fn(body, { u, store, storageDriver: getStorageDriver(), recordCommitted }) : { ok: true, target: 'instant_note', title: body.slice(0, 48) };
+playSuccessChime();
+inp.value = '';
+onCommitted?.(res);
+};
+return proceed();
+}
+function dispatchHomeCommitFeedback(res, srcRect, zh, navigate, statusEl, onCommitted) {
+const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
+const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') : null;
+const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`)).find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
+const destEl = alarmBtn || navMatch || null;
+if (destEl && srcRect) getChunk('study')?.flyCapsuleToTarget?.(srcRect, destEl, res.title);
+showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && navigate ? { label: zh ? '查看' : 'Open', onClick: () => navigate(res.navigateTo) } : undefined);
+statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
+onCommitted?.(res);
+}
+function syncOmnibarNlpSurfaces(nlp, ctx) {
+const {
+isCapture, val, cls, activeTarget, overrideTarget, disambigChoice, batchDismissed,
+store, u, zh, inp, dismissedAiTags, step2Open, step2Draft, lastCommit,
+disambigBox, batchBox, targetRow, previewRow, step2Panel, afterCommitEl,
+recordCommitted, finishCommitEffects, notifyHeight, navigate,
+onChooseDisambig, onDismissBatch, onToggleTarget, onToggleAiTag, onToggleSlot,
+onDraftMutate, onOverrideTarget, onBackStep2
+} = ctx;
+if (nlp?.renderDisambig) {
+nlp.renderDisambig(disambigBox, { el, clear, t, activeTarget, cls, disambigChoice, onChoose: onChooseDisambig });
+} else { clear(disambigBox); disambigBox.hidden = true; }
+if (nlp?.syncBatchCaptureBox) {
+nlp.syncBatchCaptureBox(batchBox, val, {
+el, clear, zh, batchDismissed, commitEntry: commitOmnibarEntry,
+overrideTarget, store, u, recordCommitted, finishCommitEffects, inp,
+onDismiss: onDismissBatch, onHeightChange: notifyHeight
+});
+} else { clear(batchBox); batchBox.hidden = true; }
+renderTargetSelectorChips(targetRow, activeTarget, onToggleTarget);
+const hasText = Boolean(val.trim());
+if (nlp?.renderPreview) {
+nlp.renderPreview(previewRow, {
+el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags, hasText,
+onToggleAiTag, onToggleSlot
+});
+} else renderFallbackBadgeChips(previewRow, hasText, cls.badges, onToggleSlot);
+if (step2Open && hasText && nlp?.renderStep2) {
+nlp.renderStep2(step2Panel, {
+el, clear, t, zh, storeRef: store, dateUtil: u, categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITIES,
+catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget, rawInput: val, dismissedAiTags, existingDraft: step2Draft,
+onDraftMutate, onOverrideTarget, onBack: onBackStep2,
+onCommit: (draft, andGo) => {
+const srcRect = inp.getBoundingClientRect?.() || null;
+const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
+if (!res?.ok) return;
+recordCommitted([{ target: res.target, id: res.id, title: res.title }], val);
+finishCommitEffects(res, srcRect, false);
+if (andGo && !isCapture) runPostStep2Navigation(res, navigate);
+}
+});
+} else { clear(step2Panel); step2Panel.hidden = true; }
+if (!isCapture && nlp?.renderAfterCommit) {
+nlp.renderAfterCommit(afterCommitEl, {
+el, clear, t, zh, createPixelIcon, lastCommit,
+onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
+onOpenAlarm: () => openAlarmPanelLazy(),
+onNavigate: (v) => navigate?.(v)
+});
+}
+}
 function renderOmnibarWidget(opts = {}) {
 const mode = opts.mode || 'home';
 const isCapture = mode === 'capture';
@@ -7694,100 +7838,38 @@ const store = opts.store || getStore();
 const u = opts.u || getU();
 const zh = opts.zh !== undefined ? opts.zh : isZh();
 const loadNlp = opts.loadNlp || ensureNlpLoaded;
-let overrideTarget = '';
-let disambigChoice = '';
-let lastAmbigPhrase = '';
+let overrideTarget = '', disambigChoice = '', lastAmbigPhrase = '';
 const dismissedAiTags = new Set();
 const suppressedSlots = new Set();
-let step2Open = false;
-let step2Draft = null;
-let lastCommit = null;
-let composing = false;
-let isSubmitting = false;
-let stayOpenPinned = false;
-let popoverFocused = false;
-let batchDismissed = false;
-let lastSentHeight = 0;
-let lastPinned = false;
-let rafId = 0;
-let fallbackLastRaw = '';
-let undoMgr = null;
+let step2Open = false, step2Draft = null, lastCommit = null;
+let composing = false, isSubmitting = false, stayOpenPinned = false, popoverFocused = false, batchDismissed = false;
+let lastSentHeight = 0, lastPinned = false, fallbackLastRaw = '', undoMgr = null;
 const getNlp = () => getChunk('nlp') || globalThis.__LANDSCAPE_NLP__;
 const getUndoMgr = () => {
 if (!undoMgr && getNlp()?.createCaptureUndoManager) undoMgr = getNlp().createCaptureUndoManager(10);
 return undoMgr;
 };
-const recordCommitted = (entries, raw) => {
-if (raw) fallbackLastRaw = raw;
-getUndoMgr()?.recordBatch(entries, raw);
-};
+const recordCommitted = (entries, raw) => { if (raw) fallbackLastRaw = raw; getUndoMgr()?.recordBatch(entries, raw); };
 const ghostTyped = el('span', { className: 'omni-ghost__typed' });
 const ghostSuffix = el('span', { className: 'omni-ghost__suffix' });
 const ghostEl = el('div', { className: 'omni-ghost', 'data-testid': 'omnibar-ghost', 'aria-hidden': 'true' }, ghostTyped, ghostSuffix);
 const inp = el('textarea', {
-rows: 1,
-className: 'input omni-input',
-'data-testid': isCapture ? 'quickcap-win-input' : 'omnibar-input',
-placeholder: '',
-'aria-label': t('home_ph'),
-autocomplete: 'off',
+rows: 1, className: 'input omni-input', 'data-testid': isCapture ? 'quickcap-win-input' : 'omnibar-input',
+placeholder: '', 'aria-label': t('home_ph'), autocomplete: 'off',
 style: { resize: 'none', overflow: 'hidden', minHeight: '38px', maxHeight: '140px', boxSizing: 'border-box' }
 });
-const nextStepBtn = el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'omnibar-next-step-btn',
-text: t('omni_next_step'),
-disabled: true
+const nextStepBtn = el('button', { type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'omnibar-next-step-btn', text: t('omni_next_step'), disabled: true });
+const submitBtn = el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'omnibar-submit', 'aria-label': t('add'), title: t('add') }, icon('plus', 15), el('span', { text: t('add') }));
+const captureInstantNote = () => runInstantNoteCapture(inp, {
+isCapture, statusEl, zh, getNlp, loadNlp, u, store, recordCommitted, onCommitted: opts.onCommitted
 });
-const submitBtn = el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'omnibar-submit',
-'aria-label': t('add'),
-title: t('add')
-}, icon('plus', 15), el('span', { text: t('add') }));
-const captureInstantNote = async () => {
-const body = inp.value.trim();
-if (isCapture) {
-if (!body) {
-statusEl.textContent = zh ? '请先输入内容再保存便签' : 'Type a note first';
-try { inp.focus(); } catch (_) {}
-return;
-}
-if (!getNlp()) await Promise.race([loadNlp().catch(() => false), new Promise((r) => setTimeout(() => r(false), 250))]);
-const fn = getNlp()?.saveCaptureInstantNote;
-const res = fn
-? await fn(body, { u, store, storageDriver: getStorageDriver(), recordCommitted })
-: { ok: true, target: 'instant_note', title: body.slice(0, 48) };
-playSuccessChime();
-inp.value = '';
-opts.onCommitted?.(res);
-return;
-}
-const loaded = getChunk('notes');
-if (loaded?.openInstantNote) { loaded.openInstantNote(); return; }
-ensureNotesDeskLoaded().then((ok) => {
-if (ok) getChunk('notes')?.openInstantNote?.();
-});
-};
 const instantBtn = el('button', {
-type: 'button',
-className: 'btn btn--soft omni-instant-btn',
-'data-testid': 'omni-instant-note-btn',
-'aria-label': t('instant_btn_tip'),
-'data-tip': t('instant_btn_tip'),
+type: 'button', className: 'btn btn--soft omni-instant-btn', 'data-testid': 'omni-instant-note-btn',
+'aria-label': t('instant_btn_tip'), 'data-tip': t('instant_btn_tip'),
 style: { minWidth: '38px', minHeight: '38px', padding: '5px 8px', borderColor: 'var(--accent)', flex: '0 0 auto' },
-onClick: () => {
-playUiTick();
-captureInstantNote();
-}
+onClick: () => { playUiTick(); captureInstantNote(); }
 }, createPixelIcon('instantNote', 24));
-const sideSelect = el('select', {
-className: 'select omni-side-select',
-'data-testid': 'omni-side-selector',
-'aria-label': zh ? '模式' : 'Mode'
-},
+const sideSelect = el('select', { className: 'select omni-side-select', 'data-testid': 'omni-side-selector', 'aria-label': zh ? '模式' : 'Mode' },
 el('option', { value: '', text: zh ? '自动' : 'Auto' }),
 ...OMNIBAR_TARGETS.map((tgt) => el('option', { value: tgt, text: t(`omni_${tgt}`) }))
 );
@@ -7816,106 +7898,50 @@ let lastTagVal = '';
 const mountTagShelfFrom = (s) => {
 if (!s?.mountModularTagShelf) return false;
 clear(tagShelfSlot);
-tagShelfBuilt = s.mountModularTagShelf({
-store,
-zh,
-input: inp,
-onChange: () => syncBar(),
-testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
-});
+tagShelfBuilt = s.mountModularTagShelf({ store, zh, input: inp, onChange: () => syncBar(), testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens' });
 if (tagShelfBuilt?.el) tagShelfSlot.appendChild(tagShelfBuilt.el);
 tagShelfBuilt?.syncActive?.(lastTagVal);
 return true;
 };
-if (!isCapture && !mountTagShelfFrom(getChunk('study'))) {
-withStudy((s) => mountTagShelfFrom(s));
-}
-const tagShelf = {
-el: tagShelfSlot,
-syncActive(v) {
-lastTagVal = v;
-tagShelfBuilt?.syncActive?.(v);
-}
-};
+if (!isCapture && !mountTagShelfFrom(getChunk('study'))) withStudy(mountTagShelfFrom);
+const tagShelf = { el: tagShelfSlot, syncActive(v) { lastTagVal = v; tagShelfBuilt?.syncActive?.(v); } };
 let layoutObs = null;
 const syncPin = () => {
 if (!isCapture || !opts.onPinChange) return;
 const pinned = Boolean(step2Open || stayOpenPinned || popoverFocused || !batchBox.hidden || !disambigBox.hidden);
-if (pinned !== lastPinned) {
-lastPinned = pinned;
-opts.onPinChange(pinned);
-}
-};
-const finishCommitEffects = (res, srcRect, stayOpen = false) => {
-getSync()?.now?.();
-lastCommit = res;
-inp.value = '';
-overrideTarget = '';
-disambigChoice = '';
-lastAmbigPhrase = '';
-dismissedAiTags.clear();
-suppressedSlots.clear();
-step2Open = false;
-step2Draft = null;
-batchDismissed = false;
-step2Panel.hidden = true;
-batchBox.hidden = true;
-syncBar();
-playSuccessChime();
-if (isCapture) {
-Promise.resolve(store?.flushDriverNow?.()).then(() => {
-if (!stayOpen) stayOpenPinned = false;
-syncPin();
-opts.onCommitted?.({ ...res, stayOpen });
-});
-return;
-}
-const destView = res.target === 'alarm' ? 'today' : (res.navigateTo || 'tasks');
-const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') : null;
-const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
-.find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
-const destEl = alarmBtn || navMatch || null;
-if (destEl && srcRect) getChunk('study')?.flyCapsuleToTarget?.(srcRect, destEl, res.title);
-showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && opts.navigate ? {
-label: zh ? '查看' : 'Open',
-onClick: () => opts.navigate(res.navigateTo)
-} : undefined);
-statusEl.textContent = `${t(`omni_${res.target}`)} · ${res.title}`;
-opts.onCommitted?.(res);
+if (pinned !== lastPinned) { lastPinned = pinned; opts.onPinChange(pinned); }
 };
 const notifyHeight = () => {
 if (!isCapture || !opts.onHeightChange) return;
 syncPin();
 if (layoutObs) { layoutObs.schedule(); return; }
 const nextH = (step2Open || !disambigBox.hidden || !batchBox.hidden) ? 430 : 250;
-if (nextH !== lastSentHeight) {
-lastSentHeight = nextH;
-opts.onHeightChange(nextH);
-}
+if (nextH !== lastSentHeight) { lastSentHeight = nextH; opts.onHeightChange(nextH); }
 };
+const finishCommitEffects = (res, srcRect, stayOpen = false) => {
+getSync()?.now?.();
+lastCommit = res; inp.value = ''; overrideTarget = ''; disambigChoice = ''; lastAmbigPhrase = '';
+dismissedAiTags.clear(); suppressedSlots.clear();
+step2Open = false; step2Draft = null; batchDismissed = false; step2Panel.hidden = true; batchBox.hidden = true;
+syncBar(); playSuccessChime();
+if (isCapture) {
+Promise.resolve(store?.flushDriverNow?.()).then(() => { if (!stayOpen) stayOpenPinned = false; syncPin(); opts.onCommitted?.({ ...res, stayOpen }); });
+return;
+}
+dispatchHomeCommitFeedback(res, srcRect, zh, opts.navigate, statusEl, opts.onCommitted);
+};
+const toggleSetEntry = (set, key) => { if (set.has(key)) set.delete(key); else set.add(key); };
 syncBar = () => {
 const val = inp.value;
 if (!val.trim()) {
-disambigChoice = '';
-lastAmbigPhrase = '';
-dismissedAiTags.clear();
-suppressedSlots.clear();
-step2Open = false;
-step2Draft = null;
-step2Panel.hidden = true;
+disambigChoice = ''; lastAmbigPhrase = ''; dismissedAiTags.clear(); suppressedSlots.clear();
+step2Open = false; step2Draft = null; step2Panel.hidden = true;
 }
 if (!val.includes('\n')) batchDismissed = false;
-if (inp.style) {
-inp.style.height = 'auto';
-if (inp.scrollHeight) inp.style.height = `${Math.min(140, Math.max(38, inp.scrollHeight))}px`;
-}
+if (inp.style) { inp.style.height = 'auto'; if (inp.scrollHeight) inp.style.height = `${Math.min(140, Math.max(38, inp.scrollHeight))}px`; }
 const cls = classifyOmnibarInput(val, { store, u, zh, disambigChoice, suppressedSlots });
-if (cls.ambiguity) {
-if (cls.ambiguity.rawPhrase !== lastAmbigPhrase) lastAmbigPhrase = cls.ambiguity.rawPhrase;
-} else if (disambigChoice && !val.includes(lastAmbigPhrase)) {
-disambigChoice = '';
-lastAmbigPhrase = '';
-}
+if (cls.ambiguity) { if (cls.ambiguity.rawPhrase !== lastAmbigPhrase) lastAmbigPhrase = cls.ambiguity.rawPhrase; }
+else if (disambigChoice && !val.includes(lastAmbigPhrase)) { disambigChoice = ''; lastAmbigPhrase = ''; }
 const activeTarget = overrideTarget || cls.target;
 lastGhost = computeOmnibarGhost(val, { store, overrideTarget });
 sideSelect.value = overrideTarget;
@@ -7927,135 +7953,31 @@ tagShelf.syncActive(val);
 const nlp = getNlp();
 if (isCapture && !layoutObs && nlp?.attachCaptureLayoutObserver && card) {
 layoutObs = nlp.attachCaptureLayoutObserver({
-card,
-onHeightChange: opts.onHeightChange,
+card, onHeightChange: opts.onHeightChange,
 onPopoverPin: (p) => { popoverFocused = p; syncPin(); },
 getExpandedHeight: () => (step2Open || !disambigBox.hidden || !batchBox.hidden) ? 430 : 250
 });
 }
-if (nlp?.renderDisambig) {
-nlp.renderDisambig(disambigBox, {
-el, clear, t, activeTarget, cls, disambigChoice,
-onChoose: (choice) => { disambigChoice = choice; playUiTick(); syncBar(); }
-});
-} else {
-clear(disambigBox);
-disambigBox.hidden = true;
-}
-if (nlp?.syncBatchCaptureBox) {
-nlp.syncBatchCaptureBox(batchBox, val, {
-el, clear, zh, batchDismissed, commitEntry: commitOmnibarEntry,
-overrideTarget, store, u, recordCommitted, finishCommitEffects, inp,
-onDismiss: () => { batchDismissed = true; },
-onHeightChange: notifyHeight
-});
-} else {
-clear(batchBox);
-batchBox.hidden = true;
-}
-clear(targetRow);
-for (const tgt of OMNIBAR_TARGETS) {
-targetRow.appendChild(el('button', {
-type: 'button',
-className: `chip${activeTarget === tgt ? ' is-active' : ''}`,
-'data-testid': `omni-target-${tgt}`,
-text: t(`omni_${tgt}`),
-onClick: () => {
-overrideTarget = overrideTarget === tgt ? '' : tgt;
-if (step2Draft) step2Draft.target = overrideTarget || cls.target;
-syncBar();
-inp.focus();
-}
-}));
-}
-if (nlp?.renderPreview) {
-nlp.renderPreview(previewRow, {
-el, clear, t, createPixelIcon, cls, overrideTarget, activeTarget, dismissedAiTags,
-hasText: Boolean(val.trim()),
-onToggleAiTag: (v) => { if (dismissedAiTags.has(v)) dismissedAiTags.delete(v); else dismissedAiTags.add(v); syncBar(); },
-onToggleSlot: (slot) => { if (suppressedSlots.has(slot)) suppressedSlots.delete(slot); else suppressedSlots.add(slot); playUiTick(); syncBar(); }
-});
-} else {
-clear(previewRow);
-if (val.trim()) {
-cls.badges.forEach((b, idx) => {
-previewRow.appendChild(el('button', {
-type: 'button',
-className: 'chip',
-'data-testid': `omni-chip-${idx}`,
-text: b,
-onClick: () => {
-const slot = idx === 0 ? 'subject' : idx === 1 ? 'due' : 'duration';
-if (suppressedSlots.has(slot)) suppressedSlots.delete(slot);
-else suppressedSlots.add(slot);
-syncBar();
-}
-}));
-});
-}
-}
-if (step2Open && val.trim() && nlp?.renderStep2) {
-nlp.renderStep2(step2Panel, {
-el, clear, t, zh, storeRef: store, dateUtil: u,
-categories: CATEGORIES, hwPriorities: HW_PRIORITIES, tdPriorities: TODO_PRIORITIES,
-catLabel, normalizePriority, targets: OMNIBAR_TARGETS, cls, overrideTarget,
-rawInput: val, dismissedAiTags,
-existingDraft: step2Draft,
+syncOmnibarNlpSurfaces(nlp, {
+isCapture, val, cls, activeTarget, overrideTarget, disambigChoice, batchDismissed,
+store, u, zh, inp, dismissedAiTags, step2Open, step2Draft, lastCommit,
+disambigBox, batchBox, targetRow, previewRow, step2Panel, afterCommitEl,
+recordCommitted, finishCommitEffects, notifyHeight, navigate: opts.navigate,
+onChooseDisambig: (c) => { disambigChoice = c; playUiTick(); syncBar(); },
+onDismissBatch: () => { batchDismissed = true; },
+onToggleTarget: (tgt) => { overrideTarget = overrideTarget === tgt ? '' : tgt; if (step2Draft) step2Draft.target = overrideTarget || cls.target; syncBar(); inp.focus(); },
+onToggleAiTag: (v) => { toggleSetEntry(dismissedAiTags, v); syncBar(); },
+onToggleSlot: (slot) => { toggleSetEntry(suppressedSlots, slot); playUiTick(); syncBar(); },
 onDraftMutate: (d) => { step2Draft = d; },
 onOverrideTarget: (tgt) => { overrideTarget = tgt; sideSelect.value = tgt; },
-onBack: () => { step2Open = false; step2Draft = null; step2Panel.hidden = true; notifyHeight(); inp.focus(); },
-onCommit: (draft, andGo) => {
-const srcRect = inp.getBoundingClientRect?.() || null;
-const res = commitStructuredOmnibarEntry(draft, { store, u, zh });
-if (!res?.ok) return;
-recordCommitted([{ target: res.target, id: res.id, title: res.title }], val);
-finishCommitEffects(res, srcRect, false);
-if (!andGo || isCapture) return;
-if (res.target === 'homework' || res.target === 'todo') {
-startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId, estMinutes: res.estMinutes, withBreath: true });
-} else if (res.target === 'alarm') openAlarmPanelLazy();
-else if (res.navigateTo) opts.navigate?.(res.navigateTo);
-}
+onBackStep2: () => { step2Open = false; step2Draft = null; step2Panel.hidden = true; notifyHeight(); inp.focus(); }
 });
-} else {
-clear(step2Panel);
-step2Panel.hidden = true;
-}
-if (!isCapture && nlp?.renderAfterCommit) {
-nlp.renderAfterCommit(afterCommitEl, {
-el, clear, t, zh, createPixelIcon, lastCommit,
-onFocusTask: (res) => startFocusTask({ id: res.id, kind: res.target, title: res.title, subjectId: res.subjectId || '', estMinutes: res.estMinutes || 30, withBreath: true }),
-onOpenAlarm: () => openAlarmPanelLazy(),
-onNavigate: (v) => opts.navigate?.(v)
-});
-}
 notifyHeight();
 };
-const kickNlp = () => {
-if (getNlp()) return Promise.resolve(true);
-return loadNlp().then((ok) => {
-if (ok && inp.isConnected !== false) syncBar();
-return ok;
-});
-};
-sideSelect.addEventListener('change', () => {
-overrideTarget = sideSelect.value;
-if (step2Draft) step2Draft.target = overrideTarget || step2Draft.target;
-syncBar();
-inp.focus();
-});
-nextStepBtn.addEventListener('click', () => {
-if (!inp.value.trim()) return;
-step2Open = true;
-playUiTick();
-if (!getNlp()) { kickNlp(); return; }
-syncBar();
-});
+const kickNlp = () => (getNlp() ? Promise.resolve(true) : loadNlp().then((ok) => { if (ok && inp.isConnected !== false) syncBar(); return ok; }));
 const commitCurrentInput = (rawText, stayOpen) => {
 const srcRect = inp.getBoundingClientRect?.() || null;
-const res = commitOmnibarEntry(rawText, overrideTarget, {
-store, u, zh, disambigChoice, suppressedSlots, dismissedTags: Array.from(dismissedAiTags)
-});
+const res = commitOmnibarEntry(rawText, overrideTarget, { store, u, zh, disambigChoice, suppressedSlots, dismissedTags: Array.from(dismissedAiTags) });
 if (!res?.ok) return;
 recordCommitted([{ target: res.target, id: res.id, title: res.title }], rawText);
 finishCommitEffects(res, srcRect, stayOpen);
@@ -8064,102 +7986,49 @@ const handleSubmit = (stayOpen = false) => {
 const rawText = inp.value;
 if (isSubmitting || !rawText.trim()) return;
 isSubmitting = true;
-if (getNlp()) {
-try {
-commitCurrentInput(rawText, stayOpen);
-} finally {
-isSubmitting = false;
-}
-return;
-}
-Promise.race([
-loadNlp().catch(() => false),
-new Promise((r) => setTimeout(() => r(false), 250))
-]).then(() => {
-commitCurrentInput(rawText, stayOpen);
-}).finally(() => {
-isSubmitting = false;
-});
+if (getNlp()) { try { commitCurrentInput(rawText, stayOpen); } finally { isSubmitting = false; } return; }
+Promise.race([loadNlp().catch(() => false), new Promise((r) => setTimeout(() => r(false), 250))])
+.then(() => commitCurrentInput(rawText, stayOpen))
+.finally(() => { isSubmitting = false; });
 };
+sideSelect.addEventListener('change', () => { overrideTarget = sideSelect.value; if (step2Draft) step2Draft.target = overrideTarget || step2Draft.target; syncBar(); inp.focus(); });
+nextStepBtn.addEventListener('click', () => { if (!inp.value.trim()) return; step2Open = true; playUiTick(); if (!getNlp()) kickNlp(); else syncBar(); });
 inp.addEventListener('compositionstart', () => { composing = true; });
 inp.addEventListener('compositionend', () => { setTimeout(() => { composing = false; }, 0); });
 inp.addEventListener('focus', () => kickNlp());
-inp.addEventListener('input', () => {
-if (!getNlp()) kickNlp();
-syncBar();
-});
-inp.addEventListener('keydown', (e) => {
-const imeBusy = Boolean(e.isComposing || e.keyCode === 229 || composing);
-if (getNlp()?.handleExtendedOmnibarKey?.(e, {
+inp.addEventListener('input', () => { if (!getNlp()) kickNlp(); syncBar(); });
+inp.addEventListener('keydown', (e) => handleOmnibarTextareaKeydown(e, {
+isComposing: () => composing,
+handleExtended: (ev, imeBusy) => Boolean(getNlp()?.handleExtendedOmnibarKey?.(ev, {
 inp, targets: OMNIBAR_TARGETS, undoMgr: getUndoMgr(), fallbackLastRaw, store,
 storageDriver: getStorageDriver(), syncNow: () => getSync()?.now?.(), zh, showToast,
 statusEl, onSelectTarget: (tgt) => { overrideTarget = tgt; }, syncBar, imeBusy
-})) return;
-if (e.key === 'Tab' && lastGhost.suffix) {
-e.preventDefault();
-inp.value = lastGhost.full;
-syncBar();
-} else if (e.key === 'ArrowRight' && lastGhost.suffix && inp.selectionStart === inp.value.length) {
-e.preventDefault();
-inp.value = lastGhost.full;
-syncBar();
-} else if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'i') {
-e.preventDefault();
-captureInstantNote();
-} else if (e.key === 'Escape') {
-e.preventDefault();
+})),
+hasGhostSuffix: () => Boolean(lastGhost.suffix),
+isCaretAtEnd: () => inp.selectionStart === inp.value.length,
+acceptGhost: () => { inp.value = lastGhost.full; syncBar(); },
+captureInstantNote,
+handleEscape: () => {
 if (step2Open) { step2Open = false; step2Draft = null; syncBar(); return; }
 if (inp.value) { inp.value = ''; syncBar(); return; }
-stayOpenPinned = false;
-syncPin();
-opts.onEscape?.();
-} else if (e.key === 'Enter' && e.shiftKey && !imeBusy) {
-e.preventDefault();
-if (inp.value.trim()) {
-step2Open = true;
-if (!getNlp()) kickNlp();
-else syncBar();
-}
-} else if (e.key === 'Enter' && !imeBusy) {
-e.preventDefault();
-const stay = Boolean(e.metaKey || e.ctrlKey);
-if (stay) stayOpenPinned = true;
-handleSubmit(stay);
-}
-});
+stayOpenPinned = false; syncPin(); opts.onEscape?.();
+},
+openStep2: () => { if (!inp.value.trim()) return; step2Open = true; if (!getNlp()) kickNlp(); else syncBar(); },
+submit: (stay) => { if (stay) stayOpenPinned = true; handleSubmit(stay); }
+}));
 submitBtn.addEventListener('click', () => handleSubmit(false));
-const moreDetails = el('details', { className: 'disclosure omni-more', 'data-testid': 'omni-more' },
-el('summary', { className: 'disclosure__sum', text: zh ? '标签与类型' : 'Tags & type' }),
-el('div', 'disclosure__body', isCapture ? null : tagShelf.el, targetRow)
-);
 const card = el('div', { className: 'card card--pad stack home-omni', style: { width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' } },
 el('div', 'row row--wrap home-omni__row', sideSelect, el('div', { className: 'omni-stack', style: { minWidth: '120px' } }, ghostEl, inp), nextStepBtn, submitBtn, instantBtn),
-disambigBox,
-batchBox,
-previewRow,
-step2Panel,
-el('div', 'row row--between row--wrap', moreDetails, statusEl),
+disambigBox, batchBox, previewRow, step2Panel,
+el('div', 'row row--between row--wrap', el('details', { className: 'disclosure omni-more', 'data-testid': 'omni-more' }, el('summary', { className: 'disclosure__sum', text: zh ? '标签与类型' : 'Tags & type' }), el('div', 'disclosure__body', isCapture ? null : tagShelf.el, targetRow)), statusEl),
 isCapture ? null : afterCommitEl
 );
 syncBar();
 setTimeout(() => kickNlp(), 0);
 return {
-el: card,
-input: inp,
-refresh() { syncBar(); },
-focusPreserveDraft() {
-syncBar();
-setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
-},
-focusAndReset() {
-step2Open = false;
-step2Draft = null;
-overrideTarget = '';
-disambigChoice = '';
-suppressedSlots.clear();
-syncBar();
-setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10);
-}
+el: card, input: inp, refresh() { syncBar(); },
+focusPreserveDraft() { syncBar(); setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10); },
+focusAndReset() { step2Open = false; step2Draft = null; overrideTarget = ''; disambigChoice = ''; suppressedSlots.clear(); syncBar(); setTimeout(() => { try { inp.focus(); } catch (_) {} }, 10); }
 };
 }
 Object.defineProperty(__exp, "renderOmnibarWidget", { enumerable: true, get: () => renderOmnibarWidget });
@@ -8805,6 +8674,88 @@ if (nw.state === 'installed' && sw.controller) onWait(reg);
 }).catch(() => {});
 } catch (_) {}
 }
+const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+function bootQuickCaptureWindow(store, sync, finishBoot) {
+const de = document.documentElement;
+[['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
+['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
+const viewRoot = document.getElementById('view-root');
+if (viewRoot) {
+clear(viewRoot);
+const qcWidget = renderOmnibarWidget({
+mode: 'capture', store, u: getU(), zh: isZh(),
+onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
+onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
+onEscape: () => tauri('hide_quick_capture', {})
+});
+const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
+const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
+viewRoot.appendChild(el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window', style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' } },
+el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
+el('div', { className: 'row', 'data-tauri-drag-region': 'true' }, createPixelLandscapeMark(20), titleStrong),
+shortcutBadge
+),
+qcWidget.el
+));
+const syncCaptureMeta = () => {
+const st = store.settings();
+setLang(st.lang || 'en', false);
+titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
+shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
+qcWidget.refresh?.();
+};
+let syncTimer = null;
+store.on?.((evt) => {
+if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
+if (syncTimer) clearTimeout(syncTimer);
+syncTimer = setTimeout(syncCaptureMeta, 50);
+});
+globalThis.__onQuickCaptureSummoned = () => { syncCaptureMeta(); qcWidget.focusPreserveDraft(); };
+qcWidget.focusPreserveDraft();
+}
+sync.init();
+ensureNlpLoaded();
+finishBoot();
+}
+function bootStandaloneNoteWindow(noteId, sync, finishBoot) {
+document.documentElement.setAttribute('data-window-mode', 'note');
+sync.init();
+ensureNotesDeskLoaded().then((ok) => {
+const desk = ok ? getChunk('notes') : null;
+if (desk?.openOfficialEditor) desk.openOfficialEditor({ noteId, standalone: true, allowEmpty: true });
+else document.getElementById('view-root')?.appendChild(el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('sw_reload_now'), onClick: () => globalThis.location?.reload?.() }));
+finishBoot();
+}, () => finishBoot());
+}
+function bindGlobalKeyboardAndGalaxyRelay() {
+globalThis.addEventListener?.('message', (ev) => {
+const origin = globalThis.location?.origin;
+if (ev.origin !== origin && ev.origin !== 'null') return;
+if (ev.data?.type === 'orbit-engine-state') {
+galaxyFlightActive = Boolean(ev.data.flightActive);
+syncFlyBtn();
+}
+});
+const forwardGalaxyKey = (phase, e) => {
+if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+const tgt = e.target;
+if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
+const kl = String(e.key || '').toLowerCase();
+if (!GALAXY_KEYS.has(kl)) return;
+if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
+postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
+};
+globalThis.addEventListener('keydown', (e) => {
+if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+e.preventDefault();
+openCommandPaletteLazy((v, sub) => navigate(v, sub));
+return;
+}
+forwardGalaxyKey('down', e);
+});
+globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
+}
 async function boot() {
 const store = getStore();
 const sync = getSync();
@@ -8836,25 +8787,10 @@ initCrashSeal();
 initLang();
 initThemeWatcher();
 registerChunk('core', {
-el,
-clear,
-icon,
-createPixelIcon,
-t,
-isZh,
-showToast,
-openDialog,
-confirmDialog,
-storeRef: store,
-syncRef: sync,
-getStore,
-getSync,
-getU,
-navigate: (v, sub) => navigate(v, sub),
-refresh: () => renderShell(),
-getFocusState,
-updateAlarmBadge,
-updateNotifBadge,
+el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, confirmDialog,
+storeRef: store, syncRef: sync, getStore, getSync, getU,
+navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell(),
+getFocusState, updateAlarmBadge, updateNotifBadge,
 openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
 ensureNotesDesk: ensureNotesDeskLoaded
 });
@@ -8868,91 +8804,17 @@ globalThis.__spBooted = true;
 globalThis.__hideBoot?.();
 };
 globalThis.addEventListener?.('beforeunload', (e) => {
-const desk = getChunk('notes');
-desk?.flushInstantNotes?.();
-if (hasAnyDirtyNote()) {
-e.preventDefault();
-e.returnValue = '';
-}
+getChunk('notes')?.flushInstantNotes?.();
+if (hasAnyDirtyNote()) { e.preventDefault(); e.returnValue = ''; }
 });
 globalThis.__onTauriCloseRequested = () => {
 getChunk('notes')?.flushInstantNotes?.();
 guardDirtyNote(() => tauri('force_close_window', {}));
 };
-if (winMode === 'capture') {
-const de = document.documentElement;
-[['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
-['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
-const viewRoot = document.getElementById('view-root');
-if (viewRoot) {
-clear(viewRoot);
-const qcWidget = renderOmnibarWidget({
-mode: 'capture',
-store,
-u: getU(),
-zh: isZh(),
-onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
-onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
-onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
-onEscape: () => tauri('hide_quick_capture', {})
-});
-const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
-const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
-const qcShell = el('div', {
-className: 'qc-win stack',
-'data-testid': 'quick-capture-window',
-style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }
-},
-el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
-el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
-createPixelLandscapeMark(20),
-titleStrong
-),
-shortcutBadge
-),
-qcWidget.el
-);
-viewRoot.appendChild(qcShell);
-const syncCaptureMeta = () => {
-const st = store.settings();
-setLang(st.lang || 'en', false);
-titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
-shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
-qcWidget.refresh?.();
-};
-let syncTimer = null;
-store.on?.((evt) => {
-if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
-if (syncTimer) clearTimeout(syncTimer);
-syncTimer = setTimeout(syncCaptureMeta, 50);
-});
-globalThis.__onQuickCaptureSummoned = () => {
-syncCaptureMeta();
-qcWidget.focusPreserveDraft();
-};
-qcWidget.focusPreserveDraft();
-}
-sync.init();
-ensureNlpLoaded();
-finishBoot();
-return;
-}
-if (winMode === 'note' && winParams?.get('noteId')) {
-document.documentElement.setAttribute('data-window-mode', 'note');
-const noteId = winParams.get('noteId');
-sync.init();
-ensureNotesDeskLoaded().then((ok) => {
-const desk = ok ? getChunk('notes') : null;
-if (desk?.openOfficialEditor) desk.openOfficialEditor({ noteId, standalone: true, allowEmpty: true });
-else document.getElementById('view-root')?.appendChild(el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('sw_reload_now'), onClick: () => globalThis.location?.reload?.() }));
-finishBoot();
-}, () => finishBoot());
-return;
-}
-let scrim = document.getElementById('sidebar-scrim');
-if (!scrim) {
-scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
-(document.getElementById('app') || document.body).appendChild(scrim);
+if (winMode === 'capture') { bootQuickCaptureWindow(store, sync, finishBoot); return; }
+if (winMode === 'note' && winParams?.get('noteId')) { bootStandaloneNoteWindow(winParams.get('noteId'), sync, finishBoot); return; }
+if (!document.getElementById('sidebar-scrim')) {
+(document.getElementById('app') || document.body).appendChild(el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) }));
 }
 try {
 const here = new URL(globalThis.location.href);
@@ -8964,10 +8826,7 @@ globalThis.history.replaceState(null, '', here.pathname + here.search + here.has
 const initial = parseHash(globalThis.location.hash);
 route.view = initial.view;
 route.sub = initial.sub;
-let pendCols = null;
-let pendAll = false;
-let pendView = false;
-let queued = false;
+let pendCols = null, pendAll = false, pendView = false, queued = false;
 const flushRefresh = () => {
 queued = false;
 syncBadge();
@@ -8995,34 +8854,16 @@ setOnDialogsClosed(() => { if (pendView || pendAll || pendCols) setTimeout(flush
 subscribeFocusChange((k) => { if (k === 'complete') queueRefresh(['studySessions', 'homework', 'todos']); });
 store.on((evt) => {
 if (evt?.type === 'remote') queueRefresh(evt.collections || null);
-else if (evt?.type === 'change') {
-if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge();
-} else if (evt?.type === 'reload') {
-withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
-renderShell();
-} else if (evt?.type === 'settings') {
-setLang(store.settings().lang || 'en', false);
-applyThemeAttributes();
-}
+else if (evt?.type === 'change') { if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge(); }
+else if (evt?.type === 'reload') { withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); }); renderShell(); }
+else if (evt?.type === 'settings') { setLang(store.settings().lang || 'en', false); applyThemeAttributes(); }
 });
 sync.init();
 sync.on(() => renderTopbar());
-if (sync.isConfigured?.()) {
-try { sync.now(); } catch (_) {}
-}
+if (sync.isConfigured?.()) { try { sync.now(); } catch (_) {} }
 sync.consumePairLink?.({
-confirm: (info) => confirmDialog({
-title: t('set_pair_confirm_title'),
-message: t('set_pair_confirm_msg', { code: info.code, host: info.host }),
-confirmLabel: t('set_connect'),
-kind: 'primary'
-})
-})?.then((res) => {
-if (res?.ok) {
-showToast(t('toast_saved'), 'ok');
-renderShell();
-}
-});
+confirm: (info) => confirmDialog({ title: t('set_pair_confirm_title'), message: t('set_pair_confirm_msg', { code: info.code, host: info.host }), confirmLabel: t('set_connect'), kind: 'primary' })
+})?.then((res) => { if (res?.ok) { showToast(t('toast_saved'), 'ok'); renderShell(); } }).catch(() => {});
 restoreFocusSession();
 initAudioUnlock();
 initAlarmEngine({ onRefresh: () => renderShell() });
@@ -9033,43 +8874,12 @@ try { globalThis.history.replaceState(null, '', formatHash(route.view, route.sub
 guardDirtyNote(() => navigate(next.view, next.sub, 'push'));
 return;
 }
-route.view = next.view;
-route.sub = next.sub;
+route.view = next.view; route.sub = next.sub;
 renderShell();
 });
-globalThis.addEventListener?.('message', (ev) => {
-const origin = globalThis.location?.origin;
-if (ev.origin !== origin && ev.origin !== 'null') return;
-if (ev.data?.type === 'orbit-engine-state') {
-galaxyFlightActive = Boolean(ev.data.flightActive);
-syncFlyBtn();
-}
-});
-const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
-const forwardGalaxyKey = (phase, e) => {
-if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
-const tgt = e.target;
-if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
-const kl = String(e.key || '').toLowerCase();
-if (!GALAXY_KEYS.has(kl)) return;
-if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
-postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
-};
-globalThis.addEventListener('keydown', (e) => {
-if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-e.preventDefault();
-openCommandPaletteLazy((v, sub) => navigate(v, sub));
-return;
-}
-forwardGalaxyKey('down', e);
-});
-globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
+bindGlobalKeyboardAndGalaxyRelay();
 if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-globalThis.addEventListener?.('contextmenu', (e) => {
-if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {
-e.preventDefault();
-}
-});
+globalThis.addEventListener?.('contextmenu', (e) => { if (!e?.target?.closest?.('input, textarea, [contenteditable]')) e.preventDefault(); });
 }
 renderShell();
 const obWait = maybeLaunchOnboardingLazy({ navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell() });

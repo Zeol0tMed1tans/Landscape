@@ -378,42 +378,108 @@ return null;
 return out;
 }
 const FUNC_NAMES =  new Set(["sin", "cos", "tan", "sqrt", "ln", "log", "exp", "abs"]);
-function evalUnitTokens(toks) {
-if (!toks.length) return null;
-let pos = 0;
-let sawUnitOrConst = false;
-const peek = () => toks[pos];
-const take = () => toks[pos++];
-const isFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
-const parseExpr = () => parseAdd();
-const parseAdd = () => {
-let left = parseMul();
-if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "+" || peek()?.v === "-")) {
-const op = take().v;
-const right = parseMul();
-if (!right) return null;
-if (!sameDims(left.dims, right.dims)) {
-const lName = formatDimVec(left.dims) || "scalar";
-const rName = formatDimVec(right.dims) || "scalar";
-throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
-}
-if ((left.affine || right.affine) && op === "+") {
-throw new DimensionError("Cannot add affine temperature readings");
-}
-left = {
-value: op === "+" ? left.value + right.value : left.value - right.value,
-dims: left.dims
+const UNIT_MATH_FNS = {
+sin: Math.sin,
+cos: Math.cos,
+tan: Math.tan,
+ln: Math.log,
+log: Math.log10,
+exp: Math.exp,
+abs: Math.abs
 };
+const peekUnit = (c) => c.toks[c.pos];
+const takeUnit = (c) => c.toks[c.pos++];
+const isUnitFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
+function evalUnitFunctionCall(c, name) {
+takeUnit(c);
+const arg = parseUnitAdd(c);
+if (!arg || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+if (!sameDims(arg.dims, ZERO_DIM) && name !== "abs" && name !== "sqrt") {
+throw new DimensionError(`Function ${name}() requires dimensionless input`);
+}
+if (name === "sqrt") {
+if (arg.value < 0) throw new RangeError("sqrt of negative number");
+return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
+}
+const fn = UNIT_MATH_FNS[name];
+if (!fn) return null;
+return { value: fn(arg.value), dims: name === "abs" ? arg.dims : ZERO_DIM };
+}
+function parseUnitPrimary(c) {
+const tk = peekUnit(c);
+if (!tk) return null;
+if (tk.t === "num") {
+takeUnit(c);
+return { value: Number(tk.v), dims: ZERO_DIM };
+}
+if (tk.t === "op" && tk.v === "(") {
+takeUnit(c);
+const inner = parseUnitAdd(c);
+if (!inner || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+return inner;
+}
+if (tk.t !== "id") return null;
+takeUnit(c);
+if (CONSTANTS[tk.v]) {
+c.sawUnitOrConst = true;
+return CONSTANTS[tk.v];
+}
+if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
+if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
+if (FUNC_NAMES.has(tk.v) && peekUnit(c)?.t === "op" && peekUnit(c)?.v === "(") {
+return evalUnitFunctionCall(c, tk.v);
+}
+const uDef = lookupUnit(tk.v);
+if (!uDef) return null;
+c.sawUnitOrConst = true;
+return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
+}
+function parseUnitPow(c) {
+const base = parseUnitPrimary(c);
+if (!base) return null;
+if (peekUnit(c)?.t !== "op" || peekUnit(c)?.v !== "^") return base;
+takeUnit(c);
+const exp = parseUnitUnary(c);
+if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
+throw new DimensionError("Exponent must be dimensionless");
+}
+return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
+}
+function parseUnitImplicit(c) {
+let left = parseUnitPow(c);
+if (!left) return null;
+while (isUnitFactorStart(peekUnit(c))) {
+const rhsPos = c.pos;
+const right = parseUnitPow(c);
+if (!right) return null;
+const rhsTok = c.toks[rhsPos];
+if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM) && rhsTok?.t === "id") {
+const uDef = lookupUnit(rhsTok.v);
+if (uDef && uDef.offsetK !== void 0) {
+left = { value: left.value * uDef.factor + uDef.offsetK, dims: uDef.dims, affine: uDef.affine };
+continue;
+}
+}
+left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
 }
 return left;
-};
-const parseMul = () => {
-let left = parseUnary();
+}
+function parseUnitUnary(c) {
+const pk = peekUnit(c);
+if (pk?.t !== "op" || pk.v !== "+" && pk.v !== "-") return parseUnitImplicit(c);
+const op = takeUnit(c).v;
+const inner = parseUnitUnary(c);
+if (!inner) return null;
+return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
+}
+function parseUnitMul(c) {
+let left = parseUnitUnary(c);
 if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "*" || peek()?.v === "/")) {
-const op = take().v;
-const right = parseUnary();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "*" || peekUnit(c)?.v === "/")) {
+const op = takeUnit(c).v;
+const right = parseUnitUnary(c);
 if (!right) return null;
 if (op === "*") {
 left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
@@ -423,108 +489,31 @@ left = { value: left.value / right.value, dims: mulDims(left.dims, right.dims, -
 }
 }
 return left;
-};
-const parseUnary = () => {
-const pk = peek();
-if (pk?.t === "op" && (pk.v === "+" || pk.v === "-")) {
-const op = take().v;
-const inner = parseUnary();
-if (!inner) return null;
-return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
 }
-return parseImplicit();
-};
-const parseImplicit = () => {
-let left = parsePow();
+function parseUnitAdd(c) {
+let left = parseUnitMul(c);
 if (!left) return null;
-while (isFactorStart(peek())) {
-const rhsPos = pos;
-const right = parsePow();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "+" || peekUnit(c)?.v === "-")) {
+const op = takeUnit(c).v;
+const right = parseUnitMul(c);
 if (!right) return null;
-if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM)) {
-const uDef = toks[rhsPos]?.t === "id" ? lookupUnit(toks[rhsPos].v) : null;
-if (uDef && uDef.offsetK !== void 0) {
-left = {
-value: left.value * uDef.factor + uDef.offsetK,
-dims: uDef.dims,
-affine: uDef.affine
-};
-continue;
+if (!sameDims(left.dims, right.dims)) {
+const lName = formatDimVec(left.dims) || "scalar";
+const rName = formatDimVec(right.dims) || "scalar";
+throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
 }
+if ((left.affine || right.affine) && op === "+") {
+throw new DimensionError("Cannot add affine temperature readings");
 }
-left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
+left = { value: op === "+" ? left.value + right.value : left.value - right.value, dims: left.dims };
 }
 return left;
-};
-const parsePow = () => {
-const base = parsePrimary();
-if (!base) return null;
-if (peek()?.t === "op" && peek()?.v === "^") {
-take();
-const exp = parseUnary();
-if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
-throw new DimensionError("Exponent must be dimensionless");
 }
-return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
-}
-return base;
-};
-const parsePrimary = () => {
-const tk = peek();
-if (!tk) return null;
-if (tk.t === "num") {
-take();
-return { value: Number(tk.v), dims: ZERO_DIM };
-}
-if (tk.t === "id") {
-take();
-if (CONSTANTS[tk.v]) {
-sawUnitOrConst = true;
-return CONSTANTS[tk.v];
-}
-if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
-if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
-if (FUNC_NAMES.has(tk.v) && peek()?.t === "op" && peek()?.v === "(") {
-take();
-const arg = parseExpr();
-if (!arg || peek()?.v !== ")") return null;
-take();
-if (!sameDims(arg.dims, ZERO_DIM) && tk.v !== "abs" && tk.v !== "sqrt") {
-throw new DimensionError(`Function ${tk.v}() requires dimensionless input`);
-}
-if (tk.v === "sqrt") {
-if (arg.value < 0) throw new RangeError("sqrt of negative number");
-return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
-}
-const fnMap = {
-sin: Math.sin,
-cos: Math.cos,
-tan: Math.tan,
-ln: Math.log,
-log: Math.log10,
-exp: Math.exp,
-abs: Math.abs
-};
-const fn = fnMap[tk.v];
-if (!fn) return null;
-return { value: fn(arg.value), dims: tk.v === "abs" ? arg.dims : ZERO_DIM };
-}
-const uDef = lookupUnit(tk.v);
-if (!uDef) return null;
-sawUnitOrConst = true;
-return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
-}
-if (tk.t === "op" && tk.v === "(") {
-take();
-const inner = parseExpr();
-if (!inner || peek()?.v !== ")") return null;
-take();
-return inner;
-}
-return null;
-};
-const out = parseExpr();
-if (!out || pos !== toks.length || !sawUnitOrConst || !Number.isFinite(out.value)) return null;
+function evalUnitTokens(toks) {
+if (!toks.length) return null;
+const cursor = { toks, pos: 0, sawUnitOrConst: false };
+const out = parseUnitAdd(cursor);
+if (!out || cursor.pos !== toks.length || !cursor.sawUnitOrConst || !Number.isFinite(out.value)) return null;
 return out;
 }
 function tryEvaluateUnits(raw) {
@@ -2114,68 +2103,31 @@ return out;
 function canonicalSkeleton(text) {
 return normalizeText(text).toLowerCase();
 }
-function applyDynamicConsensus(lessons, knownSubjectSet) {
-if (!lessons.length) return;
-const confirmedRooms = new Set();
-const confirmedTeachers = new Set();
-let multiLineCells = 0;
-let lastLineIsRoom = 0;
-for (const ls of lessons) {
-if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
-if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
-if (ls.blockLines && ls.blockLines.length >= 2) {
-multiLineCells++;
-const last = ls.blockLines[ls.blockLines.length - 1];
-const rm = extractRoom(last);
-if (rm || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) {
-lastLineIsRoom++;
-}
-}
-}
-const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
-for (const ls of lessons) {
-if (!ls.room && ls.leftovers?.length) {
+function matchConfirmedLeftover(ls, field, vocabSet) {
+if (ls[field] || !ls.leftovers?.length) return;
 for (let i = ls.leftovers.length - 1; i >= 0; i--) {
 const cand = ls.leftovers[i].text;
-if (confirmedRooms.has(cand.toLowerCase())) {
-ls.room = cand;
+if (!vocabSet.has(cand.toLowerCase())) continue;
+ls[field] = cand;
 ls.leftovers.splice(i, 1);
-break;
+return;
 }
 }
-}
-if (!ls.teacher && ls.leftovers?.length) {
-for (let i = ls.leftovers.length - 1; i >= 0; i--) {
-const cand = ls.leftovers[i].text;
-if (confirmedTeachers.has(cand.toLowerCase())) {
-ls.teacher = cand;
-ls.leftovers.splice(i, 1);
-break;
-}
-}
-}
-if (!ls.room && roomSlotDominant && ls.blockLines?.length >= 2) {
+function promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms) {
+if (ls.room || !ls.blockLines || ls.blockLines.length < 2) return;
 const lastIdx = ls.blockLines.length - 1;
 const lastText = normalizeText(extractWeek(ls.blockLines[lastIdx]).rest);
 const isLeftover = ls.leftovers?.some((l) => l.origIdx === lastIdx && l.text === lastText);
-const candidate = isLeftover
-? lastText
-: (ls.blockLines.length >= 2 && !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase()) ? lastText : '');
-if (candidate && candidate.length <= 22 && !/^[\W_]+$/.test(candidate) && !COURSE_CODE_NOISE_RE.test(candidate)) {
-if (isLeftover || /\d|[-#]/.test(candidate)) {
+const fallbackOk = !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase());
+const candidate = isLeftover ? lastText : (fallbackOk ? lastText : '');
+if (!candidate || candidate.length > 22 || /^[\W_]+$/.test(candidate) || COURSE_CODE_NOISE_RE.test(candidate)) return;
+if (!isLeftover && !/\d|[-#]/.test(candidate)) return;
 ls.room = candidate;
-if (ls.leftovers) {
-ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
-}
+if (ls.leftovers) ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
 if (ls.subjectEn === candidate) ls.subjectEn = '';
 confirmedRooms.add(candidate.toLowerCase());
 }
-}
-}
-ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
-delete ls.leftovers;
-delete ls.blockLines;
-}
+function buildUnclippedVocabIndex(lessons) {
 const fullRooms = new Map();
 const fullTeachers = [];
 const fullSubjects = [];
@@ -2190,76 +2142,53 @@ subjectFreq.set(k, { name: prev?.name || ls.subject, count: (prev?.count || 0) +
 if (ls._clippedCol) continue;
 if (ls.room) {
 const rmLow = ls.room.toLowerCase();
-if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) {
-fullRooms.set(rmLow, ls.room);
+if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) fullRooms.set(rmLow, ls.room);
 }
-}
-if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) {
-fullTeachers.push(ls.teacher);
-}
-if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) {
-fullSubjects.push(ls.subject);
-}
+if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) fullTeachers.push(ls.teacher);
+if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) fullSubjects.push(ls.subject);
 if (ls.teacher && ls.subject) {
 const tk = ls.teacher.toLowerCase();
 if (!teacherToSubjects.has(tk)) teacherToSubjects.set(tk, new Set());
 teacherToSubjects.get(tk).add(ls.subject);
 }
 }
-const fullRoomList = Array.from(fullRooms.values());
-for (const ls of lessons) {
-if (ls._clippedCol) {
+return { fullRoomList: Array.from(fullRooms.values()), fullTeachers, fullSubjects, teacherToSubjects, subjectFreq };
+}
+function recoverClippedColumnTokens(ls, idx) {
+if (!ls._clippedCol) return;
 if (ls.room) {
 const rmLock = extractImmutableTokens(ls.room);
 const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
-if (prefixM) {
-const codePrefix = prefixM[1].toLowerCase();
-const roomHits = fullRoomList.filter(
-(r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-);
-const uniqRooms = Array.from(new Set(roomHits));
-if (uniqRooms.length === 1) ls.room = uniqRooms[0];
-} else {
-const rmLow = ls.room.toLowerCase();
-const hits = fullRoomList.filter(
-(r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-);
+const needle = prefixM ? prefixM[1].toLowerCase() : ls.room.toLowerCase();
+const hits = Array.from(new Set(idx.fullRoomList.filter(
+(r) => r.toLowerCase().startsWith(needle) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+)));
 if (hits.length === 1) ls.room = hits[0];
-}
 }
 if (ls.teacher && ls.teacher.length >= 4) {
 const tcLow = ls.teacher.toLowerCase();
-const hits = fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
+const hits = idx.fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
 if (hits.length === 1) ls.teacher = hits[0];
 }
 if (ls.subject && ls.subject.length >= 3) {
 const subLow = ls.subject.toLowerCase();
 const subLock = extractImmutableTokens(ls.subject);
-const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
-const scopedHits = teacherSubs.filter(
-(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-);
-if (scopedHits.length === 1) {
-ls.subject = scopedHits[0];
-} else {
-const globalHits = fullSubjects.filter(
-(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-);
-if (globalHits.length === 1) ls.subject = globalHits[0];
+const matchesSub = (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock);
+const teacherSubs = ls.teacher ? Array.from(idx.teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
+const scopedHits = teacherSubs.filter(matchesSub);
+const chosen = scopedHits.length === 1 ? scopedHits : idx.fullSubjects.filter(matchesSub);
+if (chosen.length === 1) ls.subject = chosen[0];
 }
 }
-}
-delete ls._clippedCol;
-if (ls.subject && /(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) {
-const strippedSubj = ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2');
-const lock = extractImmutableTokens(strippedSubj);
+function repairSubjectOcrGlitches(ls, subjectFreq, lessonCount) {
+if (!ls.subject || !/(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) return;
+const lock = extractImmutableTokens(ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2'));
 const sk1 = glitchSkeleton(ls.subject);
 const sk2 = glitchSkeletonAlt(ls.subject);
-const minCount = lessons.length <= 4 ? 1 : 2;
+const minCount = lessonCount <= 4 ? 1 : 2;
 const candidates = [];
 for (const entry of subjectFreq.values()) {
-if (entry.count < minCount) continue;
-if (extractImmutableTokens(entry.name) !== lock) continue;
+if (entry.count < minCount || extractImmutableTokens(entry.name) !== lock) continue;
 const cSk = canonicalSkeleton(entry.name);
 if (cSk === sk1 || cSk === sk2) candidates.push(entry);
 }
@@ -2268,9 +2197,8 @@ ls.subject = candidates[0].name;
 addReviewReason(ls, 'script_repair');
 }
 }
-}
-for (let i = 0; i < lessons.length; i++) {
-const row = lessons[i];
+function recoverAbWeekPairStamps(lessons) {
+for (const row of lessons) {
 const pair = lessons.filter((r) => r.day === row.day && r.periodIndex === row.periodIndex);
 if (pair.length !== 2 || pair.some((r) => (r.week || 'all') !== 'all')) continue;
 const wkA = OCR_WEEK_A_STAMP_RE.test(pair[0].source) ? 'A' : (OCR_WEEK_B_STAMP_RE.test(pair[0].source) ? 'B' : '');
@@ -2279,6 +2207,38 @@ if (!wkA && !wkB) continue;
 pair[0].week = wkA || (wkB === 'A' ? 'B' : 'A');
 pair[1].week = wkB || (pair[0].week === 'A' ? 'B' : 'A');
 }
+}
+function applyDynamicConsensus(lessons, knownSubjectSet) {
+if (!lessons.length) return;
+const confirmedRooms = new Set();
+const confirmedTeachers = new Set();
+let multiLineCells = 0;
+let lastLineIsRoom = 0;
+for (const ls of lessons) {
+if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
+if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
+if (ls.blockLines && ls.blockLines.length >= 2) {
+multiLineCells++;
+const last = ls.blockLines[ls.blockLines.length - 1];
+if (extractRoom(last) || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) lastLineIsRoom++;
+}
+}
+const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
+for (const ls of lessons) {
+matchConfirmedLeftover(ls, 'room', confirmedRooms);
+matchConfirmedLeftover(ls, 'teacher', confirmedTeachers);
+if (roomSlotDominant) promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms);
+ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
+delete ls.leftovers;
+delete ls.blockLines;
+}
+const vocabIdx = buildUnclippedVocabIndex(lessons);
+for (const ls of lessons) {
+recoverClippedColumnTokens(ls, vocabIdx);
+delete ls._clippedCol;
+repairSubjectOcrGlitches(ls, vocabIdx.subjectFreq, lessons.length);
+}
+recoverAbWeekPairStamps(lessons);
 }
 function mergeSplitLessons(lessons) {
 const merged = [];
@@ -2440,39 +2400,9 @@ addReviewReason(parsed, 'low_confidence');
 }
 return parsed;
 }
-function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
-const pageNum = Number(page.page) || (pageIdx + 1);
-const items = (page.items || [])
-.map((it) => ({
-...it,
-s: normalizeText(it.s),
-x: Number(it.x) || 0,
-y: Number(it.y) || 0,
-w: Number(it.w) || 0,
-h: Number(it.h) || 10
-}))
-.filter((it) => it.s);
-if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
-let minX = Infinity;
-let maxX = -Infinity;
-let minY = Infinity;
-let maxY = -Infinity;
-for (const it of items) {
-if (it.x < minX) minX = it.x;
-if (it.x + it.w > maxX) maxX = it.x + it.w;
-if (it.y < minY) minY = it.y;
-if (it.y > maxY) maxY = it.y;
-}
-const spanW = Math.max(maxX - minX, 1);
-const spanH = Math.max(maxY - minY, 1);
-const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
-const cards = [
-...(Array.isArray(page.filledCells) ? page.filledCells : []),
-...(Array.isArray(page.coloredCells) ? page.coloredCells : [])
-];
-const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
+function detectPageWeekdayAxes(items, minX, spanW) {
 const yBands = [];
-for (const it of dayCandidates) {
+for (const it of items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0)) {
 const band = yBands.find((b) => Math.abs(b.y - it.y) <= 14);
 if (band) band.items.push(it);
 else yBands.push({ y: it.y, items: [it] });
@@ -2482,52 +2412,38 @@ for (const b of yBands) {
 const uniq = [];
 for (const it of b.items) {
 const d = dayOf(it.s);
-if (d >= 0 && !uniq.some((u) => u.day === d)) {
-uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
-}
+if (d >= 0 && !uniq.some((u) => u.day === d)) uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
 }
 if (uniq.length > topDays.length) topDays = uniq;
 }
 topDays.sort((a, b) => a.day - b.day);
 const leftDays = [];
 for (const it of items) {
-if (it.x <= minX + spanW * 0.25 && it.s.length <= 24) {
+if (it.x > minX + spanW * 0.25 || it.s.length > 24) continue;
 const d = dayOf(it.s);
-if (d >= 0 && !leftDays.some((x) => x.day === d)) {
-leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
-}
-}
+if (d >= 0 && !leftDays.some((x) => x.day === d)) leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
 }
 leftDays.sort((a, b) => a.y - b.y);
-const transposed = leftDays.length >= 3 && topDays.length < 3;
-const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-if (transposed) {
+return { topDays, leftDays, transposed: leftDays.length >= 3 && topDays.length < 3 };
+}
+function parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards) {
+const { minX, maxX, minY, maxY, spanW, spanH } = bounds;
 const periodHeaders = items
 .filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
 .sort((a, b) => a.x - b.x)
 .map((it, idx) => {
 const tm = parseTimeRange(it.s);
 const num = it.s.match(/\d{1,2}/)?.[0];
-return {
-index: num && !tm ? Number(num) : idx + 1,
-x: it.x + it.w * 0.5,
-start: tm?.start || '',
-end: tm?.end || ''
-};
+return { index: num && !tm ? Number(num) : idx + 1, x: it.x + it.w * 0.5, start: tm?.start || '', end: tm?.end || '' };
 });
 if (!periodHeaders.length) return { lessons: [], periods: [], defaultRoom: '', transposed: true };
 const colBoxes = periodHeaders.map((ph, i) => {
 const step = periodHeaders.length > 1 ? (periodHeaders[1].x - periodHeaders[0].x) / 2 : spanW * 0.1;
-const left = i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2;
-const right = i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2;
-return { ...ph, left, right };
+return { ...ph, left: i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2, right: i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2 };
 });
 const rowBoxes = leftDays.map((ld, i) => {
 const step = leftDays.length > 1 ? (leftDays[1].y - leftDays[0].y) / 2 : 40;
-const top = i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2;
-const bottom = i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2;
-return { day: ld.day, top, bottom };
+return { day: ld.day, top: i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2, bottom: i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2 };
 });
 const lessons = [];
 for (const rb of rowBoxes) {
@@ -2537,30 +2453,24 @@ if (!cellItems.length) continue;
 for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
 const parsed = classifyCellLines(blk, knownSubjectSet);
 if (!parsed) continue;
-parsed.day = rb.day;
-parsed.periodIndex = cb.index;
-parsed.start = cb.start;
-parsed.end = cb.end;
-parsed.parseMethod = 'transposed-grid';
+Object.assign(parsed, { day: rb.day, periodIndex: cb.index, start: cb.start, end: cb.end, parseMethod: 'transposed-grid' });
 attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
 lessons.push(parsed);
 }
 }
 }
-const defaultRoom = detectHeaderRoom(items, leftDays[0].y - 10);
 return {
 lessons,
 periods: colBoxes.map((c) => ({ index: c.index, start: c.start, end: c.end })).filter((p) => p.start),
-defaultRoom,
+defaultRoom: detectHeaderRoom(items, leftDays[0].y - 10),
 transposed: true
 };
 }
-let dayCols = topDays;
-if (dayCols.length < 3) {
-dayCols = [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + spanW * ((d + 0.5) / 5), guess: true }));
+function nearestPeriodNum(periodNumbers, y) {
+return periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best), null);
 }
-const headerY = dayCols[0]?.y ?? (minY + spanH * 0.14);
-const defaultRoom = detectHeaderRoom(items, headerY);
+function buildStandardRowBands(items, bounds, headerY, hLines) {
+const { minX, maxY, spanW } = bounds;
 const timeAnchors = items
 .filter((it) => it.x < minX + spanW * 0.22 && TIME_RE.test(it.s) && it.y > headerY - 2)
 .map((it) => ({ ...parseTimeRange(it.s), y: it.y, h: it.h }))
@@ -2570,73 +2480,50 @@ const pairedTimes = [];
 for (const t of timeAnchors) {
 const prev = pairedTimes[pairedTimes.length - 1];
 const gap = Math.max(17, 2.5 * t.h, prev ? 2.5 * prev.h : 0);
-if (prev && !prev.end && t.y - prev.y < gap) {
-prev.end = t.start;
-} else {
-pairedTimes.push({ ...t });
-}
+if (prev && !prev.end && t.y - prev.y < gap) prev.end = t.start;
+else pairedTimes.push({ ...t });
 }
 const periodNumbers = items
 .filter((it) => it.x < minX + spanW * 0.18 && /^(?:Period\s*|P|第)?([1-9]\d?)节?$/i.test(it.s) && it.y > headerY - 2)
 .map((it) => ({ n: Number(it.s.match(/\d{1,2}/)[0]), y: it.y }))
 .sort((a, b) => a.y - b.y);
-let rowAnchors = pairedTimes.length >= 1
-? pairedTimes
-: periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
+let rowAnchors = pairedTimes.length >= 1 ? pairedTimes : periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
 if (!rowAnchors.length) {
-const bodyYs = items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b);
 const clusters = [];
-for (const y of bodyYs) {
+for (const y of items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b)) {
 if (!clusters.length || y - clusters[clusters.length - 1] > 22) clusters.push(y);
 }
 rowAnchors = clusters.slice(0, 12).map((y, idx) => ({ y, start: '', end: '', index: idx + 1 }));
 }
 const mergedHLines = [];
 for (const y of hLines) {
-if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) {
-mergedHLines.push(y);
-} else {
-mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
+if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) mergedHLines.push(y);
+else mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
 }
-}
-let rowBands = null;
 if (mergedHLines.length >= rowAnchors.length + 1) {
 const snapped = rowAnchors.map((ra, idx) => {
 for (let i = 0; i < mergedHLines.length - 1; i++) {
-if (ra.y >= mergedHLines[i] - 2 && ra.y < mergedHLines[i + 1] + 2) {
-const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-return {
-index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-top: mergedHLines[i],
-bottom: mergedHLines[i + 1],
-start: ra.start || '',
-end: ra.end || ''
-};
-}
+if (ra.y < mergedHLines[i] - 2 || ra.y >= mergedHLines[i + 1] + 2) continue;
+const mn = nearestPeriodNum(periodNumbers, ra.y);
+return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: mergedHLines[i], bottom: mergedHLines[i + 1], start: ra.start || '', end: ra.end || '' };
 }
 return null;
 });
-if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) {
-rowBands = snapped;
+if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) return { rowBands: snapped, vectorMatched: true };
 }
-}
-const vectorMatched = Boolean(rowBands);
-if (!rowBands) {
-rowBands = rowAnchors.map((ra, idx) => {
+const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
+return {
+vectorMatched: false,
+rowBands: rowAnchors.map((ra, idx) => {
 const prevY = rowAnchors[idx - 1]?.y ?? (ra.y - 26);
 const nextY = rowAnchors[idx + 1]?.y ?? maxY;
-const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
-const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-return {
-index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2,
-bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2,
-start: ra.start || '',
-end: ra.end || ''
+const mn = nearestPeriodNum(periodNumbers, ra.y);
+return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2, bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2, start: ra.start || '', end: ra.end || '' };
+})
 };
-});
 }
-let colBands = [];
+function buildStandardColBands(dayCols, bounds, vLines, pageWidth) {
+const { minX, maxX, spanW } = bounds;
 if (vLines.length >= 2) {
 const bracketed = dayCols.map((dc) => {
 let left = null;
@@ -2645,28 +2532,20 @@ for (const vx of vLines) {
 if (vx <= dc.x) left = vx;
 else if (right === null) right = vx;
 }
-if (left !== null && right === null) {
-right = Math.max(maxX + 6, page.width || maxX + 6);
-}
-return left !== null && right !== null && right - left >= 24
-? { day: dc.day, left, right, clipped: Boolean(dc.clipped) }
-: null;
+if (left !== null && right === null) right = Math.max(maxX + 6, pageWidth || maxX + 6);
+return left !== null && right !== null && right - left >= 24 ? { day: dc.day, left, right, clipped: Boolean(dc.clipped) } : null;
 });
-if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) {
-colBands = bracketed;
+if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) return bracketed;
 }
-}
-if (!colBands.length) {
-dayCols.forEach((dc, idx) => {
 const step = dayCols.length > 1 ? (dayCols[1].x - dayCols[0].x) / 2 : spanW * 0.12;
-colBands.push({
+return dayCols.map((dc, idx) => ({
 day: dc.day,
 left: idx === 0 ? Math.max(minX, dc.x - step) : (dayCols[idx - 1].x + dc.x) / 2,
 right: idx === dayCols.length - 1 ? Math.max(maxX + 6, dc.x + step) : (dc.x + dayCols[idx + 1].x) / 2,
 clipped: Boolean(dc.clipped)
-});
-});
+}));
 }
+function extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched) {
 const itemsInBand = (col, row) => items.filter((it) => {
 const cy = it.y - (it.h || 8) * 0.35;
 return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
@@ -2685,16 +2564,11 @@ while (endIdx + 1 < rowBands.length && (endIdx - rIdx + 1) < 4) {
 const curBottom = rowBands[endIdx].bottom;
 const nextRow = rowBands[endIdx + 1];
 const nextItems = itemsInBand(col, nextRow);
-const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, rowBands[endIdx].bottom);
+const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, curBottom);
 const cardSpansNext = Boolean(activeCard && activeCard.y1 > curBottom + Math.max(8, (nextRow.bottom - nextRow.top) * 0.25));
-const missingDivider = hSegments.length > 0 &&
-hasAnyBoundaryRule(hSegments, curBottom) &&
-!hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
+const missingDivider = hSegments.length > 0 && hasAnyBoundaryRule(hSegments, curBottom) && !hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
 if (!cardSpansNext && !missingDivider) break;
-if (nextItems.length > 0 && !cardSpansNext) {
-const nextCls = classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet);
-if (nextCls && nextCls.subject) break;
-}
+if (nextItems.length > 0 && !cardSpansNext && classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet)?.subject) break;
 endIdx++;
 consumedRows.add(endIdx);
 if (nextItems.length) cellItems.push(...nextItems);
@@ -2704,28 +2578,43 @@ const periodSpan = endIdx - rIdx + 1;
 for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
 const parsed = classifyCellLines(blk, knownSubjectSet);
 if (!parsed) continue;
-parsed.day = col.day;
-parsed.periodIndex = startRow.index;
-parsed.start = startRow.start;
-parsed.end = endRow.end || startRow.end;
-parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
-parsed._clippedCol = Boolean(col.clipped);
-attachCellTelemetry(
-parsed,
-pageNum,
-{ x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom },
-cellItems,
-cards,
-periodSpan
-);
+Object.assign(parsed, { day: col.day, periodIndex: startRow.index, start: startRow.start, end: endRow.end || startRow.end, parseMethod: vectorMatched ? 'vector-grid' : 'text-layout', _clippedCol: Boolean(col.clipped) });
+attachCellTelemetry(parsed, pageNum, { x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom }, cellItems, cards, periodSpan);
 lessons.push(parsed);
 }
 }
 }
+return lessons;
+}
+function parseSinglePage(page, knownSubjectSet, _isOcr, pageIdx = 0) {
+const pageNum = Number(page.page) || (pageIdx + 1);
+const items = (page.items || [])
+.map((it) => ({ ...it, s: normalizeText(it.s), x: Number(it.x) || 0, y: Number(it.y) || 0, w: Number(it.w) || 0, h: Number(it.h) || 10 }))
+.filter((it) => it.s);
+if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
+let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+for (const it of items) {
+if (it.x < minX) minX = it.x;
+if (it.x + it.w > maxX) maxX = it.x + it.w;
+if (it.y < minY) minY = it.y;
+if (it.y > maxY) maxY = it.y;
+}
+const bounds = { minX, maxX, minY, maxY, spanW: Math.max(maxX - minX, 1), spanH: Math.max(maxY - minY, 1) };
+const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
+const cards = [...(Array.isArray(page.filledCells) ? page.filledCells : []), ...(Array.isArray(page.coloredCells) ? page.coloredCells : [])];
+const { topDays, leftDays, transposed } = detectPageWeekdayAxes(items, minX, bounds.spanW);
+if (transposed) return parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards);
+const dayCols = topDays.length >= 3 ? topDays : [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + bounds.spanW * ((d + 0.5) / 5), guess: true }));
+const headerY = dayCols[0]?.y ?? (minY + bounds.spanH * 0.14);
+const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+const { rowBands, vectorMatched } = buildStandardRowBands(items, bounds, headerY, hLines);
+const colBands = buildStandardColBands(dayCols, bounds, vLines, page.width);
+const lessons = extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched);
 return {
 lessons,
 periods: rowBands.filter((r) => r.start).map((r) => ({ index: r.index, start: r.start, end: r.end })),
-defaultRoom,
+defaultRoom: detectHeaderRoom(items, headerY),
 transposed: false
 };
 }

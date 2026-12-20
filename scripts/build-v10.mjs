@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V11.2.0-bridgewater';
-export const BUILD = '2026-12-20.326-bridgewater';
-export const SW_VERSION = 'bw-v1120-20261220326';
+export const BUILD = '2026-12-20.327-bridgewater';
+export const SW_VERSION = 'bw-v1120-20261220327';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */

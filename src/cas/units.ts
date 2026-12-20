@@ -231,164 +231,158 @@ function tokenizeUnitExpr(raw: string): UToken[] | null {
 }
 
 const FUNC_NAMES = new Set(['sin', 'cos', 'tan', 'sqrt', 'ln', 'log', 'exp', 'abs']);
+const UNIT_MATH_FNS: Readonly<Record<string, (x: number) => number>> = {
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  ln: Math.log,
+  log: Math.log10,
+  exp: Math.exp,
+  abs: Math.abs
+};
+
+interface UnitParseCursor {
+  readonly toks: readonly UToken[];
+  pos: number;
+  sawUnitOrConst: boolean;
+}
+
+const peekUnit = (c: UnitParseCursor): UToken | undefined => c.toks[c.pos];
+const takeUnit = (c: UnitParseCursor): UToken | undefined => c.toks[c.pos++];
+const isUnitFactorStart = (tk: UToken | undefined): boolean =>
+  Boolean(tk && (tk.t === 'num' || tk.t === 'id' || (tk.t === 'op' && tk.v === '(')));
+
+function evalUnitFunctionCall(c: UnitParseCursor, name: string): UnitQuantity | null {
+  takeUnit(c); // consume '('
+  const arg = parseUnitAdd(c);
+  if (!arg || peekUnit(c)?.v !== ')') return null;
+  takeUnit(c); // consume ')'
+  if (!sameDims(arg.dims, ZERO_DIM) && name !== 'abs' && name !== 'sqrt') {
+    throw new DimensionError(`Function ${name}() requires dimensionless input`);
+  }
+  if (name === 'sqrt') {
+    if (arg.value < 0) throw new RangeError('sqrt of negative number');
+    return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
+  }
+  const fn = UNIT_MATH_FNS[name];
+  if (!fn) return null;
+  return { value: fn(arg.value), dims: name === 'abs' ? arg.dims : ZERO_DIM };
+}
+
+function parseUnitPrimary(c: UnitParseCursor): UnitQuantity | null {
+  const tk = peekUnit(c);
+  if (!tk) return null;
+  if (tk.t === 'num') {
+    takeUnit(c);
+    return { value: Number(tk.v), dims: ZERO_DIM };
+  }
+  if (tk.t === 'op' && tk.v === '(') {
+    takeUnit(c);
+    const inner = parseUnitAdd(c);
+    if (!inner || peekUnit(c)?.v !== ')') return null;
+    takeUnit(c);
+    return inner;
+  }
+  if (tk.t !== 'id') return null;
+  takeUnit(c);
+  if (CONSTANTS[tk.v]) {
+    c.sawUnitOrConst = true;
+    return CONSTANTS[tk.v]!;
+  }
+  if (tk.v === 'pi') return { value: Math.PI, dims: ZERO_DIM };
+  if (tk.v === 'e') return { value: Math.E, dims: ZERO_DIM };
+  if (FUNC_NAMES.has(tk.v) && peekUnit(c)?.t === 'op' && peekUnit(c)?.v === '(') {
+    return evalUnitFunctionCall(c, tk.v);
+  }
+  const uDef = lookupUnit(tk.v);
+  if (!uDef) return null;
+  c.sawUnitOrConst = true;
+  return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
+}
+
+function parseUnitPow(c: UnitParseCursor): UnitQuantity | null {
+  const base = parseUnitPrimary(c);
+  if (!base) return null;
+  if (peekUnit(c)?.t !== 'op' || peekUnit(c)?.v !== '^') return base;
+  takeUnit(c);
+  const exp = parseUnitUnary(c);
+  if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
+    throw new DimensionError('Exponent must be dimensionless');
+  }
+  return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
+}
+
+function parseUnitImplicit(c: UnitParseCursor): UnitQuantity | null {
+  let left = parseUnitPow(c);
+  if (!left) return null;
+  while (isUnitFactorStart(peekUnit(c))) {
+    const rhsPos = c.pos;
+    const right = parseUnitPow(c);
+    if (!right) return null;
+    const rhsTok = c.toks[rhsPos];
+    if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM) && rhsTok?.t === 'id') {
+      const uDef = lookupUnit(rhsTok.v);
+      if (uDef && uDef.offsetK !== undefined) {
+        left = { value: left.value * uDef.factor + uDef.offsetK, dims: uDef.dims, affine: uDef.affine };
+        continue;
+      }
+    }
+    left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
+  }
+  return left;
+}
+
+function parseUnitUnary(c: UnitParseCursor): UnitQuantity | null {
+  const pk = peekUnit(c);
+  if (pk?.t !== 'op' || (pk.v !== '+' && pk.v !== '-')) return parseUnitImplicit(c);
+  const op = takeUnit(c)!.v;
+  const inner = parseUnitUnary(c);
+  if (!inner) return null;
+  return op === '-' ? { value: -inner.value, dims: inner.dims } : inner;
+}
+
+function parseUnitMul(c: UnitParseCursor): UnitQuantity | null {
+  let left = parseUnitUnary(c);
+  if (!left) return null;
+  while (peekUnit(c)?.t === 'op' && (peekUnit(c)?.v === '*' || peekUnit(c)?.v === '/')) {
+    const op = takeUnit(c)!.v;
+    const right = parseUnitUnary(c);
+    if (!right) return null;
+    if (op === '*') {
+      left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
+    } else {
+      if (right.value === 0) throw new RangeError('Division by zero');
+      left = { value: left.value / right.value, dims: mulDims(left.dims, right.dims, -1) };
+    }
+  }
+  return left;
+}
+
+function parseUnitAdd(c: UnitParseCursor): UnitQuantity | null {
+  let left = parseUnitMul(c);
+  if (!left) return null;
+  while (peekUnit(c)?.t === 'op' && (peekUnit(c)?.v === '+' || peekUnit(c)?.v === '-')) {
+    const op = takeUnit(c)!.v;
+    const right = parseUnitMul(c);
+    if (!right) return null;
+    if (!sameDims(left.dims, right.dims)) {
+      const lName = formatDimVec(left.dims) || 'scalar';
+      const rName = formatDimVec(right.dims) || 'scalar';
+      throw new DimensionError(`Cannot ${op === '+' ? 'add' : 'subtract'} ${lName} and ${rName}`);
+    }
+    if ((left.affine || right.affine) && op === '+') {
+      throw new DimensionError('Cannot add affine temperature readings');
+    }
+    left = { value: op === '+' ? left.value + right.value : left.value - right.value, dims: left.dims };
+  }
+  return left;
+}
 
 function evalUnitTokens(toks: UToken[]): UnitQuantity | null {
   if (!toks.length) return null;
-  let pos = 0;
-  let sawUnitOrConst = false;
-  const peek = () => toks[pos];
-  const take = () => toks[pos++];
-
-  const isFactorStart = (tk: UToken | undefined): boolean =>
-    Boolean(tk && (tk.t === 'num' || tk.t === 'id' || (tk.t === 'op' && tk.v === '(')));
-
-  const parseExpr = (): UnitQuantity | null => parseAdd();
-
-  const parseAdd = (): UnitQuantity | null => {
-    let left = parseMul();
-    if (!left) return null;
-    while (peek()?.t === 'op' && (peek()?.v === '+' || peek()?.v === '-')) {
-      const op = take()!.v;
-      const right = parseMul();
-      if (!right) return null;
-      if (!sameDims(left.dims, right.dims)) {
-        const lName = formatDimVec(left.dims) || 'scalar';
-        const rName = formatDimVec(right.dims) || 'scalar';
-        throw new DimensionError(`Cannot ${op === '+' ? 'add' : 'subtract'} ${lName} and ${rName}`);
-      }
-      if ((left.affine || right.affine) && op === '+') {
-        throw new DimensionError('Cannot add affine temperature readings');
-      }
-      left = {
-        value: op === '+' ? left.value + right.value : left.value - right.value,
-        dims: left.dims
-      };
-    }
-    return left;
-  };
-
-  const parseMul = (): UnitQuantity | null => {
-    let left = parseUnary();
-    if (!left) return null;
-    while (peek()?.t === 'op' && (peek()?.v === '*' || peek()?.v === '/')) {
-      const op = take()!.v;
-      const right = parseUnary();
-      if (!right) return null;
-      if (op === '*') {
-        left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
-      } else {
-        if (right.value === 0) throw new RangeError('Division by zero');
-        left = { value: left.value / right.value, dims: mulDims(left.dims, right.dims, -1) };
-      }
-    }
-    return left;
-  };
-
-  const parseUnary = (): UnitQuantity | null => {
-    const pk = peek();
-    if (pk?.t === 'op' && (pk.v === '+' || pk.v === '-')) {
-      const op = take()!.v;
-      const inner = parseUnary();
-      if (!inner) return null;
-      return op === '-' ? { value: -inner.value, dims: inner.dims } : inner;
-    }
-    return parseImplicit();
-  };
-
-  const parseImplicit = (): UnitQuantity | null => {
-    let left = parsePow();
-    if (!left) return null;
-    while (isFactorStart(peek())) {
-      const rhsPos = pos;
-      const right = parsePow();
-      if (!right) return null;
-      if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM)) {
-        const uDef = toks[rhsPos]?.t === 'id' ? lookupUnit(toks[rhsPos]!.v) : null;
-        if (uDef && uDef.offsetK !== undefined) {
-          left = {
-            value: left.value * uDef.factor + uDef.offsetK,
-            dims: uDef.dims,
-            affine: uDef.affine
-          };
-          continue;
-        }
-      }
-      left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
-    }
-    return left;
-  };
-
-  const parsePow = (): UnitQuantity | null => {
-    const base = parsePrimary();
-    if (!base) return null;
-    if (peek()?.t === 'op' && peek()?.v === '^') {
-      take();
-      const exp = parseUnary();
-      if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
-        throw new DimensionError('Exponent must be dimensionless');
-      }
-      return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
-    }
-    return base;
-  };
-
-  const parsePrimary = (): UnitQuantity | null => {
-    const tk = peek();
-    if (!tk) return null;
-    if (tk.t === 'num') {
-      take();
-      return { value: Number(tk.v), dims: ZERO_DIM };
-    }
-    if (tk.t === 'id') {
-      take();
-      if (CONSTANTS[tk.v]) {
-        sawUnitOrConst = true;
-        return CONSTANTS[tk.v]!;
-      }
-      if (tk.v === 'pi') return { value: Math.PI, dims: ZERO_DIM };
-      if (tk.v === 'e') return { value: Math.E, dims: ZERO_DIM };
-      if (FUNC_NAMES.has(tk.v) && peek()?.t === 'op' && peek()?.v === '(') {
-        take();
-        const arg = parseExpr();
-        if (!arg || peek()?.v !== ')') return null;
-        take();
-        if (!sameDims(arg.dims, ZERO_DIM) && tk.v !== 'abs' && tk.v !== 'sqrt') {
-          throw new DimensionError(`Function ${tk.v}() requires dimensionless input`);
-        }
-        if (tk.v === 'sqrt') {
-          if (arg.value < 0) throw new RangeError('sqrt of negative number');
-          return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
-        }
-        const fnMap: Record<string, (x: number) => number> = {
-          sin: Math.sin,
-          cos: Math.cos,
-          tan: Math.tan,
-          ln: Math.log,
-          log: Math.log10,
-          exp: Math.exp,
-          abs: Math.abs
-        };
-        const fn = fnMap[tk.v];
-        if (!fn) return null;
-        return { value: fn(arg.value), dims: tk.v === 'abs' ? arg.dims : ZERO_DIM };
-      }
-      const uDef = lookupUnit(tk.v);
-      if (!uDef) return null;
-      sawUnitOrConst = true;
-      return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
-    }
-    if (tk.t === 'op' && tk.v === '(') {
-      take();
-      const inner = parseExpr();
-      if (!inner || peek()?.v !== ')') return null;
-      take();
-      return inner;
-    }
-    return null;
-  };
-
-  const out = parseExpr();
-  if (!out || pos !== toks.length || !sawUnitOrConst || !Number.isFinite(out.value)) return null;
+  const cursor: UnitParseCursor = { toks, pos: 0, sawUnitOrConst: false };
+  const out = parseUnitAdd(cursor);
+  if (!out || cursor.pos !== toks.length || !cursor.sawUnitOrConst || !Number.isFinite(out.value)) return null;
   return out;
 }
 

@@ -552,6 +552,92 @@ function registerServiceWorker() {
   } catch (_) {}
 }
 
+const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+
+function bootQuickCaptureWindow(store, sync, finishBoot) {
+  const de = document.documentElement;
+  [['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
+  ['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
+  const viewRoot = document.getElementById('view-root');
+  if (viewRoot) {
+    clear(viewRoot);
+    const qcWidget = renderOmnibarWidget({
+      mode: 'capture', store, u: getU(), zh: isZh(),
+      onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
+      onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
+      onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
+      onEscape: () => tauri('hide_quick_capture', {})
+    });
+    const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
+    const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
+    viewRoot.appendChild(el('div', { className: 'qc-win stack', 'data-testid': 'quick-capture-window', style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' } },
+      el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
+        el('div', { className: 'row', 'data-tauri-drag-region': 'true' }, createPixelLandscapeMark(20), titleStrong),
+        shortcutBadge
+      ),
+      qcWidget.el
+    ));
+    const syncCaptureMeta = () => {
+      const st = store.settings();
+      setLang(st.lang || 'en', false);
+      titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
+      shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
+      qcWidget.refresh?.();
+    };
+    let syncTimer = null;
+    store.on?.((evt) => {
+      if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncCaptureMeta, 50);
+    });
+    globalThis.__onQuickCaptureSummoned = () => { syncCaptureMeta(); qcWidget.focusPreserveDraft(); };
+    qcWidget.focusPreserveDraft();
+  }
+  sync.init();
+  ensureNlpLoaded();
+  finishBoot();
+}
+
+function bootStandaloneNoteWindow(noteId, sync, finishBoot) {
+  document.documentElement.setAttribute('data-window-mode', 'note');
+  sync.init();
+  ensureNotesDeskLoaded().then((ok) => {
+    const desk = ok ? getChunk('notes') : null;
+    if (desk?.openOfficialEditor) desk.openOfficialEditor({ noteId, standalone: true, allowEmpty: true });
+    else document.getElementById('view-root')?.appendChild(el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('sw_reload_now'), onClick: () => globalThis.location?.reload?.() }));
+    finishBoot();
+  }, () => finishBoot());
+}
+
+function bindGlobalKeyboardAndGalaxyRelay() {
+  globalThis.addEventListener?.('message', (ev) => {
+    const origin = globalThis.location?.origin;
+    if (ev.origin !== origin && ev.origin !== 'null') return;
+    if (ev.data?.type === 'orbit-engine-state') {
+      galaxyFlightActive = Boolean(ev.data.flightActive);
+      syncFlyBtn();
+    }
+  });
+  const forwardGalaxyKey = (phase, e) => {
+    if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tgt = e.target;
+    if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
+    const kl = String(e.key || '').toLowerCase();
+    if (!GALAXY_KEYS.has(kl)) return;
+    if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
+    postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
+  };
+  globalThis.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openCommandPaletteLazy((v, sub) => navigate(v, sub));
+      return;
+    }
+    forwardGalaxyKey('down', e);
+  });
+  globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
+}
+
 async function boot() {
   const store = getStore();
   const sync = getSync();
@@ -585,25 +671,10 @@ async function boot() {
   initThemeWatcher();
 
   registerChunk('core', {
-    el,
-    clear,
-    icon,
-    createPixelIcon,
-    t,
-    isZh,
-    showToast,
-    openDialog,
-    confirmDialog,
-    storeRef: store,
-    syncRef: sync,
-    getStore,
-    getSync,
-    getU,
-    navigate: (v, sub) => navigate(v, sub),
-    refresh: () => renderShell(),
-    getFocusState,
-    updateAlarmBadge,
-    updateNotifBadge,
+    el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, confirmDialog,
+    storeRef: store, syncRef: sync, getStore, getSync, getU,
+    navigate: (v, sub) => navigate(v, sub), refresh: () => renderShell(),
+    getFocusState, updateAlarmBadge, updateNotifBadge,
     openSubjectsManager: () => withStudy((s) => s.openSubjectsManager?.(() => renderShell())),
     ensureNotesDesk: ensureNotesDeskLoaded
   });
@@ -619,99 +690,20 @@ async function boot() {
   };
 
   globalThis.addEventListener?.('beforeunload', (e) => {
-    const desk = getChunk('notes');
-    desk?.flushInstantNotes?.();
-    if (hasAnyDirtyNote()) {
-      e.preventDefault();
-      e.returnValue = '';
-    }
+    getChunk('notes')?.flushInstantNotes?.();
+    if (hasAnyDirtyNote()) { e.preventDefault(); e.returnValue = ''; }
   });
   globalThis.__onTauriCloseRequested = () => {
     getChunk('notes')?.flushInstantNotes?.();
     guardDirtyNote(() => tauri('force_close_window', {}));
   };
 
-  if (winMode === 'capture') {
-    const de = document.documentElement;
-    [['window-mode', 'capture'], ['snow', '0'], ['seasonal', '0']].forEach(([k, v]) => de.setAttribute(`data-${k}`, v));
-    ['sidebar', 'topbar', 'tabbar', 'pixel-snow-canvas'].forEach((k) => document.getElementById(k)?.remove());
-    const viewRoot = document.getElementById('view-root');
-    if (viewRoot) {
-      clear(viewRoot);
-      const qcWidget = renderOmnibarWidget({
-        mode: 'capture',
-        store,
-        u: getU(),
-        zh: isZh(),
-        onCommitted: (res) => { if (!res?.stayOpen) tauri('hide_quick_capture', {}); },
-        onHeightChange: (h) => tauri('resize_quick_capture', { height: h }),
-        onPinChange: (pinned) => tauri('set_quick_capture_pinned', { pinned }),
-        onEscape: () => tauri('hide_quick_capture', {})
-      });
-      const titleStrong = el('strong', { text: isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture', 'data-tauri-drag-region': 'true' });
-      const shortcutBadge = el('span', { className: 'chip mono', text: fmtShortcut(store.settings().quickCaptureShortcut) });
-      const qcShell = el('div', {
-        className: 'qc-win stack',
-        'data-testid': 'quick-capture-window',
-        style: { width: '100%', boxSizing: 'border-box', overflowX: 'hidden' }
-      },
-        el('div', { className: 'row row--between qc-win__head', 'data-tauri-drag-region': 'true' },
-          el('div', { className: 'row', 'data-tauri-drag-region': 'true' },
-            createPixelLandscapeMark(20),
-            titleStrong
-          ),
-          shortcutBadge
-        ),
-        qcWidget.el
-      );
-      viewRoot.appendChild(qcShell);
-      const syncCaptureMeta = () => {
-        const st = store.settings();
-        setLang(st.lang || 'en', false);
-        titleStrong.textContent = isZh() ? 'Vanir · 随手速记' : 'Vanir Quick Capture';
-        shortcutBadge.textContent = fmtShortcut(st.quickCaptureShortcut);
-        qcWidget.refresh?.();
-      };
-      let syncTimer = null;
-      store.on?.((evt) => {
-        if (evt?.type === 'change' && evt.collection !== 'subjects' && evt.collection !== 'settings') return;
-        if (syncTimer) clearTimeout(syncTimer);
-        syncTimer = setTimeout(syncCaptureMeta, 50);
-      });
-      globalThis.__onQuickCaptureSummoned = () => {
-        syncCaptureMeta();
-        qcWidget.focusPreserveDraft();
-      };
-      qcWidget.focusPreserveDraft();
-    }
-    sync.init();
-    ensureNlpLoaded();
-    finishBoot();
-    return;
-  }
+  if (winMode === 'capture') { bootQuickCaptureWindow(store, sync, finishBoot); return; }
+  if (winMode === 'note' && winParams?.get('noteId')) { bootStandaloneNoteWindow(winParams.get('noteId'), sync, finishBoot); return; }
 
-  // Standalone Note Window Mode (?window=note&noteId=...)
-  if (winMode === 'note' && winParams?.get('noteId')) {
-    document.documentElement.setAttribute('data-window-mode', 'note');
-    const noteId = winParams.get('noteId');
-    sync.init();
-    ensureNotesDeskLoaded().then((ok) => {
-      const desk = ok ? getChunk('notes') : null;
-      if (desk?.openOfficialEditor) desk.openOfficialEditor({ noteId, standalone: true, allowEmpty: true });
-      else document.getElementById('view-root')?.appendChild(el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('sw_reload_now'), onClick: () => globalThis.location?.reload?.() }));
-      finishBoot();
-    }, () => finishBoot());
-    return;
+  if (!document.getElementById('sidebar-scrim')) {
+    (document.getElementById('app') || document.body).appendChild(el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) }));
   }
-
-  // Ensure #sidebar-scrim exists inside #app so it never outranks #sidebar's stacking context
-  let scrim = document.getElementById('sidebar-scrim');
-  if (!scrim) {
-    scrim = el('div', { id: 'sidebar-scrim', className: 'sidebar-scrim', onClick: () => setDrawer(false) });
-    (document.getElementById('app') || document.body).appendChild(scrim);
-  }
-
-  // Strip ?u= update query safely
   try {
     const here = new URL(globalThis.location.href);
     if (here.searchParams.has('u')) {
@@ -720,16 +712,11 @@ async function boot() {
     }
   } catch (_) {}
 
-  // Parse initial route hash
   const initial = parseHash(globalThis.location.hash);
   route.view = initial.view;
   route.sub = initial.sub;
 
-  let pendCols = null;
-  let pendAll = false;
-  let pendView = false;
-  let queued = false;
-
+  let pendCols = null, pendAll = false, pendView = false, queued = false;
   const flushRefresh = () => {
     queued = false;
     syncBadge();
@@ -742,7 +729,6 @@ async function boot() {
     renderTopbar();
     if (shouldRefreshView(route.view, cols)) renderCurrentView(true);
   };
-
   const queueRefresh = (cols) => {
     if (Array.isArray(cols) && cols.length) pendCols = (pendCols || []).concat(cols);
     else pendAll = true;
@@ -760,35 +746,18 @@ async function boot() {
 
   store.on((evt) => {
     if (evt?.type === 'remote') queueRefresh(evt.collections || null);
-    else if (evt?.type === 'change') {
-      if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge();
-    } else if (evt?.type === 'reload') {
-      withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); });
-      renderShell();
-    } else if (evt?.type === 'settings') {
-      setLang(store.settings().lang || 'en', false);
-      applyThemeAttributes();
-    }
+    else if (evt?.type === 'change') { if (evt.collection === 'homework' || evt.collection === 'todos') syncBadge(); }
+    else if (evt?.type === 'reload') { withStudy((s) => { s.resetTodayState?.(); s.resetTasksViewState?.(); s.resetNotesFilterState?.(); }); renderShell(); }
+    else if (evt?.type === 'settings') { setLang(store.settings().lang || 'en', false); applyThemeAttributes(); }
   });
 
   sync.init();
   sync.on(() => renderTopbar());
-  if (sync.isConfigured?.()) {
-    try { sync.now(); } catch (_) {}
-  }
+  if (sync.isConfigured?.()) { try { sync.now(); } catch (_) {} }
   sync.consumePairLink?.({
-    confirm: (info) => confirmDialog({
-      title: t('set_pair_confirm_title'),
-      message: t('set_pair_confirm_msg', { code: info.code, host: info.host }),
-      confirmLabel: t('set_connect'),
-      kind: 'primary'
-    })
-  })?.then((res) => {
-    if (res?.ok) {
-      showToast(t('toast_saved'), 'ok');
-      renderShell();
-    }
-  });
+    confirm: (info) => confirmDialog({ title: t('set_pair_confirm_title'), message: t('set_pair_confirm_msg', { code: info.code, host: info.host }), confirmLabel: t('set_connect'), kind: 'primary' })
+  })?.then((res) => { if (res?.ok) { showToast(t('toast_saved'), 'ok'); renderShell(); } }).catch(() => {});
+
   restoreFocusSession();
   initAudioUnlock();
   initAlarmEngine({ onRefresh: () => renderShell() });
@@ -800,49 +769,13 @@ async function boot() {
       guardDirtyNote(() => navigate(next.view, next.sub, 'push'));
       return;
     }
-    route.view = next.view;
-    route.sub = next.sub;
+    route.view = next.view; route.sub = next.sub;
     renderShell();
   });
 
-  // Galaxy iframe flight state & keyboard relay
-  globalThis.addEventListener?.('message', (ev) => {
-    const origin = globalThis.location?.origin;
-    if (ev.origin !== origin && ev.origin !== 'null') return;
-    if (ev.data?.type === 'orbit-engine-state') {
-      galaxyFlightActive = Boolean(ev.data.flightActive);
-      syncFlyBtn();
-    }
-  });
-
-  const GALAXY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'f', 'b', 'shift', 'escape', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
-  const forwardGalaxyKey = (phase, e) => {
-    if (route.view !== 'notes' || getNotesModePref() !== 'galaxy' || isDialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
-    const tgt = e.target;
-    if (tgt?.isContentEditable || tgt?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
-    const kl = String(e.key || '').toLowerCase();
-    if (!GALAXY_KEYS.has(kl)) return;
-    if (galaxyFlightActive && (kl === ' ' || kl.startsWith('arrow'))) e.preventDefault();
-    postGalaxyMessage({ type: 'orbit-key', phase, key: e.key });
-  };
-
-  // Global keyboard shortcuts (⌘K / Ctrl+K for Command Palette)
-  globalThis.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      openCommandPaletteLazy((v, sub) => navigate(v, sub));
-      return;
-    }
-    forwardGalaxyKey('down', e);
-  });
-  globalThis.addEventListener('keyup', (e) => forwardGalaxyKey('up', e));
-
+  bindGlobalKeyboardAndGalaxyRelay();
   if (IS_RELEASE_BUILD && globalThis.__TAURI_INTERNALS__) {
-    globalThis.addEventListener?.('contextmenu', (e) => {
-      if (!e?.target?.closest?.('input, textarea, [contenteditable]')) {
-        e.preventDefault();
-      }
-    });
+    globalThis.addEventListener?.('contextmenu', (e) => { if (!e?.target?.closest?.('input, textarea, [contenteditable]')) e.preventDefault(); });
   }
 
   renderShell();
@@ -861,7 +794,6 @@ async function boot() {
   if (globalThis.__TAURI_INTERNALS__?.invoke && scPref !== undefined && scPref !== defSc) {
     tauri('configure_quick_capture_shortcut', { accelerator: scPref || null });
   }
-
   registerServiceWorker();
   scheduleIdlePreload();
 }

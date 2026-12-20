@@ -10,7 +10,7 @@ import { getChunk } from '../../core/chunks.js';
 import { ensureStudyLoaded } from '../../core/loader.js';
 import { catLabel, parseQuickLine } from '../../core/parser.js';
 import { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } from '../../core/tasks.js';
-import { getTaskWorkflowStatus, setTaskWorkflowStatus } from './task-workflow.js';
+import { getTaskWorkflowStatus, priLabel, setTaskWorkflowStatus } from './task-workflow.js';
 import { showToast } from '../../ui/toast.js';
 import { startFocusTask } from '../../ui/focus-dock.js';
 import { createPixelIcon } from '../../ui/pixel-icons.js';
@@ -19,10 +19,6 @@ import { playSuccessChime, playUiTick } from '../../core/audio.js';
 import { openAttachment } from '../../core/attachments.js';
 
 const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
-
-function priLabel(p) {
-  return t(`pri_${p}`) || p;
-}
 
 /**
  * Inline 1-line Quick-Capture bar with 1-tap Interactive Shorthand Coach & live preview.

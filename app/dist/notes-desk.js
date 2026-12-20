@@ -378,42 +378,108 @@ return null;
 return out;
 }
 const FUNC_NAMES =  new Set(["sin", "cos", "tan", "sqrt", "ln", "log", "exp", "abs"]);
-function evalUnitTokens(toks) {
-if (!toks.length) return null;
-let pos = 0;
-let sawUnitOrConst = false;
-const peek = () => toks[pos];
-const take = () => toks[pos++];
-const isFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
-const parseExpr = () => parseAdd();
-const parseAdd = () => {
-let left = parseMul();
-if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "+" || peek()?.v === "-")) {
-const op = take().v;
-const right = parseMul();
-if (!right) return null;
-if (!sameDims(left.dims, right.dims)) {
-const lName = formatDimVec(left.dims) || "scalar";
-const rName = formatDimVec(right.dims) || "scalar";
-throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
-}
-if ((left.affine || right.affine) && op === "+") {
-throw new DimensionError("Cannot add affine temperature readings");
-}
-left = {
-value: op === "+" ? left.value + right.value : left.value - right.value,
-dims: left.dims
+const UNIT_MATH_FNS = {
+sin: Math.sin,
+cos: Math.cos,
+tan: Math.tan,
+ln: Math.log,
+log: Math.log10,
+exp: Math.exp,
+abs: Math.abs
 };
+const peekUnit = (c) => c.toks[c.pos];
+const takeUnit = (c) => c.toks[c.pos++];
+const isUnitFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
+function evalUnitFunctionCall(c, name) {
+takeUnit(c);
+const arg = parseUnitAdd(c);
+if (!arg || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+if (!sameDims(arg.dims, ZERO_DIM) && name !== "abs" && name !== "sqrt") {
+throw new DimensionError(`Function ${name}() requires dimensionless input`);
+}
+if (name === "sqrt") {
+if (arg.value < 0) throw new RangeError("sqrt of negative number");
+return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
+}
+const fn = UNIT_MATH_FNS[name];
+if (!fn) return null;
+return { value: fn(arg.value), dims: name === "abs" ? arg.dims : ZERO_DIM };
+}
+function parseUnitPrimary(c) {
+const tk = peekUnit(c);
+if (!tk) return null;
+if (tk.t === "num") {
+takeUnit(c);
+return { value: Number(tk.v), dims: ZERO_DIM };
+}
+if (tk.t === "op" && tk.v === "(") {
+takeUnit(c);
+const inner = parseUnitAdd(c);
+if (!inner || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+return inner;
+}
+if (tk.t !== "id") return null;
+takeUnit(c);
+if (CONSTANTS[tk.v]) {
+c.sawUnitOrConst = true;
+return CONSTANTS[tk.v];
+}
+if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
+if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
+if (FUNC_NAMES.has(tk.v) && peekUnit(c)?.t === "op" && peekUnit(c)?.v === "(") {
+return evalUnitFunctionCall(c, tk.v);
+}
+const uDef = lookupUnit(tk.v);
+if (!uDef) return null;
+c.sawUnitOrConst = true;
+return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
+}
+function parseUnitPow(c) {
+const base = parseUnitPrimary(c);
+if (!base) return null;
+if (peekUnit(c)?.t !== "op" || peekUnit(c)?.v !== "^") return base;
+takeUnit(c);
+const exp = parseUnitUnary(c);
+if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
+throw new DimensionError("Exponent must be dimensionless");
+}
+return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
+}
+function parseUnitImplicit(c) {
+let left = parseUnitPow(c);
+if (!left) return null;
+while (isUnitFactorStart(peekUnit(c))) {
+const rhsPos = c.pos;
+const right = parseUnitPow(c);
+if (!right) return null;
+const rhsTok = c.toks[rhsPos];
+if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM) && rhsTok?.t === "id") {
+const uDef = lookupUnit(rhsTok.v);
+if (uDef && uDef.offsetK !== void 0) {
+left = { value: left.value * uDef.factor + uDef.offsetK, dims: uDef.dims, affine: uDef.affine };
+continue;
+}
+}
+left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
 }
 return left;
-};
-const parseMul = () => {
-let left = parseUnary();
+}
+function parseUnitUnary(c) {
+const pk = peekUnit(c);
+if (pk?.t !== "op" || pk.v !== "+" && pk.v !== "-") return parseUnitImplicit(c);
+const op = takeUnit(c).v;
+const inner = parseUnitUnary(c);
+if (!inner) return null;
+return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
+}
+function parseUnitMul(c) {
+let left = parseUnitUnary(c);
 if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "*" || peek()?.v === "/")) {
-const op = take().v;
-const right = parseUnary();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "*" || peekUnit(c)?.v === "/")) {
+const op = takeUnit(c).v;
+const right = parseUnitUnary(c);
 if (!right) return null;
 if (op === "*") {
 left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
@@ -423,108 +489,31 @@ left = { value: left.value / right.value, dims: mulDims(left.dims, right.dims, -
 }
 }
 return left;
-};
-const parseUnary = () => {
-const pk = peek();
-if (pk?.t === "op" && (pk.v === "+" || pk.v === "-")) {
-const op = take().v;
-const inner = parseUnary();
-if (!inner) return null;
-return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
 }
-return parseImplicit();
-};
-const parseImplicit = () => {
-let left = parsePow();
+function parseUnitAdd(c) {
+let left = parseUnitMul(c);
 if (!left) return null;
-while (isFactorStart(peek())) {
-const rhsPos = pos;
-const right = parsePow();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "+" || peekUnit(c)?.v === "-")) {
+const op = takeUnit(c).v;
+const right = parseUnitMul(c);
 if (!right) return null;
-if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM)) {
-const uDef = toks[rhsPos]?.t === "id" ? lookupUnit(toks[rhsPos].v) : null;
-if (uDef && uDef.offsetK !== void 0) {
-left = {
-value: left.value * uDef.factor + uDef.offsetK,
-dims: uDef.dims,
-affine: uDef.affine
-};
-continue;
+if (!sameDims(left.dims, right.dims)) {
+const lName = formatDimVec(left.dims) || "scalar";
+const rName = formatDimVec(right.dims) || "scalar";
+throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
 }
+if ((left.affine || right.affine) && op === "+") {
+throw new DimensionError("Cannot add affine temperature readings");
 }
-left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
+left = { value: op === "+" ? left.value + right.value : left.value - right.value, dims: left.dims };
 }
 return left;
-};
-const parsePow = () => {
-const base = parsePrimary();
-if (!base) return null;
-if (peek()?.t === "op" && peek()?.v === "^") {
-take();
-const exp = parseUnary();
-if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
-throw new DimensionError("Exponent must be dimensionless");
 }
-return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
-}
-return base;
-};
-const parsePrimary = () => {
-const tk = peek();
-if (!tk) return null;
-if (tk.t === "num") {
-take();
-return { value: Number(tk.v), dims: ZERO_DIM };
-}
-if (tk.t === "id") {
-take();
-if (CONSTANTS[tk.v]) {
-sawUnitOrConst = true;
-return CONSTANTS[tk.v];
-}
-if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
-if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
-if (FUNC_NAMES.has(tk.v) && peek()?.t === "op" && peek()?.v === "(") {
-take();
-const arg = parseExpr();
-if (!arg || peek()?.v !== ")") return null;
-take();
-if (!sameDims(arg.dims, ZERO_DIM) && tk.v !== "abs" && tk.v !== "sqrt") {
-throw new DimensionError(`Function ${tk.v}() requires dimensionless input`);
-}
-if (tk.v === "sqrt") {
-if (arg.value < 0) throw new RangeError("sqrt of negative number");
-return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
-}
-const fnMap = {
-sin: Math.sin,
-cos: Math.cos,
-tan: Math.tan,
-ln: Math.log,
-log: Math.log10,
-exp: Math.exp,
-abs: Math.abs
-};
-const fn = fnMap[tk.v];
-if (!fn) return null;
-return { value: fn(arg.value), dims: tk.v === "abs" ? arg.dims : ZERO_DIM };
-}
-const uDef = lookupUnit(tk.v);
-if (!uDef) return null;
-sawUnitOrConst = true;
-return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
-}
-if (tk.t === "op" && tk.v === "(") {
-take();
-const inner = parseExpr();
-if (!inner || peek()?.v !== ")") return null;
-take();
-return inner;
-}
-return null;
-};
-const out = parseExpr();
-if (!out || pos !== toks.length || !sawUnitOrConst || !Number.isFinite(out.value)) return null;
+function evalUnitTokens(toks) {
+if (!toks.length) return null;
+const cursor = { toks, pos: 0, sawUnitOrConst: false };
+const out = parseUnitAdd(cursor);
+if (!out || cursor.pos !== toks.length || !cursor.sawUnitOrConst || !Number.isFinite(out.value)) return null;
 return out;
 }
 function tryEvaluateUnits(raw) {
@@ -2798,8 +2787,10 @@ return str;
 Object.defineProperty(__exp, "nt", { enumerable: true, get: () => nt });
 });
 __def("core/alarms.js", function(__req, __exp) {
-const { getStore, getU, safeStorage } = __req("core/env.js");
+const { getStore, safeStorage } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
+const { pad2, parseHm } = __req("core/omnibar.js");
+
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
 const LS_NOTIFS = 'sp.v10.notifs';
@@ -2822,17 +2813,6 @@ try {
 safeStorage()?.removeItem(LS_NOTIFS);
 safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
 } catch (_) {}
-}
-function pad2(n) {
-return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-}
-function parseHm(hhmm) {
-const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-if (!m) return null;
-const h = Number(m[1]);
-const min = Number(m[2]);
-if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
 }
 function shiftHm(hhmm, deltaMins) {
 const p = parseHm(hhmm);
@@ -2976,203 +2956,171 @@ const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
 const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
 return Math.round((ub - ua) / 86400000);
 }
+function indexTodayLessonsBySubject(todayLessons) {
+const bySubject = new Map();
+for (const l of todayLessons) {
+const sid = l?.subjectId || l?.entry?.subjectId || '';
+if (!sid || bySubject.has(sid)) continue;
+const lessonStart = parseHm(l.start || l.period?.start)?.str || '';
+if (!lessonStart) continue;
+bySubject.set(sid, {
+lessonStart,
+room: (l?.room || l?.entry?.room || '').trim()
+});
+}
+return bySubject;
+}
+function makeSyncedAlarm(prefs, todayKey, task, fields) {
+const { muteKey, time, triggerAt } = fields;
+return {
+id: muteKey,
+muteKey,
+dayKey: todayKey,
+triggerAt: triggerAt !== undefined ? triggerAt : timestampForDayHm(todayKey, time),
+shortTitle: task.title,
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced',
+...fields
+};
+}
+function deriveOverdueTaskAlarm(task, ctx) {
+const daysOver = diffDaysLocal(task.dueDate, ctx.todayKey);
+if (daysOver < 1 || daysOver > 2) return null;
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `overdue:${task.kind}:${task.id}`,
+category: 'overdue',
+time: ctx.nowHm,
+dueDate: task.dueDate,
+daysOverdue: daysOver,
+triggerAt: ctx.nowMs,
+title: `Overdue ${daysOver}d · ${ctx.subjPrefix}${task.title}`,
+meta: `Due ${task.dueDate} (${daysOver}d overdue · gives up after 2d)`,
+notes: String(task.raw?.notes || ''),
+estMinutes: Number(task.estMinutes) || 25,
+subjectName: ctx.subj,
+badgeText: `OVERDUE ${daysOver}D`
+});
+}
+function deriveExamTomorrowAlarm(task, ctx) {
+const time = ctx.prefs.ictaEveTime;
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `icta_eve:${task.kind}:${task.id}`,
+category: 'icta_eve',
+time,
+title: `Exam / ICTA Tomorrow · ${ctx.subjPrefix}${task.title}`,
+meta: `${ctx.subj ? ctx.subj + ' · ' : ''}Review tonight for tomorrow`,
+badgeText: 'ICTA TMRW'
+});
+}
+function deriveExamTodayAlarm(task, ctx) {
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.ictaPreMins) : '07:30';
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `icta_day:${task.kind}:${task.id}`,
+category: 'icta_day',
+time,
+title: `Exam / ICTA Today · ${ctx.subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
+meta: lessonStart
+? `${ctx.prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
+: 'Exam / ICTA readiness check',
+room,
+leadMins: lessonStart ? ctx.prefs.ictaPreMins : 0,
+badgeText: 'ICTA TODAY'
+});
+}
+function deriveHandinTodayAlarm(task, ctx) {
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
+let time = ctx.nowHm < '08:00' ? '08:00' : '19:30';
+let meta = 'Due today · Hand-in check';
+if (lessonStart) {
+time = shiftHm(lessonStart, -ctx.prefs.hwLeadMins);
+meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
+} else if (explicitDueHm) {
+time = shiftHm(explicitDueHm, -ctx.prefs.hwLeadMins);
+meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${explicitDueHm}`;
+}
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `handin:${task.kind}:${task.id}`,
+category: 'handin',
+time,
+title: `Hand in in ${ctx.prefs.hwLeadMins}m · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+meta,
+room,
+leadMins: ctx.prefs.hwLeadMins,
+badgeText: room ? `RM ${room}` : `${ctx.prefs.hwLeadMins}M PRE`
+});
+}
+function deriveHighPriorityTaskAlarm(task, ctx) {
+const muteKey = `high:${task.kind}:${task.id}`;
+if (task.dueDate === ctx.tomorrowKey) {
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey,
+category: 'high',
+time: ctx.prefs.ictaEveTime,
+title: `Important Tomorrow · ${ctx.subjPrefix}${task.title}`,
+meta: 'High-priority check for tomorrow',
+badgeText: 'IMPORTANT'
+});
+}
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.hwLeadMins) : (ctx.nowHm < '08:00' ? '08:00' : '19:30');
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey,
+category: 'high',
+time,
+title: `Important · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+meta: lessonStart ? `${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
+room,
+leadMins: lessonStart ? ctx.prefs.hwLeadMins : 0,
+badgeText: 'PRIORITY'
+});
+}
+function deriveTaskSyncedAlarm(task, baseCtx) {
+if (!task || task.done) return null;
+const due = task.dueDate || '';
+const subj = task.subjectId
+? (baseCtx.store.subjectName?.(task.subjectId) || baseCtx.store.subjectById?.(task.subjectId)?.name || '').trim()
+: '';
+const ctx = { ...baseCtx, subj, subjPrefix: subj ? `${subj} — ` : '' };
+if (due && due < ctx.todayKey) return deriveOverdueTaskAlarm(task, ctx);
+const exam = isExamOrIctaTask(task);
+if (exam && due === ctx.tomorrowKey) return deriveExamTomorrowAlarm(task, ctx);
+if (exam && due === ctx.todayKey) return deriveExamTodayAlarm(task, ctx);
+if (due === ctx.todayKey) return deriveHandinTodayAlarm(task, ctx);
+if (isHighPriorityTask(task)) return deriveHighPriorityTaskAlarm(task, ctx);
+return null;
+}
 function computeSyncedAlarms(now = new Date(), deps = {}) {
 const store = deps.store || getStore();
-const u = deps.u || getU();
 const prefs = getAlarmPrefs({ store });
 if (!store || !prefs.enabled) return [];
 const dt = now instanceof Date ? now : new Date(now);
 const todayKey = formatDayKeyLocal(dt);
-const tomorrowKey = addDaysLocal(todayKey, 1);
-const nowHm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
 const todayLessons = typeof store.lessonsFor === 'function' ? (store.lessonsFor(todayKey) || []) : [];
-const tasks = getUnifiedTasks({ includeDone: false }, { store });
-const findSubjectLessonToday = (subjectId) => {
-if (!subjectId) return null;
-for (const l of todayLessons) {
-const lSid = l?.subjectId || l?.entry?.subjectId || '';
-if (lSid === subjectId && parseHm(l.start || l.period?.start)) return l;
-}
-return null;
-};
-const subjNameOf = (task) => {
-if (!task?.subjectId) return '';
-return (store.subjectName?.(task.subjectId) || store.subjectById?.(task.subjectId)?.name || '').trim();
+const baseCtx = {
+store,
+prefs,
+todayKey,
+tomorrowKey: addDaysLocal(todayKey, 1),
+nowHm: `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`,
+nowMs: dt.getTime(),
+lessonBySubject: indexTodayLessonsBySubject(todayLessons)
 };
 const out = [];
-for (const task of tasks) {
-if (!task || task.done) continue;
-const exam = isExamOrIctaTask(task);
-const high = isHighPriorityTask(task);
-const due = task.dueDate || '';
-const subj = subjNameOf(task);
-const subjPrefix = subj ? `${subj} — ` : '';
-if (due && due < todayKey) {
-const daysOver = diffDaysLocal(due, todayKey);
-if (daysOver >= 1 && daysOver <= 2) {
-const muteKey = `overdue:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'overdue',
-time: nowHm,
-dayKey: todayKey,
-dueDate: due,
-daysOverdue: daysOver,
-triggerAt: dt.getTime(),
-title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
-notes: String(task.raw?.notes || ''),
-estMinutes: Number(task.estMinutes) || 25,
-subjectName: subj,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: `OVERDUE ${daysOver}D`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-continue;
-}
-if (exam && due === tomorrowKey) {
-const muteKey = `icta_eve:${task.kind}:${task.id}`;
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_eve',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `${subj ? subj + ' · ' : ''}Review tonight for tomorrow`,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'ICTA TMRW',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (exam && due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const time = lessonStart ? shiftHm(lessonStart, -prefs.ictaPreMins) : '07:30';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `icta_day:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_day',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Today · ${subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart
-? `${prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
-: 'Exam / ICTA readiness check',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.ictaPreMins : 0,
-badgeText: 'ICTA TODAY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `handin:${task.kind}:${task.id}`;
-let time;
-let meta;
-if (lessonStart) {
-time = shiftHm(lessonStart, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
-} else if (explicitDueHm) {
-time = shiftHm(explicitDueHm, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${explicitDueHm}`;
-} else {
-time = nowHm < '08:00' ? '08:00' : '19:30';
-meta = 'Due today · Hand-in check';
-}
-out.push({
-id: muteKey,
-muteKey,
-category: 'handin',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Hand in in ${prefs.hwLeadMins}m · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta,
-room,
-subjectId: task.subjectId || '',
-leadMins: prefs.hwLeadMins,
-badgeText: room ? `RM ${room}` : `${prefs.hwLeadMins}M PRE`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (high) {
-const muteKey = `high:${task.kind}:${task.id}`;
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-if (due === tomorrowKey) {
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: 'High-priority check for tomorrow',
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'IMPORTANT',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-} else {
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const time = lessonStart ? shiftHm(lessonStart, -prefs.hwLeadMins) : (nowHm < '08:00' ? '08:00' : '19:30');
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart ? `${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.hwLeadMins : 0,
-badgeText: 'PRIORITY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-}
+for (const task of getUnifiedTasks({ includeDone: false }, { store })) {
+const alarm = deriveTaskSyncedAlarm(task, baseCtx);
+if (alarm) out.push(alarm);
 }
 out.sort((a, b) => (a.triggerAt || 0) - (b.triggerAt || 0));
 return out;
@@ -3464,8 +3412,6 @@ if (alarm.id) dismissNotification(alarm.id, deps);
 return true;
 }
 Object.defineProperty(__exp, "resetAlarmRuntime", { enumerable: true, get: () => resetAlarmRuntime });
-Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
-Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
 Object.defineProperty(__exp, "shiftHm", { enumerable: true, get: () => shiftHm });
 Object.defineProperty(__exp, "formatDayKeyLocal", { enumerable: true, get: () => formatDayKeyLocal });
 Object.defineProperty(__exp, "timestampForDayHm", { enumerable: true, get: () => timestampForDayHm });
@@ -3495,6 +3441,8 @@ Object.defineProperty(__exp, "snoozeAlarm", { enumerable: true, get: () => snooz
 Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dismissAlarm });
 Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
 Object.defineProperty(__exp, "DEFAULT_ALARM_PREFS", { enumerable: true, get: () => DEFAULT_ALARM_PREFS });
+Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
+Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
 });
 __def("fsrs/note-extractor.ts", function(__req, __exp) {
 const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
@@ -3855,6 +3803,12 @@ function pad2(n) {
 const v = Math.floor(Math.max(0, n));
 return v < 10 ? `0${v}` : String(v);
 }
+function addDaysKey(dayKey, delta) {
+const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+if (!m) return dayKey;
+const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
 function todayKeyFromCtx(ctx) {
 if (ctx.todayKey) return ctx.todayKey;
 if (ctx.u?.today) return String(ctx.u.today());
@@ -3908,41 +3862,29 @@ items.push(text);
 }
 return items;
 }
-function executeWorkflowLine(textBeforeCaret, ctx = {}) {
-const m = parseWorkflowMatch(textBeforeCaret);
-if (!m) return null;
-const store = ctx.storeRef || globalThis.Store;
-const u = ctx.u || globalThis.U;
-const todayKey = todayKeyFromCtx(ctx);
-const zh = Boolean(ctx.isZh?.());
-const body = String(ctx.getNoteBody ? ctx.getNoteBody() : textBeforeCaret);
-const noteId = String(ctx.noteId || "note");
-const subjectId = cleanSubjectId(ctx.subjectId);
-if (m.name === "study-pack") {
-const addedCardIds = [];
-const patchedCardSnapshots = [];
-const addedTodoIds = [];
-let cardsCreated = 0;
-let cardsUpdated = 0;
-if (store?.all && store?.add && store?.patch) {
+function syncStudyPackFlashcards(store, noteId, subjectId, body, todayKey) {
+const addedIds = [];
+const patchedSnaps = [];
+let created = 0;
+let updated = 0;
 const existing = (store.all("flashcards") || []).filter((c) => c && !c._del);
 const bySource =  new Map();
 for (const c of existing) {
 if (typeof c.sourceKey === "string" && c.sourceKey) bySource.set(c.sourceKey, c);
 }
-const extracted = extractCardsFromNote({ id: noteId, subjectId, body });
-for (const ec of extracted) {
+for (const ec of extractCardsFromNote({ id: noteId, subjectId, body })) {
 const hit = bySource.get(ec.sourceKey);
 if (hit && typeof hit.id === "string") {
 if (hit.front !== ec.front || hit.back !== ec.back || (hit.subjectId || "") !== ec.subjectId) {
-patchedCardSnapshots.push({
+patchedSnaps.push({
 id: hit.id,
-prev: { front: hit.front, back: hit.back, subjectId: hit.subjectId || "", noteId: hit.noteId || "" }
+prev: { front: hit.front || "", back: hit.back || "", subjectId: hit.subjectId || "", noteId: hit.noteId || "" }
 });
 store.patch("flashcards", hit.id, { front: ec.front, back: ec.back, subjectId: ec.subjectId, noteId: ec.noteId });
-cardsUpdated++;
+updated++;
 }
-} else {
+continue;
+}
 const rec = store.add("flashcards", {
 front: ec.front,
 back: ec.back,
@@ -3954,22 +3896,25 @@ box: 0,
 fsrs: migrateLegacyBoxToFsrs(0, todayKey)
 });
 if (rec?.id) {
-addedCardIds.push(String(rec.id));
+addedIds.push(String(rec.id));
 bySource.set(ec.sourceKey, rec);
 }
-cardsCreated++;
+created++;
 }
+return { created, updated, addedIds, patchedSnaps };
 }
+function harvestStudyPackTodos(store, u, zh, ctx, noteId, subjectId, body, todayKey) {
 const g = globalThis;
 const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
-const existingTodoTitles = new Set(
+const existingTitles = new Set(
 (store.all("todos") || []).filter((t) => t && !t._del).map((t) => String(t.title || "").trim().toLowerCase())
 );
+const addedTodoIds = [];
 for (const rawTitle of harvestChecklistItems(body)) {
 const analyzed = nlp?.analyzeOmnibar ? nlp.analyzeOmnibar(rawTitle, { store, u, zh, now: ctx.nowDate ||  new Date() }) : null;
 const cleanTitle = String(analyzed?.cleanTitle || rawTitle).trim();
-if (!cleanTitle || existingTodoTitles.has(cleanTitle.toLowerCase())) continue;
-existingTodoTitles.add(cleanTitle.toLowerCase());
+if (!cleanTitle || existingTitles.has(cleanTitle.toLowerCase())) continue;
+existingTitles.add(cleanTitle.toLowerCase());
 const added = store.add("todos", {
 title: cleanTitle,
 done: false,
@@ -3984,28 +3929,40 @@ subtasks: []
 });
 if (added?.id) addedTodoIds.push(String(added.id));
 }
+return addedTodoIds;
+}
+function executeStudyPackWorkflow(m, store, u, ctx, zh, noteId, subjectId, body, todayKey) {
+let cardsDelta = 0;
+let addedCardIds = [];
+let patchedCardSnapshots = [];
+let addedTodoIds = [];
+if (store?.all && store?.add && store?.patch) {
+const cardRes = syncStudyPackFlashcards(store, noteId, subjectId, body, todayKey);
+cardsDelta = cardRes.created + cardRes.updated;
+addedCardIds = cardRes.addedIds;
+patchedCardSnapshots = cardRes.patchedSnaps;
+addedTodoIds = harvestStudyPackTodos(store, u, zh, ctx, noteId, subjectId, body, todayKey);
 store.flush?.();
 }
 const uObj = { today: () => String(u?.today?.() || todayKey), addDays: typeof u?.addDays === "function" ? u.addDays.bind(u) : void 0 };
 const sched = computeAdaptiveSchedule(buildScheduleInputFromStore(store || { all: () => [], settings: () => ({}), lessonsFor: () => [] }, uObj, ctx.nowDate ||  new Date()));
-const cardTotalDelta = cardsCreated + cardsUpdated;
-const replacement = zh ? `> [Study Pack \u5DF2\u540C\u6B65\uFF1A+${cardTotalDelta} \u5F20\u95EA\u5361\uFF0C+${addedTodoIds.length} \u9879\u5F85\u529E \xB7 \u4ECA\u65E5\u5DF2\u6392 ${sched.todayBlocks.length} \u4E2A\u65F6\u6BB5]` : `> [Study Pack Synced: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks \xB7 ${sched.todayBlocks.length} blocks scheduled today]`;
-const undo = () => {
-for (const cid of addedCardIds) store?.remove?.("flashcards", cid);
-for (const snap of patchedCardSnapshots) store?.patch?.("flashcards", snap.id, snap.prev);
-for (const tid of addedTodoIds) store?.remove?.("todos", tid);
-store?.flush?.();
-};
+const replacement = zh ? `> [Study Pack \u5DF2\u540C\u6B65\uFF1A+${cardsDelta} \u5F20\u95EA\u5361\uFF0C+${addedTodoIds.length} \u9879\u5F85\u529E \xB7 \u4ECA\u65E5\u5DF2\u6392 ${sched.todayBlocks.length} \u4E2A\u65F6\u6BB5]` : `> [Study Pack Synced: ${cardsDelta} cards, ${addedTodoIds.length} tasks \xB7 ${sched.todayBlocks.length} blocks scheduled today]`;
 return {
 ok: true,
 replacement,
 replaceStart: m.cmdStart,
 replaceEnd: m.cmdEnd,
-toastMsg: zh ? `Study Pack \u5B8C\u6210\uFF1A${cardTotalDelta} \u95EA\u5361\uFF0C${addedTodoIds.length} \u4EFB\u52A1` : `Study Pack complete: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks`,
-undo,
+toastMsg: zh ? `Study Pack \u5B8C\u6210\uFF1A${cardsDelta} \u95EA\u5361\uFF0C${addedTodoIds.length} \u4EFB\u52A1` : `Study Pack complete: ${cardsDelta} cards, ${addedTodoIds.length} tasks`,
+undo: () => {
+for (const cid of addedCardIds) store?.remove?.("flashcards", cid);
+for (const snap of patchedCardSnapshots) store?.patch?.("flashcards", snap.id, snap.prev);
+for (const tid of addedTodoIds) store?.remove?.("todos", tid);
+store?.flush?.();
+},
 createdIds: [...addedCardIds, ...addedTodoIds]
 };
 }
+function executeExamBriefWorkflow(m, store, ctx, zh, noteId, subjectId, body, todayKey) {
 const copilot = buildCopilotContext({
 taskId: noteId,
 title: String(ctx.getNoteTitle?.() || body.slice(0, 80) || subjectId || "Exam"),
@@ -4041,12 +3998,9 @@ zh ? `- \u5F85\u590D\u4E60 FSRS \u95EA\u5361\uFF1A${copilot.dueFlashcardsCount} 
 for (const mk of copilot.mistakes.slice(0, 3)) {
 lines.push(`- [ ] ${zh ? "\u9519\u9898" : "Mistake"}: ${mk.topic}${mk.fix ? ` (${mk.fix})` : ""}`);
 }
-for (const fm of formulas) {
-lines.push(`- Formula: \`${fm}\``);
-}
+for (const fm of formulas) lines.push(`- Formula: \`${fm}\``);
 for (const tk of openTasks) {
-const kind = tk.kind === "todo" ? "Task" : "HW";
-lines.push(`- [ ] @[${kind}: ${tk.title}|${tk.id}]`);
+lines.push(`- [ ] @[${tk.kind === "todo" ? "Task" : "HW"}: ${tk.title}|${tk.id}]`);
 }
 return {
 ok: true,
@@ -4058,10 +4012,25 @@ undo: () => {
 }
 };
 }
+function executeWorkflowLine(textBeforeCaret, ctx = {}) {
+const m = parseWorkflowMatch(textBeforeCaret);
+if (!m) return null;
+const store = ctx.storeRef || globalThis.Store;
+const u = ctx.u || globalThis.U;
+const todayKey = todayKeyFromCtx(ctx);
+const zh = Boolean(ctx.isZh?.());
+const body = String(ctx.getNoteBody ? ctx.getNoteBody() : textBeforeCaret);
+const noteId = String(ctx.noteId || "note");
+const subjectId = cleanSubjectId(ctx.subjectId);
+return m.name === "study-pack" ? executeStudyPackWorkflow(m, store, u, ctx, zh, noteId, subjectId, body, todayKey) : executeExamBriefWorkflow(m, store, ctx, zh, noteId, subjectId, body, todayKey);
+}
 
+Object.defineProperty(__exp, "addDaysKey", { enumerable: true, get: () => addDaysKey });
 Object.defineProperty(__exp, "executeWorkflowLine", { enumerable: true, get: () => executeWorkflowLine });
+Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
 Object.defineProperty(__exp, "parseWorkflowMatch", { enumerable: true, get: () => parseWorkflowMatch });
 Object.defineProperty(__exp, "predictWorkflowLine", { enumerable: true, get: () => predictWorkflowLine });
+Object.defineProperty(__exp, "todayKeyFromCtx", { enumerable: true, get: () => todayKeyFromCtx });
 });
 __def("at-kernel/registry.ts", function(__req, __exp) {
 const { evaluateCasExpression } = __req("cas/index.ts");
@@ -4070,7 +4039,7 @@ const { migrateLegacyBoxToFsrs } = __req("fsrs/fsrs.ts");
 const { cleanSubjectId } = __req("fsrs/note-extractor.ts");
 const { computeAdaptiveSchedule, buildScheduleInputFromStore } = __req("planner/scheduler.ts");
 const { computeMolarMass, lookupElement, lookupFormula } = __req("at-kernel/reference-data.ts");
-const { executeWorkflowLine, predictWorkflowLine } = __req("at-kernel/workflows.ts");
+const { addDaysKey, executeWorkflowLine, pad2, predictWorkflowLine, todayKeyFromCtx } = __req("at-kernel/workflows.ts");
 const AT_CATEGORIES = ["TOOLS", "LINKS", "ACTIONS", "WORKFLOWS"];
 const COMMAND_CATALOG = [
 {
@@ -4363,16 +4332,6 @@ insertText: "@workflow: exam-brief",
 aliases: ["workflow", "exam-brief", "exambrief", "\u8003\u524D", "\u6E05\u5355"]
 }
 ];
-function pad2(n) {
-const s = Math.floor(Math.max(0, n));
-return s < 10 ? `0${s}` : String(s);
-}
-function addDaysKey(dayKey, delta) {
-const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-if (!m) return dayKey;
-const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
-return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
-}
 function dayOfWeekLabel(dayKey, zh) {
 const m = String(dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
 if (!m) return "";
@@ -4380,12 +4339,6 @@ const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 const en = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const cn = ["\u5468\u65E5", "\u5468\u4E00", "\u5468\u4E8C", "\u5468\u4E09", "\u5468\u56DB", "\u5468\u4E94", "\u5468\u516D"];
 return (zh ? cn : en)[dt.getUTCDay()] || "";
-}
-function todayKeyFromCtx(ctx) {
-if (ctx.todayKey) return ctx.todayKey;
-if (ctx.u?.today) return String(ctx.u.today());
-const d = ctx.nowDate ||  new Date();
-return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 function resolveTemporalOffline(arg, ctx) {
 const baseDay = todayKeyFromCtx(ctx);
@@ -4467,23 +4420,19 @@ if (tLow.includes(qLow)) return 60;
 if ((c.aliases || []).some((a) => a.toLowerCase().includes(qLow))) return 45;
 return 0;
 }
-function filterAtCandidates(query, storeRef, isZh) {
-const zh = Boolean(isZh?.());
-const raw = String(query || "").trim();
-const qLow = raw.toLowerCase();
-const out = COMMAND_CATALOG.map((def) => ({
-id: def.id,
-tier: def.tier,
-category: def.category,
-kind: def.tier === 1 ? "tool" : def.tier === 3 ? "action" : "workflow",
-title: def.title,
-badge: def.badge,
-meta: zh ? def.metaZh : def.metaEn,
-insertText: def.insertText,
-aliases: def.aliases,
-testId: def.testId
-}));
-if (storeRef) {
+const SCOPE_KIND_MAP = {
+note: ["Note"],
+hw: ["HW", "Task"],
+task: ["HW", "Task"],
+subject: ["Subject"],
+exam: ["Exam"],
+book: ["Reading"],
+reading: ["Reading"],
+mistake: ["Mistake"],
+card: ["Card"]
+};
+function collectStoreLinkCandidates(storeRef, zh) {
+const out = [];
 const cleanSub = (id) => String(id || "").replace(/^ps_/, "").trim();
 const openTasks = typeof storeRef.unifiedTasks === "function" ? storeRef.unifiedTasks({ includeDone: false }) : [
 ...(storeRef.all?.("homework") || []).filter((x) => x && !x._del && x.status !== "done").map((x) => ({ kind: "homework", id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
@@ -4600,7 +4549,37 @@ insertText: `@[Card: ${String(fc.front)}|${fc.id}] `,
 aliases: ["card", "flashcard", "\u95EA\u5361"]
 });
 }
+return out;
 }
+function resolveScopedCandidates(out, qLow) {
+const spaceIdx = qLow.indexOf(" ");
+const prefixWord = spaceIdx >= 0 ? qLow.slice(0, spaceIdx) : qLow;
+const scopedKinds = SCOPE_KIND_MAP[prefixWord];
+if (!scopedKinds) return null;
+const scopedPool = out.filter((c) => scopedKinds.includes(c.kind));
+if (spaceIdx < 0 && scopedPool.length === 0) return null;
+const innerQ = spaceIdx >= 0 ? qLow.slice(spaceIdx + 1).trim() : qLow;
+const filtered = spaceIdx < 0 ? scopedPool : scopedPool.filter((c) => !innerQ || c.title.toLowerCase().includes(innerQ) || c.meta.toLowerCase().includes(innerQ));
+if (filtered.length === 0) return null;
+const cmdMatches = out.filter((c) => c.category !== "LINKS" && matchCandidateScore(c, qLow) > 0);
+return [...cmdMatches.slice(0, 2), ...filtered].slice(0, 12);
+}
+function filterAtCandidates(query, storeRef, isZh) {
+const zh = Boolean(isZh?.());
+const qLow = String(query || "").trim().toLowerCase();
+const out = COMMAND_CATALOG.map((def) => ({
+id: def.id,
+tier: def.tier,
+category: def.category,
+kind: def.tier === 1 ? "tool" : def.tier === 3 ? "action" : "workflow",
+title: def.title,
+badge: def.badge,
+meta: zh ? def.metaZh : def.metaEn,
+insertText: def.insertText,
+aliases: def.aliases,
+testId: def.testId
+}));
+if (storeRef) out.push(...collectStoreLinkCandidates(storeRef, zh));
 if (!qLow) {
 const calc = out[0];
 const tasks = out.filter((c) => c.kind === "HW" || c.kind === "Task").slice(0, 4);
@@ -4608,29 +4587,8 @@ const links = out.filter((c) => c.category === "LINKS" && c.kind !== "HW" && c.k
 const cmds = out.filter((c) => c.category !== "LINKS" && c.id !== "tool:calculator").slice(0, 4);
 return [calc, ...tasks, ...links, ...cmds].slice(0, 12);
 }
-const scopeMap = {
-note: ["Note"],
-hw: ["HW", "Task"],
-task: ["HW", "Task"],
-subject: ["Subject"],
-exam: ["Exam"],
-book: ["Reading"],
-reading: ["Reading"],
-mistake: ["Mistake"],
-card: ["Card"]
-};
-const spaceIdx = qLow.indexOf(" ");
-const prefixWord = spaceIdx >= 0 ? qLow.slice(0, spaceIdx) : qLow;
-const scopedKinds = scopeMap[prefixWord];
-const innerQ = spaceIdx >= 0 ? qLow.slice(spaceIdx + 1).trim() : qLow;
-if (scopedKinds && (spaceIdx >= 0 || out.some((c) => scopedKinds.includes(c.kind)))) {
-const scopedPool = out.filter((c) => scopedKinds.includes(c.kind));
-const filtered = !spaceIdx ? scopedPool : scopedPool.filter((c) => !innerQ || c.title.toLowerCase().includes(innerQ) || c.meta.toLowerCase().includes(innerQ));
-if (filtered.length > 0 && (spaceIdx >= 0 || scopedPool.length > 0)) {
-const cmdMatches = out.filter((c) => c.category !== "LINKS" && matchCandidateScore(c, qLow) > 0);
-return [...cmdMatches.slice(0, 2), ...filtered].slice(0, 12);
-}
-}
+const scoped = resolveScopedCandidates(out, qLow);
+if (scoped) return scoped;
 return out.map((item) => ({ item, score: matchCandidateScore(item, qLow) })).filter((pair) => pair.score > 0).sort((a, b) => {
 if (a.item.id === "tool:calculator" && "calculator".startsWith(qLow)) return -1;
 if (b.item.id === "tool:calculator" && "calculator".startsWith(qLow)) return 1;
@@ -4945,6 +4903,26 @@ previewSummary: parsed.pillLabel,
 pure: true
 };
 }
+function commitStoreAddAction(store, collection, payload, meta) {
+if (!store?.add) return null;
+const rec = store.add(collection, payload);
+store.flush?.();
+const id = String(rec?.id || "");
+return {
+ok: true,
+replacement: meta.formatReplacement(id),
+replaceStart: meta.cmdStart,
+replaceEnd: meta.cmdEnd,
+toastMsg: meta.toastMsg,
+createdIds: id ? [id] : [],
+undo: () => {
+if (id) {
+store.remove?.(collection, id);
+store.flush?.();
+}
+}
+};
+}
 function executeAtCommand(textBeforeCaret, ctx = {}) {
 const wfRes = executeWorkflowLine(textBeforeCaret, ctx);
 if (wfRes) return wfRes;
@@ -4955,8 +4933,7 @@ const todayKey = todayKeyFromCtx(ctx);
 const subjectId = cleanSubjectId(ctx.subjectId);
 const zh = Boolean(ctx.isZh?.());
 if (act.cmd === "hw") {
-if (!store?.add) return null;
-const rec = store.add("homework", {
+return commitStoreAddAction(store, "homework", {
 title: act.data.title,
 subjectId: act.data.subjectId || subjectId,
 dueDate: act.data.dueDate || todayKey,
@@ -4964,27 +4941,15 @@ estMinutes: act.data.estMinutes || 30,
 priority: act.data.priority === "ui" ? "ui" : "normal",
 category: "homework",
 status: "todo"
+}, {
+cmdStart: act.cmdStart,
+cmdEnd: act.cmdEnd,
+formatReplacement: (id) => `- [ ] @[HW: ${act.data.title}|${id}]`,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u4F5C\u4E1A\uFF1A${act.data.title}` : `Created HW: ${act.data.title}`
 });
-store.flush?.();
-const id = String(rec?.id || "");
-return {
-ok: true,
-replacement: `- [ ] @[HW: ${act.data.title}|${id}]`,
-replaceStart: act.cmdStart,
-replaceEnd: act.cmdEnd,
-toastMsg: zh ? `\u5DF2\u521B\u5EFA\u4F5C\u4E1A\uFF1A${act.data.title}` : `Created HW: ${act.data.title}`,
-createdIds: id ? [id] : [],
-undo: () => {
-if (id) {
-store.remove?.("homework", id);
-store.flush?.();
-}
-}
-};
 }
 if (act.cmd === "todo") {
-if (!store?.add) return null;
-const rec = store.add("todos", {
+return commitStoreAddAction(store, "todos", {
 title: act.data.title,
 done: false,
 completedAt: "",
@@ -4995,27 +4960,15 @@ estMinutes: act.data.estMinutes || 25,
 notes: "",
 pinned: false,
 subtasks: []
+}, {
+cmdStart: act.cmdStart,
+cmdEnd: act.cmdEnd,
+formatReplacement: (id) => `- [ ] @[Task: ${act.data.title}|${id}]`,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u5F85\u529E\uFF1A${act.data.title}` : `Created Todo: ${act.data.title}`
 });
-store.flush?.();
-const id = String(rec?.id || "");
-return {
-ok: true,
-replacement: `- [ ] @[Task: ${act.data.title}|${id}]`,
-replaceStart: act.cmdStart,
-replaceEnd: act.cmdEnd,
-toastMsg: zh ? `\u5DF2\u521B\u5EFA\u5F85\u529E\uFF1A${act.data.title}` : `Created Todo: ${act.data.title}`,
-createdIds: id ? [id] : [],
-undo: () => {
-if (id) {
-store.remove?.("todos", id);
-store.flush?.();
-}
-}
-};
 }
 if (act.cmd === "card") {
-if (!store?.add) return null;
-const rec = store.add("flashcards", {
+return commitStoreAddAction(store, "flashcards", {
 front: act.data.front,
 back: act.data.back,
 subjectId,
@@ -5023,49 +4976,26 @@ noteId: String(ctx.noteId || ""),
 nextReview: todayKey,
 box: 0,
 fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+}, {
+cmdStart: act.cmdStart,
+cmdEnd: act.cmdEnd,
+formatReplacement: (id) => `@[Card: ${act.data.front}|${id}]`,
+toastMsg: zh ? `\u5DF2\u521B\u5EFA\u95EA\u5361\uFF1A${act.data.front}` : `Created Card: ${act.data.front}`
 });
-store.flush?.();
-const id = String(rec?.id || "");
-return {
-ok: true,
-replacement: `@[Card: ${act.data.front}|${id}]`,
-replaceStart: act.cmdStart,
-replaceEnd: act.cmdEnd,
-toastMsg: zh ? `\u5DF2\u521B\u5EFA\u95EA\u5361\uFF1A${act.data.front}` : `Created Card: ${act.data.front}`,
-createdIds: id ? [id] : [],
-undo: () => {
-if (id) {
-store.remove?.("flashcards", id);
-store.flush?.();
-}
-}
-};
 }
 if (act.cmd === "mistake") {
-if (!store?.add) return null;
-const rec = store.add("mistakes", {
+return commitStoreAddAction(store, "mistakes", {
 topic: act.data.topic,
 fix: act.data.fix || "",
 date: todayKey,
 reviewed: false,
 subjectId
+}, {
+cmdStart: act.cmdStart,
+cmdEnd: act.cmdEnd,
+formatReplacement: (id) => `@[Mistake: ${act.data.topic}|${id}]`,
+toastMsg: zh ? `\u5DF2\u5F55\u5165\u9519\u9898\uFF1A${act.data.topic}` : `Logged Mistake: ${act.data.topic}`
 });
-store.flush?.();
-const id = String(rec?.id || "");
-return {
-ok: true,
-replacement: `@[Mistake: ${act.data.topic}|${id}]`,
-replaceStart: act.cmdStart,
-replaceEnd: act.cmdEnd,
-toastMsg: zh ? `\u5DF2\u5F55\u5165\u9519\u9898\uFF1A${act.data.topic}` : `Logged Mistake: ${act.data.topic}`,
-createdIds: id ? [id] : [],
-undo: () => {
-if (id) {
-store.remove?.("mistakes", id);
-store.flush?.();
-}
-}
-};
 }
 if (act.cmd === "alarm") {
 const saved = saveCustomAlarm({ time: act.data.time, label: act.data.label, enabled: true, subjectId }, { store });
@@ -5083,28 +5013,16 @@ if (id) deleteCustomAlarm(id, { store });
 };
 }
 if (act.cmd === "countdown") {
-if (!store?.add) return null;
-const rec = store.add("countdowns", {
+return commitStoreAddAction(store, "countdowns", {
 title: act.data.title,
 date: act.data.date,
 subjectId
+}, {
+cmdStart: act.cmdStart,
+cmdEnd: act.cmdEnd,
+formatReplacement: (id) => `@[Exam: ${act.data.title}|${id}]`,
+toastMsg: zh ? `\u5DF2\u6DFB\u52A0\u5012\u8BA1\u65F6\uFF1A${act.data.title}` : `Exam tracked: ${act.data.title}`
 });
-store.flush?.();
-const id = String(rec?.id || "");
-return {
-ok: true,
-replacement: `@[Exam: ${act.data.title}|${id}]`,
-replaceStart: act.cmdStart,
-replaceEnd: act.cmdEnd,
-toastMsg: zh ? `\u5DF2\u6DFB\u52A0\u5012\u8BA1\u65F6\uFF1A${act.data.title}` : `Exam tracked: ${act.data.title}`,
-createdIds: id ? [id] : [],
-undo: () => {
-if (id) {
-store.remove?.("countdowns", id);
-store.flush?.();
-}
-}
-};
 }
 if (act.cmd === "focus") {
 const fid = `at_foc_${Date.now()}`;
@@ -5275,87 +5193,9 @@ const diff = Math.round((targetUtc - todayUtc) / 86400000);
 if (diff === 0) return 'Today';
 return diff > 0 ? `D-${diff}` : `+${Math.abs(diff)}d`;
 }
-function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
-const store = opts.storeRef || globalThis.Store;
-const chip = parseAtChipToken(rawTok);
-if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
-let label = `@[${chip.kind}: ${chip.title}]`;
-let isDone = false;
-let extraBadge = '';
-let onClick = null;
-if (chip.kind === 'HW' || chip.kind === 'Task') {
-const col = chip.kind === 'HW' ? 'homework' : 'todos';
-const rec = store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r.title === chip.title));
-isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
-label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
-if (rec && store?.patch) {
-const recId = rec.id;
-onClick = (btn) => {
-const curRec = store.get?.(col, recId) || store.all?.(col)?.find((r) => r && !r._del && r.id === recId);
-if (!curRec) return;
-if (chip.kind === 'HW') {
-const nextStatus = curRec.status === 'done' ? 'todo' : 'done';
-store.patch('homework', curRec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
-isDone = nextStatus === 'done';
-} else {
-const nextDone = !curRec.done;
-store.patch('todos', curRec.id, { done: nextDone });
-isDone = nextDone;
-}
-store.flush?.();
-globalThis.SYNC?.now?.();
-btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
-btn.classList?.toggle?.('is-done', isDone);
-};
-} else {
-onClick = () => globalThis.App?.go?.('tasks');
-}
-} else if (chip.kind === 'Note') {
-onClick = (_btn, e) => {
-const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
-if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
-else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
-};
-} else if (chip.kind === 'Exam') {
-const cd = store?.all?.('countdowns')?.find((c) => c && !c._del && ((chip.id && c.id === chip.id) || c.title === chip.title));
-if (cd?.date) extraBadge = daysRemainingBadge(cd.date);
-label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
-onClick = () => globalThis.App?.go?.('study', 'utilities');
-} else if (chip.kind === 'Reading' || chip.kind === 'Book') {
-const bk = store?.all?.('reading')?.find((b) => b && !b._del && ((chip.id && b.id === chip.id) || b.title === chip.title));
-if (bk && Number(bk.total) > 0) {
-const cur = Number(bk.current || 0);
-const tot = Number(bk.total || 0);
-extraBadge = `p.${cur}/${tot} (${Math.round((cur / tot) * 100)}%)`;
-}
-label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
-onClick = () => globalThis.App?.go?.('study', 'utilities');
-} else if (chip.kind === 'Focus') {
-const minsM = chip.title.match(/(\d+)\s*m/i);
-const estMinutes = minsM ? Math.max(5, Math.min(180, Number(minsM[1]))) : 25;
-onClick = () => {
-globalThis.App?.startFocusTask?.({
-id: chip.id || `note_focus_${Date.now()}`,
-kind: 'free',
-title: chip.title,
-estMinutes
-});
-};
-} else if (chip.kind === 'Subject') {
-label = chip.title;
-onClick = () => globalThis.App?.go?.('tasks');
-}
-if (chip.kind === 'Illuminate') {
-if (chip.title === 'plot') {
-const expr = chip.id || 'x^2';
+function renderIlluminatePlotNode(elFn, expr) {
 const wrap = elFn('div', { className: 'note-md__illuminate stack' });
-const canvas = elFn('canvas', {
-width: 220,
-height: 96,
-className: 'graph-canvas',
-'data-testid': 'note-illuminate-plot',
-'data-expr': expr
-});
+const canvas = elFn('canvas', { width: 220, height: 96, className: 'graph-canvas', 'data-testid': 'note-illuminate-plot', 'data-expr': expr });
 const ctx = canvas.getContext?.('2d');
 if (ctx) {
 ctx.imageSmoothingEnabled = false;
@@ -5368,43 +5208,96 @@ ctx.fillStyle = '#d4b06a';
 for (let px = 0; px < 220; px += 2) {
 const xVal = ((px - 110) / 110) * 6;
 const substituted = expr.replace(/(\d)(x\b)/gi, '$1*($2)').replace(/\bx\b/gi, `(${xVal.toFixed(3)})`);
-const res = evaluateCasExpression(substituted);
-const yVal = Number(res?.numeric ?? NaN);
-if (Number.isFinite(yVal)) {
+const yVal = Number(evaluateCasExpression(substituted)?.numeric ?? NaN);
+if (!Number.isFinite(yVal)) continue;
 const py = Math.round(48 - (yVal / 6) * 40);
 if (py >= 0 && py < 95) ctx.fillRect(px, py, 2, 2);
-}
 }
 }
 wrap.appendChild(canvas);
 wrap.appendChild(elFn('span', { className: 'cmdk__meta mono', text: `f(x) = ${expr}` }));
 return wrap;
 }
-const topic = chip.id || 'Recall';
+function renderIlluminateEchoNode(elFn, store, topic) {
 const qLow = topic.toLowerCase();
 const cards = (store?.all?.('flashcards') || []).filter((c) => c && !c._del);
 const hit = cards.find((c) => `${c.front || ''} ${c.back || ''}`.toLowerCase().includes(qLow)) || cards[0];
-const echoWrap = elFn('div', {
-className: 'note-md__illuminate stack',
-'data-testid': 'note-illuminate-echo',
-'data-topic': topic
-});
+const echoWrap = elFn('div', { className: 'note-md__illuminate stack', 'data-testid': 'note-illuminate-echo', 'data-topic': topic });
 echoWrap.appendChild(elFn('strong', { text: hit ? `Echo: ${hit.front || ''}` : `Echo: ${topic}` }));
-if (hit) {
-const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
-const revBtn = elFn('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: 'Reveal Echo',
-onClick: () => { backEl.hidden = !backEl.hidden; }
-});
-echoWrap.appendChild(backEl);
-echoWrap.appendChild(revBtn);
-} else {
+if (!hit) {
 echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching flashcards logged yet.' }));
-}
 return echoWrap;
 }
+const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
+echoWrap.appendChild(backEl);
+echoWrap.appendChild(elFn('button', { type: 'button', className: 'btn btn--xs btn--soft', text: 'Reveal Echo', onClick: () => { backEl.hidden = !backEl.hidden; } }));
+return echoWrap;
+}
+function resolveInteractiveRefChip(chip, store) {
+const findByIdOrField = (col, field, val) => store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r[field] === val));
+if (chip.kind === 'HW' || chip.kind === 'Task') {
+const col = chip.kind === 'HW' ? 'homework' : 'todos';
+const rec = findByIdOrField(col, 'title', chip.title);
+let isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
+const label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+if (!rec || !store?.patch) return { label, isDone, onClick: () => globalThis.App?.go?.('tasks') };
+const recId = rec.id;
+return {
+label,
+isDone,
+onClick: (btn) => {
+const curRec = store.get?.(col, recId) || store.all?.(col)?.find((r) => r && !r._del && r.id === recId);
+if (!curRec) return;
+isDone = chip.kind === 'HW' ? curRec.status !== 'done' : !curRec.done;
+store.patch(col, curRec.id, chip.kind === 'HW' ? { status: isDone ? 'done' : 'todo', completedAt: isDone ? Date.now() : undefined } : { done: isDone });
+store.flush?.();
+globalThis.SYNC?.now?.();
+btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+btn.classList?.toggle?.('is-done', isDone);
+}
+};
+}
+if (chip.kind === 'Note') {
+return {
+label: `@[${chip.kind}: ${chip.title}]`,
+isDone: false,
+onClick: (_btn, e) => {
+const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
+if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
+else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
+}
+};
+}
+if (chip.kind === 'Exam') {
+const cd = findByIdOrField('countdowns', 'title', chip.title);
+const badge = cd?.date ? daysRemainingBadge(cd.date) : '';
+return { label: `${chip.title}${badge ? ` · ${badge}` : ''}`, isDone: false, onClick: () => globalThis.App?.go?.('study', 'utilities') };
+}
+if (chip.kind === 'Reading' || chip.kind === 'Book') {
+const bk = findByIdOrField('reading', 'title', chip.title);
+const badge = bk && Number(bk.total) > 0 ? `p.${Number(bk.current || 0)}/${Number(bk.total)} (${Math.round((Number(bk.current || 0) / Number(bk.total)) * 100)}%)` : '';
+return { label: `${chip.title}${badge ? ` · ${badge}` : ''}`, isDone: false, onClick: () => globalThis.App?.go?.('study', 'utilities') };
+}
+if (chip.kind === 'Focus') {
+const minsM = chip.title.match(/(\d+)\s*m/i);
+const estMinutes = minsM ? Math.max(5, Math.min(180, Number(minsM[1]))) : 25;
+return { label: `@[${chip.kind}: ${chip.title}]`, isDone: false, onClick: () => globalThis.App?.startFocusTask?.({ id: chip.id || `note_focus_${Date.now()}`, kind: 'free', title: chip.title, estMinutes }) };
+}
+if (chip.kind === 'Subject') {
+return { label: chip.title, isDone: false, onClick: () => globalThis.App?.go?.('tasks') };
+}
+return { label: `@[${chip.kind}: ${chip.title}]`, isDone: false, onClick: null };
+}
+function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
+const store = opts.storeRef || globalThis.Store;
+const chip = parseAtChipToken(rawTok);
+if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
+if (chip.kind === 'Illuminate') {
+return chip.title === 'plot'
+? renderIlluminatePlotNode(elFn, chip.id || 'x^2')
+: renderIlluminateEchoNode(elFn, store, chip.id || 'Recall');
+}
+const { label, isDone, onClick } = resolveInteractiveRefChip(chip, store);
 const btn = elFn('button', {
 type: 'button',
 className: `note-md__ref${isDone ? ' is-done' : ''}`,
@@ -5413,9 +5306,7 @@ className: `note-md__ref${isDone ? ' is-done' : ''}`,
 'data-ref-id': chip.id || '',
 text: label
 });
-if (onClick) {
-btn.addEventListener?.('click', (e) => onClick(btn, e));
-}
+if (onClick) btn.addEventListener?.('click', (e) => onClick(btn, e));
 return btn;
 }
 function appendInlineFormatted(parent, lineText, elFn, opts = {}) {
@@ -5620,48 +5511,101 @@ return kernelFilterAtCandidates(query, storeRef, isZh);
 function extractCalcPrediction(textBeforeCaret, ctx = {}) {
 return extractAtPrediction(textBeforeCaret, ctx);
 }
+function buildHighlightedTitleSpan(el, titleStr, hlNeedle) {
+const titleSpan = el('span', { className: 'note-at__title' });
+const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
+if (hitIdx < 0 || !hlNeedle.length) {
+titleSpan.appendChild(el('span', { text: titleStr }));
+return titleSpan;
+}
+if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
+titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
+if (hitIdx + hlNeedle.length < titleStr.length) {
+titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
+}
+return titleSpan;
+}
+function computeActionUndoPatch(curText, replacement, replaceStart, origCmd) {
+const idx = curText.indexOf(replacement, Math.max(0, replaceStart - 8));
+if (idx >= 0) {
+return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + replacement.length), caretPos: idx + origCmd.length };
+}
+const lastIdx = curText.lastIndexOf(replacement);
+if (lastIdx >= 0) {
+return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + replacement.length), caretPos: lastIdx + origCmd.length };
+}
+return null;
+}
+function renderAtCandidatesList(popupEl, { el, clear, isZh, matches, activeIdx, triggerQuery, onCommit }) {
+clear(popupEl);
+if (!matches.length) {
+popupEl.appendChild(el('div', { className: 'note-at-empty cmdk__meta', text: isZh?.() ? '无匹配项' : 'No matching reference' }));
+popupEl.hidden = false;
+return;
+}
+const qParts = triggerQuery.trim().split(/\s+/);
+const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
+const multiCat = new Set(matches.map((m) => m.category)).size > 1;
+let lastCat = '';
+matches.forEach((item, idx) => {
+if (multiCat && item.category && item.category !== lastCat) {
+lastCat = item.category;
+popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
+}
+const fallbackTid = item.id === 'tool:calculator'
+? 'note-at-item-calculator'
+: (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
+const row = el('button', {
+type: 'button',
+className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
+role: 'option',
+'aria-selected': String(idx === activeIdx),
+'data-testid': item.testId || fallbackTid,
+onClick: () => onCommit(idx)
+},
+el('span', { className: 'note-at__badge', text: item.badge }),
+buildHighlightedTitleSpan(el, String(item.title || ''), hlNeedle),
+item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
+);
+row.addEventListener('pointerdown', (e) => e.preventDefault?.());
+popupEl.appendChild(row);
+});
+popupEl.hidden = false;
+}
+function handleAtTextareaKeydown(e, ctrl) {
+if (e.isComposing || e.keyCode === 229) return;
+const stop = () => { e.preventDefault?.(); e.stopPropagation?.(); };
+if (ctrl.isPopupOpen()) {
+const len = ctrl.getMatchCount();
+if (e.key === 'ArrowDown' && len) { stop(); ctrl.stepActive(1); }
+else if (e.key === 'ArrowUp' && len) { stop(); ctrl.stepActive(-1); }
+else if ((e.key === 'Enter' || e.key === 'Tab') && len) { stop(); ctrl.commitActive(); }
+else if (e.key === 'Escape') { stop(); ctrl.hidePopup(); }
+return;
+}
+if (ctrl.hasInlinePred()) {
+if (e.key === 'Tab') { stop(); ctrl.commitInline(); }
+else if (e.key === 'Escape') { stop(); ctrl.dismissInline(); }
+return;
+}
+if (ctrl.hasActionPred()) {
+if (e.key === 'Enter') { stop(); ctrl.commitAction(); }
+else if (e.key === 'Escape') { stop(); ctrl.dismissAction(); }
+}
+}
 function attachNoteAtAssistant(opts = {}) {
-const {
-textarea,
-editorWrap,
-toolbarEl,
-storeRef,
-syncRef,
-getU,
-showToast,
-el,
-clear,
-isZh,
-noteId = '',
-getSubjectId,
-getNoteTitle,
-ac
-} = opts;
+const { textarea, editorWrap, toolbarEl, storeRef, syncRef, getU, showToast, el, clear, isZh, noteId = '', getSubjectId, getNoteTitle, ac } = opts;
 if (!textarea || !editorWrap || !el || !clear) {
 return { update: () => {}, hide: () => {}, isPopupOpen: () => false };
 }
 const mirrorPre = el('span', { className: 'note-calc-mirror__pre' });
 const ghostEl = el('span', { className: 'note-calc-ghost', 'data-testid': 'note-calc-ghost' });
 const mirrorEl = el('div', { className: 'note-calc-mirror', 'aria-hidden': 'true' }, mirrorPre, ghostEl);
-const popupEl = el('div', {
-className: 'note-at-popup card',
-'data-testid': 'note-at-popup',
-role: 'listbox'
-});
+const popupEl = el('div', { className: 'note-at-popup card', 'data-testid': 'note-at-popup', role: 'listbox' });
 popupEl.hidden = true;
-const tabPillBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost note-calc-tab-pill',
-'data-testid': 'note-calc-tab-pill',
-title: 'Tab'
-});
+const tabPillBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost note-calc-tab-pill', 'data-testid': 'note-calc-tab-pill', title: 'Tab' });
 tabPillBtn.hidden = true;
-const actionPillBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary note-at-action-pill',
-'data-testid': 'note-at-action-pill',
-title: 'Enter'
-});
+const actionPillBtn = el('button', { type: 'button', className: 'btn btn--xs btn--primary note-at-action-pill', 'data-testid': 'note-at-action-pill', title: 'Enter' });
 actionPillBtn.hidden = true;
 editorWrap.insertBefore?.(mirrorEl, textarea);
 editorWrap.appendChild(popupEl);
@@ -5683,8 +5627,7 @@ let activeInlinePred = null;
 let activeActionPred = null;
 let dismissedLineKey = '';
 const buildCtx = () => ({
-storeRef,
-syncRef,
+storeRef, syncRef,
 u: typeof getU === 'function' ? getU() : undefined,
 isZh,
 noteId: String((typeof noteId === 'function' ? noteId() : noteId) || ''),
@@ -5693,23 +5636,14 @@ getNoteBody: () => String(textarea.value || ''),
 getNoteTitle: () => String(typeof getNoteTitle === 'function' ? getNoteTitle() : '')
 });
 const hidePopup = () => {
-triggerStart = -1;
-triggerQuery = '';
-matches = [];
-activeIdx = 0;
-popupEl.hidden = true;
-clear(popupEl);
+triggerStart = -1; triggerQuery = ''; matches = []; activeIdx = 0;
+popupEl.hidden = true; clear(popupEl);
 };
 const clearGhost = () => {
-activeInlinePred = null;
-activeActionPred = null;
-mirrorPre.textContent = '';
-ghostEl.textContent = '';
-mirrorEl.scrollTop = textarea.scrollTop || 0;
-tabPillBtn.hidden = true;
-tabPillBtn.textContent = '';
-actionPillBtn.hidden = true;
-actionPillBtn.textContent = '';
+activeInlinePred = null; activeActionPred = null;
+mirrorPre.textContent = ''; ghostEl.textContent = ''; mirrorEl.scrollTop = textarea.scrollTop || 0;
+tabPillBtn.hidden = true; tabPillBtn.textContent = '';
+actionPillBtn.hidden = true; actionPillBtn.textContent = '';
 };
 const emitInput = () => {
 try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
@@ -5719,12 +5653,9 @@ try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) 
 const setCaret = (pos) => {
 if (typeof textarea.setSelectionRange === 'function') {
 try { textarea.setSelectionRange(pos, pos); } catch (_) {}
-} else {
-try {
-textarea.selectionStart = pos;
-textarea.selectionEnd = pos;
-} catch (_) {}
+return;
 }
+try { textarea.selectionStart = pos; textarea.selectionEnd = pos; } catch (_) {}
 };
 const insertAtSelection = (startIdx, endIdx, inserted) => {
 const val = String(textarea.value || '');
@@ -5747,8 +5678,7 @@ const commitInlinePrediction = () => {
 if (!activeInlinePred) return false;
 const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
 const text = activeInlinePred.ghostText;
-dismissedLineKey = '';
-clearGhost();
+dismissedLineKey = ''; clearGhost();
 insertAtSelection(caret, caret, text);
 return true;
 };
@@ -5756,38 +5686,22 @@ const commitActionPrediction = () => {
 if (!activeActionPred) return false;
 const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
 const fullBeforeVal = String(textarea.value || '');
-const before = fullBeforeVal.slice(0, caret);
-const res = executeAtCommand(before, buildCtx());
-if (!res || !res.ok) return false;
+const res = executeAtCommand(fullBeforeVal.slice(0, caret), buildCtx());
+if (!res?.ok) return false;
 const origCmd = fullBeforeVal.slice(res.replaceStart, res.replaceEnd);
-dismissedLineKey = '';
-clearGhost();
+dismissedLineKey = ''; clearGhost();
 insertAtSelection(res.replaceStart, res.replaceEnd, res.replacement);
 syncRef?.now?.();
 showToast?.(res.toastMsg, 'ok', {
 label: isZh?.() ? '撤销' : 'Undo',
 onClick: () => {
 res.undo?.();
-const applyRevert = (curText) => {
-const idx = curText.indexOf(res.replacement, Math.max(0, res.replaceStart - 8));
-if (idx >= 0) {
-return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + res.replacement.length), caretPos: idx + origCmd.length };
-}
-const lastIdx = curText.lastIndexOf(res.replacement);
-if (lastIdx >= 0) {
-return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + res.replacement.length), caretPos: lastIdx + origCmd.length };
-}
-return null;
-};
+const revertFn = (cur) => computeActionUndoPatch(cur, res.replacement, res.replaceStart, origCmd);
 if (textarea.isConnected !== false) {
-const patch = applyRevert(String(textarea.value || ''));
-if (patch) {
-textarea.value = patch.next;
-setCaret(patch.caretPos);
-emitInput();
-}
+const patch = revertFn(String(textarea.value || ''));
+if (patch) { textarea.value = patch.next; setCaret(patch.caretPos); emitInput(); }
 } else if (typeof opts.onApplyText === 'function') {
-opts.onApplyText(applyRevert);
+opts.onApplyText(revertFn);
 }
 }
 });
@@ -5797,57 +5711,7 @@ tabPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
 tabPillBtn.addEventListener('click', () => commitInlinePrediction());
 actionPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
 actionPillBtn.addEventListener('click', () => commitActionPrediction());
-const renderPopup = () => {
-clear(popupEl);
-if (!matches.length) {
-popupEl.appendChild(el('div', {
-className: 'note-at-empty cmdk__meta',
-text: isZh?.() ? '无匹配项' : 'No matching reference'
-}));
-popupEl.hidden = false;
-return;
-}
-const qParts = triggerQuery.trim().split(/\s+/);
-const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
-let lastCat = '';
-const multiCat = new Set(matches.map((m) => m.category)).size > 1;
-matches.forEach((item, idx) => {
-if (multiCat && item.category && item.category !== lastCat) {
-lastCat = item.category;
-popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
-}
-const titleSpan = el('span', { className: 'note-at__title' });
-const titleStr = String(item.title || '');
-const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
-if (hitIdx >= 0 && hlNeedle.length > 0) {
-if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
-titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
-if (hitIdx + hlNeedle.length < titleStr.length) {
-titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
-}
-} else {
-titleSpan.appendChild(el('span', { text: titleStr }));
-}
-const fallbackTid = item.id === 'tool:calculator'
-? 'note-at-item-calculator'
-: (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
-const row = el('button', {
-type: 'button',
-className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
-role: 'option',
-'aria-selected': String(idx === activeIdx),
-'data-testid': item.testId || fallbackTid,
-onClick: () => commitCandidate(idx)
-},
-el('span', { className: 'note-at__badge', text: item.badge }),
-titleSpan,
-item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
-);
-row.addEventListener('pointerdown', (e) => e.preventDefault?.());
-popupEl.appendChild(row);
-});
-popupEl.hidden = false;
-};
+const renderPopup = () => renderAtCandidatesList(popupEl, { el, clear, isZh, matches, activeIdx, triggerQuery, onCommit: commitCandidate });
 const syncMirrorMetrics = () => {
 try {
 const cs = globalThis.getComputedStyle?.(textarea);
@@ -5861,19 +5725,11 @@ mirrorEl.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom
 mirrorEl.scrollTop = textarea.scrollTop || 0;
 };
 const update = () => {
-if (textarea.hidden) {
-hidePopup();
-clearGhost();
-return;
-}
+if (textarea.hidden) { hidePopup(); clearGhost(); return; }
 const val = String(textarea.value || '');
 const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : val.length;
 const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
-if (start !== end) {
-hidePopup();
-clearGhost();
-return;
-}
+if (start !== end) { hidePopup(); clearGhost(); return; }
 const before = val.slice(0, start);
 const scopedTrig = before.match(/(?:^|[\s([{"'])(@(note|hw|task|subject|exam|book|reading|mistake|card)\s+([^@\n:]*))$/i);
 const simpleTrig = !scopedTrig ? before.match(/(?:^|[\s([{"'])(@([^\s@:]*))$/) : null;
@@ -5888,11 +5744,13 @@ return;
 }
 hidePopup();
 const pred = extractAtPrediction(before, buildCtx());
-if (pred && pred.lineKey !== dismissedLineKey) {
+if (!pred || pred.lineKey === dismissedLineKey) {
+clearGhost();
+if (!pred) dismissedLineKey = '';
+return;
+}
+clearGhost();
 if (pred.kind === 'inline') {
-activeActionPred = null;
-actionPillBtn.hidden = true;
-actionPillBtn.textContent = '';
 activeInlinePred = pred;
 syncMirrorMetrics();
 mirrorPre.textContent = before;
@@ -5900,109 +5758,62 @@ ghostEl.textContent = pred.ghostText;
 tabPillBtn.textContent = pred.pillLabel || `Tab → ${pred.ghostText}`;
 tabPillBtn.hidden = false;
 } else {
-activeInlinePred = null;
-mirrorPre.textContent = '';
-ghostEl.textContent = '';
-tabPillBtn.hidden = true;
-tabPillBtn.textContent = '';
 activeActionPred = pred;
 actionPillBtn.textContent = pred.pillLabel;
 actionPillBtn.hidden = false;
-}
-} else {
-clearGhost();
-if (!pred) dismissedLineKey = '';
 }
 };
 const sig = ac ? { signal: ac.signal } : undefined;
 textarea.addEventListener('input', update, sig);
 textarea.addEventListener('click', update, sig);
 textarea.addEventListener('keyup', (e) => {
-if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) return;
-update();
+if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) update();
 }, sig);
-textarea.addEventListener('scroll', () => {
-mirrorEl.scrollTop = textarea.scrollTop || 0;
-}, sig);
-textarea.addEventListener('blur', () => {
-setTimeout(() => { hidePopup(); clearGhost(); }, 120);
-}, sig);
-textarea.addEventListener('keydown', (e) => {
-if (e.isComposing || e.keyCode === 229) return;
-if (!popupEl.hidden) {
-if (e.key === 'ArrowDown' && matches.length) {
-e.preventDefault?.();
-e.stopPropagation?.();
-activeIdx = (activeIdx + 1) % matches.length;
-renderPopup();
-} else if (e.key === 'ArrowUp' && matches.length) {
-e.preventDefault?.();
-e.stopPropagation?.();
-activeIdx = (activeIdx - 1 + matches.length) % matches.length;
-renderPopup();
-} else if ((e.key === 'Enter' || e.key === 'Tab') && matches.length) {
-e.preventDefault?.();
-e.stopPropagation?.();
-commitCandidate(activeIdx);
-} else if (e.key === 'Escape') {
-e.preventDefault?.();
-e.stopPropagation?.();
-hidePopup();
-}
-return;
-}
-if (activeInlinePred) {
-if (e.key === 'Tab') {
-e.preventDefault?.();
-e.stopPropagation?.();
-commitInlinePrediction();
-} else if (e.key === 'Escape') {
-e.preventDefault?.();
-e.stopPropagation?.();
-dismissedLineKey = activeInlinePred.lineKey;
-clearGhost();
-}
-return;
-}
-if (activeActionPred) {
-if (e.key === 'Enter') {
-e.preventDefault?.();
-e.stopPropagation?.();
-commitActionPrediction();
-} else if (e.key === 'Escape') {
-e.preventDefault?.();
-e.stopPropagation?.();
-dismissedLineKey = activeActionPred.lineKey;
-clearGhost();
-}
-}
-}, { capture: true, ...(ac ? { signal: ac.signal } : {}) });
-return {
-update,
-hide: () => { hidePopup(); clearGhost(); },
-isPopupOpen: () => !popupEl.hidden
-};
+textarea.addEventListener('scroll', () => { mirrorEl.scrollTop = textarea.scrollTop || 0; }, sig);
+textarea.addEventListener('blur', () => { setTimeout(() => { hidePopup(); clearGhost(); }, 120); }, sig);
+textarea.addEventListener('keydown', (e) => handleAtTextareaKeydown(e, {
+isPopupOpen: () => !popupEl.hidden,
+getMatchCount: () => matches.length,
+stepActive: (delta) => { activeIdx = (activeIdx + delta + matches.length) % matches.length; renderPopup(); },
+commitActive: () => commitCandidate(activeIdx),
+hidePopup,
+hasInlinePred: () => Boolean(activeInlinePred),
+commitInline: commitInlinePrediction,
+dismissInline: () => { dismissedLineKey = activeInlinePred.lineKey; clearGhost(); },
+hasActionPred: () => Boolean(activeActionPred),
+commitAction: commitActionPrediction,
+dismissAction: () => { dismissedLineKey = activeActionPred.lineKey; clearGhost(); }
+}), { capture: true, ...(ac ? { signal: ac.signal } : {}) });
+return { update, hide: () => { hidePopup(); clearGhost(); }, isPopupOpen: () => !popupEl.hidden };
 }
 Object.defineProperty(__exp, "filterAtCandidates", { enumerable: true, get: () => filterAtCandidates });
 Object.defineProperty(__exp, "extractCalcPrediction", { enumerable: true, get: () => extractCalcPrediction });
 Object.defineProperty(__exp, "attachNoteAtAssistant", { enumerable: true, get: () => attachNoteAtAssistant });
 });
-__def("notes-desk/instant-notes.js", function(__req, __exp) {
+__def("core/subject-meta.js", function(__req, __exp) {
+function resolveSubjectMeta(store, sid) {
+if (!sid || !store) return null;
+const raw = String(sid);
+if (raw.startsWith('ps_')) {
+const pid = raw.slice(3);
+const sub = store.subjectById?.(pid);
+if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor?.(pid) || '#64748b' };
+}
+const fSub = store.get?.('folio_subject', raw);
+if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
+const direct = store.subjectById?.(raw);
+if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor?.(direct.id) || '#64748b' };
+return null;
+}
+Object.defineProperty(__exp, "resolveSubjectMeta", { enumerable: true, get: () => resolveSubjectMeta });
+});
+__def("notes-desk/official-note-editor.js", function(__req, __exp) {
 const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
 const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
 const { nt } = __req("notes-desk/notes-i18n.js");
-const { getChunk } = __req("core/chunks.js");
-const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
-const MAX_INSTANT_NOTES = 5;
-function clampNum(v, minV, maxV) {
-return Math.max(minV, Math.min(maxV, v));
-}
-function viewportBounds() {
-const vw = Number(globalThis.innerWidth) || 1024;
-const vh = Number(globalThis.innerHeight) || 768;
-return { vw, vh };
-}
-function broadcastNotesSync(payload) {
+const { syncExtractedCardsToStore } = __req("fsrs/note-extractor.ts");
+const { resolveSubjectMeta } = __req("core/subject-meta.js");
+function broadcastNotesEvent(payload) {
 try {
 if (typeof globalThis.BroadcastChannel === 'function') {
 const ch = new globalThis.BroadcastChannel('landscape_notes_bus');
@@ -6011,94 +5822,487 @@ ch.close?.();
 }
 } catch (_) {}
 }
-function createInstantNotesManager(runtime = {}) {
-const { el, clear, icon, createPixelIcon, t, isZh, showToast, storeRef, syncRef, navigate } = runtime;
-let records = [];
-let topZ = 140;
-let parked = false;
-let officialOpen = false;
-let activeOfficialNoteId = null;
-let saveTimer = null;
-let needsFlush = false;
-let layerEl = null;
-let parkedPillEl = null;
-const padEls = new Map();
-const dirtyIds = new Set();
-const deletedIds = new Set();
-const ac = new AbortController();
-function markDirty(recId) {
-needsFlush = true;
-if (recId) {
-dirtyIds.add(recId);
-deletedIds.delete(recId);
+function upsertOfficialFolioNote(storeRef, syncRef, fields) {
+const { existing, title, body, subjectId = '', tags = [], starred = false, now = Date.now() } = fields;
+let savedRecord;
+if (existing && !existing._del) {
+savedRecord = {
+...existing,
+title,
+body,
+subjectId,
+tags,
+starred,
+updated: now
+};
+storeRef?.put?.('folio_note', savedRecord);
+} else {
+const savedId = `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+savedRecord = {
+id: savedId,
+title,
+body,
+subjectId,
+tags,
+starred,
+created: now,
+updated: now
+};
+storeRef?.add?.('folio_note', savedRecord);
 }
+storeRef?.flush?.();
+syncRef?.now?.();
+broadcastNotesEvent({ type: 'note-updated', noteId: savedRecord.id });
+return savedRecord;
 }
-function loadStorageSafe() {
+function setTauriWindowDirty(dirty) {
 try {
-const raw = globalThis.localStorage?.getItem?.(LS_INSTANT_NOTES);
-if (!raw) return [];
-const parsed = JSON.parse(raw);
-if (!Array.isArray(parsed)) return [];
-return parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
-} catch (_) {
-try { showToast?.(nt('instant_storage_warn', isZh?.()), 'warn'); } catch (__) {}
-return [];
+const inv = globalThis.__TAURI_INTERNALS__?.invoke;
+if (typeof inv === 'function') {
+inv('set_window_dirty', { dirty: Boolean(dirty || globalThis.__V10_VILLAGE_NOTE_DIRTY__) }).catch(() => {});
 }
+} catch (_) {}
 }
-function flushAll() {
-if (saveTimer) {
-clearTimeout(saveTimer);
-saveTimer = null;
-}
-if (!needsFlush) return true;
-const payload = JSON.stringify(records);
+function forceCloseTauriWindow() {
 try {
-globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, payload);
-try { (storeRef || globalThis.Store)?.flushDriverNow?.(); } catch (_) {}
-needsFlush = false;
-dirtyIds.clear();
-deletedIds.clear();
+const inv = globalThis.__TAURI_INTERNALS__?.invoke;
+if (typeof inv === 'function') {
+inv('force_close_window', {}).catch(() => {});
+return;
+}
+} catch (_) {}
+try { globalThis.close?.(); } catch (_) {}
+setTimeout(() => {
+try {
+if (!globalThis.closed && globalThis.location) {
+globalThis.location.replace(`${globalThis.location.pathname}#notes`);
+}
+} catch (_) {}
+}, 80);
+}
+function openNoteUnsavedGuardModal(runtime, onSaveChoice, onDiscardChoice) {
+const { el, t, isZh, openDialog } = runtime;
+if (typeof openDialog === 'function') {
+openDialog({
+title: nt('note_unsaved_title', isZh?.()),
+body: el('div', { 'data-testid': 'note-unsaved-guard' },
+el('p', { text: nt('note_unsaved_msg', isZh?.()) })
+),
+size: 'sm',
+actions: [
+{ label: t?.('cancel') || 'Cancel', kind: 'ghost', onClick: () => true },
+{ label: nt('note_dont_save', isZh?.()), kind: 'danger', onClick: () => { onDiscardChoice?.(); return true; } },
+{ label: t?.('save') || 'Save', kind: 'primary', submit: true, onClick: () => onSaveChoice?.() !== false }
+]
+});
+const doc = globalThis.document;
+let p = doc?.querySelector?.('[data-testid="note-unsaved-guard"]')?.parentNode;
+while (p && !p.classList?.contains('dlg')) p = p.parentNode;
+const foot = Array.from(p?.children || []).find((ch) => ch.classList?.contains('dlg__foot'));
+if (foot) {
+const btns = Array.from(foot.children || []);
+if (btns[0]) btns[0].setAttribute('data-testid', 'note-guard-cancel');
+if (btns[1]) btns[1].setAttribute('data-testid', 'note-guard-discard');
+if (btns[2]) btns[2].setAttribute('data-testid', 'note-guard-save');
+}
+return;
+}
+const host = globalThis.document?.getElementById?.('modalRoot') || globalThis.document?.body;
+if (!host) { onDiscardChoice?.(); return; }
+const wrap = el('div', { className: 'modal-backdrop', 'data-testid': 'note-unsaved-guard' },
+el('div', { className: 'dlg dlg--sm' },
+el('div', { className: 'dlg__head' }, el('h3', { className: 'dlg__title', text: nt('note_unsaved_title', isZh?.()) })),
+el('div', { className: 'dlg__body' }, el('p', { text: nt('note_unsaved_msg', isZh?.()) })),
+el('div', { className: 'dlg__foot' },
+el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Cancel', onClick: () => wrap.remove?.() }),
+el('button', { type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'note-guard-discard', text: nt('note_dont_save', isZh?.()), onClick: () => { wrap.remove?.(); onDiscardChoice?.(); } }),
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Save', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
+)
+)
+);
+host.appendChild(wrap);
+}
+function buildLinkedInstantConflictBanner(el, isZh, conflict, onLoad) {
+if (!conflict) return null;
+const conflictBox = el('div', { className: 'note-conflict row row--between row--wrap', 'data-testid': 'note-conflict-banner' },
+el('span', { className: 'cmdk__meta', text: nt('note_conflict_msg', isZh?.()) }),
+el('div', { className: 'row' },
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--primary',
+'data-testid': 'note-conflict-load',
+text: nt('note_load_instant', isZh?.()),
+onClick: () => {
+onLoad(conflict);
+conflictBox.remove?.();
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'note-conflict-keep',
+text: nt('note_keep_official', isZh?.()),
+onClick: () => conflictBox.remove?.()
+})
+)
+);
+return conflictBox;
+}
+function openDetachedNoteWindow(runtime, noteId, title, fallbackOpen) {
+const { storeRef, showToast, isZh } = runtime;
+if (!noteId) return false;
+storeRef?.flush?.();
+const cleanTitle = String(title || storeRef?.get?.('folio_note', noteId)?.title || 'Note').slice(0, 80);
+const inv = globalThis.__TAURI_INTERNALS__?.invoke;
+if (typeof inv === 'function') {
+Promise.resolve(storeRef?.flushDriverNow?.()).finally(() => {
+inv('open_note_window', { noteId: String(noteId), title: cleanTitle }).catch(() => {
+fallbackOpen({ noteId });
+});
+});
 return true;
-} catch (_) {
-for (let attempt = 0; attempt < 8; attempt++) {
-const closed = records
-.filter((r) => !r.open)
-.sort((a, b) => (a.updated || 0) - (b.updated || 0));
-if (!closed.length) break;
-const dropId = closed[0].id;
-records = records.filter((r) => r.id !== dropId);
-try {
-globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, JSON.stringify(records));
-needsFlush = false;
-dirtyIds.clear();
-deletedIds.clear();
-showToast?.(nt('instant_storage_warn', isZh?.()), 'warn');
-return true;
-} catch (__) {}
 }
+try { Promise.resolve(storeRef?.flushDriverNow?.()).catch(() => {}); } catch (_) {}
+const url = `?window=note&noteId=${encodeURIComponent(String(noteId))}`;
+try {
+const popup = globalThis.open?.(url, `landscape_note_${String(noteId)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
+if (popup) return true;
+} catch (_) {}
+showToast?.(nt('note_popup_blocked', isZh?.()), 'warn');
+fallbackOpen({ noteId });
 return false;
 }
+function bindNoteBusListener(runtime) {
+const { storeRef, syncRef, refresh } = runtime;
+try {
+if (typeof globalThis.BroadcastChannel !== 'function') return null;
+const bus = new globalThis.BroadcastChannel('landscape_notes_bus');
+bus.addEventListener('message', (ev) => {
+if (ev?.data?.type !== 'note-updated' || !storeRef?._mergeOtherTab) return;
+try {
+const raw = globalThis.localStorage?.getItem?.(storeRef?.STORAGE_KEY || 'landscape.data.v1');
+if (!raw) return;
+storeRef._mergeOtherTab(raw);
+if (globalThis.document?.documentElement?.getAttribute?.('data-window-mode') !== 'note') {
+syncRef?.now?.();
 }
-function scheduleFlush() {
-if (saveTimer) clearTimeout(saveTimer);
-saveTimer = setTimeout(() => {
-saveTimer = null;
-flushAll();
-}, 120);
+refresh?.();
+} catch (_) {}
+});
+return bus;
+} catch (_) {
+return null;
 }
-function ensureLayer() {
-if (layerEl && layerEl.parentNode) return layerEl;
-const doc = globalThis.document;
-if (!doc?.body) return null;
-const existing = doc.getElementById?.('instant-notes-layer');
-layerEl = existing || el('div', { id: 'instant-notes-layer', className: 'instant-layer' });
-if (!layerEl.parentNode) doc.body.appendChild(layerEl);
-return layerEl;
 }
-function openList() {
-return records.filter((r) => Boolean(r.open));
+function mountOfficialNoteSession(runtime, instantMgr, opts, helpers) {
+const { el, clear, createPixelIcon, t, isZh, showToast, storeRef, syncRef } = runtime;
+const { clearActiveSession, openNoteWindow } = helpers;
+const existing = opts.existing || (opts.noteId ? storeRef?.get?.('folio_note', opts.noteId) : null);
+if (opts.noteId && (!existing || existing._del) && !opts.allowEmpty) {
+instantMgr?.setOfficialEditorState?.(false, null);
+return null;
 }
-function clampPadRect(rec) {
+const rootHost = globalThis.document?.getElementById?.('modalRoot') || globalThis.document?.body;
+if (!rootHost) return null;
+const isNew = !existing;
+const note = existing || { title: '', body: '', subjectId: opts.defaultSubjectId || '', tags: [], starred: false };
+const standalone = Boolean(opts.standalone);
+const activeNoteId = existing?.id || opts.noteId || null;
+instantMgr?.setOfficialEditorState?.(true, activeNoteId);
+const ac = new AbortController();
+const wrap = el('div', {
+className: `note-desk${standalone ? ' note-desk--standalone' : ''}`,
+'data-testid': 'official-note-desk',
+role: 'dialog',
+'aria-modal': 'true',
+'aria-label': note.title || t?.('nav_notes') || 'Notes'
+});
+const titleInp = el('input', { type: 'text', className: 'input note-desk__title', 'data-testid': 'note-desk-title', placeholder: t?.('title_label') || 'Title' });
+titleInp.value = note.title || '';
+let starred = Boolean(note.starred);
+const starBtn = el('button', {
+type: 'button',
+className: `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`,
+'data-testid': 'note-desk-star',
+'aria-pressed': String(starred),
+text: `★ ${nt('notes_starred', isZh?.())}`
+});
+const subjSel = el('select', { className: 'select', 'data-testid': 'note-desk-subject' },
+el('option', { value: '', text: t?.('unfiled') || 'General' }),
+...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: `ps_${s.id}`, text: storeRef.subjectName(s.id) }))
+);
+if (note.subjectId && !Array.from(subjSel.options || []).some((o) => o.value === note.subjectId)) {
+const meta = resolveSubjectMeta(storeRef, note.subjectId);
+if (meta) subjSel.appendChild(el('option', { value: meta.id, text: meta.name }));
+}
+subjSel.value = note.subjectId || '';
+const tagsInp = el('input', { type: 'text', className: 'input', 'data-testid': 'note-desk-tags', placeholder: nt('note_tags_ph', isZh?.()) });
+tagsInp.value = Array.isArray(note.tags) ? note.tags.join(', ') : '';
+const bodyArea = el('textarea', {
+className: 'textarea note-desk__editor',
+'data-testid': 'note-desk-body',
+placeholder: isZh?.() ? '写下笔记内容…' : 'Write your note here…'
+});
+bodyArea.value = note.body || '';
+const previewEl = el('div', { className: 'note-md note-desk__preview', 'data-testid': 'note-desk-preview' });
+previewEl.hidden = true;
+const charsEl = el('span', { className: 'cmdk__meta mono', 'data-testid': 'note-desk-chars' });
+const statusBadge = el('span', { className: 'chip', 'data-testid': 'note-desk-dirty', text: nt('note_saved_badge', isZh?.()) });
+const takeSnapshot = () => JSON.stringify({
+title: titleInp.value.trim(),
+body: bodyArea.value,
+subjectId: subjSel.value || '',
+tags: tagsInp.value.split(',').map((x) => x.trim()).filter(Boolean),
+starred
+});
+let cleanSnap = takeSnapshot();
+let currentExisting = existing;
+const isDirty = () => takeSnapshot() !== cleanSnap;
+const updateStatus = () => {
+const len = bodyArea.value.replace(/\s+/g, '').length;
+charsEl.textContent = isZh?.() ? `${len} 字符` : `${len} chars`;
+const dirtyNow = isDirty();
+statusBadge.textContent = dirtyNow ? nt('note_dirty', isZh?.()) : nt('note_saved_badge', isZh?.());
+statusBadge.classList.toggle('chip--danger', dirtyNow);
+setTauriWindowDirty(dirtyNow);
+};
+starBtn.addEventListener('click', () => {
+starred = !starred;
+starBtn.className = `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`;
+starBtn.setAttribute('aria-pressed', String(starred));
+updateStatus();
+});
+titleInp.addEventListener('input', updateStatus);
+subjSel.addEventListener('change', updateStatus);
+tagsInp.addEventListener('input', updateStatus);
+bodyArea.addEventListener('input', updateStatus);
+const editorWrap = el('div', { className: 'note-editor-wrap note-desk__editor-wrap' }, bodyArea);
+let atAssistant = null;
+const toolbar = createFormattingToolbar({
+el, clear, isZh, storeRef, textarea: bodyArea, previewEl,
+onTogglePreview: (pv) => {
+editorWrap.hidden = Boolean(pv);
+if (pv) atAssistant?.hide?.();
+}
+});
+atAssistant = attachNoteAtAssistant({
+textarea: bodyArea, editorWrap, toolbarEl: toolbar.el, storeRef, syncRef,
+getU: runtime.getU, showToast,
+noteId: () => currentExisting?.id || activeNoteId,
+getSubjectId: () => subjSel.value || '',
+getNoteTitle: () => titleInp.value.trim(),
+el, clear, isZh, ac
+});
+const conflictBox = buildLinkedInstantConflictBanner(el, isZh, instantMgr?.checkLinkedConflict?.(activeNoteId, note), (conflict) => {
+bodyArea.value = conflict.body;
+if (conflict.title && !titleInp.value.trim()) titleInp.value = conflict.title;
+updateStatus();
+});
+let popoutBtn = null;
+let delBtn = null;
+const doSave = () => {
+const cleanTitle = titleInp.value.trim();
+const rawBody = bodyArea.value;
+if (!cleanTitle && !rawBody.trim()) {
+showToast?.(t?.('task_title_req') || 'Please enter a title.', 'warn');
+titleInp.focus?.();
+return false;
+}
+const tags = tagsInp.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20);
+const resolvedTitle = cleanTitle || rawBody.trim().split('\n')[0].slice(0, 60) || 'Untitled';
+currentExisting = upsertOfficialFolioNote(storeRef, syncRef, {
+existing: currentExisting,
+title: resolvedTitle,
+body: rawBody,
+subjectId: subjSel.value || '',
+tags,
+starred
+});
+titleInp.value = resolvedTitle;
+if (popoutBtn) popoutBtn.hidden = false;
+if (delBtn) delBtn.hidden = false;
+cleanSnap = takeSnapshot();
+updateStatus();
+showToast?.(t?.('toast_saved') || 'Saved', 'ok');
+opts.onSaved?.(currentExisting);
+return true;
+};
+const destroySession = (keepInstantRestore = true) => {
+ac.abort();
+setTauriWindowDirty(false);
+if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+clearActiveSession();
+if (keepInstantRestore) instantMgr?.setOfficialEditorState?.(false, null);
+opts.onClosed?.();
+if (standalone) forceCloseTauriWindow();
+};
+const requestClose = () => {
+if (!isDirty()) { destroySession(true); return; }
+openNoteUnsavedGuardModal(
+runtime,
+() => { if (doSave()) destroySession(true); return true; },
+() => destroySession(true)
+);
+};
+const closeBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'note-desk-close',
+text: standalone ? (t?.('close') || 'Close') : `← ${t?.('nav_notes') || 'Notes'}`,
+onClick: requestClose
+});
+popoutBtn = !standalone ? el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'note-desk-popout',
+title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
+onClick: () => {
+if (!currentExisting && !titleInp.value.trim() && !bodyArea.value.trim()) {
+titleInp.value = isZh?.() ? '未命名笔记' : 'Untitled Note';
+}
+if ((!currentExisting || isDirty()) && !doSave()) return;
+const nid = currentExisting?.id || activeNoteId;
+if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) destroySession(true);
+}
+}, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: isZh?.() ? '新窗口' : 'New Window' })) : null;
+delBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--danger',
+'data-testid': 'note-desk-delete',
+hidden: !currentExisting,
+text: t?.('delete') || 'Delete',
+onClick: () => {
+if (!currentExisting) return;
+storeRef?.remove?.('folio_note', currentExisting.id);
+storeRef?.flush?.();
+syncRef?.now?.();
+broadcastNotesEvent({ type: 'note-updated', noteId: currentExisting.id });
+showToast?.(t?.('toast_deleted') || 'Left to be forgotten.', 'ok');
+opts.onSaved?.(null);
+destroySession(true);
+}
+});
+const saveBtn = el('button', { type: 'button', className: 'btn btn--xs btn--primary', 'data-testid': 'note-desk-save', text: t?.('save') || 'Save', onClick: () => { doSave(); } });
+const syncCardsBtn = el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'note-extract-cards-btn',
+text: isZh?.() ? '提取闪卡' : 'Sync Flashcards',
+onClick: () => {
+if (!currentExisting && !doSave()) return;
+const nid = currentExisting?.id || activeNoteId;
+const todayKey = runtime.getU?.()?.today?.() || new Date().toISOString().slice(0, 10);
+const res = syncExtractedCardsToStore(storeRef, [{ id: nid, title: titleInp.value.trim(), body: bodyArea.value, subjectId: subjSel.value || '' }], todayKey);
+storeRef?.flush?.();
+syncRef?.now?.();
+const msg = isZh?.()
+? `闪卡同步：新增 ${res.created}，更新 ${res.updated}`
+: `Synced flashcards: ${res.created} added, ${res.updated} updated`;
+showToast?.(msg, res.total > 0 ? 'ok' : 'info');
+}
+});
+wrap.appendChild(el('div', { className: 'note-desk__top mac-titlebar is-front' },
+closeBtn,
+el('div', { className: 'mac-titlebar__capsule note-desk__title-cap' }, titleInp),
+el('div', { className: 'note-desk__right row' }, starBtn, popoutBtn, saveBtn)
+));
+wrap.appendChild(el('div', { className: 'note-desk__meta row row--between row--wrap' },
+el('div', { className: 'row row--wrap note-desk__meta-fields' },
+el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('subject_label') || 'Subject' }), subjSel),
+el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('omni_tags_label') || 'Tags' }), tagsInp)
+),
+el('div', { className: 'row row--wrap', style: { gap: '6px' } }, syncCardsBtn, delBtn, statusBadge, charsEl)
+));
+wrap.appendChild(el('div', { className: 'note-desk__main stack' }, conflictBox, toolbar.el, editorWrap, previewEl));
+rootHost.appendChild(wrap);
+updateStatus();
+globalThis.addEventListener?.('keydown', (e) => {
+if (e.defaultPrevented || atAssistant?.isPopupOpen?.() || e.target?.closest?.('.instant-pad')) return;
+if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
+e.preventDefault();
+doSave();
+} else if (e.key === 'Escape') {
+if (globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"], .dlg, .cmdk')) return;
+e.preventDefault();
+requestClose();
+}
+}, { signal: ac.signal });
+setTimeout(() => { try { (isNew ? titleInp : bodyArea).focus?.(); } catch (_) {} }, 10);
+return { el: wrap, noteId: activeNoteId, isDirty, save: doSave, requestClose, destroy: destroySession };
+}
+function createOfficialNoteController(runtime = {}, instantMgr = null) {
+let activeSession = null;
+let bus = bindNoteBusListener(runtime);
+const hasDirtyOfficialNote = () => Boolean(activeSession && activeSession.isDirty());
+const requestCloseDirtyGuard = (onProceed) => {
+if (!activeSession || !activeSession.isDirty()) { onProceed?.(); return; }
+openNoteUnsavedGuardModal(
+runtime,
+() => {
+if (!activeSession?.save()) return true;
+activeSession?.destroy(true);
+onProceed?.();
+return true;
+},
+() => {
+activeSession?.destroy(true);
+onProceed?.();
+}
+);
+};
+const openNoteWindow = (noteId, title = '') =>
+openDetachedNoteWindow(runtime, noteId, title, (o) => openOfficialEditor(o));
+function openOfficialEditor(opts = {}) {
+if (activeSession) {
+if (activeSession.isDirty()) {
+requestCloseDirtyGuard(() => openOfficialEditor(opts));
+return activeSession;
+}
+activeSession.destroy(false);
+}
+activeSession = mountOfficialNoteSession(runtime, instantMgr, opts, {
+clearActiveSession: () => { activeSession = null; },
+openNoteWindow
+});
+return activeSession;
+}
+function destroy() {
+try { activeSession?.destroy?.(false); } catch (_) {}
+activeSession = null;
+try { bus?.close?.(); } catch (_) {}
+bus = null;
+}
+return {
+openOfficialEditor,
+openNoteWindow,
+hasDirtyOfficialNote,
+requestCloseDirtyGuard,
+destroy,
+getActiveSession: () => activeSession
+};
+}
+Object.defineProperty(__exp, "broadcastNotesEvent", { enumerable: true, get: () => broadcastNotesEvent });
+Object.defineProperty(__exp, "upsertOfficialFolioNote", { enumerable: true, get: () => upsertOfficialFolioNote });
+Object.defineProperty(__exp, "createOfficialNoteController", { enumerable: true, get: () => createOfficialNoteController });
+});
+__def("notes-desk/instant-notes.js", function(__req, __exp) {
+const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
+const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
+const { nt } = __req("notes-desk/notes-i18n.js");
+const { getChunk } = __req("core/chunks.js");
+const { upsertOfficialFolioNote } = __req("notes-desk/official-note-editor.js");
+const LS_INSTANT_NOTES = 'sp.v10.instant_notes.v1';
+const MAX_INSTANT_NOTES = 5;
+function clampNum(v, minV, maxV) {
+return Math.max(minV, Math.min(maxV, v));
+}
+function viewportBounds() {
+return {
+vw: Number(globalThis.innerWidth) || 1024,
+vh: Number(globalThis.innerHeight) || 768
+};
+}
+function clampInstantPadRect(rec) {
 const { vw, vh } = viewportBounds();
 const minW = Math.min(300, Math.max(240, vw - 16));
 const maxW = Math.min(640, vw - 16);
@@ -6109,97 +6313,52 @@ rec.h = clampNum(Number(rec.h) || 320, minH, Math.max(minH, maxH));
 rec.x = clampNum(Number(rec.x) || 24, 8, Math.max(8, vw - rec.w - 8));
 rec.y = clampNum(Number(rec.y) || 72, 8, Math.max(8, vh - 60));
 }
-function bringToFront(rec) {
-topZ += 1;
-rec.z = topZ;
-for (const [id, elNode] of padEls.entries()) {
-elNode.classList?.toggle?.('is-front', id === rec.id);
+function parseInstantStorageRecords(raw) {
+if (!raw) return [];
+const parsed = JSON.parse(raw);
+if (!Array.isArray(parsed)) return [];
+return parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
 }
-const node = padEls.get(rec.id);
-if (node) node.style.zIndex = String(topZ);
+function bindInstantPadPointerSession(handleEl, ac, { ignoreTarget, stopProp, onStart, onMove, onEnd }) {
+handleEl.addEventListener('pointerdown', (e) => {
+if (e.button && e.button !== 0) return;
+if (ignoreTarget?.(e.target)) return;
+e.preventDefault?.();
+if (stopProp) e.stopPropagation?.();
+const origin = onStart(Number(e.clientX) || 0, Number(e.clientY) || 0);
+const doc = globalThis.document;
+doc?.body?.classList?.add('is-dragging-instant-note');
+const sessionAc = new AbortController();
+const cleanup = () => {
+sessionAc.abort();
+ac.signal.removeEventListener('abort', cleanup);
+doc?.body?.classList?.remove('is-dragging-instant-note');
+};
+const handleEnd = () => {
+cleanup();
+onEnd();
+};
+ac.signal.addEventListener('abort', cleanup, { once: true });
+doc?.addEventListener('pointermove', (ev) => {
+onMove((Number(ev.clientX) || 0) - origin.startX, (Number(ev.clientY) || 0) - origin.startY, origin, viewportBounds());
+}, { signal: sessionAc.signal });
+doc?.addEventListener('pointerup', handleEnd, { signal: sessionAc.signal });
+doc?.addEventListener('pointercancel', handleEnd, { signal: sessionAc.signal });
+}, { signal: ac.signal });
 }
-function promoteToOfficial(recId) {
-const rec = records.find((r) => r.id === recId);
-if (!rec || !storeRef) return null;
-flushAll();
-const now = Date.now();
-const rawBody = String(rec.body || '');
-const title = String(rec.title || '').trim()
-|| rawBody.split('\n')[0]?.trim()?.slice(0, 60)
-|| (isZh?.() ? '随手笔记' : 'Instant Note');
-let noteId = rec.linkedNoteId || '';
-const existing = noteId ? storeRef.get('folio_note', noteId) : null;
-if (existing && !existing._del) {
-storeRef.put('folio_note', {
-...existing,
-title,
-body: rawBody,
-updated: now
-});
-} else {
-noteId = `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-storeRef.add('folio_note', {
-id: noteId,
-title,
-body: rawBody,
-subjectId: '',
-tags: [],
-starred: false,
-created: now,
-updated: now
-});
-}
-rec.linkedNoteId = noteId;
-rec.title = title;
-rec.updated = now;
-markDirty(rec.id);
-flushAll();
-storeRef.flush?.();
-syncRef?.now?.();
-broadcastNotesSync({ type: 'note-updated', noteId });
-showToast?.(nt('instant_promoted', isZh?.()), 'ok', navigate ? {
-label: isZh?.() ? '前往笔记' : 'Open in Notes',
-onClick: () => navigate('notes')
-} : undefined);
-renderAll();
-return noteId;
-}
-function closePad(recId) {
-const rec = records.find((r) => r.id === recId);
-if (!rec) return;
-rec.open = false;
-rec.updated = Date.now();
-markDirty(rec.id);
-flushAll();
-renderAll();
-}
-function deleteFromHistory(recId) {
-records = records.filter((r) => r.id !== recId);
-dirtyIds.delete(recId);
-deletedIds.add(recId);
-needsFlush = true;
-flushAll();
-renderAll();
-}
-function buildHistoryDrawer(rec, drawerEl, onDone) {
+function renderInstantHistoryDrawer(deps, rec, drawerEl, onDone) {
+const { el, clear, t, isZh, getRecords, openCount, bringToFront, markDirty, flushAll, deleteFromHistory, renderAll } = deps;
 clear(drawerEl);
 let q = '';
-const qInp = el('input', {
-type: 'search',
-className: 'input',
-placeholder: t?.('notes_search_ph') || 'Search…'
-});
+const qInp = el('input', { type: 'search', className: 'input', placeholder: t?.('notes_search_ph') || 'Search…' });
 const listEl = el('div', { className: 'instant-history__list' });
 const drawRows = () => {
 clear(listEl);
 const ql = q.trim().toLowerCase();
-const sorted = records
+const sorted = getRecords()
 .slice()
 .sort((a, b) => (b.updated || 0) - (a.updated || 0))
-.filter((item) => {
-if (!ql) return true;
-return `${item.title || ''} ${item.body || ''}`.toLowerCase().includes(ql);
-});
+.filter((item) => !ql || `${item.title || ''} ${item.body || ''}`.toLowerCase().includes(ql));
 if (!sorted.length) {
 listEl.appendChild(el('div', { className: 'cmdk__meta', text: nt('instant_history_empty', isZh?.()) }));
 return;
@@ -6220,14 +6379,14 @@ className: 'btn btn--xs btn--soft',
 text: isZh?.() ? '打开' : 'Open',
 onClick: () => {
 if (!item.open) {
-if (openList().length >= MAX_INSTANT_NOTES && rec) {
+if (openCount() >= MAX_INSTANT_NOTES && rec) {
 rec.open = false;
 rec.updated = Date.now();
 markDirty(rec.id);
 }
 item.open = true;
 item.updated = Date.now();
-clampPadRect(item);
+clampInstantPadRect(item);
 bringToFront(item);
 markDirty(item.id);
 flushAll();
@@ -6243,24 +6402,20 @@ type: 'button',
 className: 'btn btn--xs btn--danger',
 'aria-label': t?.('delete') || 'Delete',
 text: '×',
-onClick: () => {
-deleteFromHistory(item.id);
-}
+onClick: () => deleteFromHistory(item.id)
 })
 )
 ));
 }
 };
-qInp.addEventListener('input', () => {
-q = qInp.value;
-drawRows();
-});
+qInp.addEventListener('input', () => { q = qInp.value; drawRows(); });
 drawerEl.appendChild(qInp);
 drawerEl.appendChild(listEl);
 drawRows();
 }
-function createPadElement(rec) {
-clampPadRect(rec);
+function buildInstantPadElement(deps, rec) {
+const { el, clear, createPixelIcon, t, isZh, showToast, storeRef, syncRef, getU, ac, getTopZ, bringToFront, markDirty, scheduleFlush, flushAll, promoteToOfficial, closePad, renderAll, drawerDeps } = deps;
+clampInstantPadRect(rec);
 let histOpen = false;
 const pad = el('section', {
 className: 'instant-pad card',
@@ -6272,14 +6427,9 @@ role: 'region',
 pad.style.width = `${rec.w}px`;
 pad.style.height = `${rec.h}px`;
 pad.style.transform = `translate3d(${Math.round(rec.x)}px, ${Math.round(rec.y)}px, 0)`;
-pad.style.zIndex = String(rec.z || topZ);
+pad.style.zIndex = String(rec.z || getTopZ());
 pad.addEventListener('pointerdown', () => bringToFront(rec));
-const titleInp = el('input', {
-type: 'text',
-className: 'input instant-pad__title',
-'data-testid': 'instant-note-title',
-placeholder: nt('instant_title_ph', isZh?.())
-});
+const titleInp = el('input', { type: 'text', className: 'input instant-pad__title', 'data-testid': 'instant-note-title', placeholder: nt('instant_title_ph', isZh?.()) });
 titleInp.value = rec.title || '';
 titleInp.addEventListener('input', () => {
 rec.title = titleInp.value;
@@ -6299,7 +6449,7 @@ onClick: () => {
 histOpen = !histOpen;
 drawerEl.hidden = !histOpen;
 histBtn.classList.toggle('is-active', histOpen);
-if (histOpen) buildHistoryDrawer(rec, drawerEl, () => { histOpen = false; drawerEl.hidden = true; });
+if (histOpen) renderInstantHistoryDrawer(drawerDeps, rec, drawerEl, () => { histOpen = false; drawerEl.hidden = true; });
 }
 });
 const saveOfficialBtn = el('button', {
@@ -6328,11 +6478,8 @@ onClick: () => {
 const nid = promoteToOfficial(rec.id);
 if (!nid) return;
 const opener = globalThis.__LANDSCAPE_NOTES_DESK__?.openNoteWindow || getChunk('notes')?.openNoteWindow;
-if (opener) {
-opener(nid, titleInp.value.trim() || rec.title);
-} else {
-globalThis.open?.(`?window=note&noteId=${encodeURIComponent(String(nid))}`, `landscape_note_${String(nid)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
-}
+if (opener) opener(nid, titleInp.value.trim() || rec.title);
+else globalThis.open?.(`?window=note&noteId=${encodeURIComponent(String(nid))}`, `landscape_note_${String(nid)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
 }
 }, createPixelIcon ? createPixelIcon('popout', 10) : null);
 const shadeBtn = el('button', {
@@ -6353,45 +6500,25 @@ title: t?.('close') || 'Close',
 text: '×',
 onClick: () => closePad(rec.id)
 });
-const titleCap = el('div', { className: 'mac-titlebar__capsule' }, titleInp);
-const rightBoxes = el('div', { className: 'mac-titlebar__right' }, shadeBtn, popoutInstantBtn);
 const head = el('div', { className: 'instant-pad__head mac-titlebar', 'data-testid': 'instant-note-drag-handle' },
 closeBtn,
-titleCap,
-rightBoxes
+el('div', { className: 'mac-titlebar__capsule' }, titleInp),
+el('div', { className: 'mac-titlebar__right' }, shadeBtn, popoutInstantBtn)
 );
 const menuBar = el('div', { className: 'mac-menubar', 'data-testid': 'instant-note-menubar' },
 el('div', { className: 'mac-menubar__left' }, histBtn, rulerBtn),
 saveOfficialBtn
 );
-head.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-if (e.target && (e.target.closest?.('button, input') || e.target === titleInp)) return;
-e.preventDefault?.();
-bringToFront(rec);
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-const origX = rec.x;
-const origY = rec.y;
-globalThis.document?.body?.classList?.add('is-dragging-instant-note');
-const onMove = (ev) => {
-const { vw, vh } = viewportBounds();
-rec.x = clampNum(origX + ((Number(ev.clientX) || 0) - startX), 8, Math.max(8, vw - rec.w - 8));
-rec.y = clampNum(origY + ((Number(ev.clientY) || 0) - startY), 8, Math.max(8, vh - 60));
+bindInstantPadPointerSession(head, ac, {
+ignoreTarget: (target) => Boolean(target && (target.closest?.('button, input') || target === titleInp)),
+stopProp: false,
+onStart: (startX, startY) => { bringToFront(rec); return { startX, startY, origX: rec.x, origY: rec.y }; },
+onMove: (dx, dy, origin, { vw, vh }) => {
+rec.x = clampNum(origin.origX + dx, 8, Math.max(8, vw - rec.w - 8));
+rec.y = clampNum(origin.origY + dy, 8, Math.max(8, vh - 60));
 pad.style.transform = `translate3d(${Math.round(rec.x)}px, ${Math.round(rec.y)}px, 0)`;
-};
-const stopDrag = () => {
-globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
-globalThis.document?.removeEventListener('pointermove', onMove);
-globalThis.document?.removeEventListener('pointerup', stopDrag);
-globalThis.document?.removeEventListener('pointercancel', stopDrag);
-rec.updated = Date.now();
-markDirty(rec.id);
-flushAll();
-};
-globalThis.document?.addEventListener('pointermove', onMove);
-globalThis.document?.addEventListener('pointerup', stopDrag);
-globalThis.document?.addEventListener('pointercancel', stopDrag);
+},
+onEnd: () => { rec.updated = Date.now(); markDirty(rec.id); flushAll(); }
 });
 const textarea = el('textarea', {
 className: 'textarea instant-pad__editor',
@@ -6400,15 +6527,13 @@ placeholder: isZh?.() ? '随时记录灵感（实时自动保存）…' : 'Jot a
 });
 textarea.value = rec.body || '';
 const statusLeft = el('span', { className: 'mac-statusbar__txt' });
-const statusRight = el('span', { className: 'mac-statusbar__hint', text: nt('instant_at_hint', isZh?.()) });
 const statusBar = el('div', { className: 'mac-statusbar', 'data-testid': 'instant-note-statusbar' },
 statusLeft,
-statusRight
+el('span', { className: 'mac-statusbar__hint', text: nt('instant_at_hint', isZh?.()) })
 );
 const updateStatusBar = () => {
 const charCount = String(textarea.value || '').replace(/\s+/g, '').length;
-const savedLbl = nt('instant_autosaved', isZh?.());
-statusLeft.textContent = `${savedLbl} · ${charCount}c`;
+statusLeft.textContent = `${nt('instant_autosaved', isZh?.())} · ${charCount}c`;
 };
 updateStatusBar();
 textarea.addEventListener('input', () => {
@@ -6424,12 +6549,7 @@ previewEl.hidden = true;
 const editorWrap = el('div', { className: 'note-editor-wrap instant-pad__editor-wrap' }, textarea);
 let atAssistant = null;
 const toolbar = createFormattingToolbar({
-el,
-clear,
-isZh,
-storeRef,
-textarea,
-previewEl,
+el, clear, isZh, storeRef, textarea, previewEl,
 onTogglePreview: (pv) => {
 editorWrap.hidden = Boolean(pv) || Boolean(rec.shaded);
 if (pv) atAssistant?.hide?.();
@@ -6437,13 +6557,7 @@ if (pv) atAssistant?.hide?.();
 });
 toolbar.el.hidden = Boolean(rec.hideRuler);
 atAssistant = attachNoteAtAssistant({
-textarea,
-editorWrap,
-toolbarEl: toolbar.el,
-storeRef,
-syncRef,
-getU: runtime.getU,
-showToast,
+textarea, editorWrap, toolbarEl: toolbar.el, storeRef, syncRef, getU, showToast,
 noteId: () => rec.linkedNoteId || rec.id,
 getSubjectId: () => '',
 getNoteTitle: () => titleInp.value.trim() || rec.title,
@@ -6456,45 +6570,19 @@ markDirty(rec.id);
 flushAll();
 renderAll();
 },
-el,
-clear,
-isZh,
-ac
+el, clear, isZh, ac
 });
-const resizeGrip = el('div', {
-className: 'instant-pad__resize',
-'aria-hidden': 'true',
-title: 'Resize'
-});
-resizeGrip.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-e.preventDefault?.();
-e.stopPropagation?.();
-bringToFront(rec);
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-const origW = rec.w;
-const origH = rec.h;
-globalThis.document?.body?.classList?.add('is-dragging-instant-note');
-const onMove = (ev) => {
-const { vw, vh } = viewportBounds();
-rec.w = clampNum(origW + ((Number(ev.clientX) || 0) - startX), 300, Math.min(640, vw - 16));
-rec.h = clampNum(origH + ((Number(ev.clientY) || 0) - startY), 240, Math.min(560, vh - 32));
+const resizeGrip = el('div', { className: 'instant-pad__resize', 'aria-hidden': 'true', title: 'Resize' });
+bindInstantPadPointerSession(resizeGrip, ac, {
+stopProp: true,
+onStart: (startX, startY) => { bringToFront(rec); return { startX, startY, origW: rec.w, origH: rec.h }; },
+onMove: (dx, dy, origin, { vw, vh }) => {
+rec.w = clampNum(origin.origW + dx, 300, Math.min(640, vw - 16));
+rec.h = clampNum(origin.origH + dy, 240, Math.min(560, vh - 32));
 pad.style.width = `${Math.round(rec.w)}px`;
 if (!rec.shaded) pad.style.height = `${Math.round(rec.h)}px`;
-};
-const stopResize = () => {
-globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
-globalThis.document?.removeEventListener('pointermove', onMove);
-globalThis.document?.removeEventListener('pointerup', stopResize);
-globalThis.document?.removeEventListener('pointercancel', stopResize);
-rec.updated = Date.now();
-markDirty(rec.id);
-flushAll();
-};
-globalThis.document?.addEventListener('pointermove', onMove);
-globalThis.document?.addEventListener('pointerup', stopResize);
-globalThis.document?.addEventListener('pointercancel', stopResize);
+},
+onEnd: () => { rec.updated = Date.now(); markDirty(rec.id); flushAll(); }
 });
 const applyShadeState = () => {
 const sh = Boolean(rec.shaded);
@@ -6542,61 +6630,183 @@ pad.appendChild(resizeGrip);
 applyShadeState();
 return pad;
 }
-function renderParkedPill(layer, openCount) {
-if (parkedPillEl && parkedPillEl.parentNode) {
-parkedPillEl.parentNode.removeChild(parkedPillEl);
+function createInstantNotesManager(runtime = {}) {
+const { el, clear, createPixelIcon, isZh, showToast, storeRef, syncRef, navigate } = runtime;
+let records = [];
+let topZ = 140;
+let parked = false;
+let officialOpen = false;
+let activeOfficialNoteId = null;
+let saveTimer = null;
+let needsFlush = false;
+let layerEl = null;
+let parkedPillEl = null;
+const padEls = new Map();
+const dirtyIds = new Set();
+const deletedIds = new Set();
+const ac = new AbortController();
+const openList = () => records.filter((r) => Boolean(r.open));
+const markDirty = (recId) => {
+needsFlush = true;
+if (recId) { dirtyIds.add(recId); deletedIds.delete(recId); }
+};
+function loadStorageSafe() {
+try {
+return parseInstantStorageRecords(globalThis.localStorage?.getItem?.(LS_INSTANT_NOTES));
+} catch (_) {
+try { showToast?.(nt('instant_storage_warn', isZh?.()), 'warn'); } catch (__) {}
+return [];
 }
+}
+function flushAll() {
+if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+if (!needsFlush) return true;
+const clearFlags = () => { needsFlush = false; dirtyIds.clear(); deletedIds.clear(); };
+try {
+globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, JSON.stringify(records));
+try { (storeRef || globalThis.Store)?.flushDriverNow?.(); } catch (_) {}
+clearFlags();
+return true;
+} catch (_) {
+for (let attempt = 0; attempt < 8; attempt++) {
+const closed = records
+.filter((r) => !r.open)
+.sort((a, b) => {
+const aEmpty = !String(a.title || '').trim() && !String(a.body || '').trim();
+const bEmpty = !String(b.title || '').trim() && !String(b.body || '').trim();
+return aEmpty !== bEmpty ? (aEmpty ? -1 : 1) : ((a.updated || 0) - (b.updated || 0));
+});
+if (!closed.length) break;
+const dropId = closed[0].id;
+records = records.filter((r) => r.id !== dropId);
+try {
+globalThis.localStorage?.setItem?.(LS_INSTANT_NOTES, JSON.stringify(records));
+clearFlags();
+showToast?.(nt('instant_storage_warn', isZh?.()), 'warn');
+return true;
+} catch (__) {}
+}
+return false;
+}
+}
+const scheduleFlush = () => {
+if (saveTimer) clearTimeout(saveTimer);
+saveTimer = setTimeout(() => { saveTimer = null; flushAll(); }, 120);
+};
+function ensureLayer() {
+if (layerEl && layerEl.parentNode) return layerEl;
+const doc = globalThis.document;
+if (!doc?.body) return null;
+layerEl = doc.getElementById?.('instant-notes-layer') || el('div', { id: 'instant-notes-layer', className: 'instant-layer' });
+if (!layerEl.parentNode) doc.body.appendChild(layerEl);
+return layerEl;
+}
+function bringToFront(rec) {
+topZ += 1;
+rec.z = topZ;
+for (const [id, elNode] of padEls.entries()) elNode.classList?.toggle?.('is-front', id === rec.id);
+const node = padEls.get(rec.id);
+if (node) node.style.zIndex = String(topZ);
+}
+function promoteToOfficial(recId) {
+const rec = records.find((r) => r.id === recId);
+if (!rec || !storeRef) return null;
+flushAll();
+const now = Date.now();
+const rawBody = String(rec.body || '');
+const title = String(rec.title || '').trim()
+|| rawBody.split('\n')[0]?.trim()?.slice(0, 60)
+|| (isZh?.() ? '随手笔记' : 'Instant Note');
+const existing = rec.linkedNoteId ? storeRef.get('folio_note', rec.linkedNoteId) : null;
+const saved = upsertOfficialFolioNote(storeRef, syncRef, {
+existing: existing && !existing._del ? existing : null,
+title,
+body: rawBody,
+subjectId: existing?.subjectId || '',
+tags: Array.isArray(existing?.tags) ? existing.tags : [],
+starred: Boolean(existing?.starred),
+now
+});
+rec.linkedNoteId = saved.id;
+rec.title = title;
+rec.updated = now;
+markDirty(rec.id);
+flushAll();
+showToast?.(nt('instant_promoted', isZh?.()), 'ok', navigate ? {
+label: isZh?.() ? '前往笔记' : 'Open in Notes',
+onClick: () => navigate('notes')
+} : undefined);
+renderAll();
+return saved.id;
+}
+function closePad(recId) {
+const rec = records.find((r) => r.id === recId);
+if (!rec) return;
+rec.open = false;
+rec.updated = Date.now();
+markDirty(rec.id);
+flushAll();
+renderAll();
+}
+function deleteFromHistory(recId) {
+records = records.filter((r) => r.id !== recId);
+dirtyIds.delete(recId);
+deletedIds.add(recId);
+needsFlush = true;
+flushAll();
+renderAll();
+}
+function renderParkedPill(layer, openCount) {
+if (parkedPillEl?.parentNode) parkedPillEl.parentNode.removeChild(parkedPillEl);
 parkedPillEl = null;
 if (!parked || openCount === 0) return;
-parkedPillEl = el('div', {
-className: 'instant-parked-pill card',
-'data-testid': 'instant-notes-parked-pill'
-},
+parkedPillEl = el('div', { className: 'instant-parked-pill card', 'data-testid': 'instant-notes-parked-pill' },
 createPixelIcon ? createPixelIcon('instantNote', 16) : null,
-el('span', {
-className: 'cmdk__meta',
-text: nt('instant_parked_msg', isZh?.(), { n: openCount })
-}),
+el('span', { className: 'cmdk__meta', text: nt('instant_parked_msg', isZh?.(), { n: openCount }) }),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'instant-notes-restore-btn',
 text: nt('instant_restore', isZh?.()),
-onClick: () => restoreParked()
+onClick: () => { parked = false; renderAll(); }
 })
 );
 layer.appendChild(parkedPillEl);
 }
+const drawerDeps = {
+el, clear, t: runtime.t, isZh,
+getRecords: () => records,
+openCount: () => openList().length,
+bringToFront, markDirty, flushAll, deleteFromHistory,
+renderAll: () => renderAll()
+};
+const padDeps = {
+...runtime, ac, drawerDeps,
+getTopZ: () => topZ,
+bringToFront, markDirty, scheduleFlush, flushAll, promoteToOfficial, closePad,
+renderAll: () => renderAll()
+};
 function renderAll() {
 const layer = ensureLayer();
 if (!layer) return;
 clear(layer);
 padEls.clear();
 const active = openList();
-if (parked) {
-renderParkedPill(layer, active.length);
-return;
-}
+if (parked) { renderParkedPill(layer, active.length); return; }
 let frontId = '';
 let maxZ = -Infinity;
 for (const rec of active) {
-if ((rec.z || 0) >= maxZ) {
-maxZ = rec.z || 0;
-frontId = rec.id;
-}
+if ((rec.z || 0) >= maxZ) { maxZ = rec.z || 0; frontId = rec.id; }
 }
 for (const rec of active) {
-const node = createPadElement(rec);
+const node = buildInstantPadElement(padDeps, rec);
 if (rec.id === frontId) node.classList?.add?.('is-front');
 padEls.set(rec.id, node);
 layer.appendChild(node);
 }
 }
 function openNew() {
-if (parked) {
-parked = false;
-renderAll();
-}
+if (parked) { parked = false; renderAll(); }
 const active = openList();
 if (active.length >= MAX_INSTANT_NOTES) {
 const highest = active.slice().sort((a, b) => (b.z || 0) - (a.z || 0))[0];
@@ -6611,40 +6821,26 @@ const now = Date.now();
 const offset = active.length * 26;
 const { vw } = viewportBounds();
 const w = Math.min(440, Math.max(280, vw - 24));
-const x = Math.max(12, Math.min(vw - w - 12, Math.round((vw - w) * 0.5) + offset));
-const y = 76 + offset;
 topZ += 1;
 const rec = {
 id: `in_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-title: '',
-body: '',
-x,
-y,
-w,
-h: 360,
-z: topZ,
-open: true,
-linkedNoteId: '',
-created: now,
-updated: now
+title: '', body: '',
+x: Math.max(12, Math.min(vw - w - 12, Math.round((vw - w) * 0.5) + offset)),
+y: 76 + offset, w, h: 360, z: topZ, open: true, linkedNoteId: '', created: now, updated: now
 };
-clampPadRect(rec);
+clampInstantPadRect(rec);
 records.push(rec);
 markDirty(rec.id);
 flushAll();
 renderAll();
-const createdPad = padEls.get(rec.id);
-createdPad?.querySelector?.('textarea')?.focus?.();
+padEls.get(rec.id)?.querySelector?.('textarea')?.focus?.();
 return rec;
 }
 function openById(recId) {
 const rec = records.find((r) => r.id === recId);
 if (!rec) return false;
 if (!rec.open) {
-if (openList().length >= MAX_INSTANT_NOTES) {
-showToast?.(nt('instant_max5_warn', isZh?.()), 'warn');
-return false;
-}
+if (openList().length >= MAX_INSTANT_NOTES) { showToast?.(nt('instant_max5_warn', isZh?.()), 'warn'); return false; }
 rec.open = true;
 rec.updated = Date.now();
 markDirty(rec.id);
@@ -6660,87 +6856,49 @@ officialOpen = Boolean(isOpen);
 activeOfficialNoteId = isOpen ? (noteId || null) : null;
 try {
 flushAll();
-const hasOpen = openList().length > 0;
-if (officialOpen && hasOpen) {
-parked = true;
-renderAll();
-} else if (!officialOpen && parked) {
-parked = false;
-renderAll();
-}
+if (officialOpen && openList().length > 0) { parked = true; renderAll(); }
+else if (!officialOpen && parked) { parked = false; renderAll(); }
 } catch (_) {}
-}
-function restoreParked() {
-parked = false;
-renderAll();
 }
 function checkLinkedConflict(noteId, officialNote) {
 if (!noteId) return null;
 const hit = records.find((r) => r.linkedNoteId === noteId && String(r.body || '').trim().length > 0);
-if (!hit) return null;
-const instBody = String(hit.body || '').trim();
-const offBody = String(officialNote?.body || '').trim();
-if (instBody === offBody) return null;
-return {
-instantId: hit.id,
-title: hit.title || '',
-body: hit.body || '',
-updated: hit.updated || 0
-};
+if (!hit || String(hit.body || '').trim() === String(officialNote?.body || '').trim()) return null;
+return { instantId: hit.id, title: hit.title || '', body: hit.body || '', updated: hit.updated || 0 };
 }
 records = loadStorageSafe();
-for (const r of records) {
-if (r.z && r.z > topZ) topZ = r.z;
-}
-if (openList().length > 0) {
-renderAll();
-}
-const safeFlushHandler = () => {
-globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
-flushAll();
-};
-const onStorage = (e) => {
+for (const r of records) if (r.z && r.z > topZ) topZ = r.z;
+if (openList().length > 0) renderAll();
+globalThis.addEventListener?.('storage', (e) => {
 if (!e || e.key !== LS_INSTANT_NOTES) return;
-let incoming = [];
-try {
-if (e.newValue) {
-const parsed = JSON.parse(e.newValue);
-if (Array.isArray(parsed)) {
-incoming = parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
-}
-}
-} catch (_) {
-return;
-}
+let incoming;
+try { incoming = parseInstantStorageRecords(e.newValue); } catch (_) { return; }
 const mergedMap = new Map();
-for (const item of incoming) {
-if (!deletedIds.has(item.id)) mergedMap.set(item.id, item);
-}
+for (const item of incoming) if (!deletedIds.has(item.id)) mergedMap.set(item.id, item);
 if (needsFlush) {
 for (const localRec of records) {
 if (!dirtyIds.has(localRec.id)) continue;
 const ext = mergedMap.get(localRec.id);
-if (!ext || (localRec.updated || 0) >= (ext.updated || 0)) {
-mergedMap.set(localRec.id, localRec);
-}
+if (!ext || (localRec.updated || 0) >= (ext.updated || 0)) mergedMap.set(localRec.id, localRec);
 }
 }
 records = Array.from(mergedMap.values());
-for (const r of records) {
-if (r.z && r.z > topZ) topZ = r.z;
-}
+for (const r of records) if (r.z && r.z > topZ) topZ = r.z;
 renderAll();
-};
-globalThis.addEventListener?.('storage', onStorage, { signal: ac.signal });
-globalThis.addEventListener?.('pagehide', safeFlushHandler, { signal: ac.signal });
+}, { signal: ac.signal });
+globalThis.addEventListener?.('pagehide', () => {
+globalThis.document?.body?.classList?.remove('is-dragging-instant-note');
+flushAll();
+}, { signal: ac.signal });
 globalThis.document?.addEventListener?.('visibilitychange', () => {
 if (globalThis.document?.visibilityState === 'hidden') flushAll();
 }, { signal: ac.signal });
-function resetAll() {
-if (saveTimer) {
-clearTimeout(saveTimer);
-saveTimer = null;
-}
+return {
+openNew,
+openById,
+flushAll,
+resetAll: () => {
+if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
 records = [];
 parked = false;
 needsFlush = false;
@@ -6748,26 +6906,20 @@ dirtyIds.clear();
 deletedIds.clear();
 try { globalThis.localStorage?.removeItem?.(LS_INSTANT_NOTES); } catch (_) {}
 renderAll();
-}
-function destroy() {
-flushAll();
-ac.abort();
-if (layerEl && layerEl.parentNode) layerEl.parentNode.removeChild(layerEl);
-layerEl = null;
-padEls.clear();
-}
-return {
-openNew,
-openById,
-flushAll,
-resetAll,
+},
 promoteToOfficial,
 closePad,
 deleteFromHistory,
 setOfficialEditorState,
-restoreParked,
+restoreParked: () => { parked = false; renderAll(); },
 checkLinkedConflict,
-destroy,
+destroy: () => {
+flushAll();
+ac.abort();
+if (layerEl?.parentNode) layerEl.parentNode.removeChild(layerEl);
+layerEl = null;
+padEls.clear();
+},
 getState: () => ({
 total: records.length,
 openCount: openList().length,
@@ -6781,561 +6933,6 @@ records: records.map((r) => ({ ...r }))
 Object.defineProperty(__exp, "createInstantNotesManager", { enumerable: true, get: () => createInstantNotesManager });
 Object.defineProperty(__exp, "LS_INSTANT_NOTES", { enumerable: true, get: () => LS_INSTANT_NOTES });
 Object.defineProperty(__exp, "MAX_INSTANT_NOTES", { enumerable: true, get: () => MAX_INSTANT_NOTES });
-});
-__def("core/subject-meta.js", function(__req, __exp) {
-function resolveSubjectMeta(store, sid) {
-if (!sid || !store) return null;
-const raw = String(sid);
-if (raw.startsWith('ps_')) {
-const pid = raw.slice(3);
-const sub = store.subjectById?.(pid);
-if (sub) return { id: raw, name: store.subjectName(pid), color: store.subjectColor?.(pid) || '#64748b' };
-}
-const fSub = store.get?.('folio_subject', raw);
-if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
-const direct = store.subjectById?.(raw);
-if (direct) return { id: `ps_${direct.id}`, name: store.subjectName(direct.id), color: store.subjectColor?.(direct.id) || '#64748b' };
-return null;
-}
-Object.defineProperty(__exp, "resolveSubjectMeta", { enumerable: true, get: () => resolveSubjectMeta });
-});
-__def("notes-desk/official-note-editor.js", function(__req, __exp) {
-const { createFormattingToolbar } = __req("notes-desk/markdown-dom.js");
-const { attachNoteAtAssistant } = __req("notes-desk/note-at-menu.js");
-const { nt } = __req("notes-desk/notes-i18n.js");
-const { syncExtractedCardsToStore } = __req("fsrs/note-extractor.ts");
-const { resolveSubjectMeta } = __req("core/subject-meta.js");
-function broadcastNotesEvent(payload) {
-try {
-if (typeof globalThis.BroadcastChannel === 'function') {
-const ch = new globalThis.BroadcastChannel('landscape_notes_bus');
-ch.postMessage(payload);
-ch.close?.();
-}
-} catch (_) {}
-}
-function setTauriWindowDirty(dirty) {
-try {
-const inv = globalThis.__TAURI_INTERNALS__?.invoke;
-if (typeof inv === 'function') {
-inv('set_window_dirty', { dirty: Boolean(dirty || globalThis.__V10_VILLAGE_NOTE_DIRTY__) }).catch(() => {});
-}
-} catch (_) {}
-}
-function forceCloseTauriWindow() {
-try {
-const inv = globalThis.__TAURI_INTERNALS__?.invoke;
-if (typeof inv === 'function') {
-inv('force_close_window', {}).catch(() => {});
-return;
-}
-} catch (_) {}
-try { globalThis.close?.(); } catch (_) {}
-setTimeout(() => {
-try {
-if (!globalThis.closed && globalThis.location) {
-globalThis.location.replace(`${globalThis.location.pathname}#notes`);
-}
-} catch (_) {}
-}, 80);
-}
-function createOfficialNoteController(runtime = {}, instantMgr = null) {
-const { el, clear, icon, createPixelIcon, t, isZh, showToast, openDialog, storeRef, syncRef, refresh } = runtime;
-let activeSession = null;
-let bus = null;
-try {
-if (typeof globalThis.BroadcastChannel === 'function') {
-bus = new globalThis.BroadcastChannel('landscape_notes_bus');
-bus.addEventListener('message', (ev) => {
-if (ev?.data?.type === 'note-updated' && storeRef?._mergeOtherTab) {
-try {
-const raw = globalThis.localStorage?.getItem?.(storeRef?.STORAGE_KEY || 'landscape.data.v1');
-if (raw) {
-storeRef._mergeOtherTab(raw);
-if (globalThis.document?.documentElement?.getAttribute?.('data-window-mode') !== 'note') {
-syncRef?.now?.();
-}
-refresh?.();
-}
-} catch (_) {}
-}
-});
-}
-} catch (_) {}
-function closeGuardModal(onSaveChoice, onDiscardChoice) {
-if (typeof openDialog === 'function') {
-openDialog({
-title: nt('note_unsaved_title', isZh?.()),
-body: el('div', { 'data-testid': 'note-unsaved-guard' },
-el('p', { text: nt('note_unsaved_msg', isZh?.()) })
-),
-size: 'sm',
-actions: [
-{
-label: t?.('cancel') || 'Cancel',
-kind: 'ghost',
-onClick: () => true
-},
-{
-label: nt('note_dont_save', isZh?.()),
-kind: 'danger',
-onClick: () => {
-onDiscardChoice?.();
-return true;
-}
-},
-{
-label: t?.('save') || 'Save',
-kind: 'primary',
-submit: true,
-onClick: () => onSaveChoice?.() !== false
-}
-]
-});
-const doc = globalThis.document;
-let p = doc?.querySelector?.('[data-testid="note-unsaved-guard"]')?.parentNode;
-while (p && !p.classList?.contains('dlg')) p = p.parentNode;
-const foot = Array.from(p?.children || []).find((ch) => ch.classList?.contains('dlg__foot'));
-if (foot) {
-const btns = Array.from(foot.children || []);
-if (btns[0]) btns[0].setAttribute('data-testid', 'note-guard-cancel');
-if (btns[1]) btns[1].setAttribute('data-testid', 'note-guard-discard');
-if (btns[2]) btns[2].setAttribute('data-testid', 'note-guard-save');
-}
-return;
-}
-const host = globalThis.document?.getElementById?.('modalRoot') || globalThis.document?.body;
-if (!host) { onDiscardChoice?.(); return; }
-const wrap = el('div', { className: 'modal-backdrop', 'data-testid': 'note-unsaved-guard' },
-el('div', { className: 'dlg dlg--sm' },
-el('div', { className: 'dlg__head' }, el('h3', { className: 'dlg__title', text: nt('note_unsaved_title', isZh?.()) })),
-el('div', { className: 'dlg__body' }, el('p', { text: nt('note_unsaved_msg', isZh?.()) })),
-el('div', { className: 'dlg__foot' },
-el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'note-guard-cancel', text: t?.('cancel') || 'Cancel', onClick: () => wrap.remove?.() }),
-el('button', { type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'note-guard-discard', text: nt('note_dont_save', isZh?.()), onClick: () => { wrap.remove?.(); onDiscardChoice?.(); } }),
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'note-guard-save', text: t?.('save') || 'Save', onClick: () => { wrap.remove?.(); onSaveChoice?.(); } })
-)
-)
-);
-host.appendChild(wrap);
-}
-function hasDirtyOfficialNote() {
-return Boolean(activeSession && activeSession.isDirty());
-}
-function requestCloseDirtyGuard(onProceed) {
-if (!activeSession || !activeSession.isDirty()) {
-onProceed?.();
-return;
-}
-closeGuardModal(
-() => {
-if (!activeSession?.save()) return true;
-activeSession?.destroy(true);
-onProceed?.();
-return true;
-},
-() => {
-activeSession?.destroy(true);
-onProceed?.();
-}
-);
-}
-function openOfficialEditor(opts = {}) {
-if (activeSession) {
-if (activeSession.isDirty()) {
-requestCloseDirtyGuard(() => openOfficialEditor(opts));
-return activeSession;
-}
-activeSession.destroy(false);
-}
-const existing = opts.existing || (opts.noteId ? storeRef?.get?.('folio_note', opts.noteId) : null);
-if (opts.noteId && (!existing || existing._del) && !opts.allowEmpty) {
-instantMgr?.setOfficialEditorState?.(false, null);
-return null;
-}
-const isNew = !existing;
-const note = existing || {
-title: '',
-body: '',
-subjectId: opts.defaultSubjectId || '',
-tags: [],
-starred: false
-};
-const standalone = Boolean(opts.standalone);
-const activeNoteId = existing?.id || opts.noteId || null;
-instantMgr?.setOfficialEditorState?.(true, activeNoteId);
-const rootHost = globalThis.document?.getElementById?.('modalRoot') || globalThis.document?.body;
-if (!rootHost) return null;
-const ac = new AbortController();
-const wrap = el('div', {
-className: `note-desk${standalone ? ' note-desk--standalone' : ''}`,
-'data-testid': 'official-note-desk',
-role: 'dialog',
-'aria-modal': 'true',
-'aria-label': note.title || t?.('nav_notes') || 'Notes'
-});
-const titleInp = el('input', {
-type: 'text',
-className: 'input note-desk__title',
-'data-testid': 'note-desk-title',
-placeholder: t?.('title_label') || 'Title'
-});
-titleInp.value = note.title || '';
-let starred = Boolean(note.starred);
-const starBtn = el('button', {
-type: 'button',
-className: `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`,
-'data-testid': 'note-desk-star',
-'aria-pressed': String(starred),
-text: `★ ${nt('notes_starred', isZh?.())}`
-});
-const subjSel = el('select', { className: 'select', 'data-testid': 'note-desk-subject' },
-el('option', { value: '', text: t?.('unfiled') || 'General' }),
-...(storeRef?.activeSubjects?.() || []).map((s) => el('option', { value: `ps_${s.id}`, text: storeRef.subjectName(s.id) }))
-);
-if (note.subjectId && !Array.from(subjSel.options || []).some((o) => o.value === note.subjectId)) {
-const meta = resolveSubjectMeta(storeRef, note.subjectId);
-if (meta) subjSel.appendChild(el('option', { value: meta.id, text: meta.name }));
-}
-subjSel.value = note.subjectId || '';
-const tagsInp = el('input', {
-type: 'text',
-className: 'input',
-'data-testid': 'note-desk-tags',
-placeholder: nt('note_tags_ph', isZh?.())
-});
-tagsInp.value = Array.isArray(note.tags) ? note.tags.join(', ') : '';
-const bodyArea = el('textarea', {
-className: 'textarea note-desk__editor',
-'data-testid': 'note-desk-body',
-placeholder: isZh?.() ? '写下笔记内容…' : 'Write your note here…'
-});
-bodyArea.value = note.body || '';
-const previewEl = el('div', {
-className: 'note-md note-desk__preview',
-'data-testid': 'note-desk-preview'
-});
-previewEl.hidden = true;
-const charsEl = el('span', { className: 'cmdk__meta mono', 'data-testid': 'note-desk-chars' });
-const statusBadge = el('span', { className: 'chip', 'data-testid': 'note-desk-dirty', text: nt('note_saved_badge', isZh?.()) });
-const takeSnapshot = () => JSON.stringify({
-title: titleInp.value.trim(),
-body: bodyArea.value,
-subjectId: subjSel.value || '',
-tags: tagsInp.value.split(',').map((x) => x.trim()).filter(Boolean),
-starred
-});
-let cleanSnap = takeSnapshot();
-let currentExisting = existing;
-const isDirty = () => takeSnapshot() !== cleanSnap;
-const updateStatus = () => {
-const len = bodyArea.value.replace(/\s+/g, '').length;
-charsEl.textContent = isZh?.() ? `${len} 字符` : `${len} chars`;
-const dirtyNow = isDirty();
-statusBadge.textContent = dirtyNow ? nt('note_dirty', isZh?.()) : nt('note_saved_badge', isZh?.());
-statusBadge.classList.toggle('chip--danger', dirtyNow);
-setTauriWindowDirty(dirtyNow);
-};
-starBtn.addEventListener('click', () => {
-starred = !starred;
-starBtn.className = `btn btn--xs ${starred ? 'btn--primary' : 'btn--ghost'}`;
-starBtn.setAttribute('aria-pressed', String(starred));
-updateStatus();
-});
-titleInp.addEventListener('input', updateStatus);
-subjSel.addEventListener('change', updateStatus);
-tagsInp.addEventListener('input', updateStatus);
-bodyArea.addEventListener('input', updateStatus);
-const editorWrap = el('div', { className: 'note-editor-wrap note-desk__editor-wrap' }, bodyArea);
-let atAssistant = null;
-const toolbar = createFormattingToolbar({
-el,
-clear,
-isZh,
-storeRef,
-textarea: bodyArea,
-previewEl,
-onTogglePreview: (pv) => {
-editorWrap.hidden = Boolean(pv);
-if (pv) atAssistant?.hide?.();
-}
-});
-atAssistant = attachNoteAtAssistant({
-textarea: bodyArea,
-editorWrap,
-toolbarEl: toolbar.el,
-storeRef,
-syncRef,
-getU: runtime.getU,
-showToast,
-noteId: () => currentExisting?.id || activeNoteId,
-getSubjectId: () => subjSel.value || '',
-getNoteTitle: () => titleInp.value.trim(),
-el,
-clear,
-isZh,
-ac
-});
-let conflictBox = null;
-const conflict = instantMgr?.checkLinkedConflict?.(activeNoteId, note);
-if (conflict) {
-conflictBox = el('div', { className: 'note-conflict row row--between row--wrap', 'data-testid': 'note-conflict-banner' },
-el('span', { className: 'cmdk__meta', text: nt('note_conflict_msg', isZh?.()) }),
-el('div', { className: 'row' },
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'note-conflict-load',
-text: nt('note_load_instant', isZh?.()),
-onClick: () => {
-bodyArea.value = conflict.body;
-if (conflict.title && !titleInp.value.trim()) titleInp.value = conflict.title;
-updateStatus();
-conflictBox?.remove?.();
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'note-conflict-keep',
-text: nt('note_keep_official', isZh?.()),
-onClick: () => conflictBox?.remove?.()
-})
-)
-);
-}
-const doSave = () => {
-const cleanTitle = titleInp.value.trim();
-const rawBody = bodyArea.value;
-if (!cleanTitle && !rawBody.trim()) {
-showToast?.(t?.('task_title_req') || 'Please enter a title.', 'warn');
-titleInp.focus?.();
-return false;
-}
-const tags = tagsInp.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20);
-const now = Date.now();
-let savedId = currentExisting?.id || '';
-const resolvedTitle = cleanTitle || rawBody.trim().split('\n')[0].slice(0, 60) || 'Untitled';
-if (!currentExisting) {
-savedId = `fn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-currentExisting = {
-id: savedId,
-title: resolvedTitle,
-body: rawBody,
-subjectId: subjSel.value || '',
-tags,
-starred,
-created: now,
-updated: now
-};
-storeRef?.add?.('folio_note', currentExisting);
-} else {
-const updatedObj = {
-...currentExisting,
-title: resolvedTitle,
-body: rawBody,
-subjectId: subjSel.value || '',
-tags,
-starred,
-updated: now
-};
-storeRef?.put?.('folio_note', updatedObj);
-currentExisting = updatedObj;
-savedId = updatedObj.id;
-}
-storeRef?.flush?.();
-syncRef?.now?.();
-broadcastNotesEvent({ type: 'note-updated', noteId: savedId });
-titleInp.value = resolvedTitle;
-if (popoutBtn) popoutBtn.hidden = false;
-if (delBtn) delBtn.hidden = false;
-cleanSnap = takeSnapshot();
-updateStatus();
-showToast?.(t?.('toast_saved') || 'Saved', 'ok');
-opts.onSaved?.(currentExisting);
-return true;
-};
-const destroySession = (keepInstantRestore = true) => {
-ac.abort();
-setTauriWindowDirty(false);
-if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
-activeSession = null;
-if (keepInstantRestore) instantMgr?.setOfficialEditorState?.(false, null);
-opts.onClosed?.();
-if (standalone) forceCloseTauriWindow();
-};
-const requestClose = () => {
-if (!isDirty()) {
-destroySession(true);
-return;
-}
-closeGuardModal(
-() => {
-if (!doSave()) return true;
-destroySession(true);
-return true;
-},
-() => {
-destroySession(true);
-}
-);
-};
-const closeBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'note-desk-close',
-text: standalone ? (t?.('close') || 'Close') : `← ${t?.('nav_notes') || 'Notes'}`,
-onClick: requestClose
-});
-const popoutBtn = !standalone ? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'note-desk-popout',
-title: isZh?.() ? '在新窗口打开' : 'Open in New Window',
-onClick: () => {
-if (!currentExisting && !titleInp.value.trim() && !bodyArea.value.trim()) {
-titleInp.value = isZh?.() ? '未命名笔记' : 'Untitled Note';
-}
-if ((!currentExisting || isDirty()) && !doSave()) return;
-const nid = currentExisting?.id || activeNoteId;
-if (nid && openNoteWindow(nid, titleInp.value.trim() || note.title)) {
-destroySession(true);
-}
-}
-}, createPixelIcon ? createPixelIcon('popout', 12) : null, el('span', { text: isZh?.() ? '新窗口' : 'New Window' })) : null;
-const delBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--danger',
-'data-testid': 'note-desk-delete',
-hidden: !currentExisting,
-text: t?.('delete') || 'Delete',
-onClick: () => {
-if (!currentExisting) return;
-storeRef?.remove?.('folio_note', currentExisting.id);
-storeRef?.flush?.();
-syncRef?.now?.();
-broadcastNotesEvent({ type: 'note-updated', noteId: currentExisting.id });
-showToast?.(t?.('toast_deleted') || 'Left to be forgotten.', 'ok');
-opts.onSaved?.(null);
-destroySession(true);
-}
-});
-const saveBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'note-desk-save',
-text: t?.('save') || 'Save',
-onClick: () => { doSave(); }
-});
-const syncCardsBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'note-extract-cards-btn',
-text: isZh?.() ? '提取闪卡' : 'Sync Flashcards',
-onClick: () => {
-if (!currentExisting && !doSave()) return;
-const nid = currentExisting?.id || activeNoteId;
-const todayKey = runtime.getU?.()?.today?.() || new Date().toISOString().slice(0, 10);
-const res = syncExtractedCardsToStore(storeRef, [{
-id: nid,
-title: titleInp.value.trim(),
-body: bodyArea.value,
-subjectId: subjSel.value || ''
-}], todayKey);
-storeRef?.flush?.();
-syncRef?.now?.();
-const msg = isZh?.()
-? `闪卡同步：新增 ${res.created}，更新 ${res.updated}`
-: `Synced flashcards: ${res.created} added, ${res.updated} updated`;
-showToast?.(msg, res.total > 0 ? 'ok' : 'info');
-}
-});
-const topBar = el('div', { className: 'note-desk__top mac-titlebar is-front' },
-closeBtn,
-el('div', { className: 'mac-titlebar__capsule note-desk__title-cap' }, titleInp),
-el('div', { className: 'note-desk__right row' }, starBtn, popoutBtn, saveBtn)
-);
-const metaBar = el('div', { className: 'note-desk__meta row row--between row--wrap' },
-el('div', { className: 'row row--wrap note-desk__meta-fields' },
-el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('subject_label') || 'Subject' }), subjSel),
-el('label', { className: 'row' }, el('span', { className: 'field__label', text: t?.('omni_tags_label') || 'Tags' }), tagsInp)
-),
-el('div', { className: 'row row--wrap', style: { gap: '6px' } }, syncCardsBtn, delBtn, statusBadge, charsEl)
-);
-const mainArea = el('div', { className: 'note-desk__main stack' },
-conflictBox,
-toolbar.el,
-editorWrap,
-previewEl
-);
-wrap.appendChild(topBar);
-wrap.appendChild(metaBar);
-wrap.appendChild(mainArea);
-rootHost.appendChild(wrap);
-updateStatus();
-globalThis.addEventListener?.('keydown', (e) => {
-if (e.defaultPrevented || atAssistant?.isPopupOpen?.()) return;
-if (e.target?.closest?.('.instant-pad')) return;
-if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 's') {
-e.preventDefault();
-doSave();
-} else if (e.key === 'Escape') {
-const modal = globalThis.document?.querySelector?.('[data-testid="note-unsaved-guard"], .dlg, .cmdk');
-if (modal) return;
-e.preventDefault();
-requestClose();
-}
-}, { signal: ac.signal });
-setTimeout(() => { try { (isNew ? titleInp : bodyArea).focus?.(); } catch (_) {} }, 10);
-activeSession = {
-el: wrap,
-noteId: activeNoteId,
-isDirty,
-save: doSave,
-requestClose,
-destroy: destroySession
-};
-return activeSession;
-}
-function openNoteWindow(noteId, title = '') {
-if (!noteId) return false;
-storeRef?.flush?.();
-const cleanTitle = String(title || storeRef?.get?.('folio_note', noteId)?.title || 'Note').slice(0, 80);
-const inv = globalThis.__TAURI_INTERNALS__?.invoke;
-if (typeof inv === 'function') {
-Promise.resolve(storeRef?.flushDriverNow?.()).finally(() => {
-inv('open_note_window', { noteId: String(noteId), title: cleanTitle }).catch(() => {
-openOfficialEditor({ noteId });
-});
-});
-return true;
-}
-try { Promise.resolve(storeRef?.flushDriverNow?.()).catch(() => {}); } catch (_) {}
-const url = `?window=note&noteId=${encodeURIComponent(String(noteId))}`;
-try {
-const popup = globalThis.open?.(url, `landscape_note_${String(noteId)}`, 'width=960,height=740,resizable=yes,scrollbars=yes');
-if (popup) return true;
-} catch (_) {}
-showToast?.(nt('note_popup_blocked', isZh?.()), 'warn');
-openOfficialEditor({ noteId });
-return false;
-}
-function destroy() {
-try { activeSession?.destroy?.(false); } catch (_) {}
-activeSession = null;
-try { bus?.close?.(); } catch (_) {}
-bus = null;
-}
-return {
-openOfficialEditor,
-openNoteWindow,
-hasDirtyOfficialNote,
-requestCloseDirtyGuard,
-destroy,
-getActiveSession: () => activeSession
-};
-}
-Object.defineProperty(__exp, "createOfficialNoteController", { enumerable: true, get: () => createOfficialNoteController });
 });
 __def("notes-desk/calc-expr.js", function(__req, __exp) {
 const { evaluateCasExpression } = __req("cas/index.ts");

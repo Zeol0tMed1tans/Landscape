@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-20.326-bridgewater';
+  const BUILD = '2026-12-20.327-bridgewater';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -6409,6 +6409,37 @@ test('Gate AY: Bridgewater rebrand, romantic surrealist Emmy emblem & organized 
   assert.ok(v10Css.includes('BridgewaterSerif') && v10Css.includes('.brand__bridge') && v10Css.includes('.brand__horizon') && v10Css.includes('.brand__water'), 'v10.css must style BridgewaterSerif organized wordmark');
   const tauriConf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/tauri.conf.json'), 'utf8');
   assert.ok(tauriConf.includes('"productName": "Bridgewater"') && tauriConf.includes('"title": "Bridgewater"'), 'tauri.conf.json must carry Bridgewater productName & title');
+});
+
+await asyncTest('Gate AZ: Fast Notes subject meta resolution, folio_note attachment partial-write guard & glass-tier core deduplication', async () => {
+  Store.wipe();
+  resetNotesFilterState();
+  const sub = Store.add('subjects', { name: 'Astrophysics', color: '#38bdf8' });
+  Store.add('folio_note', { title: ' Cepheid Variables ', subjectId: `ps_${sub.id}`, body: 'Period-luminosity relation', updated: Date.now() });
+  const fastNode = renderFastNotesList(() => {});
+  fastNode.querySelector('[data-testid="notes-layout-seg"]')?.children?.[0]?.click?.();
+  assert.ok(fastNode.querySelector('.note-card')?.querySelector('.taskrow__dot'), 'Fast Notes card must resolve subject dot color');
+  assert.equal(fastNode.textContent.includes('Astrophysics'), true, 'Fast Notes card must display resolved subject name');
+
+  const badNote = Store.add('folio_note', {
+    title: 'Corrupt Att',
+    body: 'x',
+    attachment: { id: 'att_bad_az', name: 'bad.bin', size: 512, type: 'application/octet-stream', dataUrl: 'not-a-valid-data-url' }
+  });
+  await migrateInlineAttachmentsToBlobStore(Store, { maxInlineBytes: 0 });
+  assert.equal(
+    Store.get('folio_note', badNote.id)?.attachment?.dataUrl,
+    'not-a-valid-data-url',
+    'migrateInlineAttachmentsToBlobStore must not wipe dataUrl on failed blob conversion/persistence'
+  );
+
+  const glassOptics = await import('../src/core/glass-optics.js');
+  const glassTierCore = await import('../src/core/glass-tier-core.js');
+  assert.equal(glassOptics.resolveGlassTier, glassTierCore.resolveGlassTier, 'glass-optics must re-export resolveGlassTier from glass-tier-core');
+  assert.equal(glassOptics.initGlassTierWatcher, glassTierCore.initGlassTierWatcher, 'glass-optics must re-export initGlassTierWatcher from glass-tier-core');
+
+  Store.wipe();
+  resetNotesFilterState();
 });
 
 console.log(`\nALL ${passed} BRIDGEWATER V11.2.0 VERIFICATION GATES PASSED.`);

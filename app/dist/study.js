@@ -2613,42 +2613,108 @@ return null;
 return out;
 }
 const FUNC_NAMES =  new Set(["sin", "cos", "tan", "sqrt", "ln", "log", "exp", "abs"]);
-function evalUnitTokens(toks) {
-if (!toks.length) return null;
-let pos = 0;
-let sawUnitOrConst = false;
-const peek = () => toks[pos];
-const take = () => toks[pos++];
-const isFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
-const parseExpr = () => parseAdd();
-const parseAdd = () => {
-let left = parseMul();
-if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "+" || peek()?.v === "-")) {
-const op = take().v;
-const right = parseMul();
-if (!right) return null;
-if (!sameDims(left.dims, right.dims)) {
-const lName = formatDimVec(left.dims) || "scalar";
-const rName = formatDimVec(right.dims) || "scalar";
-throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
-}
-if ((left.affine || right.affine) && op === "+") {
-throw new DimensionError("Cannot add affine temperature readings");
-}
-left = {
-value: op === "+" ? left.value + right.value : left.value - right.value,
-dims: left.dims
+const UNIT_MATH_FNS = {
+sin: Math.sin,
+cos: Math.cos,
+tan: Math.tan,
+ln: Math.log,
+log: Math.log10,
+exp: Math.exp,
+abs: Math.abs
 };
+const peekUnit = (c) => c.toks[c.pos];
+const takeUnit = (c) => c.toks[c.pos++];
+const isUnitFactorStart = (tk) => Boolean(tk && (tk.t === "num" || tk.t === "id" || tk.t === "op" && tk.v === "("));
+function evalUnitFunctionCall(c, name) {
+takeUnit(c);
+const arg = parseUnitAdd(c);
+if (!arg || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+if (!sameDims(arg.dims, ZERO_DIM) && name !== "abs" && name !== "sqrt") {
+throw new DimensionError(`Function ${name}() requires dimensionless input`);
+}
+if (name === "sqrt") {
+if (arg.value < 0) throw new RangeError("sqrt of negative number");
+return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
+}
+const fn = UNIT_MATH_FNS[name];
+if (!fn) return null;
+return { value: fn(arg.value), dims: name === "abs" ? arg.dims : ZERO_DIM };
+}
+function parseUnitPrimary(c) {
+const tk = peekUnit(c);
+if (!tk) return null;
+if (tk.t === "num") {
+takeUnit(c);
+return { value: Number(tk.v), dims: ZERO_DIM };
+}
+if (tk.t === "op" && tk.v === "(") {
+takeUnit(c);
+const inner = parseUnitAdd(c);
+if (!inner || peekUnit(c)?.v !== ")") return null;
+takeUnit(c);
+return inner;
+}
+if (tk.t !== "id") return null;
+takeUnit(c);
+if (CONSTANTS[tk.v]) {
+c.sawUnitOrConst = true;
+return CONSTANTS[tk.v];
+}
+if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
+if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
+if (FUNC_NAMES.has(tk.v) && peekUnit(c)?.t === "op" && peekUnit(c)?.v === "(") {
+return evalUnitFunctionCall(c, tk.v);
+}
+const uDef = lookupUnit(tk.v);
+if (!uDef) return null;
+c.sawUnitOrConst = true;
+return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
+}
+function parseUnitPow(c) {
+const base = parseUnitPrimary(c);
+if (!base) return null;
+if (peekUnit(c)?.t !== "op" || peekUnit(c)?.v !== "^") return base;
+takeUnit(c);
+const exp = parseUnitUnary(c);
+if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
+throw new DimensionError("Exponent must be dimensionless");
+}
+return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
+}
+function parseUnitImplicit(c) {
+let left = parseUnitPow(c);
+if (!left) return null;
+while (isUnitFactorStart(peekUnit(c))) {
+const rhsPos = c.pos;
+const right = parseUnitPow(c);
+if (!right) return null;
+const rhsTok = c.toks[rhsPos];
+if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM) && rhsTok?.t === "id") {
+const uDef = lookupUnit(rhsTok.v);
+if (uDef && uDef.offsetK !== void 0) {
+left = { value: left.value * uDef.factor + uDef.offsetK, dims: uDef.dims, affine: uDef.affine };
+continue;
+}
+}
+left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
 }
 return left;
-};
-const parseMul = () => {
-let left = parseUnary();
+}
+function parseUnitUnary(c) {
+const pk = peekUnit(c);
+if (pk?.t !== "op" || pk.v !== "+" && pk.v !== "-") return parseUnitImplicit(c);
+const op = takeUnit(c).v;
+const inner = parseUnitUnary(c);
+if (!inner) return null;
+return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
+}
+function parseUnitMul(c) {
+let left = parseUnitUnary(c);
 if (!left) return null;
-while (peek()?.t === "op" && (peek()?.v === "*" || peek()?.v === "/")) {
-const op = take().v;
-const right = parseUnary();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "*" || peekUnit(c)?.v === "/")) {
+const op = takeUnit(c).v;
+const right = parseUnitUnary(c);
 if (!right) return null;
 if (op === "*") {
 left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
@@ -2658,108 +2724,31 @@ left = { value: left.value / right.value, dims: mulDims(left.dims, right.dims, -
 }
 }
 return left;
-};
-const parseUnary = () => {
-const pk = peek();
-if (pk?.t === "op" && (pk.v === "+" || pk.v === "-")) {
-const op = take().v;
-const inner = parseUnary();
-if (!inner) return null;
-return op === "-" ? { value: -inner.value, dims: inner.dims } : inner;
 }
-return parseImplicit();
-};
-const parseImplicit = () => {
-let left = parsePow();
+function parseUnitAdd(c) {
+let left = parseUnitMul(c);
 if (!left) return null;
-while (isFactorStart(peek())) {
-const rhsPos = pos;
-const right = parsePow();
+while (peekUnit(c)?.t === "op" && (peekUnit(c)?.v === "+" || peekUnit(c)?.v === "-")) {
+const op = takeUnit(c).v;
+const right = parseUnitMul(c);
 if (!right) return null;
-if (right.affine && !left.affine && sameDims(left.dims, ZERO_DIM)) {
-const uDef = toks[rhsPos]?.t === "id" ? lookupUnit(toks[rhsPos].v) : null;
-if (uDef && uDef.offsetK !== void 0) {
-left = {
-value: left.value * uDef.factor + uDef.offsetK,
-dims: uDef.dims,
-affine: uDef.affine
-};
-continue;
+if (!sameDims(left.dims, right.dims)) {
+const lName = formatDimVec(left.dims) || "scalar";
+const rName = formatDimVec(right.dims) || "scalar";
+throw new DimensionError(`Cannot ${op === "+" ? "add" : "subtract"} ${lName} and ${rName}`);
 }
+if ((left.affine || right.affine) && op === "+") {
+throw new DimensionError("Cannot add affine temperature readings");
 }
-left = { value: left.value * right.value, dims: mulDims(left.dims, right.dims, 1) };
+left = { value: op === "+" ? left.value + right.value : left.value - right.value, dims: left.dims };
 }
 return left;
-};
-const parsePow = () => {
-const base = parsePrimary();
-if (!base) return null;
-if (peek()?.t === "op" && peek()?.v === "^") {
-take();
-const exp = parseUnary();
-if (!exp || !sameDims(exp.dims, ZERO_DIM)) {
-throw new DimensionError("Exponent must be dimensionless");
 }
-return { value: Math.pow(base.value, exp.value), dims: powDims(base.dims, exp.value) };
-}
-return base;
-};
-const parsePrimary = () => {
-const tk = peek();
-if (!tk) return null;
-if (tk.t === "num") {
-take();
-return { value: Number(tk.v), dims: ZERO_DIM };
-}
-if (tk.t === "id") {
-take();
-if (CONSTANTS[tk.v]) {
-sawUnitOrConst = true;
-return CONSTANTS[tk.v];
-}
-if (tk.v === "pi") return { value: Math.PI, dims: ZERO_DIM };
-if (tk.v === "e") return { value: Math.E, dims: ZERO_DIM };
-if (FUNC_NAMES.has(tk.v) && peek()?.t === "op" && peek()?.v === "(") {
-take();
-const arg = parseExpr();
-if (!arg || peek()?.v !== ")") return null;
-take();
-if (!sameDims(arg.dims, ZERO_DIM) && tk.v !== "abs" && tk.v !== "sqrt") {
-throw new DimensionError(`Function ${tk.v}() requires dimensionless input`);
-}
-if (tk.v === "sqrt") {
-if (arg.value < 0) throw new RangeError("sqrt of negative number");
-return { value: Math.sqrt(arg.value), dims: powDims(arg.dims, 0.5) };
-}
-const fnMap = {
-sin: Math.sin,
-cos: Math.cos,
-tan: Math.tan,
-ln: Math.log,
-log: Math.log10,
-exp: Math.exp,
-abs: Math.abs
-};
-const fn = fnMap[tk.v];
-if (!fn) return null;
-return { value: fn(arg.value), dims: tk.v === "abs" ? arg.dims : ZERO_DIM };
-}
-const uDef = lookupUnit(tk.v);
-if (!uDef) return null;
-sawUnitOrConst = true;
-return { value: uDef.factor, dims: uDef.dims, affine: uDef.affine };
-}
-if (tk.t === "op" && tk.v === "(") {
-take();
-const inner = parseExpr();
-if (!inner || peek()?.v !== ")") return null;
-take();
-return inner;
-}
-return null;
-};
-const out = parseExpr();
-if (!out || pos !== toks.length || !sawUnitOrConst || !Number.isFinite(out.value)) return null;
+function evalUnitTokens(toks) {
+if (!toks.length) return null;
+const cursor = { toks, pos: 0, sawUnitOrConst: false };
+const out = parseUnitAdd(cursor);
+if (!out || cursor.pos !== toks.length || !cursor.sawUnitOrConst || !Number.isFinite(out.value)) return null;
 return out;
 }
 function tryEvaluateUnits(raw) {
@@ -7936,7 +7925,7 @@ return root;
 Object.defineProperty(__exp, "renderWritingStudio", { enumerable: true, get: () => renderWritingStudio });
 });
 __def("core/glass-optics.js", function(__req, __exp) {
-const GLASS_TIERS = ['auto', 'full', 'lite', 'solid'];
+const { GLASS_TIERS, isLegacyMacWkWebView, resolveGlassTier, applyGlassTier, initGlassTierWatcher } = __req("core/glass-tier-core.js");
 const GLASS_PRESET_IDS = ['clear', 'frosted', 'deep', 'prism', 'liquid'];
 const RAW = {
 clear:   ['Clear', '澄澈', 24, 1.78, 1.04, 0.50, 0.38, 0.48, 0.52, 0.54, 0.50, 0.86, 0.28, 0.42, 0.14, 1.05, 22, 9],
@@ -8002,34 +7991,6 @@ ring: pastel ? rgba(deepTint, dark ? 0.78 : 0.5) : rgba(mix(tk.a1, W, 0.22), 0.7
 glow: `0 1px 2px rgba(${dark ? '0,0,0,.45' : '15,23,42,.12'}),0 ${pastel ? '6px 18px -6px' : '8px 22px -5px'} ${rgba(glowCol, dark ? 0.62 : (pastel ? 0.5 : 0.42))}`
 };
 }
-function isLegacyMacWkWebView(ua) {
-const m = /Mac OS X 10_(\d+)|Mac OS X 11[_.](\d+)/i.exec(String(ua || ''));
-return m ? (m[1] ? Number(m[1]) <= 15 : true) : false;
-}
-function resolveGlassTier(pref = 'auto', env = null) {
-const p = String(pref || 'auto').toLowerCase();
-if (p === 'full' || p === 'lite' || p === 'solid') return p;
-const w = globalThis, mm = typeof w.matchMedia === 'function' ? w.matchMedia.bind(w) : null;
-const e = env || {
-userAgent: String(w.navigator?.userAgent || ''),
-hardwareConcurrency: Number(w.navigator?.hardwareConcurrency || 8),
-innerWidth: Number(w.innerWidth || 1280),
-reducedTransparency: !!mm?.('(prefers-reduced-transparency: reduce)').matches,
-reducedMotion: !!mm?.('(prefers-reduced-motion: reduce)').matches,
-fluxMode: w.document?.documentElement?.getAttribute?.('data-flux') === '1'
-};
-if (e.fluxMode || e.reducedTransparency || e.reducedMotion || isLegacyMacWkWebView(e.userAgent)) return 'solid';
-return (Number(e.innerWidth || 1280) <= 768 || (e.hardwareConcurrency > 0 && e.hardwareConcurrency <= 4)) ? 'lite' : 'full';
-}
-function applyGlassTier(pref = 'auto', env = null) {
-const tier = resolveGlassTier(pref, env);
-const root = globalThis.document?.documentElement;
-if (root?.setAttribute) {
-root.setAttribute('data-glass-tier', tier);
-root.setAttribute('data-glass-pref', GLASS_TIERS.includes(pref) ? pref : 'auto');
-}
-return tier;
-}
 function applyOpticalTokens({ mode = 'dark', accentHex = '#5850ec', accent2Hex = '#7c5cff', presetId = 'clear', glassPref = 'auto', glowScale = 1 } = {}) {
 const root = globalThis.document?.documentElement;
 if (!root?.style?.setProperty) return { tier: resolveGlassTier(glassPref), preset: 'clear' };
@@ -8092,30 +8053,20 @@ set('--lg-lift', dark ? '0 20px 40px -14px rgba(0,0,0,.62)' : `0 18px 36px -16px
 globalThis.__VANIR_GLASS_FX__?.syncSnell?.(p.refract, tier);
 return { tier, preset: p.id, accentInk: tk.accentInk, onAccent: tk.onAccent };
 }
-let bound = false;
-function initGlassTierWatcher(getPref) {
-if (bound) return;
-bound = true;
-const fn = () => { try { applyGlassTier(typeof getPref === 'function' ? getPref() : 'auto'); } catch (_) {} };
-try {
-globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)')?.addEventListener?.('change', fn);
-globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change', fn);
-globalThis.addEventListener?.('resize', fn, { passive: true });
-} catch (_) {}
-}
+
 Object.defineProperty(__exp, "hexToRgb", { enumerable: true, get: () => hexToRgb });
 Object.defineProperty(__exp, "solveContrastTokens", { enumerable: true, get: () => solveContrastTokens });
 Object.defineProperty(__exp, "solveDropletOptics", { enumerable: true, get: () => solveDropletOptics });
-Object.defineProperty(__exp, "isLegacyMacWkWebView", { enumerable: true, get: () => isLegacyMacWkWebView });
-Object.defineProperty(__exp, "resolveGlassTier", { enumerable: true, get: () => resolveGlassTier });
-Object.defineProperty(__exp, "applyGlassTier", { enumerable: true, get: () => applyGlassTier });
 Object.defineProperty(__exp, "applyOpticalTokens", { enumerable: true, get: () => applyOpticalTokens });
-Object.defineProperty(__exp, "initGlassTierWatcher", { enumerable: true, get: () => initGlassTierWatcher });
-Object.defineProperty(__exp, "GLASS_TIERS", { enumerable: true, get: () => GLASS_TIERS });
 Object.defineProperty(__exp, "GLASS_PRESET_IDS", { enumerable: true, get: () => GLASS_PRESET_IDS });
 Object.defineProperty(__exp, "GLASS_PRESETS", { enumerable: true, get: () => GLASS_PRESETS });
 Object.defineProperty(__exp, "relativeLuminance", { enumerable: true, get: () => relativeLuminance });
 Object.defineProperty(__exp, "contrastRatio", { enumerable: true, get: () => contrastRatio });
+Object.defineProperty(__exp, "GLASS_TIERS", { enumerable: true, get: () => GLASS_TIERS });
+Object.defineProperty(__exp, "isLegacyMacWkWebView", { enumerable: true, get: () => isLegacyMacWkWebView });
+Object.defineProperty(__exp, "resolveGlassTier", { enumerable: true, get: () => resolveGlassTier });
+Object.defineProperty(__exp, "applyGlassTier", { enumerable: true, get: () => applyGlassTier });
+Object.defineProperty(__exp, "initGlassTierWatcher", { enumerable: true, get: () => initGlassTierWatcher });
 });
 __def("core/glass-tier.js", function(__req, __exp) {
 const { GLASS_TIERS, GLASS_PRESET_IDS, GLASS_PRESETS, resolveGlassTier, applyGlassTier, applyOpticalTokens, initGlassTierWatcher } = __req("core/glass-optics.js");
@@ -9481,56 +9432,64 @@ if (cur && !cur._del) store.patch(col, taskSpec.id, { attachments: cleanNext });
 store.flush?.();
 getSync()?.now?.();
 }
-async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = {}) {
-const store = storeOverride || getStore();
-if (!store) return { migrated: 0, bytesFreed: 0 };
-const maxInlineBytes = Number.isFinite(Number(opts?.maxInlineBytes)) ? Math.max(0, Number(opts.maxInlineBytes)) : INLINE_ATTACHMENT_MAX_BYTES;
+function shouldOffloadInlineAttachment(att, maxInlineBytes) {
+if (!att?.id || !att.dataUrl) return false;
+if (maxInlineBytes === 0) return true;
+const sizeNum = Number(att.size) || 0;
+return sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes;
+}
+async function persistInlineAttachmentBlob(att) {
+const sizeNum = Number(att.size) || 0;
+if (await hasAttachmentBlob(att.id)) return { ok: true, size: sizeNum, blob: null };
+const blob = dataUrlToBlob(att.dataUrl, att.mime);
+if (!blob) return { ok: false, size: sizeNum, blob: null };
+const ok = await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+return { ok, size: sizeNum || blob.size, blob: ok ? blob : null };
+}
+async function migrateTaskCollectionAttachments(store, col, maxInlineBytes, synced) {
+const kind = col === 'todos' ? 'todo' : 'homework';
 let migrated = 0;
 let bytesFreed = 0;
-const synced = Boolean(getSync()?.state?.()?.code);
-for (const col of ['homework', 'todos']) {
-const kind = col === 'todos' ? 'todo' : 'homework';
 for (const rec of (store.all?.(col) || [])) {
 if (!rec || rec._del || !Array.isArray(rec.attachments) || !rec.attachments.length) continue;
 let changed = false;
 const nextAtts = [];
 for (const att of rec.attachments) {
-const sizeNum = Number(att?.size) || 0;
-const overCap = Boolean(att?.id && att.dataUrl && (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes));
-if (overCap) {
-const blob = dataUrlToBlob(att.dataUrl, att.mime);
-if (blob) {
-const ok = await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-if (ok) {
-bytesFreed += att.dataUrl.length;
-const stripped = { ...att, storage: 'idb', dataUrl: '', size: sizeNum || blob.size };
-nextAtts.push(stripped);
-syncAttachmentNote({ id: rec.id, kind, title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
-if (synced && !stripped.remoteFileId) uploadAttachmentBlobToRelay({ id: rec.id, kind }, stripped, store, blob).catch(() => {});
-changed = true;
-migrated++;
+if (!shouldOffloadInlineAttachment(att, maxInlineBytes)) {
+nextAtts.push(att);
 continue;
 }
-}
-}
+const persisted = await persistInlineAttachmentBlob(att);
+if (!persisted.ok) {
 nextAtts.push(att);
+continue;
+}
+bytesFreed += att.dataUrl.length;
+const stripped = { ...att, storage: 'idb', dataUrl: '', size: persisted.size };
+nextAtts.push(stripped);
+syncAttachmentNote({ id: rec.id, kind, title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
+if (synced && !stripped.remoteFileId) {
+uploadAttachmentBlobToRelay({ id: rec.id, kind }, stripped, store, persisted.blob).catch(() => {});
+}
+changed = true;
+migrated++;
 }
 if (changed) store.patch(col, rec.id, { attachments: nextAtts });
 }
+return { migrated, bytesFreed };
 }
+async function migrateFolioNoteAttachments(store, maxInlineBytes) {
+let migrated = 0;
+let bytesFreed = 0;
 for (const n of (store.all?.('folio_note') || [])) {
 if (!n || n._del || !n.attachment?.id || !n.attachment.dataUrl) continue;
 const att = n.attachment;
-const sizeNum = Number(att.size) || 0;
 if (att.taskId) {
 const ownerCol = att.taskKind === 'todo' ? 'todos' : 'homework';
 const owner = store.get?.(ownerCol, att.taskId);
 const ownerAtt = owner && !owner._del && Array.isArray(owner.attachments) ? owner.attachments.find((x) => x && x.id === att.id) : null;
-const hasOwnerData = Boolean(ownerAtt?.dataUrl) || await hasAttachmentBlob(att.id);
-if (!hasOwnerData) {
-const blob = dataUrlToBlob(att.dataUrl, att.mime);
-if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-}
+const persisted = ownerAtt?.dataUrl ? { ok: true } : await persistInlineAttachmentBlob(att);
+if (!persisted.ok) continue;
 bytesFreed += att.dataUrl.length;
 store.put('folio_note', {
 ...n,
@@ -9540,20 +9499,29 @@ updated: Date.now()
 migrated++;
 continue;
 }
-if (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes) {
-if (!(await hasAttachmentBlob(att.id))) {
-const blob = dataUrlToBlob(att.dataUrl, att.mime);
-if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-}
+if (!shouldOffloadInlineAttachment(att, maxInlineBytes)) continue;
+const persisted = await persistInlineAttachmentBlob(att);
+if (!persisted.ok) continue;
 bytesFreed += att.dataUrl.length;
 store.put('folio_note', {
 ...n,
-attachment: { ...att, storage: 'idb', dataUrl: '' },
+attachment: { ...att, storage: 'idb', dataUrl: '', size: persisted.size },
 updated: Date.now()
 });
 migrated++;
 }
+return { migrated, bytesFreed };
 }
+async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = {}) {
+const store = storeOverride || getStore();
+if (!store) return { migrated: 0, bytesFreed: 0 };
+const maxInlineBytes = Number.isFinite(Number(opts?.maxInlineBytes)) ? Math.max(0, Number(opts.maxInlineBytes)) : INLINE_ATTACHMENT_MAX_BYTES;
+const synced = Boolean(getSync()?.state?.()?.code);
+const hw = await migrateTaskCollectionAttachments(store, 'homework', maxInlineBytes, synced);
+const td = await migrateTaskCollectionAttachments(store, 'todos', maxInlineBytes, synced);
+const fn = await migrateFolioNoteAttachments(store, maxInlineBytes);
+const migrated = hw.migrated + td.migrated + fn.migrated;
+const bytesFreed = hw.bytesFreed + td.bytesFreed + fn.bytesFreed;
 if (migrated > 0) store.flush?.();
 return { migrated, bytesFreed };
 }
@@ -10083,7 +10051,11 @@ Object.defineProperty(__exp, "createCardShadeControl", { enumerable: true, get: 
 });
 __def("features/tasks/task-workflow.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
+const { t } = __req("core/i18n.js");
 const { invalidateAdaptivePlans } = __req("core/tasks.js");
+function priLabel(p) {
+return t(`pri_${p}`) || p;
+}
 function getTaskWorkflowStatus(task) {
 const raw = task?.raw || task || {};
 if (task?.done || raw.done === true || raw.status === 'done') return 'done';
@@ -10145,6 +10117,7 @@ store.patch(col, task.id, prevPatch);
 invalidateAdaptivePlans(store);
 };
 }
+Object.defineProperty(__exp, "priLabel", { enumerable: true, get: () => priLabel });
 Object.defineProperty(__exp, "getTaskWorkflowStatus", { enumerable: true, get: () => getTaskWorkflowStatus });
 Object.defineProperty(__exp, "syncCorrectionToMistakeLog", { enumerable: true, get: () => syncCorrectionToMistakeLog });
 Object.defineProperty(__exp, "setTaskWorkflowStatus", { enumerable: true, get: () => setTaskWorkflowStatus });
@@ -10501,7 +10474,7 @@ const { getChunk } = __req("core/chunks.js");
 const { ensureStudyLoaded } = __req("core/loader.js");
 const { catLabel, parseQuickLine } = __req("core/parser.js");
 const { adjustTaskEstimate, createTaskFromParsed, deferTask, setTaskDone } = __req("core/tasks.js");
-const { getTaskWorkflowStatus, setTaskWorkflowStatus } = __req("features/tasks/task-workflow.js");
+const { getTaskWorkflowStatus, priLabel, setTaskWorkflowStatus } = __req("features/tasks/task-workflow.js");
 const { showToast } = __req("ui/toast.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
@@ -10509,9 +10482,6 @@ const { bindPreviewDragToList, mountModularTagShelf } = __req("ui/tag-drag.js");
 const { playSuccessChime, playUiTick } = __req("core/audio.js");
 const { openAttachment } = __req("core/attachments.js");
 const LS_QUICKCAP_LEARNED = 'sp.v10.quickcap_learned';
-function priLabel(p) {
-return t(`pri_${p}`) || p;
-}
 function renderQuickCapture(opts = {}) {
 const store = getStore();
 const u = getU();
@@ -11580,8 +11550,10 @@ Object.defineProperty(__exp, "formatDeskTaskTitle", { enumerable: true, get: () 
 Object.defineProperty(__exp, "renderHomeDesk", { enumerable: true, get: () => renderHomeDesk });
 });
 __def("core/alarms.js", function(__req, __exp) {
-const { getStore, getU, safeStorage } = __req("core/env.js");
+const { getStore, safeStorage } = __req("core/env.js");
 const { getUnifiedTasks, setTaskDone } = __req("core/tasks.js");
+const { pad2, parseHm } = __req("core/omnibar.js");
+
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
 const LS_NOTIFS = 'sp.v10.notifs';
@@ -11604,17 +11576,6 @@ try {
 safeStorage()?.removeItem(LS_NOTIFS);
 safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
 } catch (_) {}
-}
-function pad2(n) {
-return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-}
-function parseHm(hhmm) {
-const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-if (!m) return null;
-const h = Number(m[1]);
-const min = Number(m[2]);
-if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
 }
 function shiftHm(hhmm, deltaMins) {
 const p = parseHm(hhmm);
@@ -11758,203 +11719,171 @@ const ua = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
 const ub = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
 return Math.round((ub - ua) / 86400000);
 }
+function indexTodayLessonsBySubject(todayLessons) {
+const bySubject = new Map();
+for (const l of todayLessons) {
+const sid = l?.subjectId || l?.entry?.subjectId || '';
+if (!sid || bySubject.has(sid)) continue;
+const lessonStart = parseHm(l.start || l.period?.start)?.str || '';
+if (!lessonStart) continue;
+bySubject.set(sid, {
+lessonStart,
+room: (l?.room || l?.entry?.room || '').trim()
+});
+}
+return bySubject;
+}
+function makeSyncedAlarm(prefs, todayKey, task, fields) {
+const { muteKey, time, triggerAt } = fields;
+return {
+id: muteKey,
+muteKey,
+dayKey: todayKey,
+triggerAt: triggerAt !== undefined ? triggerAt : timestampForDayHm(todayKey, time),
+shortTitle: task.title,
+room: '',
+subjectId: task.subjectId || '',
+leadMins: 0,
+enabled: !prefs.mutedKeys[muteKey],
+taskRef: task,
+kind: 'synced',
+...fields
+};
+}
+function deriveOverdueTaskAlarm(task, ctx) {
+const daysOver = diffDaysLocal(task.dueDate, ctx.todayKey);
+if (daysOver < 1 || daysOver > 2) return null;
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `overdue:${task.kind}:${task.id}`,
+category: 'overdue',
+time: ctx.nowHm,
+dueDate: task.dueDate,
+daysOverdue: daysOver,
+triggerAt: ctx.nowMs,
+title: `Overdue ${daysOver}d · ${ctx.subjPrefix}${task.title}`,
+meta: `Due ${task.dueDate} (${daysOver}d overdue · gives up after 2d)`,
+notes: String(task.raw?.notes || ''),
+estMinutes: Number(task.estMinutes) || 25,
+subjectName: ctx.subj,
+badgeText: `OVERDUE ${daysOver}D`
+});
+}
+function deriveExamTomorrowAlarm(task, ctx) {
+const time = ctx.prefs.ictaEveTime;
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `icta_eve:${task.kind}:${task.id}`,
+category: 'icta_eve',
+time,
+title: `Exam / ICTA Tomorrow · ${ctx.subjPrefix}${task.title}`,
+meta: `${ctx.subj ? ctx.subj + ' · ' : ''}Review tonight for tomorrow`,
+badgeText: 'ICTA TMRW'
+});
+}
+function deriveExamTodayAlarm(task, ctx) {
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.ictaPreMins) : '07:30';
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `icta_day:${task.kind}:${task.id}`,
+category: 'icta_day',
+time,
+title: `Exam / ICTA Today · ${ctx.subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
+meta: lessonStart
+? `${ctx.prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
+: 'Exam / ICTA readiness check',
+room,
+leadMins: lessonStart ? ctx.prefs.ictaPreMins : 0,
+badgeText: 'ICTA TODAY'
+});
+}
+function deriveHandinTodayAlarm(task, ctx) {
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
+let time = ctx.nowHm < '08:00' ? '08:00' : '19:30';
+let meta = 'Due today · Hand-in check';
+if (lessonStart) {
+time = shiftHm(lessonStart, -ctx.prefs.hwLeadMins);
+meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
+} else if (explicitDueHm) {
+time = shiftHm(explicitDueHm, -ctx.prefs.hwLeadMins);
+meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${explicitDueHm}`;
+}
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey: `handin:${task.kind}:${task.id}`,
+category: 'handin',
+time,
+title: `Hand in in ${ctx.prefs.hwLeadMins}m · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+meta,
+room,
+leadMins: ctx.prefs.hwLeadMins,
+badgeText: room ? `RM ${room}` : `${ctx.prefs.hwLeadMins}M PRE`
+});
+}
+function deriveHighPriorityTaskAlarm(task, ctx) {
+const muteKey = `high:${task.kind}:${task.id}`;
+if (task.dueDate === ctx.tomorrowKey) {
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey,
+category: 'high',
+time: ctx.prefs.ictaEveTime,
+title: `Important Tomorrow · ${ctx.subjPrefix}${task.title}`,
+meta: 'High-priority check for tomorrow',
+badgeText: 'IMPORTANT'
+});
+}
+const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+const lessonStart = lesson?.lessonStart || '';
+const room = lesson?.room || '';
+const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.hwLeadMins) : (ctx.nowHm < '08:00' ? '08:00' : '19:30');
+return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+muteKey,
+category: 'high',
+time,
+title: `Important · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+meta: lessonStart ? `${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
+room,
+leadMins: lessonStart ? ctx.prefs.hwLeadMins : 0,
+badgeText: 'PRIORITY'
+});
+}
+function deriveTaskSyncedAlarm(task, baseCtx) {
+if (!task || task.done) return null;
+const due = task.dueDate || '';
+const subj = task.subjectId
+? (baseCtx.store.subjectName?.(task.subjectId) || baseCtx.store.subjectById?.(task.subjectId)?.name || '').trim()
+: '';
+const ctx = { ...baseCtx, subj, subjPrefix: subj ? `${subj} — ` : '' };
+if (due && due < ctx.todayKey) return deriveOverdueTaskAlarm(task, ctx);
+const exam = isExamOrIctaTask(task);
+if (exam && due === ctx.tomorrowKey) return deriveExamTomorrowAlarm(task, ctx);
+if (exam && due === ctx.todayKey) return deriveExamTodayAlarm(task, ctx);
+if (due === ctx.todayKey) return deriveHandinTodayAlarm(task, ctx);
+if (isHighPriorityTask(task)) return deriveHighPriorityTaskAlarm(task, ctx);
+return null;
+}
 function computeSyncedAlarms(now = new Date(), deps = {}) {
 const store = deps.store || getStore();
-const u = deps.u || getU();
 const prefs = getAlarmPrefs({ store });
 if (!store || !prefs.enabled) return [];
 const dt = now instanceof Date ? now : new Date(now);
 const todayKey = formatDayKeyLocal(dt);
-const tomorrowKey = addDaysLocal(todayKey, 1);
-const nowHm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
 const todayLessons = typeof store.lessonsFor === 'function' ? (store.lessonsFor(todayKey) || []) : [];
-const tasks = getUnifiedTasks({ includeDone: false }, { store });
-const findSubjectLessonToday = (subjectId) => {
-if (!subjectId) return null;
-for (const l of todayLessons) {
-const lSid = l?.subjectId || l?.entry?.subjectId || '';
-if (lSid === subjectId && parseHm(l.start || l.period?.start)) return l;
-}
-return null;
-};
-const subjNameOf = (task) => {
-if (!task?.subjectId) return '';
-return (store.subjectName?.(task.subjectId) || store.subjectById?.(task.subjectId)?.name || '').trim();
+const baseCtx = {
+store,
+prefs,
+todayKey,
+tomorrowKey: addDaysLocal(todayKey, 1),
+nowHm: `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`,
+nowMs: dt.getTime(),
+lessonBySubject: indexTodayLessonsBySubject(todayLessons)
 };
 const out = [];
-for (const task of tasks) {
-if (!task || task.done) continue;
-const exam = isExamOrIctaTask(task);
-const high = isHighPriorityTask(task);
-const due = task.dueDate || '';
-const subj = subjNameOf(task);
-const subjPrefix = subj ? `${subj} — ` : '';
-if (due && due < todayKey) {
-const daysOver = diffDaysLocal(due, todayKey);
-if (daysOver >= 1 && daysOver <= 2) {
-const muteKey = `overdue:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'overdue',
-time: nowHm,
-dayKey: todayKey,
-dueDate: due,
-daysOverdue: daysOver,
-triggerAt: dt.getTime(),
-title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
-notes: String(task.raw?.notes || ''),
-estMinutes: Number(task.estMinutes) || 25,
-subjectName: subj,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: `OVERDUE ${daysOver}D`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-continue;
-}
-if (exam && due === tomorrowKey) {
-const muteKey = `icta_eve:${task.kind}:${task.id}`;
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_eve',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: `${subj ? subj + ' · ' : ''}Review tonight for tomorrow`,
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'ICTA TMRW',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (exam && due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const time = lessonStart ? shiftHm(lessonStart, -prefs.ictaPreMins) : '07:30';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `icta_day:${task.kind}:${task.id}`;
-out.push({
-id: muteKey,
-muteKey,
-category: 'icta_day',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Exam / ICTA Today · ${subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart
-? `${prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
-: 'Exam / ICTA readiness check',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.ictaPreMins : 0,
-badgeText: 'ICTA TODAY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (due === todayKey) {
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const muteKey = `handin:${task.kind}:${task.id}`;
-let time;
-let meta;
-if (lessonStart) {
-time = shiftHm(lessonStart, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
-} else if (explicitDueHm) {
-time = shiftHm(explicitDueHm, -prefs.hwLeadMins);
-meta = `Hand in in ${prefs.hwLeadMins}m before ${explicitDueHm}`;
-} else {
-time = nowHm < '08:00' ? '08:00' : '19:30';
-meta = 'Due today · Hand-in check';
-}
-out.push({
-id: muteKey,
-muteKey,
-category: 'handin',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Hand in in ${prefs.hwLeadMins}m · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta,
-room,
-subjectId: task.subjectId || '',
-leadMins: prefs.hwLeadMins,
-badgeText: room ? `RM ${room}` : `${prefs.hwLeadMins}M PRE`,
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-continue;
-}
-if (high) {
-const muteKey = `high:${task.kind}:${task.id}`;
-const lesson = findSubjectLessonToday(task.subjectId);
-const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-if (due === tomorrowKey) {
-const time = prefs.ictaEveTime;
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important Tomorrow · ${subjPrefix}${task.title}`,
-shortTitle: task.title,
-meta: 'High-priority check for tomorrow',
-room: '',
-subjectId: task.subjectId || '',
-leadMins: 0,
-badgeText: 'IMPORTANT',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-} else {
-const room = (lesson?.room || lesson?.entry?.room || '').trim();
-const time = lessonStart ? shiftHm(lessonStart, -prefs.hwLeadMins) : (nowHm < '08:00' ? '08:00' : '19:30');
-out.push({
-id: muteKey,
-muteKey,
-category: 'high',
-time,
-dayKey: todayKey,
-triggerAt: timestampForDayHm(todayKey, time),
-title: `Important · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-shortTitle: task.title,
-meta: lessonStart ? `${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
-room,
-subjectId: task.subjectId || '',
-leadMins: lessonStart ? prefs.hwLeadMins : 0,
-badgeText: 'PRIORITY',
-enabled: !prefs.mutedKeys[muteKey],
-taskRef: task,
-kind: 'synced'
-});
-}
-}
+for (const task of getUnifiedTasks({ includeDone: false }, { store })) {
+const alarm = deriveTaskSyncedAlarm(task, baseCtx);
+if (alarm) out.push(alarm);
 }
 out.sort((a, b) => (a.triggerAt || 0) - (b.triggerAt || 0));
 return out;
@@ -12246,8 +12175,6 @@ if (alarm.id) dismissNotification(alarm.id, deps);
 return true;
 }
 Object.defineProperty(__exp, "resetAlarmRuntime", { enumerable: true, get: () => resetAlarmRuntime });
-Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
-Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
 Object.defineProperty(__exp, "shiftHm", { enumerable: true, get: () => shiftHm });
 Object.defineProperty(__exp, "formatDayKeyLocal", { enumerable: true, get: () => formatDayKeyLocal });
 Object.defineProperty(__exp, "timestampForDayHm", { enumerable: true, get: () => timestampForDayHm });
@@ -12277,6 +12204,8 @@ Object.defineProperty(__exp, "snoozeAlarm", { enumerable: true, get: () => snooz
 Object.defineProperty(__exp, "dismissAlarm", { enumerable: true, get: () => dismissAlarm });
 Object.defineProperty(__exp, "completeAlarmTask", { enumerable: true, get: () => completeAlarmTask });
 Object.defineProperty(__exp, "DEFAULT_ALARM_PREFS", { enumerable: true, get: () => DEFAULT_ALARM_PREFS });
+Object.defineProperty(__exp, "pad2", { enumerable: true, get: () => pad2 });
+Object.defineProperty(__exp, "parseHm", { enumerable: true, get: () => parseHm });
 });
 __def("core/holidays.js", function(__req, __exp) {
 const { getStore, getSync, getU } = __req("core/env.js");
@@ -12903,142 +12832,7 @@ seg.appendChild(btn);
 }
 return { el: seg, setValue: setActiveValue };
 }
-function renderSettingsView(onGlobalRefresh, ctx = {}) {
-const store = getStore();
-const s = store.settings();
-const root = el('div', 'stack');
-let hashSub = '';
-try {
-const h = String(globalThis.location?.hash || '');
-const m = /^#settings\/([a-z0-9_-]+)/i.exec(h);
-if (m) hashSub = m[1].toLowerCase();
-} catch (_) {}
-const rawSub = String(ctx?.sub || hashSub || '').toLowerCase();
-let activeTab = rawSub === 'appearance' ? 'general'
-: (['general', 'grading', 'sync', 'data', 'about'].includes(rawSub) ? rawSub : 'general');
-const syncChromeOnly = () => {
-if (typeof ctx?.refreshChrome === 'function') ctx.refreshChrome();
-};
-const panelGeneral = el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-general' });
-const panelGrading = el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-grading' });
-const panelSync = el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-sync' });
-const panelData = el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-data' });
-const panelAbout = el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-about' });
-const panels = { general: panelGeneral, grading: panelGrading, sync: panelSync, data: panelData, about: panelAbout };
-const tabMeta = [
-['general', isZh() ? '通用与外观' : 'General', isZh() ? '通用' : 'General'],
-['grading', isZh() ? '科目与评分' : 'Subjects & Grading', isZh() ? '评分' : 'Grading'],
-['sync', isZh() ? '同步与备份' : 'Sync & Backup', isZh() ? '同步' : 'Sync'],
-['data', isZh() ? '数据与耐久' : 'Data & Durability', isZh() ? '数据' : 'Data'],
-['about', isZh() ? '关于' : 'About', isZh() ? '关于' : 'About']
-];
-const tabBtns = {};
-const tabBar = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'settings-tablist', style: { overflowX: 'auto' } });
-const applyActiveTab = (nextId, pushHash = false) => {
-const prevBtn = tabBar.querySelector('.seg__btn.is-active');
-const prevBox = (() => {
-const sr = tabBar.getBoundingClientRect?.();
-const br = prevBtn?.getBoundingClientRect?.();
-return (sr && br && sr.width > 0) ? { x: br.left - sr.left, y: br.top - sr.top, w: br.width, h: br.height } : null;
-})();
-activeTab = panels[nextId] ? nextId : 'general';
-ctx?.setSub?.(activeTab);
-Object.keys(panels).forEach((k) => {
-panels[k].hidden = (k !== activeTab);
-const b = tabBtns[k];
-if (b) {
-b.classList.toggle('is-active', k === activeTab);
-b.setAttribute('aria-selected', String(k === activeTab));
-}
-});
-globalThis.__VANIR_GLASS_FX__?.syncSegGlider?.(tabBar, prevBox);
-if (pushHash && globalThis.history?.replaceState) {
-try { globalThis.history.replaceState(null, '', `#settings/${activeTab}`); } catch (_) {}
-}
-};
-tabMeta.forEach(([id, longLabel, shortLabel]) => {
-const b = el('button', {
-type: 'button',
-role: 'tab',
-className: `seg__btn${id === activeTab ? ' is-active' : ''}`,
-'data-testid': `settings-tab-${id}`,
-'aria-selected': String(id === activeTab),
-onClick: () => applyActiveTab(id, true)
-},
-el('span', { className: 'tab__long', text: longLabel }),
-el('span', { className: 'tab__short', text: shortLabel }));
-tabBtns[id] = b;
-tabBar.appendChild(b);
-});
-root.appendChild(tabBar);
-root.appendChild(panelGeneral);
-root.appendChild(panelGrading);
-root.appendChild(panelSync);
-root.appendChild(panelData);
-root.appendChild(panelAbout);
-const guiModeSeg = makeInPlaceSeg({
-testId: 'settings-gui-mode-seg',
-options: GUI_MODES.map((m) => [
-m,
-m === 'paper' ? (isZh() ? '纸本手记（黑白）' : 'Notebook Paper') : (isZh() ? '液态玻璃' : 'Liquid Glass'),
-`settings-gui-${m}`
-]),
-value: getGuiModePref(),
-onSelect: (m) => {
-setGuiModePref(m);
-playUiTick();
-syncChromeOnly();
-}
-}).el;
-const themeSeg = makeInPlaceSeg({
-testId: 'settings-theme-seg',
-options: THEMES.map((th) => [th, t(`theme_${th}`) || th, `settings-theme-${th}`]),
-value: getThemePref(),
-onSelect: (th) => {
-setTheme(th);
-playUiTick();
-syncChromeOnly();
-}
-}).el;
-const glassSeg = makeInPlaceSeg({
-testId: 'glass-tier-seg',
-options: GLASS_TIERS.map((g) => [g, t(`glass_${g}`), `glass-tier-${g}`]),
-value: getGlassPref(),
-onSelect: (g) => {
-setGlassPref(g);
-playUiTick();
-syncChromeOnly();
-}
-}).el;
-const starLabels = {
-dense: isZh() ? '繁星深空' : 'Dense Cosmos',
-subtle: isZh() ? '微光星尘' : 'Subtle',
-off: isZh() ? '关闭' : 'Off'
-};
-const starfieldSeg = makeInPlaceSeg({
-testId: 'settings-starfield-seg',
-options: STARFIELD_MODES.map((m) => [m, starLabels[m] || m, `settings-starfield-${m}`]),
-value: getStarfieldPref(),
-onSelect: (m) => {
-setStarfieldPref(m);
-playUiTick();
-}
-}).el;
-const glowLabels = {
-rich: isZh() ? '绚丽星云' : 'Rich',
-balanced: isZh() ? '均衡' : 'Balanced',
-minimal: isZh() ? '极简' : 'Minimal'
-};
-const glowSeg = makeInPlaceSeg({
-testId: 'settings-ambient-glow-seg',
-options: AMBIENT_GLOW_MODES.map((m) => [m, glowLabels[m] || m, `settings-glow-${m}`]),
-value: getAmbientGlowPref(),
-onSelect: (m) => {
-setAmbientGlowPref(m);
-playUiTick();
-}
-}).el;
-const GLOW_LIST = [
+const GLOW_TARGET_LIST = [
 ['sidebar', 'Sidebar', '侧栏'],
 ['progress', 'Progress & Ring', '进度条与圆环'],
 ['flux', 'Flux Button', 'Flux 按钮'],
@@ -13047,10 +12841,11 @@ const GLOW_LIST = [
 ['headings', 'Headings & Focus', '标题与专注'],
 ['hover', 'Hover Glow', '悬停流光']
 ];
+function buildGlowEffectsControl(zh) {
 const glowFxWrap = el('div', { className: 'stack', style: { gap: '8px', alignItems: 'flex-end' } });
 const glowFxChips = el('div', { className: 'chips', 'data-testid': 'settings-glow-effects', style: { justifyContent: 'flex-end' } });
 const glowFxBtns = new Map();
-const syncGlowFxBtns = () => {
+const syncBtns = () => {
 const cur = getGlowPrefs().fx;
 for (const [id, b] of glowFxBtns.entries()) {
 const on = Boolean(cur[id]);
@@ -13059,206 +12854,64 @@ b.setAttribute('aria-pressed', String(on));
 }
 };
 const initGlow = getGlowPrefs();
-for (const [id, enLbl, zhLbl] of GLOW_LIST) {
+for (const [id, enLbl, zhLbl] of GLOW_TARGET_LIST) {
 const on = Boolean(initGlow.fx[id]);
 const b = el('button', {
-type: 'button',
-className: `chip${on ? ' is-active' : ''}`,
-'aria-pressed': String(on),
+type: 'button', className: `chip${on ? ' is-active' : ''}`, 'aria-pressed': String(on),
 'data-testid': `settings-glow-fx-${id}`,
-onClick: () => {
-setGlowPrefs({ fx: { [id]: !getGlowPrefs().fx[id] } });
-playUiTick();
-syncGlowFxBtns();
-}
-}, el('span', { text: isZh() ? zhLbl : enLbl }));
+onClick: () => { setGlowPrefs({ fx: { [id]: !getGlowPrefs().fx[id] } }); playUiTick(); syncBtns(); }
+}, el('span', { text: zh ? zhLbl : enLbl }));
 glowFxBtns.set(id, b);
 glowFxChips.appendChild(b);
 }
+const makePresetBtn = (tid, label, fn) => el('button', {
+type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': tid, text: label,
+onClick: () => { setGlowPrefs({ fx: Object.fromEntries(GLOW_TARGET_LIST.map(([k]) => [k, fn(k)])) }); playUiTick(); syncBtns(); }
+});
 glowFxWrap.appendChild(glowFxChips);
 glowFxWrap.appendChild(el('div', { className: 'row row--wrap', style: { gap: '6px' } },
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'settings-glow-fx-default',
-text: isZh() ? '默认（侧栏与进度）' : 'Default',
-onClick: () => {
-setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, k === 'sidebar' || k === 'progress'])) });
-playUiTick();
-syncGlowFxBtns();
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'settings-glow-fx-all',
-text: isZh() ? '全部开启' : 'All On',
-onClick: () => {
-setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, true])) });
-playUiTick();
-syncGlowFxBtns();
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'settings-glow-fx-off',
-text: isZh() ? '全部关闭' : 'All Off',
-onClick: () => {
-setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, false])) });
-playUiTick();
-syncGlowFxBtns();
-}
-})
+makePresetBtn('settings-glow-fx-default', zh ? '默认（侧栏与进度）' : 'Default', (k) => k === 'sidebar' || k === 'progress'),
+makePresetBtn('settings-glow-fx-all', zh ? '全部开启' : 'All On', () => true),
+makePresetBtn('settings-glow-fx-off', zh ? '全部关闭' : 'All Off', () => false)
 ));
-const glowIntSeg = makeInPlaceSeg({
-testId: 'settings-glow-intensity-seg',
-options: [
-['subtle', isZh() ? '柔和' : 'Subtle', 'settings-glow-int-subtle'],
-['normal', isZh() ? '标准' : 'Normal', 'settings-glow-int-normal'],
-['vivid', isZh() ? '强烈' : 'Vivid', 'settings-glow-int-vivid']
-],
-value: initGlow.intensity,
-onSelect: (intensity) => { setGlowPrefs({ intensity }); playUiTick(); }
-}).el;
-const glowSpdSeg = makeInPlaceSeg({
-testId: 'settings-glow-speed-seg',
-options: [
-['slow', isZh() ? '缓慢' : 'Slow', 'settings-glow-spd-slow'],
-['normal', isZh() ? '适中' : 'Normal', 'settings-glow-spd-normal'],
-['fast', isZh() ? '快速' : 'Fast', 'settings-glow-spd-fast']
-],
-value: initGlow.speed,
-onSelect: (speed) => { setGlowPrefs({ speed }); playUiTick(); }
-}).el;
-const glowDirSeg = makeInPlaceSeg({
-testId: 'settings-glow-dir-seg',
-options: [
-['ltr', isZh() ? '从左到右 →' : 'Left → Right', 'settings-glow-dir-ltr'],
-['rtl', isZh() ? '从右到左 ←' : 'Right → Left', 'settings-glow-dir-rtl'],
-['alternate', isZh() ? '往复 ↔' : 'Ping-Pong ↔', 'settings-glow-dir-alternate']
-],
-value: initGlow.dir,
-onSelect: (dir) => { setGlowPrefs({ dir }); playUiTick(); }
-}).el;
-const navSeg = makeInPlaceSeg({
-testId: 'settings-nav-style',
-options: NAV_STYLES.map((ns) => [
-ns,
-ns === 'float' ? (isZh() ? '悬浮栏' : 'Floating') : (isZh() ? '图标轨' : 'Rail'),
-`settings-nav-${ns}`
-]),
-value: getNavStylePref(),
-onSelect: (ns) => {
-setNavStyle(ns);
-playUiTick();
-syncChromeOnly();
+return { glowFxWrap, initGlow };
 }
-}).el;
-const denCtrl = makeInPlaceSeg({
-testId: 'settings-density-seg',
-options: [['comfortable', t('density_comfortable')], ['compact', t('density_compact')]],
-value: getDensityPref(),
-onSelect: (d) => {
-setDensity(d);
-playUiTick();
-}
-});
-const sfxSeg = makeInPlaceSeg({
-testId: 'sfx-toggle',
-options: [[true, isZh() ? '开启' : 'On'], [false, isZh() ? '关闭' : 'Off']],
-value: getSoundPref(),
-onSelect: (flag) => {
-setSoundPref(flag);
-if (flag) playUiTick();
-}
-}).el;
-const tipsCtrl = makeInPlaceSeg({
-testId: 'settings-tips-seg',
-options: [[true, isZh() ? '开启' : 'On'], [false, isZh() ? '关闭' : 'Off']],
-value: getContextualTipsPref(),
-onSelect: (flag) => {
-setContextualTipsPref(flag);
-playUiTick();
-}
-});
+function buildAccentPickerControl(zh, syncChromeOnly) {
 const accWrap = el('div', { className: 'stack', style: { gap: '8px', alignItems: 'flex-end' } });
 const accChipsRow = el('div', { className: 'chips', 'data-testid': 'settings-accent-grid', style: { justifyContent: 'flex-end' } });
 const customHexInit = getCustomAccentHex();
-const customColorInput = el('input', {
-type: 'color',
-className: 'sr-only',
-'data-testid': 'settings-custom-accent-picker',
-value: customHexInit
-});
+const customColorInput = el('input', { type: 'color', className: 'sr-only', 'data-testid': 'settings-custom-accent-picker', value: customHexInit });
 const customHexInput = el('input', {
-type: 'text',
-className: 'input mono',
-'data-testid': 'settings-custom-accent-hex',
-value: customHexInit,
-maxLength: 7,
-placeholder: '#6366f1',
-'aria-label': isZh() ? '自定义主题色十六进制' : 'Custom accent hex color',
+type: 'text', className: 'input mono', 'data-testid': 'settings-custom-accent-hex', value: customHexInit,
+maxLength: 7, placeholder: '#6366f1', 'aria-label': zh ? '自定义主题色十六进制' : 'Custom accent hex color',
 style: { width: '96px', minHeight: '30px', padding: '2px 8px', fontSize: '12px' }
 });
-const customPreviewDot = el('span', {
-className: 'subj-color-dot',
-style: { '--subj-col': customHexInit, background: customHexInit }
-});
+const customPreviewDot = el('span', { className: 'subj-color-dot', style: { '--subj-col': customHexInit, background: customHexInit } });
 const customEditorRow = el('div', {
-className: 'row row--wrap',
-'data-testid': 'settings-custom-accent-row',
-hidden: getAccentPref() !== 'custom',
-style: { gap: '8px' }
-},
-customPreviewDot,
-el('label', { className: 'subj-custom-dot', title: isZh() ? '打开调色盘' : 'Open spectrum picker' }, customColorInput),
-customHexInput
-);
+className: 'row row--wrap', 'data-testid': 'settings-custom-accent-row', hidden: getAccentPref() !== 'custom', style: { gap: '8px' }
+}, customPreviewDot, el('label', { className: 'subj-custom-dot', title: zh ? '打开调色盘' : 'Open spectrum picker' }, customColorInput), customHexInput);
 const accChipBtns = new Map();
 const syncAccentButtons = () => {
 const cur = getAccentPref();
-for (const [id, b] of accChipBtns.entries()) {
-b.classList.toggle('is-active', id === cur);
-}
+for (const [id, b] of accChipBtns.entries()) b.classList.toggle('is-active', id === cur);
 customEditorRow.hidden = (cur !== 'custom');
 };
 for (const a of ACCENTS) {
 const btn = el('button', {
-type: 'button',
-className: `chip${getAccentPref() === a.id ? ' is-active' : ''}`,
-'data-testid': `settings-accent-${a.id}`,
-onClick: () => {
-setAccent(a.id);
-playUiTick();
-syncAccentButtons();
-syncChromeOnly();
-}
-},
-el('span', { className: 'taskrow__dot', style: { background: a.hex, '--subj-col': a.hex } }),
-el('span', { text: isZh() ? a.zh : a.en }));
+type: 'button', className: `chip${getAccentPref() === a.id ? ' is-active' : ''}`, 'data-testid': `settings-accent-${a.id}`,
+onClick: () => { setAccent(a.id); playUiTick(); syncAccentButtons(); syncChromeOnly(); }
+}, el('span', { className: 'taskrow__dot', style: { background: a.hex, '--subj-col': a.hex } }), el('span', { text: zh ? a.zh : a.en }));
 accChipBtns.set(a.id, btn);
 accChipsRow.appendChild(btn);
 }
 const customChipBtn = el('button', {
-type: 'button',
-className: `chip${getAccentPref() === 'custom' ? ' is-active' : ''}`,
-'data-testid': 'settings-custom-accent-btn',
-onClick: () => {
-setCustomAccent(customHexInput.value || getCustomAccentHex());
-playUiTick();
-syncAccentButtons();
-syncChromeOnly();
-}
-},
-el('span', { className: 'subj-custom-dot', style: { width: '12px', height: '12px', borderWidth: '1px' } }),
-el('span', { text: isZh() ? '自定义配色' : 'Custom' }));
+type: 'button', className: `chip${getAccentPref() === 'custom' ? ' is-active' : ''}`, 'data-testid': 'settings-custom-accent-btn',
+onClick: () => { setCustomAccent(customHexInput.value || getCustomAccentHex()); playUiTick(); syncAccentButtons(); syncChromeOnly(); }
+}, el('span', { className: 'subj-custom-dot', style: { width: '12px', height: '12px', borderWidth: '1px' } }), el('span', { text: zh ? '自定义配色' : 'Custom' }));
 accChipBtns.set('custom', customChipBtn);
 accChipsRow.appendChild(customChipBtn);
 const applyCustomHexLive = (rawHex) => {
-const clean = /^#?[0-9a-f]{6}$/i.test(String(rawHex || '').trim())
-? `#${String(rawHex).trim().replace(/^#/, '').toLowerCase()}`
-: null;
+const clean = /^#?[0-9a-f]{6}$/i.test(String(rawHex || '').trim()) ? `#${String(rawHex).trim().replace(/^#/, '').toLowerCase()}` : null;
 if (!clean) return;
 customColorInput.value = clean;
 customHexInput.value = clean;
@@ -13271,143 +12924,106 @@ syncChromeOnly();
 customColorInput.addEventListener('input', () => applyCustomHexLive(customColorInput.value));
 customColorInput.addEventListener('change', () => applyCustomHexLive(customColorInput.value));
 customHexInput.addEventListener('change', () => applyCustomHexLive(customHexInput.value));
-customHexInput.addEventListener('keydown', (e) => {
-if (e.key === 'Enter') { e.preventDefault(); applyCustomHexLive(customHexInput.value); }
-});
+customHexInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCustomHexLive(customHexInput.value); } });
 accWrap.appendChild(accChipsRow);
 accWrap.appendChild(customEditorRow);
-const langSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['en', 'English'], ['zh', '中文']].map(([code, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String((s.lang || 'en') === code),
-className: `seg__btn${(s.lang || 'en') === code ? ' is-active' : ''}`,
-text: label,
-onClick: () => {
-ctx?.setSub?.(activeTab);
-store.setSettings({ lang: code });
-setLang(code);
-onGlobalRefresh?.();
+return accWrap;
 }
-})));
-const nameInp = el('input', {
-type: 'text',
-className: 'input',
-'data-testid': 'settings-display-name',
-value: s.displayName || '',
-placeholder: isZh() ? '你的称呼…' : 'Your name…'
-});
-nameInp.style.maxWidth = '170px';
-nameInp.addEventListener('change', () => {
-store.setSettings({ displayName: nameInp.value.trim().slice(0, 40) });
-syncChromeOnly();
-});
-panelGeneral.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_appearance') }))),
-el('div', 'card__body',
-el('div', 'kv-row',
-el('span', { text: stTr('set_display_name') }),
-el('div', 'row row--wrap',
-nameInp,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'settings-forget-name-btn',
-text: isZh() ? '清除称呼' : 'Clear Name',
-onClick: () => {
-store.setSettings({ displayName: '', anonymousAgency: true });
-nameInp.value = '';
-showToast(isZh() ? '已清除称呼。' : 'Name cleared.', 'ok');
-syncChromeOnly();
-}
-})
-)
-),
-el('div', 'kv-row', el('span', { text: isZh() ? '界面风格' : 'Interface Mode' }), guiModeSeg),
-el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
-el('div', 'kv-row', el('span', { text: stTr('set_accent') }), accWrap),
-el('div', 'kv-row', el('span', { text: isZh() ? '星空背景密度' : 'Starfield Backdrop' }), starfieldSeg),
-el('div', 'kv-row', el('span', { text: isZh() ? '星云环境光晕' : 'Ambient Nebula Glow' }), glowSeg),
-el('div', 'kv-row', el('span', { text: isZh() ? '流光文字与光效' : 'Glowing Text & Effects' }), glowFxWrap),
-el('div', 'kv-row', el('span', { text: isZh() ? '流光强度' : 'Glow Intensity' }), glowIntSeg),
-el('div', 'kv-row', el('span', { text: isZh() ? '流光速度' : 'Glow Speed' }), glowSpdSeg),
-el('div', 'kv-row', el('span', { text: isZh() ? '流光方向' : 'Glow Direction' }), glowDirSeg),
-el('div', 'kv-row', el('span', { text: t('set_glass') }), glassSeg),
-el('div', 'kv-row', el('span', { text: isZh() ? '导航形态' : 'Navigation Style' }), navSeg),
-el('div', 'kv-row', el('span', { text: stTr('set_density') }), denCtrl.el),
-el('div', 'kv-row', el('span', { text: stTr('set_sfx') }), sfxSeg),
-el('div', 'kv-row',
-el('span', { text: isZh() ? '情境功能提示' : 'Contextual Feature Tips' }),
-el('div', 'row row--wrap',
-tipsCtrl.el,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'settings-reset-tips-btn',
-text: isZh() ? '重置提示' : 'Reset Tips',
-onClick: () => {
-resetContextualTipsState();
-tipsCtrl.setValue(true);
-showToast(isZh() ? '已恢复所有功能提示。' : 'Contextual tips reset.', 'ok');
-}
-})
-)
-),
-(() => {
+function buildQuickCaptureShortcutRow(store, s, zh) {
 const isMac = /Mac/i.test(String(globalThis.navigator?.platform || globalThis.navigator?.userAgent || ''));
 const defAcc = isMac ? 'Alt+Space' : 'CmdOrCtrl+Shift+Space';
 const scSel = el('select', {
-className: 'select',
-'data-testid': 'quickcap-shortcut-select',
+className: 'select', 'data-testid': 'quickcap-shortcut-select',
 value: s.quickCaptureShortcut !== undefined ? s.quickCaptureShortcut : defAcc
 },
-el('option', { value: 'CmdOrCtrl+Shift+Space', text: isMac ? '⌘⇧Space (Cmd+Shift+Space)' : (isZh() ? 'Ctrl+Shift+Space (Windows 默认)' : 'Ctrl+Shift+Space (Default)') }),
-el('option', { value: 'Alt+Space', text: isMac ? (isZh() ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)') : 'Alt+Space' }),
+el('option', { value: 'CmdOrCtrl+Shift+Space', text: isMac ? '⌘⇧Space (Cmd+Shift+Space)' : (zh ? 'Ctrl+Shift+Space (Windows 默认)' : 'Ctrl+Shift+Space (Default)') }),
+el('option', { value: 'Alt+Space', text: isMac ? (zh ? '⌥Space (默认 · macOS 推荐)' : '⌥Space (Alt+Space Default)') : 'Alt+Space' }),
 el('option', { value: 'Ctrl+Space', text: isMac ? '⌃Space (Ctrl+Space)' : 'Ctrl+Space' }),
-el('option', { value: '', text: isZh() ? '已禁用' : 'Disabled' })
+el('option', { value: '', text: zh ? '已禁用' : 'Disabled' })
 );
-const scMsg = el('span', { className: 'chip', text: isZh() ? '快捷键已被占用，请更换' : 'Shortcut conflict detected' });
+const scMsg = el('span', { className: 'chip', text: zh ? '快捷键已被占用，请更换' : 'Shortcut conflict detected' });
 scMsg.hidden = true;
 if (globalThis.__TAURI_INTERNALS__?.invoke) {
-globalThis.__TAURI_INTERNALS__.invoke('get_quick_capture_shortcut_status', {}).then((stSc) => {
-if (stSc?.conflict) scMsg.hidden = false;
-}).catch(() => {});
+globalThis.__TAURI_INTERNALS__.invoke('get_quick_capture_shortcut_status', {}).then((stSc) => { if (stSc?.conflict) scMsg.hidden = false; }).catch(() => {});
 }
 scSel.addEventListener('change', async () => {
 const acc = scSel.value;
 store.setSettings({ quickCaptureShortcut: acc });
-if (globalThis.__TAURI_INTERNALS__?.invoke) {
+if (!globalThis.__TAURI_INTERNALS__?.invoke) return;
 try {
-const stSc = await globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', {
-accelerator: acc || null
-});
+const stSc = await globalThis.__TAURI_INTERNALS__.invoke('configure_quick_capture_shortcut', { accelerator: acc || null });
 scMsg.hidden = !stSc?.conflict;
-if (stSc?.conflict) showToast(scMsg.textContent, 'warn');
-else showToast(t('toast_saved'), 'ok');
+showToast(stSc?.conflict ? scMsg.textContent : t('toast_saved'), stSc?.conflict ? 'warn' : 'ok');
 } catch (_) {}
-}
 });
-return el('div', 'kv-row',
-el('span', { text: isZh() ? '全局速记快捷键' : 'Global Quick-Capture Hotkey' }),
-el('div', 'row row--wrap', scSel, scMsg)
-);
-})(),
-el('div', 'kv-row',
-el('span', { text: stTr('set_replay_guide') }),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'replay-onboarding-btn',
-text: stTr('replay_guide_btn'),
-onClick: () => startOnboardingLazy({
-force: true,
-navigate: (v) => { globalThis.location.hash = `#${v}`; },
-refresh: onGlobalRefresh
-})
-})
-),
+return el('div', 'kv-row', el('span', { text: zh ? '全局速记快捷键' : 'Global Quick-Capture Hotkey' }), el('div', 'row row--wrap', scSel, scMsg));
+}
+function populateGeneralPanel(panel, store, s, ctx, getActiveTab, syncChromeOnly, onGlobalRefresh) {
+const zh = isZh();
+const guiModeSeg = makeInPlaceSeg({
+testId: 'settings-gui-mode-seg',
+options: GUI_MODES.map((m) => [m, m === 'paper' ? (zh ? '纸本手记（黑白）' : 'Notebook Paper') : (zh ? '液态玻璃' : 'Liquid Glass'), `settings-gui-${m}`]),
+value: getGuiModePref(),
+onSelect: (m) => { setGuiModePref(m); playUiTick(); syncChromeOnly(); }
+}).el;
+const themeSeg = makeInPlaceSeg({ testId: 'settings-theme-seg', options: THEMES.map((th) => [th, t(`theme_${th}`) || th, `settings-theme-${th}`]), value: getThemePref(), onSelect: (th) => { setTheme(th); playUiTick(); syncChromeOnly(); } }).el;
+const glassSeg = makeInPlaceSeg({ testId: 'glass-tier-seg', options: GLASS_TIERS.map((g) => [g, t(`glass_${g}`), `glass-tier-${g}`]), value: getGlassPref(), onSelect: (g) => { setGlassPref(g); playUiTick(); syncChromeOnly(); } }).el;
+const starLabels = { dense: zh ? '繁星深空' : 'Dense Cosmos', subtle: zh ? '微光星尘' : 'Subtle', off: zh ? '关闭' : 'Off' };
+const starfieldSeg = makeInPlaceSeg({ testId: 'settings-starfield-seg', options: STARFIELD_MODES.map((m) => [m, starLabels[m] || m, `settings-starfield-${m}`]), value: getStarfieldPref(), onSelect: (m) => { setStarfieldPref(m); playUiTick(); } }).el;
+const glowLabels = { rich: zh ? '绚丽星云' : 'Rich', balanced: zh ? '均衡' : 'Balanced', minimal: zh ? '极简' : 'Minimal' };
+const glowSeg = makeInPlaceSeg({ testId: 'settings-ambient-glow-seg', options: AMBIENT_GLOW_MODES.map((m) => [m, glowLabels[m] || m, `settings-glow-${m}`]), value: getAmbientGlowPref(), onSelect: (m) => { setAmbientGlowPref(m); playUiTick(); } }).el;
+const { glowFxWrap, initGlow } = buildGlowEffectsControl(zh);
+const glowIntSeg = makeInPlaceSeg({ testId: 'settings-glow-intensity-seg', options: [['subtle', zh ? '柔和' : 'Subtle', 'settings-glow-int-subtle'], ['normal', zh ? '标准' : 'Normal', 'settings-glow-int-normal'], ['vivid', zh ? '强烈' : 'Vivid', 'settings-glow-int-vivid']], value: initGlow.intensity, onSelect: (intensity) => { setGlowPrefs({ intensity }); playUiTick(); } }).el;
+const glowSpdSeg = makeInPlaceSeg({ testId: 'settings-glow-speed-seg', options: [['slow', zh ? '缓慢' : 'Slow', 'settings-glow-spd-slow'], ['normal', zh ? '适中' : 'Normal', 'settings-glow-spd-normal'], ['fast', zh ? '快速' : 'Fast', 'settings-glow-spd-fast']], value: initGlow.speed, onSelect: (speed) => { setGlowPrefs({ speed }); playUiTick(); } }).el;
+const glowDirSeg = makeInPlaceSeg({ testId: 'settings-glow-dir-seg', options: [['ltr', zh ? '从左到右 →' : 'Left → Right', 'settings-glow-dir-ltr'], ['rtl', zh ? '从右到左 ←' : 'Right → Left', 'settings-glow-dir-rtl'], ['alternate', zh ? '往复 ↔' : 'Ping-Pong ↔', 'settings-glow-dir-alternate']], value: initGlow.dir, onSelect: (dir) => { setGlowPrefs({ dir }); playUiTick(); } }).el;
+const navSeg = makeInPlaceSeg({ testId: 'settings-nav-style', options: NAV_STYLES.map((ns) => [ns, ns === 'float' ? (zh ? '悬浮栏' : 'Floating') : (zh ? '图标轨' : 'Rail'), `settings-nav-${ns}`]), value: getNavStylePref(), onSelect: (ns) => { setNavStyle(ns); playUiTick(); syncChromeOnly(); } }).el;
+const denCtrl = makeInPlaceSeg({ testId: 'settings-density-seg', options: [['comfortable', t('density_comfortable')], ['compact', t('density_compact')]], value: getDensityPref(), onSelect: (d) => { setDensity(d); playUiTick(); } });
+const sfxSeg = makeInPlaceSeg({ testId: 'sfx-toggle', options: [[true, zh ? '开启' : 'On'], [false, zh ? '关闭' : 'Off']], value: getSoundPref(), onSelect: (flag) => { setSoundPref(flag); if (flag) playUiTick(); } }).el;
+const tipsCtrl = makeInPlaceSeg({ testId: 'settings-tips-seg', options: [[true, zh ? '开启' : 'On'], [false, zh ? '关闭' : 'Off']], value: getContextualTipsPref(), onSelect: (flag) => { setContextualTipsPref(flag); playUiTick(); } });
+const accWrap = buildAccentPickerControl(zh, syncChromeOnly);
+const langSeg = el('div', { className: 'seg', role: 'tablist' }, ...[['en', 'English'], ['zh', '中文']].map(([code, label]) => el('button', {
+type: 'button', role: 'tab', 'aria-selected': String((s.lang || 'en') === code),
+className: `seg__btn${(s.lang || 'en') === code ? ' is-active' : ''}`, text: label,
+onClick: () => { ctx?.setSub?.(getActiveTab()); store.setSettings({ lang: code }); setLang(code); onGlobalRefresh?.(); }
+})));
+const nameInp = el('input', { type: 'text', className: 'input', 'data-testid': 'settings-display-name', value: s.displayName || '', placeholder: zh ? '你的称呼…' : 'Your name…' });
+nameInp.style.maxWidth = '170px';
+nameInp.addEventListener('change', () => { store.setSettings({ displayName: nameInp.value.trim().slice(0, 40) }); syncChromeOnly(); });
+panel.appendChild(el('div', 'card',
+el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_appearance') }))),
+el('div', 'card__body',
+el('div', 'kv-row', el('span', { text: stTr('set_display_name') }), el('div', 'row row--wrap', nameInp, el('button', {
+type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'settings-forget-name-btn', text: zh ? '清除称呼' : 'Clear Name',
+onClick: () => { store.setSettings({ displayName: '', anonymousAgency: true }); nameInp.value = ''; showToast(zh ? '已清除称呼。' : 'Name cleared.', 'ok'); syncChromeOnly(); }
+}))),
+el('div', 'kv-row', el('span', { text: zh ? '界面风格' : 'Interface Mode' }), guiModeSeg),
+el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_accent') }), accWrap),
+el('div', 'kv-row', el('span', { text: zh ? '星空背景密度' : 'Starfield Backdrop' }), starfieldSeg),
+el('div', 'kv-row', el('span', { text: zh ? '星云环境光晕' : 'Ambient Nebula Glow' }), glowSeg),
+el('div', 'kv-row', el('span', { text: zh ? '流光文字与光效' : 'Glowing Text & Effects' }), glowFxWrap),
+el('div', 'kv-row', el('span', { text: zh ? '流光强度' : 'Glow Intensity' }), glowIntSeg),
+el('div', 'kv-row', el('span', { text: zh ? '流光速度' : 'Glow Speed' }), glowSpdSeg),
+el('div', 'kv-row', el('span', { text: zh ? '流光方向' : 'Glow Direction' }), glowDirSeg),
+el('div', 'kv-row', el('span', { text: t('set_glass') }), glassSeg),
+el('div', 'kv-row', el('span', { text: zh ? '导航形态' : 'Navigation Style' }), navSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_density') }), denCtrl.el),
+el('div', 'kv-row', el('span', { text: stTr('set_sfx') }), sfxSeg),
+el('div', 'kv-row', el('span', { text: zh ? '情境功能提示' : 'Contextual Feature Tips' }), el('div', 'row row--wrap', tipsCtrl.el, el('button', {
+type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'settings-reset-tips-btn', text: zh ? '重置提示' : 'Reset Tips',
+onClick: () => { resetContextualTipsState(); tipsCtrl.setValue(true); showToast(zh ? '已恢复所有功能提示。' : 'Contextual tips reset.', 'ok'); }
+}))),
+buildQuickCaptureShortcutRow(store, s, zh),
+el('div', 'kv-row', el('span', { text: stTr('set_replay_guide') }), el('button', {
+type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'replay-onboarding-btn', text: stTr('replay_guide_btn'),
+onClick: () => startOnboardingLazy({ force: true, navigate: (v) => { globalThis.location.hash = `#${v}`; }, refresh: onGlobalRefresh })
+})),
 el('div', 'kv-row', el('span', { text: stTr('set_lang') }), langSeg)
 )
 ));
+}
+function populateGradingPanel(panel, store, s, syncChromeOnly) {
+const zh = isZh();
 const capInp = el('input', { type: 'number', className: 'input', min: 30, max: 360, step: 15, value: s.dailyCapMins || 90 });
 capInp.style.maxWidth = '110px';
 capInp.addEventListener('change', () => store.setSettings({ dailyCapMins: Number(capInp.value) || 90 }));
@@ -13417,444 +13033,249 @@ estInp.addEventListener('change', () => store.setSettings({ defaultEstimate: Num
 const cutInp = el('input', { type: 'date', className: 'input', value: s.cutoff || '' });
 cutInp.style.maxWidth = '160px';
 cutInp.addEventListener('change', () => store.setSettings({ cutoff: cutInp.value }));
-const methodSeg = makeInPlaceSeg({
-testId: 'settings-method-seg',
-options: [['mean', isZh() ? '算术平均' : 'Mean'], ['weighted', isZh() ? '加权平均' : 'Weighted']],
-value: s.method || 'mean',
-onSelect: (m) => {
-store.setSettings({ method: m });
-playUiTick();
-}
-}).el;
+const methodSeg = makeInPlaceSeg({ testId: 'settings-method-seg', options: [['mean', zh ? '算术平均' : 'Mean'], ['weighted', zh ? '加权平均' : 'Weighted']], value: s.method || 'mean', onSelect: (m) => { store.setSettings({ method: m }); playUiTick(); } }).el;
 const gpaPresetBtns = new Map();
 let curGpaPreset = s.gpaPreset || '';
-const syncGpaPresetBtns = () => {
-for (const [pid, b] of gpaPresetBtns.entries()) {
-b.className = `btn btn--xs${curGpaPreset === pid ? ' btn--primary' : ' btn--soft'}`;
-}
-};
-panelGrading.appendChild(el('div', 'card',
-el('div', 'card__head', el('div', 'card__title', el('span', { text: isZh() ? 'GPA 方案预设' : 'GPA Preset Picker' }))),
-el('div', { className: 'card__body' },
-el('div', { className: 'row row--wrap', 'data-testid': 'preset-picker-gpa' },
+const syncGpaPresetBtns = () => { for (const [pid, b] of gpaPresetBtns.entries()) b.className = `btn btn--xs${curGpaPreset === pid ? ' btn--primary' : ' btn--soft'}`; };
+panel.appendChild(el('div', 'card',
+el('div', 'card__head', el('div', 'card__title', el('span', { text: zh ? 'GPA 方案预设' : 'GPA Preset Picker' }))),
+el('div', 'card__body', el('div', { className: 'row row--wrap', 'data-testid': 'preset-picker-gpa' },
 ...listPresets('gpa').map((p) => {
 const resolved = resolvePresetManifest(p.id, null, { schemaVersion: 2 });
-const act = curGpaPreset === p.id;
 const btn = el('button', {
-type: 'button',
-className: `btn btn--xs${act ? ' btn--primary' : ' btn--soft'}`,
-'data-testid': `preset-gpa-${p.id}`,
-text: `${isZh() ? (p.labelZh || p.label || p.id) : (p.label || p.id)} (${resolved?.params?.scale || 'custom'})`,
-onClick: () => {
-curGpaPreset = p.id;
-store.setSettings({ gpaPreset: p.id });
-syncGpaPresetBtns();
-showToast(isZh() ? `已切换 GPA 方案：${p.labelZh || p.label || p.id}` : `GPA preset: ${p.label || p.id}`, 'ok');
-}
+type: 'button', className: `btn btn--xs${curGpaPreset === p.id ? ' btn--primary' : ' btn--soft'}`, 'data-testid': `preset-gpa-${p.id}`,
+text: `${zh ? (p.labelZh || p.label || p.id) : (p.label || p.id)} (${resolved?.params?.scale || 'custom'})`,
+onClick: () => { curGpaPreset = p.id; store.setSettings({ gpaPreset: p.id }); syncGpaPresetBtns(); showToast(zh ? `已切换 GPA 方案：${p.labelZh || p.label || p.id}` : `GPA preset: ${p.label || p.id}`, 'ok'); }
 });
 gpaPresetBtns.set(p.id, btn);
 return btn;
 })
-)
-)
+))
 ));
-const veilSeg = makeInPlaceSeg({
-testId: 'settings-score-veil-seg',
-options: [['visible', isZh() ? '显示' : 'Visible'], ['veiled', isZh() ? '隐藏遮蔽' : 'Hidden']],
-value: getScoreVeilPref() ? 'veiled' : 'visible',
-onSelect: (mode) => {
-setScoreVeilPref(mode === 'veiled');
-playUiTick();
-}
-}).el;
-const foresightSeg = makeInPlaceSeg({
-testId: 'settings-foresight-seg',
-options: [7, 14, 30].map((d) => [d, `${d}d`]),
-value: Number(s.foresightHorizonDays) || 14,
-onSelect: (d) => {
-store.setSettings({ foresightHorizonDays: d });
-playUiTick();
-}
-}).el;
-const holCountBadge = el('span', {
-className: 'chip mono',
-text: String(getActiveHolidays(store).length)
-});
-panelGrading.appendChild(el('div', 'card',
+const veilSeg = makeInPlaceSeg({ testId: 'settings-score-veil-seg', options: [['visible', zh ? '显示' : 'Visible'], ['veiled', zh ? '隐藏遮蔽' : 'Hidden']], value: getScoreVeilPref() ? 'veiled' : 'visible', onSelect: (mode) => { setScoreVeilPref(mode === 'veiled'); playUiTick(); } }).el;
+const foresightSeg = makeInPlaceSeg({ testId: 'settings-foresight-seg', options: [7, 14, 30].map((d) => [d, `${d}d`]), value: Number(s.foresightHorizonDays) || 14, onSelect: (d) => { store.setSettings({ foresightHorizonDays: d }); playUiTick(); } }).el;
+const holCountBadge = el('span', { className: 'chip mono', text: String(getActiveHolidays(store).length) });
+panel.appendChild(el('div', 'card',
 el('div', 'card__head', el('div', 'card__title', el('span', { text: stTr('set_academic') }))),
 el('div', 'card__body',
 el('div', 'kv-row', el('span', { text: stTr('set_daily_cap') }), capInp),
 el('div', 'kv-row', el('span', { text: stTr('set_def_est') }), estInp),
 el('div', 'kv-row', el('span', { text: stTr('set_cutoff') }), cutInp),
 el('div', 'kv-row', el('span', { text: stTr('set_method') }), methodSeg),
+el('div', 'kv-row', el('span', { text: zh ? '成绩与 GPA 隐私遮蔽' : 'Hide Scores & GPA (Privacy Veil)' }), veilSeg),
+el('div', 'kv-row', el('span', { text: zh ? '工作量预测窗口' : 'Workload Forecast Window' }), foresightSeg),
+el('div', 'kv-row', el('span', { text: stTr('set_subjects') }), el('button', { type: 'button', className: 'btn btn--sm', 'data-testid': 'settings-manage-subjects-btn', text: stTr('set_subjects'), onClick: () => openSubjectsManager(syncChromeOnly) })),
 el('div', 'kv-row',
-el('span', { text: isZh() ? '成绩与 GPA 隐私遮蔽' : 'Hide Scores & GPA (Privacy Veil)' }),
-veilSeg
-),
-el('div', 'kv-row',
-el('span', { text: isZh() ? '工作量预测窗口' : 'Workload Forecast Window' }),
-foresightSeg
-),
-el('div', 'kv-row',
-el('span', { text: stTr('set_subjects') }),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'settings-manage-subjects-btn',
-text: stTr('set_subjects'),
-onClick: () => openSubjectsManager(syncChromeOnly)
-})
-),
-el('div', 'kv-row',
-el('div', 'row',
-el('span', { text: isZh() ? '学校假期与截止日期自动顺延' : 'School Holidays & Auto-Deadline Shift' }),
-holCountBadge
-),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'settings-manage-holidays-btn',
-text: isZh() ? '管理假期' : 'Manage Holidays',
-onClick: () => openHolidaysManagerModal(() => {
-holCountBadge.textContent = String(getActiveHolidays(store).length);
-syncChromeOnly();
-})
-})
+el('div', 'row', el('span', { text: zh ? '学校假期与截止日期自动顺延' : 'School Holidays & Auto-Deadline Shift' }), holCountBadge),
+el('button', { type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'settings-manage-holidays-btn', text: zh ? '管理假期' : 'Manage Holidays', onClick: () => openHolidaysManagerModal(() => { holCountBadge.textContent = String(getActiveHolidays(store).length); syncChromeOnly(); }) })
 )
 )
 ));
+}
+function buildSyncQuarantineBanner(store, sync, st, health, zh, refreshTab) {
+const qState = sync?.quarantineState?.() || st.quarantine || {};
+if (st.phase !== 'quarantined' && !qState.active && !health.syncBlocked) return null;
+const qReason = health.syncBlocked ? 'sqlite_corrupt' : (qState.reason || 'sync_quarantined');
+const msg = qReason === 'sqlite_corrupt'
+? (zh ? '检测到本地数据库异常，已从安全备份恢复并暂停上传以防覆盖其他设备。可先导出 JSON 备份，再确认恢复或断开连接。' : 'Local storage integrity check tripped. Records were rescued locally and outgoing sync is paused to protect paired devices.')
+: qReason === 'e2ee_downgrade'
+? (zh ? '中继服务器返回了未经端到端加密的异常明文行，应用已拒绝应用并冻结同步游标，你的本地数据完整无损。' : 'Relay returned an unencrypted or mismatched row in a pinned E2EE room. Sync halted cleanly before modifying local records.')
+: (zh ? '部分远端记录校验失败或密钥不匹配，已冻结游标以防损坏本地数据。请重试校验、断开房间或确认跳过该坏记录。' : 'Remote ciphertext verification failed (AES-256-GCM/AAD mismatch). Cursor frozen cleanly to protect local data.');
+return el('div', { className: 'card card--pad stack', 'data-testid': 'sync-quarantine-banner', style: { borderColor: 'var(--accent)', marginBottom: '8px' } },
+el('div', 'row row--between', el('strong', { text: zh ? '同步保护已暂停（Safe Desync）' : 'Sync Protection Paused (Safe Desync)' }), el('span', { className: 'chip mono', text: qReason })),
+el('p', { className: 'cmdk__meta', text: msg }),
+el('div', 'row row--wrap',
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'quarantine-retry-btn', text: health.syncBlocked ? (zh ? '确认已核查并恢复同步' : 'Confirm Recovery & Retry') : (zh ? '重新校验同步' : 'Retry Verify'), onClick: async () => { if (health.syncBlocked) store.acknowledgeRecovery?.(); await sync?.resumeFromQuarantine?.('retry'); refreshTab(); } }),
+el('button', { type: 'button', className: 'btn btn--sm', 'data-testid': 'quarantine-disconnect-btn', text: zh ? '断开连接并保留本机数据' : 'Disconnect & Keep Local Data', onClick: () => { if (health.syncBlocked) store.acknowledgeRecovery?.(); sync?.disable?.(); showToast(t('toast_saved'), 'ok'); refreshTab(); } }),
+qReason === 'e2ee_tamper_or_wrong_key'
+? el('button', {
+type: 'button', className: 'btn btn--sm btn--danger', 'data-testid': 'quarantine-skip-btn', text: zh ? '跳过损坏记录' : 'Skip Unreadable Record',
+onClick: async () => {
+const ok = await confirmDialog({ title: zh ? '跳过无法解密的远端记录' : 'Skip Unreadable Remote Record', message: zh ? `确认永久跳过序号 #${qState.seq || 0} 的无法解密记录并恢复同步吗？` : `Skip unreadable remote record #${qState.seq || 0} permanently and resume sync?`, confirmLabel: zh ? '跳过并继续' : 'Skip & Resume', kind: 'danger' });
+if (!ok) return;
+await sync?.resumeFromQuarantine?.('skip_one');
+refreshTab();
+}
+})
+: null
+)
+);
+}
+function buildServerArchivesCard(sync, zh) {
+const archListEl = el('div', { className: 'stack', 'data-testid': 'server-archives-list' });
+const roomIdForFetch = () => { const liveSt = sync?.state?.() || {}; return String(liveSt.roomId || liveSt.code || '').trim(); };
+const loadArchives = async () => {
+clear(archListEl);
+const roomTok = roomIdForFetch();
+if (!roomTok || typeof fetch !== 'function') {
+archListEl.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '连接同步房间后，可在此创建或恢复零知识加密服务端永久归档。' : 'Pair a sync room above to create or restore encrypted server permanent archives.' }));
+return;
+}
+try {
+const data = await (await fetch(withRelayUrl(`/api/sync/archives?code=${encodeURIComponent(roomTok)}`))).json();
+const items = Array.isArray(data?.archives) ? data.archives : [];
+if (!items.length) {
+archListEl.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '当前房间暂无永久归档快照。点击右上方按钮即可创建加密检查点。' : 'No permanent server checkpoints yet for this room. Create an encrypted checkpoint above.' }));
+return;
+}
+for (const arch of items.slice(0, 8)) {
+archListEl.appendChild(el('div', { className: 'kv-row', 'data-testid': 'server-archive-row' },
+el('div', 'row row--wrap', el('span', { className: 'mono', text: arch.createdAt ? String(arch.createdAt).replace('T', ' ').slice(0, 19) : arch.id }), el('span', { className: 'chip mono', text: formatFileSize(arch.size || 0) })),
+el('button', {
+type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': `restore-archive-${arch.id}`, text: zh ? '恢复归档' : 'Restore',
+onClick: async () => {
+const ok = await confirmDialog({ title: zh ? '恢复加密永久归档' : 'Restore Encrypted Server Archive', message: zh ? '服务器将先保存当前状态为新归档，再恢复该历史加密快照并同步到本机。继续吗？' : 'The server will snapshot current room ciphertext first, then restore this encrypted checkpoint. Continue?', confirmLabel: zh ? '确认恢复' : 'Restore', kind: 'primary' });
+if (!ok) return;
+try {
+const r2 = await fetch(withRelayUrl('/api/sync/archives/restore'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: roomTok, archiveId: arch.id }) });
+const j2 = await r2.json().catch(() => ({}));
+if (j2?.ok) { sync?.now?.(); showToast(zh ? '已恢复服务端加密归档。' : 'Encrypted server archive restored.', 'ok'); void loadArchives(); }
+else showToast(j2?.error || t('toast_error'), 'error');
+} catch (_) {
+showToast(t('toast_error'), 'error');
+}
+}
+})
+));
+}
+} catch (_) {
+archListEl.appendChild(el('span', { className: 'cmdk__meta', text: zh ? '离线状态：连接中继服务器后可读取归档列表。' : 'Offline: connect to the sync relay to browse server archives.' }));
+}
+};
+void loadArchives();
+return el('div', { className: 'card', 'data-testid': 'settings-server-archives' },
+el('div', 'card__head',
+el('div', 'card__title', el('span', { text: zh ? '服务端零知识永久归档' : 'Encrypted Server Permanent Archives' })),
+el('div', 'row row--wrap',
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'server-archive-refresh-btn', text: zh ? '刷新' : 'Refresh', onClick: () => { void loadArchives(); } }),
+el('button', {
+type: 'button', className: 'btn btn--xs btn--primary', 'data-testid': 'server-archive-create-btn', text: zh ? '+ 创建永久归档检查点' : '+ Create Checkpoint',
+onClick: async () => {
+const roomTok = roomIdForFetch();
+if (!roomTok || typeof fetch !== 'function') { showToast(zh ? '请先连接同步房间。' : 'Connect a sync room first.', 'warn'); return; }
+try {
+const r = await fetch(withRelayUrl('/api/sync/archives/create'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: roomTok }) });
+const j = await r.json().catch(() => ({}));
+if (j?.ok) { showToast(zh ? '已创建加密永久归档检查点。' : 'Encrypted permanent checkpoint saved.', 'ok'); void loadArchives(); }
+else showToast(j?.error || t('toast_error'), 'warn');
+} catch (_) { showToast(t('toast_error'), 'error'); }
+}
+})
+)
+),
+el('div', 'card__body', archListEl)
+);
+}
+function buildCloudReadinessCard(zh) {
+const caps = getServerCapabilities();
+const badges = [
+[zh ? '本地优先' : 'Local-First', Boolean(caps.localFirst)],
+[zh ? '零知识加密' : 'Zero-Knowledge E2EE', Boolean(caps.e2eeZeroKnowledge)],
+[zh ? '通行密钥就绪' : 'Passkey Ready', Boolean(caps.originBoundAuthReady)],
+[zh ? '永久备份归档' : 'Permanent Archive', Boolean(caps.permanentArchive)]
+];
+return el('div', { className: 'card', 'data-testid': 'settings-cloud-readiness' },
+el('div', 'card__head', el('div', 'card__title', el('span', { text: zh ? '云端适配器与通行密钥就绪度' : 'Cloud Adapters & Passkey Readiness' }))),
+el('div', 'card__body', el('div', { className: 'row row--wrap', style: { gap: '8px' } },
+...badges.map(([lbl, ok]) => el('span', { className: `chip${ok ? ' chip--accent' : ''}`, text: ok ? lbl : `${lbl} (Off)` })),
+el('span', { className: 'chip mono', text: `${caps.active?.storage || 'local'} · ${caps.active?.sync || 'relay'}` })
+))
+);
+}
+function buildVaultQuotaRow(zh) {
+const quotaLbl = el('span', { 'data-testid': 'settings-quota-label', text: zh ? '附件存储库: 检测中…' : 'Attachment Vault: checking…' });
+const refreshQuota = () => {
+getAttachmentStorageQuota().then((q) => {
+const usedStr = formatFileSize(q.usage || 0);
+const quotaStr = q.quota > 0 ? formatFileSize(q.quota) : (zh ? '不限' : 'Unlimited');
+const persStr = q.persisted ? (zh ? '已开启' : 'On') : (zh ? '未开启' : 'Off');
+quotaLbl.textContent = zh ? `附件存储库: ${usedStr} / ${quotaStr} · 持久存储: ${persStr}` : `Attachment Vault: ${usedStr} / ${quotaStr} · Persistent: ${persStr}`;
+}).catch(() => {});
+};
+refreshQuota();
+return el('div', { className: 'kv-row', 'data-testid': 'settings-attachment-quota' }, quotaLbl, el('button', {
+type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'settings-request-persist-btn', text: zh ? '启用持久存储配额' : 'Request Persistent Storage',
+onClick: async () => {
+const res = await requestPersistentAttachmentQuota();
+refreshQuota();
+showToast(res.persisted ? (zh ? '已获浏览器持久存储权限。' : 'Persistent attachment storage granted.') : (zh ? '当前浏览器环境不支持或未授予持久存储。' : 'Persistent storage unavailable or declined by browser.'), res.persisted ? 'ok' : 'warn');
+}
+}));
+}
+function buildDurabilityLayersRow(store, zh) {
+const durStatusLbl = el('span', { 'data-testid': 'set-vault-status' });
+const refreshDurLbl = () => {
+const dur = getDurabilityStatus(store, getSync());
+durStatusLbl.textContent = zh
+? `耐久层：${dur.activeCount}/4 已启用（安全副本 ${dur.layers.localPrimary.safetyCopies}）`
+: `Durability layers: ${dur.activeCount}/4 active (${dur.layers.localPrimary.safetyCopies} safety copies)`;
+};
+refreshDurLbl();
+return el('div', 'kv-row', durStatusLbl, el('div', 'row row--wrap',
+el('button', {
+type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'set-vault-opfs-sync', text: zh ? '写入 OPFS 镜像' : 'Sync OPFS Mirror',
+onClick: async () => {
+const res = await syncOpfsMirror(store);
+showToast(res.ok ? (zh ? 'OPFS 镜像已更新' : 'OPFS mirror updated') : (zh ? '当前环境不支持 OPFS' : 'OPFS unavailable'), res.ok ? 'ok' : 'error');
+refreshDurLbl();
+}
+}),
+el('button', {
+type: 'button', className: 'btn btn--sm', 'data-testid': 'set-vault-link-file', text: zh ? '关联 .planner.json' : 'Link .planner.json',
+onClick: async () => {
+const res = await linkLocalVaultFile(store);
+if (res.cancelled) return;
+showToast(res.ok ? (zh ? `已关联 ${res.name}` : `Linked ${res.name}`) : (zh ? '当前浏览器不支持文件关联' : 'File linking unavailable'), res.ok ? 'ok' : 'error');
+refreshDurLbl();
+}
+})
+));
+}
+function buildRecordsBackupRow(store, zh, refreshTab) {
 const sync = getSync();
-const st = sync?.state?.() || {};
-const health = store.dataHealth?.() || {};
-const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: stTr('set_pair_ph') });
-codeInp.style.maxWidth = '235px';
 const fileInp = el('input', { type: 'file', accept: '.json,application/json', className: 'sr-only' });
 fileInp.addEventListener('change', async () => {
 const f = fileInp.files?.[0];
 if (!f) return;
 try {
 const rawText = await f.text();
-const parsed = JSON.parse(rawText);
-if (!store.validate(parsed)) {
-showToast(t('toast_error'), 'error');
-return;
-}
+if (!store.validate(JSON.parse(rawText))) { showToast(t('toast_error'), 'error'); return; }
 const doImport = async (mode) => {
 const res = await importVaultBackupJson(rawText, mode, store);
-if (!res?.ok) {
-showToast(t('toast_error'), 'error');
-return;
-}
-sync?.now?.();
-showToast(t('toast_saved'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
+if (!res?.ok) { showToast(t('toast_error'), 'error'); return; }
+sync?.now?.(); showToast(t('toast_saved'), 'ok'); refreshTab();
 };
 openDialog({
-title: stTr('set_import'),
-body: stTr('set_import_mode'),
-size: 'sm',
-actions: [
-{ label: t('cancel') },
-{ label: stTr('set_import_merge'), onClick: () => { void doImport('merge'); } },
-{ label: stTr('set_import_replace'), kind: 'danger', submit: true, onClick: () => { void doImport('replace'); } }
-]
+title: stTr('set_import'), body: stTr('set_import_mode'), size: 'sm',
+actions: [{ label: t('cancel') }, { label: stTr('set_import_merge'), onClick: () => { void doImport('merge'); } }, { label: stTr('set_import_replace'), kind: 'danger', submit: true, onClick: () => { void doImport('replace'); } }]
 });
-} catch (_) {
-showToast(t('toast_error'), 'error');
-} finally {
-fileInp.value = '';
-}
+} catch (_) { showToast(t('toast_error'), 'error'); }
+finally { fileInp.value = ''; }
 });
-const syncStatusChip = st.code
-? el('span', {
-className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`,
-text: `${st.phase || 'idle'} · ${stTr('set_sync_devices', { n: st.deviceCount || 1 })}`
-})
-: null;
-const e2eeChip = st.code
-? el('span', {
-className: `chip${st.e2ee ? ' is-active' : ''}`,
-'data-testid': 'sync-e2ee-badge',
-text: st.e2ee ? (isZh() ? '零知识 E2EE' : 'Zero-Knowledge E2EE') : (isZh() ? '旧版未加密房间' : 'Legacy Unencrypted Room')
-})
-: null;
-const qState = sync?.quarantineState?.() || st.quarantine || {};
-const isQuarantined = st.phase === 'quarantined' || Boolean(qState.active) || Boolean(health.syncBlocked);
-const qReason = health.syncBlocked ? 'sqlite_corrupt' : (qState.reason || 'sync_quarantined');
-const qBanner = isQuarantined
-? el('div', { className: 'card card--pad stack', 'data-testid': 'sync-quarantine-banner', style: { borderColor: 'var(--accent)', marginBottom: '8px' } },
-el('div', 'row row--between',
-el('strong', { text: isZh() ? '同步保护已暂停（Safe Desync）' : 'Sync Protection Paused (Safe Desync)' }),
-el('span', { className: 'chip mono', text: qReason })
-),
-el('p', {
-className: 'cmdk__meta',
-text: qReason === 'sqlite_corrupt'
-? (isZh() ? '检测到本地数据库异常，已从安全备份恢复并暂停上传以防覆盖其他设备。可先导出 JSON 备份，再确认恢复或断开连接。' : 'Local storage integrity check tripped. Records were rescued locally and outgoing sync is paused to protect paired devices.')
-: qReason === 'e2ee_downgrade'
-? (isZh() ? '中继服务器返回了未经端到端加密的异常明文行，应用已拒绝应用并冻结同步游标，你的本地数据完整无损。' : 'Relay returned an unencrypted or mismatched row in a pinned E2EE room. Sync halted cleanly before modifying local records.')
-: (isZh() ? '部分远端记录校验失败或密钥不匹配，已冻结游标以防损坏本地数据。请重试校验、断开房间或确认跳过该坏记录。' : 'Remote ciphertext verification failed (AES-256-GCM/AAD mismatch). Cursor frozen cleanly to protect local data.')
-}),
-el('div', 'row row--wrap',
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'quarantine-retry-btn',
-text: health.syncBlocked ? (isZh() ? '确认已核查并恢复同步' : 'Confirm Recovery & Retry') : (isZh() ? '重新校验同步' : 'Retry Verify'),
-onClick: async () => {
-if (health.syncBlocked) store.acknowledgeRecovery?.();
-await sync?.resumeFromQuarantine?.('retry');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'quarantine-disconnect-btn',
-text: isZh() ? '断开连接并保留本机数据' : 'Disconnect & Keep Local Data',
-onClick: () => {
-if (health.syncBlocked) store.acknowledgeRecovery?.();
-sync?.disable?.();
-showToast(t('toast_saved'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-}
-}),
-qReason === 'e2ee_tamper_or_wrong_key'
-? el('button', {
-type: 'button',
-className: 'btn btn--sm btn--danger',
-'data-testid': 'quarantine-skip-btn',
-text: isZh() ? '跳过损坏记录' : 'Skip Unreadable Record',
-onClick: async () => {
-const ok = await confirmDialog({
-title: isZh() ? '跳过无法解密的远端记录' : 'Skip Unreadable Remote Record',
-message: isZh() ? `确认永久跳过序号 #${qState.seq || 0} 的无法解密记录并恢复同步吗？` : `Skip unreadable remote record #${qState.seq || 0} permanently and resume sync?`,
-confirmLabel: isZh() ? '跳过并继续' : 'Skip & Resume',
-kind: 'danger'
-});
-if (!ok) return;
-await sync?.resumeFromQuarantine?.('skip_one');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-}
-})
-: null
-)
-)
-: null;
-const syncCard = el('div', { id: 'settings-sync-card', className: 'card', 'data-testid': 'settings-sync-card' },
-el('div', 'card__head',
-el('div', 'card__title', el('span', { text: t('set_sync') })),
-el('div', 'row row--wrap',
-syncStatusChip,
-e2eeChip,
-el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V11.1.0'} · ${globalThis.APP_BUILD || ''}` })
-)
-),
-el('div', 'card__body',
-qBanner,
-el('div', 'kv-row',
-el('span', { text: stTr('set_pair_code') }),
-el('div', 'row row--wrap',
-codeInp,
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('set_connect'),
-onClick: async () => {
-const code = codeInp.value.trim();
-if (code.length < 8) { showToast(stTr('set_code_short'), 'warn'); return; }
-try {
-await sync.pair(code);
-showToast(t('toast_saved'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-} catch (err) {
-showToast(err?.message || t('toast_error'), 'error');
-}
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-text: stTr('set_gen_code'),
-onClick: async () => {
-const fresh = sync?.newPairCode?.();
-if (!fresh) return;
-codeInp.value = fresh;
-try {
-await sync.pair(fresh);
-showToast(t('toast_saved'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-} catch (err) {
-showToast(err?.message || t('toast_error'), 'error');
-}
-}
-}),
-st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_sync_now'), onClick: () => sync?.now?.() }) : null,
-st.code ? el('button', {
-type: 'button',
-className: 'btn btn--sm',
-text: stTr('set_copy_link'),
-onClick: async () => {
-const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
-try {
-await globalThis.navigator?.clipboard?.writeText(link);
-showToast(stTr('set_link_copied'), 'ok');
-} catch (_) {
-codeInp.value = link;
-codeInp.select();
-showToast(stTr('set_link_copied'), 'ok');
-}
-}
-}) : null,
-st.code && !st.e2ee ? el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'upgrade-e2ee-btn',
-text: isZh() ? '升级为零知识 E2EE' : 'Upgrade to Zero-Knowledge E2EE',
-onClick: async () => {
-try {
-await sync?.upgradeToE2ee?.();
-showToast(t('toast_saved'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-} catch (err) {
-showToast(err?.message || t('toast_error'), 'error');
-}
-}
-}) : null,
-st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); ctx?.setSub?.(activeTab); onGlobalRefresh?.(); } }) : null
-)
-),
-(() => {
-const quotaLbl = el('span', {
-'data-testid': 'settings-quota-label',
-text: isZh() ? '附件存储库: 检测中…' : 'Attachment Vault: checking…'
-});
-const refreshQuota = () => {
-getAttachmentStorageQuota().then((q) => {
-const zh = isZh();
-const usedStr = formatFileSize(q.usage || 0);
-const quotaStr = q.quota > 0 ? formatFileSize(q.quota) : (zh ? '不限' : 'Unlimited');
-const persStr = q.persisted ? (zh ? '已开启' : 'On') : (zh ? '未开启' : 'Off');
-quotaLbl.textContent = zh
-? `附件存储库: ${usedStr} / ${quotaStr} · 持久存储: ${persStr}`
-: `Attachment Vault: ${usedStr} / ${quotaStr} · Persistent: ${persStr}`;
-}).catch(() => {});
-};
-refreshQuota();
-return el('div', { className: 'kv-row', 'data-testid': 'settings-attachment-quota' },
-quotaLbl,
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'settings-request-persist-btn',
-text: isZh() ? '启用持久存储配额' : 'Request Persistent Storage',
-onClick: async () => {
-const res = await requestPersistentAttachmentQuota();
-refreshQuota();
-showToast(
-res.persisted
-? (isZh() ? '已获浏览器持久存储权限。' : 'Persistent attachment storage granted.')
-: (isZh() ? '当前浏览器环境不支持或未授予持久存储。' : 'Persistent storage unavailable or declined by browser.'),
-res.persisted ? 'ok' : 'warn'
-);
-}
-})
-);
-})(),
-(() => {
-const durStatusLbl = el('span', { 'data-testid': 'set-vault-status' });
-const refreshDurLbl = () => {
-const dur = getDurabilityStatus(store, getSync());
-durStatusLbl.textContent = isZh()
-? `耐久层：${dur.activeCount}/4 已启用（安全副本 ${dur.layers.localPrimary.safetyCopies}）`
-: `Durability layers: ${dur.activeCount}/4 active (${dur.layers.localPrimary.safetyCopies} safety copies)`;
-};
-refreshDurLbl();
-return el('div', 'kv-row',
-durStatusLbl,
-el('div', 'row row--wrap',
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'set-vault-opfs-sync',
-text: isZh() ? '写入 OPFS 镜像' : 'Sync OPFS Mirror',
-onClick: async () => {
-const res = await syncOpfsMirror(store);
-showToast(res.ok ? (isZh() ? 'OPFS 镜像已更新' : 'OPFS mirror updated') : (isZh() ? '当前环境不支持 OPFS' : 'OPFS unavailable'), res.ok ? 'ok' : 'error');
-refreshDurLbl();
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'set-vault-link-file',
-text: isZh() ? '关联 .planner.json' : 'Link .planner.json',
-onClick: async () => {
-const res = await linkLocalVaultFile(store);
-if (res.cancelled) return;
-showToast(res.ok ? (isZh() ? `已关联 ${res.name}` : `Linked ${res.name}`) : (isZh() ? '当前浏览器不支持文件关联' : 'File linking unavailable'), res.ok ? 'ok' : 'error');
-refreshDurLbl();
-}
-})
-)
-);
-})(),
-el('div', 'kv-row',
-el('span', { text: `${isZh() ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }),
-el('div', 'row row--wrap',
-fileInp,
-(() => {
 const icsInp = el('input', {
-type: 'file',
-accept: '.ics,text/calendar',
-hidden: true,
+type: 'file', accept: '.ics,text/calendar', hidden: true,
 onChange: async () => {
 const f = icsInp.files?.[0];
 if (!f) return;
-const txt = await f.text();
+try {
+const res = importIcsTransactional(store, await f.text());
+refreshTab();
+showToast(zh ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', { label: t('undo'), onClick: () => { res.undo(); refreshTab(); } });
+} catch (_) {
+showToast(t('toast_error'), 'error');
+} finally {
 icsInp.value = '';
-const res = importIcsTransactional(store, txt);
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
-showToast(isZh() ? `已导入 ${res.added} 条 / 更新 ${res.updated} 条日程` : `ICS: ${res.added} added, ${res.updated} updated`, 'ok', {
-label: t('undo'),
-onClick: () => { res.undo(); ctx?.setSub?.(activeTab); onGlobalRefresh?.(); }
-});
+}
 }
 });
-return el('span', 'row row--wrap',
-icsInp,
+return el('div', 'kv-row', el('span', { text: `${zh ? '记录总数' : 'Stored records'}: ${store.countRecords?.() || 0}` }), el('div', 'row row--wrap',
+fileInp,
+el('span', 'row row--wrap', icsInp,
+el('button', { type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'set-export-ics-btn', text: zh ? '导出 .ics' : 'Export .ics', onClick: () => { getU().download(`vanir-schedule-${getU().today()}.ics`, exportLandscapeIcs(store, getU()), 'text/calendar'); showToast(t('toast_saved'), 'ok'); } }),
+el('button', { type: 'button', className: 'btn btn--sm btn--soft', 'data-testid': 'set-import-ics-btn', text: zh ? '导入 .ics' : 'Import .ics', onClick: () => icsInp.click() })
+),
 el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'set-export-ics-btn',
-text: isZh() ? '导出 .ics' : 'Export .ics',
-onClick: () => {
-getU().download(`vanir-schedule-${getU().today()}.ics`, exportLandscapeIcs(store, getU()), 'text/calendar');
-showToast(t('toast_saved'), 'ok');
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-'data-testid': 'set-import-ics-btn',
-text: isZh() ? '导入 .ics' : 'Import .ics',
-onClick: () => icsInp.click()
-})
-);
-})(),
-el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'set-export-backup-btn',
-text: stTr('set_export'),
+type: 'button', className: 'btn btn--sm', 'data-testid': 'set-export-backup-btn', text: stTr('set_export'),
 onClick: async () => {
 const name = `vanir-backup-${getU().today()}.json`;
 try {
@@ -13862,11 +13283,7 @@ if (typeof URL?.createObjectURL === 'function' && typeof Blob === 'function') {
 const { blob } = await buildVaultBackupBlob(store);
 const url = URL.createObjectURL(blob);
 const a = document.createElement('a');
-a.href = url;
-a.download = name;
-document.body?.appendChild?.(a);
-a.click();
-a.remove?.();
+a.href = url; a.download = name; document.body?.appendChild?.(a); a.click(); a.remove?.();
 setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1000);
 showToast(t('toast_saved'), 'ok');
 return;
@@ -13877,10 +13294,7 @@ getU().download(name, store.exportText(), 'application/json');
 }),
 el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_import'), onClick: () => fileInp.click() }),
 el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'settings-forget-traces-btn',
-text: isZh() ? '清除诊断记录' : 'Clear Diagnostic Traces',
+type: 'button', className: 'btn btn--sm', 'data-testid': 'settings-forget-traces-btn', text: zh ? '清除诊断记录' : 'Clear Diagnostic Traces',
 onClick: () => {
 try {
 globalThis.localStorage?.removeItem?.('sp.v10.usage_log.v1');
@@ -13888,224 +13302,96 @@ globalThis.localStorage?.removeItem?.('sp.v10.usage_outbox.v1');
 globalThis.localStorage?.removeItem?.('sp.v10.crash_seal.v1');
 } catch (_) {}
 clearCrashSeals();
-showToast(isZh() ? '已清除诊断记录。' : 'Diagnostic traces cleared.', 'ok');
+showToast(zh ? '已清除诊断记录。' : 'Diagnostic traces cleared.', 'ok');
 }
 }),
 el('button', {
-type: 'button',
-className: 'btn btn--sm btn--danger',
-text: stTr('set_reset_data'),
+type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_reset_data'),
 onClick: async () => {
-const ok = await confirmDialog({
-title: stTr('set_reset_data'),
-message: stTr('set_reset_confirm'),
-confirmLabel: stTr('set_reset_data'),
-kind: 'danger'
-});
-if (!ok) return;
+if (!(await confirmDialog({ title: stTr('set_reset_data'), message: stTr('set_reset_confirm'), confirmLabel: stTr('set_reset_data'), kind: 'danger' }))) return;
 await resetAllLocalData(store);
 showToast(t('toast_deleted'), 'ok');
-ctx?.setSub?.(activeTab);
-onGlobalRefresh?.();
+refreshTab();
 }
 })
-)
-),
-(() => {
+));
+}
+function buildDiagnosticSealRow(zh) {
 const seals = getCrashSeals();
-const labelBase = isZh() ? '复制诊断封签' : 'Copy Diagnostic Seal';
-const sealCountSpan = el('span', { text: isZh() ? `本地诊断记录: ${seals.length} 条` : `Diagnostic seal entries: ${seals.length}` });
+const labelBase = zh ? '复制诊断封签' : 'Copy Diagnostic Seal';
+const sealCountSpan = el('span', { text: zh ? `本地诊断记录: ${seals.length} 条` : `Diagnostic seal entries: ${seals.length}` });
 const copyBtn = el('button', {
-type: 'button',
-className: 'btn btn--sm',
-'data-testid': 'copy-diagnostic-seal-btn',
-text: seals.length ? `${labelBase} (${seals.length})` : labelBase,
+type: 'button', className: 'btn btn--sm', 'data-testid': 'copy-diagnostic-seal-btn', text: seals.length ? `${labelBase} (${seals.length})` : labelBase,
 onClick: async () => {
 const payload = formatDiagnosticSeal();
-try {
-await globalThis.navigator?.clipboard?.writeText?.(payload);
-showToast(isZh() ? '已复制诊断封签' : 'Diagnostic seal copied', 'ok');
-} catch (_) {
-showToast(payload.slice(0, 120), 'ok');
-}
+try { await globalThis.navigator?.clipboard?.writeText?.(payload); showToast(zh ? '已复制诊断封签' : 'Diagnostic seal copied', 'ok'); }
+catch (_) { showToast(payload.slice(0, 120), 'ok'); }
 }
 });
-return el('div', 'kv-row',
-sealCountSpan,
-el('div', 'row row--wrap',
-copyBtn,
-seals.length ? el('button', {
-type: 'button',
-className: 'btn btn--sm btn--ghost',
-text: isZh() ? '清空' : 'Clear',
-onClick: () => {
-clearCrashSeals();
-sealCountSpan.textContent = isZh() ? '本地诊断记录: 0 条' : 'Diagnostic seal entries: 0';
-copyBtn.textContent = labelBase;
+return el('div', 'kv-row', sealCountSpan, el('div', 'row row--wrap', copyBtn, seals.length ? el('button', {
+type: 'button', className: 'btn btn--sm btn--ghost', text: zh ? '清空' : 'Clear',
+onClick: () => { clearCrashSeals(); sealCountSpan.textContent = zh ? '本地诊断记录: 0 条' : 'Diagnostic seal entries: 0'; copyBtn.textContent = labelBase; }
+}) : null));
 }
-}) : null
-)
-);
-})()
-)
-);
-panelSync.appendChild(syncCard);
-(() => {
+function populateSyncPanel(panel, store, refreshTab) {
 const zh = isZh();
-const archListEl = el('div', { className: 'stack', 'data-testid': 'server-archives-list' });
-const roomIdForFetch = () => {
-const liveSt = sync?.state?.() || {};
-return String(liveSt.roomId || liveSt.code || '').trim();
+const sync = getSync();
+const st = sync?.state?.() || {};
+const health = store.dataHealth?.() || {};
+const codeInp = el('input', { type: 'text', className: 'input mono', value: st.code || '', placeholder: stTr('set_pair_ph') });
+codeInp.style.maxWidth = '235px';
+const pairWith = async (code) => {
+try { await sync.pair(code); showToast(t('toast_saved'), 'ok'); refreshTab(); }
+catch (err) { showToast(err?.message || t('toast_error'), 'error'); }
 };
-const loadArchives = async () => {
-clear(archListEl);
-const roomTok = roomIdForFetch();
-if (!roomTok || typeof fetch !== 'function') {
-archListEl.appendChild(el('span', {
-className: 'cmdk__meta',
-text: zh ? '连接同步房间后，可在此创建或恢复零知识加密服务端永久归档。' : 'Pair a sync room above to create or restore encrypted server permanent archives.'
-}));
-return;
-}
-try {
-const res = await fetch(withRelayUrl(`/api/sync/archives?code=${encodeURIComponent(roomTok)}`));
-const data = await res.json();
-const items = Array.isArray(data?.archives) ? data.archives : [];
-if (!items.length) {
-archListEl.appendChild(el('span', {
-className: 'cmdk__meta',
-text: zh ? '当前房间暂无永久归档快照。点击右上方按钮即可创建加密检查点。' : 'No permanent server checkpoints yet for this room. Create an encrypted checkpoint above.'
-}));
-return;
-}
-for (const arch of items.slice(0, 8)) {
-archListEl.appendChild(el('div', { className: 'kv-row', 'data-testid': 'server-archive-row' },
-el('div', 'row row--wrap',
-el('span', { className: 'mono', text: arch.createdAt ? String(arch.createdAt).replace('T', ' ').slice(0, 19) : arch.id }),
-el('span', { className: 'chip mono', text: formatFileSize(arch.size || 0) })
-),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': `restore-archive-${arch.id}`,
-text: zh ? '恢复归档' : 'Restore',
-onClick: async () => {
-const ok = await confirmDialog({
-title: zh ? '恢复加密永久归档' : 'Restore Encrypted Server Archive',
-message: zh ? '服务器将先保存当前状态为新归档，再恢复该历史加密快照并同步到本机。继续吗？' : 'The server will snapshot current room ciphertext first, then restore this encrypted checkpoint. Continue?',
-confirmLabel: zh ? '确认恢复' : 'Restore',
-kind: 'primary'
-});
-if (!ok) return;
-const r2 = await fetch(withRelayUrl('/api/sync/archives/restore'), {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: roomTok, archiveId: arch.id })
-});
-const j2 = await r2.json().catch(() => ({}));
-if (j2?.ok) {
-sync?.now?.();
-showToast(zh ? '已恢复服务端加密归档。' : 'Encrypted server archive restored.', 'ok');
-void loadArchives();
-} else {
-showToast(j2?.error || t('toast_error'), 'error');
-}
-}
-})
-));
-}
-} catch (_) {
-archListEl.appendChild(el('span', {
-className: 'cmdk__meta',
-text: zh ? '离线状态：连接中继服务器后可读取归档列表。' : 'Offline: connect to the sync relay to browse server archives.'
-}));
-}
-};
-const createCheckpointBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'server-archive-create-btn',
-text: zh ? '+ 创建永久归档检查点' : '+ Create Checkpoint',
-onClick: async () => {
-const roomTok = roomIdForFetch();
-if (!roomTok || typeof fetch !== 'function') {
-showToast(zh ? '请先连接同步房间。' : 'Connect a sync room first.', 'warn');
-return;
-}
-try {
-const r = await fetch(withRelayUrl('/api/sync/archives/create'), {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: roomTok })
-});
-const j = await r.json().catch(() => ({}));
-if (j?.ok) {
-showToast(zh ? '已创建加密永久归档检查点。' : 'Encrypted permanent checkpoint saved.', 'ok');
-void loadArchives();
-} else {
-showToast(j?.error || t('toast_error'), 'warn');
-}
-} catch (_) {
-showToast(t('toast_error'), 'error');
-}
-}
-});
-const refreshArchBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'server-archive-refresh-btn',
-text: zh ? '刷新' : 'Refresh',
-onClick: () => { void loadArchives(); }
-});
-if (st.code) void loadArchives();
-else void loadArchives();
-panelSync.appendChild(el('div', { className: 'card', 'data-testid': 'settings-server-archives' },
+const syncCard = el('div', { id: 'settings-sync-card', className: 'card', 'data-testid': 'settings-sync-card' },
 el('div', 'card__head',
-el('div', 'card__title', el('span', { text: zh ? '服务端零知识永久归档' : 'Encrypted Server Permanent Archives' })),
-el('div', 'row row--wrap', refreshArchBtn, createCheckpointBtn)
+el('div', 'card__title', el('span', { text: t('set_sync') })),
+el('div', 'row row--wrap',
+st.code ? el('span', { className: `chip${st.phase === 'quarantined' || st.phase === 'error' ? ' chip--danger' : st.online ? ' chip--ok' : ''}`, text: `${st.phase || 'idle'} · ${stTr('set_sync_devices', { n: st.deviceCount || 1 })}` }) : null,
+st.code ? el('span', { className: `chip${st.e2ee ? ' is-active' : ''}`, 'data-testid': 'sync-e2ee-badge', text: st.e2ee ? (zh ? '零知识 E2EE' : 'Zero-Knowledge E2EE') : (zh ? '旧版未加密房间' : 'Legacy Unencrypted Room') }) : null,
+el('span', { className: 'chip mono', text: `${globalThis.APP_VERSION || 'V11.1.0'} · ${globalThis.APP_BUILD || ''}` })
+)
 ),
-el('div', 'card__body', archListEl)
-));
-})();
-(() => {
-const caps = getServerCapabilities();
-const badges = [
-[isZh() ? '本地优先' : 'Local-First', Boolean(caps.localFirst)],
-[isZh() ? '零知识加密' : 'Zero-Knowledge E2EE', Boolean(caps.e2eeZeroKnowledge)],
-[isZh() ? '通行密钥就绪' : 'Passkey Ready', Boolean(caps.originBoundAuthReady)],
-[isZh() ? '永久备份归档' : 'Permanent Archive', Boolean(caps.permanentArchive)]
-];
-panelSync.appendChild(el('div', { className: 'card', 'data-testid': 'settings-cloud-readiness' },
-el('div', 'card__head', el('div', 'card__title', el('span', { text: isZh() ? '云端适配器与通行密钥就绪度' : 'Cloud Adapters & Passkey Readiness' }))),
 el('div', 'card__body',
-el('div', { className: 'row row--wrap', style: { gap: '8px' } },
-...badges.map(([lbl, ok]) => el('span', {
-className: `chip${ok ? ' chip--accent' : ''}`,
-text: ok ? lbl : `${lbl} (Off)`
-})),
-el('span', { className: 'chip mono', text: `${caps.active?.storage || 'local'} · ${caps.active?.sync || 'relay'}` })
+buildSyncQuarantineBanner(store, sync, st, health, zh, refreshTab),
+el('div', 'kv-row', el('span', { text: stTr('set_pair_code') }), el('div', 'row row--wrap',
+codeInp,
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: t('set_connect'), onClick: () => { const code = codeInp.value.trim(); if (code.length < 8) { showToast(stTr('set_code_short'), 'warn'); return; } void pairWith(code); } }),
+el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_gen_code'), onClick: () => { const fresh = sync?.newPairCode?.(); if (!fresh) return; codeInp.value = fresh; void pairWith(fresh); } }),
+st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_sync_now'), onClick: () => sync?.now?.() }) : null,
+st.code ? el('button', { type: 'button', className: 'btn btn--sm', text: stTr('set_copy_link'), onClick: async () => {
+const link = `${globalThis.location.origin}${globalThis.location.pathname}?pair=${encodeURIComponent(st.code)}`;
+try { await globalThis.navigator?.clipboard?.writeText(link); } catch (_) { codeInp.value = link; codeInp.select(); }
+showToast(stTr('set_link_copied'), 'ok');
+} }) : null,
+st.code && !st.e2ee ? el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'upgrade-e2ee-btn', text: zh ? '升级为零知识 E2EE' : 'Upgrade to Zero-Knowledge E2EE', onClick: async () => { try { await sync?.upgradeToE2ee?.(); showToast(t('toast_saved'), 'ok'); refreshTab(); } catch (err) { showToast(err?.message || t('toast_error'), 'error'); } } }) : null,
+st.code ? el('button', { type: 'button', className: 'btn btn--sm btn--danger', text: stTr('set_unpair'), onClick: () => { sync?.unpair?.(); refreshTab(); } }) : null
+)),
+buildVaultQuotaRow(zh),
+buildDurabilityLayersRow(store, zh),
+buildRecordsBackupRow(store, zh, refreshTab),
+buildDiagnosticSealRow(zh)
 )
-)
-));
-})();
+);
+panel.appendChild(syncCard);
+panel.appendChild(buildServerArchivesCard(sync, zh));
+panel.appendChild(buildCloudReadinessCard(zh));
+return syncCard;
+}
+function populateDataPanel(panel, store) {
 const durSnap = getDurabilityStatus(store, getSync());
-panelData.appendChild(el('div', 'card',
+panel.appendChild(el('div', 'card',
 el('div', 'card__head', el('div', 'card__title', el('span', { text: isZh() ? '数据与耐久' : 'Data & Durability' }))),
 el('div', 'card__body',
-el('div', 'kv-row',
-el('span', { text: isZh() ? '活跃耐久层' : 'Active durability layers' }),
-el('span', { className: 'chip chip--accent mono', text: `${durSnap.activeCount}/4` })
-),
-el('div', {
-className: 'cmdk__meta',
-text: isZh()
-? '本地存储、OPFS 镜像、关联文件与服务端永久加密归档均可在「同步与备份」中管理。'
-: 'Manage local storage, OPFS mirror, linked file, and encrypted server permanent archives under Sync & Backup.'
-})
+el('div', 'kv-row', el('span', { text: isZh() ? '活跃耐久层' : 'Active durability layers' }), el('span', { className: 'chip chip--accent mono', text: `${durSnap.activeCount}/4` })),
+el('div', { className: 'cmdk__meta', text: isZh() ? '本地存储、OPFS 镜像、关联文件与服务端永久加密归档均可在「同步与备份」中管理。' : 'Manage local storage, OPFS mirror, linked file, and encrypted server permanent archives under Sync & Backup.' })
 )
 ));
+}
+function populateAboutPanel(panel) {
 const studyChunk = getChunk('study');
-const vanirAboutCard = el('div', { className: 'card', 'data-testid': 'settings-about-card' },
+const aboutCard = el('div', { className: 'card', 'data-testid': 'settings-about-card' },
 el('div', 'card__head', el('div', 'card__title', el('span', { text: isZh() ? '关于' : 'About' }))),
 el('div', 'card__body',
 el('div', 'kv-row', el('span', { text: 'Bridgewater' }), el('span', { className: 'mono cmdk__meta', text: String(globalThis.APP_BUILD || 'V11.2.0-bridgewater') })),
@@ -14113,33 +13399,88 @@ el('div', 'kv-row', el('span', { text: isZh() ? '作者' : 'Author' }), el('span
 )
 );
 if (studyChunk?.renderPrivacyCard) {
-panelAbout.appendChild(studyChunk.renderPrivacyCard());
+panel.appendChild(studyChunk.renderPrivacyCard());
 } else {
 const privSlot = el('div', { 'data-testid': 'settings-privacy-slot' });
-panelAbout.appendChild(privSlot);
+panel.appendChild(privSlot);
 ensureStudyLoaded().then((ok) => {
 const pCard = ok ? getChunk('study')?.renderPrivacyCard?.() : null;
 if (pCard && privSlot.parentNode) privSlot.parentNode.replaceChild(pCard, privSlot);
 });
 }
-panelAbout.appendChild(vanirAboutCard);
+panel.appendChild(aboutCard);
+}
+function renderSettingsView(onGlobalRefresh, ctx = {}) {
+const store = getStore();
+const s = store.settings();
+const root = el('div', 'stack');
+let hashSub = '';
+try {
+const m = /^#settings\/([a-z0-9_-]+)/i.exec(String(globalThis.location?.hash || ''));
+if (m) hashSub = m[1].toLowerCase();
+} catch (_) {}
+const rawSub = String(ctx?.sub || hashSub || '').toLowerCase();
+let activeTab = rawSub === 'appearance' ? 'general' : (['general', 'grading', 'sync', 'data', 'about'].includes(rawSub) ? rawSub : 'general');
+const syncChromeOnly = () => { if (typeof ctx?.refreshChrome === 'function') ctx.refreshChrome(); };
+const refreshTab = () => { ctx?.setSub?.(activeTab); onGlobalRefresh?.(); };
+const panels = {
+general: el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-general' }),
+grading: el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-grading' }),
+sync: el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-sync' }),
+data: el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-data' }),
+about: el('div', { className: 'stack', role: 'tabpanel', 'data-testid': 'settings-panel-about' })
+};
+const tabMeta = [
+['general', isZh() ? '通用与外观' : 'General', isZh() ? '通用' : 'General'],
+['grading', isZh() ? '科目与评分' : 'Subjects & Grading', isZh() ? '评分' : 'Grading'],
+['sync', isZh() ? '同步与备份' : 'Sync & Backup', isZh() ? '同步' : 'Sync'],
+['data', isZh() ? '数据与耐久' : 'Data & Durability', isZh() ? '数据' : 'Data'],
+['about', isZh() ? '关于' : 'About', isZh() ? '关于' : 'About']
+];
+const tabBtns = {};
+const tabBar = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'settings-tablist', style: { overflowX: 'auto' } });
+const applyActiveTab = (nextId, pushHash = false) => {
+const prevBtn = tabBar.querySelector('.seg__btn.is-active');
+const sr = tabBar.getBoundingClientRect?.();
+const br = prevBtn?.getBoundingClientRect?.();
+const prevBox = (sr && br && sr.width > 0) ? { x: br.left - sr.left, y: br.top - sr.top, w: br.width, h: br.height } : null;
+activeTab = panels[nextId] ? nextId : 'general';
+ctx?.setSub?.(activeTab);
+Object.keys(panels).forEach((k) => {
+panels[k].hidden = (k !== activeTab);
+tabBtns[k]?.classList.toggle('is-active', k === activeTab);
+tabBtns[k]?.setAttribute('aria-selected', String(k === activeTab));
+});
+globalThis.__VANIR_GLASS_FX__?.syncSegGlider?.(tabBar, prevBox);
+if (pushHash && globalThis.history?.replaceState) {
+try { globalThis.history.replaceState(null, '', `#settings/${activeTab}`); } catch (_) {}
+}
+};
+tabMeta.forEach(([id, longLabel, shortLabel]) => {
+const b = el('button', { type: 'button', role: 'tab', className: `seg__btn${id === activeTab ? ' is-active' : ''}`, 'data-testid': `settings-tab-${id}`, 'aria-selected': String(id === activeTab), onClick: () => applyActiveTab(id, true) },
+el('span', { className: 'tab__long', text: longLabel }),
+el('span', { className: 'tab__short', text: shortLabel })
+);
+tabBtns[id] = b;
+tabBar.appendChild(b);
+});
+root.appendChild(tabBar);
+Object.values(panels).forEach((p) => root.appendChild(p));
+populateGeneralPanel(panels.general, store, s, ctx, () => activeTab, syncChromeOnly, onGlobalRefresh);
+populateGradingPanel(panels.grading, store, s, syncChromeOnly);
+const syncCard = populateSyncPanel(panels.sync, store, refreshTab);
+populateDataPanel(panels.data, store);
+populateAboutPanel(panels.about);
 applyActiveTab(activeTab, false);
 if (ctx?.sub === 'sync') {
 syncCard.style.borderColor = 'var(--accent)';
 const scrollToSync = () => {
-try {
-syncCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-} catch (_) {
-syncCard.scrollIntoView?.();
-}
+try { syncCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
+catch (_) { syncCard.scrollIntoView?.(); }
 };
 if (typeof requestAnimationFrame === 'function') {
-requestAnimationFrame(() => requestAnimationFrame(() => {
-if (syncCard.isConnected !== false) scrollToSync();
-}));
-} else {
-scrollToSync();
-}
+requestAnimationFrame(() => requestAnimationFrame(() => { if (syncCard.isConnected !== false) scrollToSync(); }));
+} else scrollToSync();
 }
 return root;
 }
@@ -14151,7 +13492,7 @@ __def("features/study/utilities-studio.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
-const { getStore, getSync, getU } = __req("core/env.js");
+const { getStore, getSync, getU, withRelayUrl } = __req("core/env.js");
 const { openSubjectsManager } = __req("features/settings/settings-view.js");
 const { showToast } = __req("ui/toast.js");
 function accordionModule(title, defaultOpen, buildContent) {
@@ -14212,11 +13553,18 @@ subshells: list,
 text: list.map((x) => `${x.label}${toSup(x.count)}`).join(' ')
 };
 }
-function renderUtilitiesStudio(initialSub = '') {
-const store = getStore();
-const u = getU();
-const root = el('div', 'stack');
-root.appendChild(accordionModule(isZh() ? '重要日倒计时' : 'Countdowns', initialSub === 'countdown' || !initialSub, () => {
+const ELEMENTS_RAW = '1,H,Hydrogen,1.008,nonmetal;2,He,Helium,4.0026,noble;3,Li,Lithium,6.94,alkali;4,Be,Beryllium,9.0122,alkaline;5,B,Boron,10.81,metalloid;6,C,Carbon,12.011,nonmetal;7,N,Nitrogen,14.007,nonmetal;8,O,Oxygen,15.999,nonmetal;9,F,Fluorine,18.998,halogen;10,Ne,Neon,20.180,noble;11,Na,Sodium,22.990,alkali;12,Mg,Magnesium,24.305,alkaline;13,Al,Aluminium,26.982,post;14,Si,Silicon,28.085,metalloid;15,P,Phosphorus,30.974,nonmetal;16,S,Sulfur,32.06,nonmetal;17,Cl,Chlorine,35.45,halogen;18,Ar,Argon,39.948,noble;19,K,Potassium,39.098,alkali;20,Ca,Calcium,40.078,alkaline;21,Sc,Scandium,44.956,transition;22,Ti,Titanium,47.867,transition;23,V,Vanadium,50.942,transition;24,Cr,Chromium,51.996,transition;25,Mn,Manganese,54.938,transition;26,Fe,Iron,55.845,transition;27,Co,Cobalt,58.933,transition;28,Ni,Nickel,58.693,transition;29,Cu,Copper,63.546,transition;30,Zn,Zinc,65.38,transition;31,Ga,Gallium,69.723,post;32,Ge,Germanium,72.630,metalloid;33,As,Arsenic,74.922,metalloid;34,Se,Selenium,78.971,nonmetal;35,Br,Bromine,79.904,halogen;36,Kr,Krypton,83.798,noble;37,Rb,Rubidium,85.468,alkali;38,Sr,Strontium,87.62,alkaline;39,Y,Yttrium,88.906,transition;40,Zr,Zirconium,91.224,transition;41,Nb,Niobium,92.906,transition;42,Mo,Molybdenum,95.95,transition;43,Tc,Technetium,98,transition;44,Ru,Ruthenium,101.07,transition;45,Rh,Rhodium,102.91,transition;46,Pd,Palladium,106.42,transition;47,Ag,Silver,107.87,transition;48,Cd,Cadmium,112.41,transition;49,In,Indium,114.82,post;50,Sn,Tin,118.71,post;51,Sb,Antimony,121.76,metalloid;52,Te,Tellurium,127.60,metalloid;53,I,Iodine,126.90,halogen;54,Xe,Xenon,131.29,noble;55,Cs,Caesium,132.91,alkali;56,Ba,Barium,137.33,alkaline;57,La,Lanthanum,138.91,lanthanide;58,Ce,Cerium,140.12,lanthanide;59,Pr,Praseodymium,140.91,lanthanide;60,Nd,Neodymium,144.24,lanthanide;61,Pm,Promethium,145,lanthanide;62,Sm,Samarium,150.36,lanthanide;63,Eu,Europium,151.96,lanthanide;64,Gd,Gadolinium,157.25,lanthanide;65,Tb,Terbium,158.93,lanthanide;66,Dy,Dysprosium,162.50,lanthanide;67,Ho,Holmium,164.93,lanthanide;68,Er,Erbium,167.26,lanthanide;69,Tm,Thulium,168.93,lanthanide;70,Yb,Ytterbium,173.05,lanthanide;71,Lu,Lutetium,174.97,lanthanide;72,Hf,Hafnium,178.49,transition;73,Ta,Tantalum,180.95,transition;74,W,Tungsten,183.84,transition;75,Re,Rhenium,186.21,transition;76,Os,Osmium,190.23,transition;77,Ir,Iridium,192.22,transition;78,Pt,Platinum,195.08,transition;79,Au,Gold,196.97,transition;80,Hg,Mercury,200.59,transition;81,Tl,Thallium,204.38,post;82,Pb,Lead,207.2,post;83,Bi,Bismuth,208.98,post;84,Po,Polonium,209,post;85,At,Astatine,210,halogen;86,Rn,Radon,222,noble;87,Fr,Francium,223,alkali;88,Ra,Radium,226,alkaline;89,Ac,Actinium,227,actinide;90,Th,Thorium,232.04,actinide;91,Pa,Protactinium,231.04,actinide;92,U,Uranium,238.03,actinide;93,Np,Neptunium,237,actinide;94,Pu,Plutonium,244,actinide;95,Am,Americium,243,actinide;96,Cm,Curium,247,actinide;97,Bk,Berkelium,247,actinide;98,Cf,Californium,251,actinide;99,Es,Einsteinium,252,actinide;100,Fm,Fermium,257,actinide;101,Md,Mendelevium,258,actinide;102,No,Nobelium,259,actinide;103,Lr,Lawrencium,266,actinide;104,Rf,Rutherfordium,267,transition;105,Db,Dubnium,268,transition;106,Sg,Seaborgium,269,transition;107,Bh,Bohrium,270,transition;108,Hs,Hassium,269,transition;109,Mt,Meitnerium,278,transition;110,Ds,Darmstadtium,281,transition;111,Rg,Roentgenium,282,transition;112,Cn,Copernicium,285,transition;113,Nh,Nihonium,286,post;114,Fl,Flerovium,289,post;115,Mc,Moscovium,290,post;116,Lv,Livermorium,293,post;117,Ts,Tennessine,294,halogen;118,Og,Oganesson,294,noble';
+let cachedElements = null;
+function getPeriodicElements() {
+if (!cachedElements) {
+cachedElements = ELEMENTS_RAW.split(';').map((r) => {
+const [z, sym, name, mass, cat] = r.split(',');
+return { z, sym, name, mass, cat };
+});
+}
+return cachedElements;
+}
+function buildCountdownsBox(store, u) {
 const box = el('div', 'stack');
 const draw = () => {
 clear(box);
@@ -14224,31 +13572,21 @@ const tIn = el('input', { type: 'text', className: 'input', placeholder: isZh() 
 const dIn = el('input', { type: 'date', className: 'input', value: u.addDays(u.today(), 14) });
 const list = store.all('countdowns').filter((c) => c && !c._del);
 box.appendChild(el('div', 'row row--wrap', tIn, dIn, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('add'),
-onClick: () => {
-if (!tIn.value.trim() || !dIn.value) return;
-store.add('countdowns', { title: tIn.value.trim(), date: dIn.value });
-showToast(t('toast_saved'), 'ok');
-draw();
-}
+type: 'button', className: 'btn btn--sm btn--primary', text: t('add'),
+onClick: () => { if (!tIn.value.trim() || !dIn.value) return; store.add('countdowns', { title: tIn.value.trim(), date: dIn.value }); showToast(t('toast_saved'), 'ok'); draw(); }
 })));
 for (const c of list) {
 const diff = u.diffDays(u.today(), c.date);
-box.appendChild(el('div', 'kv-row',
-el('strong', { text: c.title }),
-el('div', 'row',
+box.appendChild(el('div', 'kv-row', el('strong', { text: c.title }), el('div', 'row',
 el('span', { className: 'chip chip--accent mono', text: diff >= 0 ? `${diff}d` : `${-diff}d ago` }),
 el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('countdowns', c.id); draw(); } })
-)
-));
+)));
 }
 };
 draw();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '阅读记录' : 'Reading Log', initialSub === 'reading', () => {
+}
+function buildReadingLogBox(store) {
 const box = el('div', 'stack');
 const draw = () => {
 clear(box);
@@ -14256,51 +13594,30 @@ const bIn = el('input', { type: 'text', className: 'input', placeholder: isZh() 
 const totIn = el('input', { type: 'number', className: 'input', value: '240' });
 totIn.style.maxWidth = '90px';
 box.appendChild(el('div', 'row', bIn, totIn, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('add'),
-onClick: () => {
-if (!bIn.value.trim()) return;
-store.add('reading', { title: bIn.value.trim(), current: 0, total: Math.max(1, Number(totIn.value) || 200) });
-draw();
-}
+type: 'button', className: 'btn btn--sm btn--primary', text: t('add'),
+onClick: () => { if (!bIn.value.trim()) return; store.add('reading', { title: bIn.value.trim(), current: 0, total: Math.max(1, Number(totIn.value) || 200) }); draw(); }
 })));
 for (const bk of store.all('reading').filter((b) => b && !b._del)) {
 const curPgIn = el('input', { type: 'number', className: 'input mono', min: 0, max: bk.total || 9999, value: String(bk.current || 0), 'aria-label': bk.title });
 curPgIn.style.maxWidth = '78px';
-curPgIn.addEventListener('change', () => {
-const clamped = Math.max(0, Math.min(bk.total || 9999, Number(curPgIn.value) || 0));
-store.patch('reading', bk.id, { current: clamped });
-draw();
-});
-box.appendChild(el('div', 'kv-row',
-el('span', { text: `${bk.title} (${bk.current || 0}/${bk.total})` }),
-el('div', 'row',
+curPgIn.addEventListener('change', () => { store.patch('reading', bk.id, { current: Math.max(0, Math.min(bk.total || 9999, Number(curPgIn.value) || 0)) }); draw(); });
+box.appendChild(el('div', 'kv-row', el('span', { text: `${bk.title} (${bk.current || 0}/${bk.total})` }), el('div', 'row',
 curPgIn,
 el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: '+10p', onClick: () => { store.patch('reading', bk.id, { current: Math.min(bk.total, (bk.current || 0) + 10) }); draw(); } }),
 el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('reading', bk.id); draw(); } })
-)
-));
+)));
 }
 };
 draw();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '考勤与出勤记录' : 'Attendance Log', initialSub === 'attendance', () => {
+}
+function buildAttendanceBox(store, u) {
 const box = el('div', 'stack');
 const draw = () => {
 clear(box);
-const subjects = store.activeSubjects();
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
+const subjSel = el('select', 'select', el('option', { value: '', text: t('unfiled') }), ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) })));
 const dateIn = el('input', { type: 'date', className: 'input', value: u.today() });
-const statusSel = el('select', 'select',
-el('option', { value: 'present', text: isZh() ? '出勤' : 'Present' }),
-el('option', { value: 'late', text: isZh() ? '迟到' : 'Late' }),
-el('option', { value: 'absent', text: isZh() ? '缺勤' : 'Absent' })
-);
+const statusSel = el('select', 'select', el('option', { value: 'present', text: isZh() ? '出勤' : 'Present' }), el('option', { value: 'late', text: isZh() ? '迟到' : 'Late' }), el('option', { value: 'absent', text: isZh() ? '缺勤' : 'Absent' }));
 const rows = store.all('attendance').filter((a) => a && !a._del);
 const counts = { present: 0, late: 0, absent: 0 };
 rows.forEach((r) => { if (counts[r.status] !== undefined) counts[r.status]++; });
@@ -14310,93 +13627,67 @@ el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() 
 el('div', 'stat-tile', el('span', { className: 'stat-tile__label', text: isZh() ? '缺勤' : 'Absent' }), el('div', { className: 'stat-tile__val', text: String(counts.absent) }))
 ));
 box.appendChild(el('div', 'row row--wrap', dateIn, subjSel, statusSel, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('add'),
-onClick: () => {
-store.add('attendance', { date: dateIn.value || u.today(), subjectId: subjSel.value || '', status: statusSel.value || 'present' });
-showToast(t('toast_saved'), 'ok');
-draw();
-}
+type: 'button', className: 'btn btn--sm btn--primary', text: t('add'),
+onClick: () => { store.add('attendance', { date: dateIn.value || u.today(), subjectId: subjSel.value || '', status: statusSel.value || 'present' }); showToast(t('toast_saved'), 'ok'); draw(); }
 })));
 for (const a of rows.slice().reverse().slice(0, 20)) {
-box.appendChild(el('div', 'kv-row',
-el('span', { text: `${a.date || ''} · ${store.subjectName(a.subjectId) || t('unfiled')} (${a.status})` }),
-el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('attendance', a.id); draw(); } })
-));
+box.appendChild(el('div', 'kv-row', el('span', { text: `${a.date || ''} · ${store.subjectName(a.subjectId) || t('unfiled')} (${a.status})` }), el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('attendance', a.id); draw(); } })));
 }
 };
 draw();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '同房间文件快传' : 'File Transfer', initialSub === 'transfer', () => {
+}
+function buildFileTransferBox() {
 const box = el('div', 'stack');
-const draw = async () => {
-clear(box);
 const sync = getSync();
 const code = sync?.state?.()?.code || '';
 if (!code) {
 box.appendChild(el('div', { className: 'cmdk__meta', text: isZh() ? '请先在“设置 → 同步与备份”生成或连接同步房间码，即可与同房间设备互传文件。' : 'Connect or generate a sync room code in Settings → Sync & Backup to transfer files across paired devices.' }));
-return;
+return box;
 }
 const e2ee = Boolean(sync?.isE2ee?.());
 const wireCode = () => (e2ee ? (sync?.relayAuthCode?.() || code) : code);
 const fileInp = el('input', { type: 'file', className: 'sr-only' });
 const listSlot = el('div', 'stack');
+const downloadEncryptedFile = async (wCode, f) => {
+try {
+const r = await fetch(withRelayUrl(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`));
+const dec = await sync.decryptFile(new Uint8Array(await r.arrayBuffer()));
+if (!dec) throw new Error('decrypt failed');
+const url = URL.createObjectURL(new Blob([dec.bytes], { type: dec.meta?.type || 'application/octet-stream' }));
+const a = document.createElement('a');
+a.href = url; a.download = dec.meta?.name || f.name || 'file'; a.click();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+} catch (_) {
+showToast(t('toast_error'), 'error');
+}
+};
 const loadFiles = async () => {
 clear(listSlot);
 try {
 const wCode = wireCode();
-const res = await fetch(`/api/files/list?code=${encodeURIComponent(wCode)}`);
-const j = await res.json();
+const j = await (await fetch(withRelayUrl(`/api/files/list?code=${encodeURIComponent(wCode)}`))).json();
 if (!j?.ok || !Array.isArray(j.files)) throw new Error('load failed');
-if (!j.files.length) {
-listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
-return;
-}
+if (!j.files.length) { listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') })); return; }
 for (const f of j.files) {
 const dlEl = e2ee
-? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: isZh() ? '解密下载' : 'Decrypt & Save',
+? el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: isZh() ? '解密下载' : 'Decrypt & Save', onClick: () => void downloadEncryptedFile(wCode, f) })
+: el('a', { className: 'btn btn--xs btn--soft', href: withRelayUrl(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`), text: isZh() ? '下载' : 'Download' });
+listSlot.appendChild(el('div', 'kv-row', el('span', { className: 'truncate', text: `${f.name} (${Math.max(1, Math.round((f.size || 0) / 1024))} KB)` }), el('div', 'row',
+dlEl,
+el('button', {
+type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'),
 onClick: async () => {
 try {
-const r = await fetch(`/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`);
-const dec = await sync.decryptFile(new Uint8Array(await r.arrayBuffer()));
-if (!dec) throw new Error('decrypt failed');
-const blob = new Blob([dec.bytes], { type: dec.meta?.type || 'application/octet-stream' });
-const url = URL.createObjectURL(blob);
-const a = document.createElement('a');
-a.href = url;
-a.download = dec.meta?.name || f.name || 'file';
-a.click();
-setTimeout(() => URL.revokeObjectURL(url), 1000);
+const res = await fetch(withRelayUrl('/api/files/delete'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: wCode, id: f.id }) });
+if (!res.ok) throw new Error('delete failed');
+void loadFiles();
 } catch (_) {
 showToast(t('toast_error'), 'error');
 }
 }
 })
-: el('a', { className: 'btn btn--xs btn--soft', href: `/api/files/get?code=${encodeURIComponent(wCode)}&id=${encodeURIComponent(f.id)}`, text: isZh() ? '下载' : 'Download' });
-listSlot.appendChild(el('div', 'kv-row',
-el('span', { className: 'truncate', text: `${f.name} (${Math.max(1, Math.round((f.size || 0) / 1024))} KB)` }),
-el('div', 'row',
-dlEl,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('delete'),
-onClick: async () => {
-await fetch('/api/files/delete', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ code: wCode, id: f.id })
-});
-loadFiles();
-}
-})
-)
-));
+)));
 }
 } catch (_) {
 listSlot.appendChild(el('div', { className: 'cmdk__meta', text: t('toast_error') }));
@@ -14407,46 +13698,29 @@ const f = fileInp.files?.[0];
 if (!f) return;
 try {
 const wCode = wireCode();
-let upName = f.name;
-let upType = f.type || 'application/octet-stream';
-let upBody = f;
+let upName = f.name, upType = f.type || 'application/octet-stream', upBody = f;
 if (e2ee) {
 const packed = await sync.encryptFile(await f.arrayBuffer(), { name: f.name, type: upType });
-if (packed) {
-upName = `enc-${Date.now().toString(36)}.lzk`;
-upType = 'application/octet-stream';
-upBody = packed;
+if (packed) { upName = `enc-${Date.now().toString(36)}.lzk`; upType = 'application/octet-stream'; upBody = packed; }
 }
-}
-const res = await fetch(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`, {
-method: 'POST',
-body: upBody
-});
-const j = await res.json();
+const j = await (await fetch(withRelayUrl(`/api/files/upload?code=${encodeURIComponent(wCode)}&name=${encodeURIComponent(upName)}&type=${encodeURIComponent(upType)}`), { method: 'POST', body: upBody })).json();
 if (!j?.ok) throw new Error(j?.error || 'upload failed');
 showToast(t('toast_saved'), 'ok');
-loadFiles();
+void loadFiles();
 } catch (err) {
 showToast(err?.message || t('toast_error'), 'error');
+} finally {
+fileInp.value = '';
 }
 });
-box.appendChild(el('div', 'row row--between',
-el('span', { className: 'chip mono', text: e2ee ? `${code.slice(0, 9)}… (E2EE)` : code }),
-fileInp,
-el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '上传文件' : 'Upload file', onClick: () => fileInp.click() })
-));
+box.appendChild(el('div', 'row row--between', el('span', { className: 'chip mono', text: e2ee ? `${code.slice(0, 9)}… (E2EE)` : code }), fileInp, el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: isZh() ? '上传文件' : 'Upload file', onClick: () => fileInp.click() })));
 box.appendChild(listSlot);
-if (typeof globalThis.fetch === 'function') loadFiles();
-};
-draw();
+if (typeof globalThis.fetch === 'function') void loadFiles();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '高频数理公式速查' : 'Formula Quick Reference', initialSub === 'formulas' || !initialSub, () => {
+}
+function buildFormulaReferenceBox() {
 const m = (...parts) => el('span', 'math-expr', ...parts);
-const frac = (num, den) => el('span', 'math-frac',
-el('span', 'math-frac__num', ...(Array.isArray(num) ? num : [num])),
-el('span', 'math-frac__den', ...(Array.isArray(den) ? den : [den]))
-);
+const frac = (num, den) => el('span', 'math-frac', el('span', 'math-frac__num', ...(Array.isArray(num) ? num : [num])), el('span', 'math-frac__den', ...(Array.isArray(den) ? den : [den])));
 const sqrt = (body) => el('span', 'math-sqrt', '√', el('span', 'math-sqrt__body', ...(Array.isArray(body) ? body : [body])));
 const sup = (s) => el('sup', { text: String(s) });
 const sub = (s) => el('sub', { text: String(s) });
@@ -14469,158 +13743,77 @@ const FORMULAS = [
 { cat: 'stat', en: 'Statistics', zh: '统计', nameEn: 'z-score', nameZh: '标准分数 z', expr: () => m('z =', frac('x − μ', 'σ')) },
 { cat: 'alg', en: 'Calculus', zh: '微积分', nameEn: 'Integration by Parts', nameZh: '分部积分', expr: () => m('∫ u dv = uv − ∫ v du') }
 ];
-let activeCat = 'all';
-let q = '';
-const box = el('div', 'stack');
+const CATS = [['all', isZh() ? '全部' : 'All'], ['alg', isZh() ? '代数与微积分' : 'Algebra & Calc'], ['geo', isZh() ? '几何三角' : 'Geometry'], ['phy', isZh() ? '物理' : 'Physics'], ['chem', isZh() ? '化学' : 'Chemistry'], ['stat', isZh() ? '统计' : 'Statistics']];
+let activeCat = 'all', q = '';
 const searchIn = el('input', { type: 'search', className: 'input', placeholder: isZh() ? '搜索公式名称或符号…' : 'Search formula name or symbol…' });
 const chipsEl = el('div', 'chips chips--scroll');
 const listEl = el('div', 'stack');
-const CATS = [
-['all', isZh() ? '全部' : 'All'],
-['alg', isZh() ? '代数与微积分' : 'Algebra & Calc'],
-['geo', isZh() ? '几何三角' : 'Geometry'],
-['phy', isZh() ? '物理' : 'Physics'],
-['chem', isZh() ? '化学' : 'Chemistry'],
-['stat', isZh() ? '统计' : 'Statistics']
-];
 const draw = () => {
 clear(chipsEl);
-for (const [id, lbl] of CATS) {
-chipsEl.appendChild(el('button', {
-type: 'button',
-className: `chip${activeCat === id ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => { activeCat = id; draw(); }
-}));
-}
+for (const [id, lbl] of CATS) chipsEl.appendChild(el('button', { type: 'button', className: `chip${activeCat === id ? ' is-active' : ''}`, text: lbl, onClick: () => { activeCat = id; draw(); } }));
 clear(listEl);
 const term = q.trim().toLowerCase();
-const filtered = FORMULAS.filter((f) => {
-if (activeCat !== 'all' && f.cat !== activeCat) return false;
-if (!term) return true;
-return `${f.nameEn} ${f.nameZh} ${f.en} ${f.zh}`.toLowerCase().includes(term);
-});
-if (!filtered.length) {
-listEl.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') }));
-return;
-}
-for (const f of filtered) {
-listEl.appendChild(el('div', 'formula-row',
-el('div', null,
-el('div', { className: 'formula-row__label', text: isZh() ? f.nameZh : f.nameEn }),
-el('span', { className: 'cmdk__meta', text: isZh() ? f.zh : f.en })
-),
-f.expr()
-));
-}
+const filtered = FORMULAS.filter((f) => (activeCat === 'all' || f.cat === activeCat) && (!term || `${f.nameEn} ${f.nameZh} ${f.en} ${f.zh}`.toLowerCase().includes(term)));
+if (!filtered.length) { listEl.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') })); return; }
+for (const f of filtered) listEl.appendChild(el('div', 'formula-row', el('div', null, el('div', { className: 'formula-row__label', text: isZh() ? f.nameZh : f.nameEn }), el('span', { className: 'cmdk__meta', text: isZh() ? f.zh : f.en })), f.expr()));
 };
 searchIn.addEventListener('input', () => { q = searchIn.value; draw(); });
 draw();
-box.appendChild(searchIn);
-box.appendChild(chipsEl);
-box.appendChild(listEl);
-return box;
-}));
-root.appendChild(accordionModule(isZh() ? '元素周期表速查' : 'Periodic Table', initialSub === 'elements', () => {
-const ELEMENTS_RAW = '1,H,Hydrogen,1.008,nonmetal;2,He,Helium,4.0026,noble;3,Li,Lithium,6.94,alkali;4,Be,Beryllium,9.0122,alkaline;5,B,Boron,10.81,metalloid;6,C,Carbon,12.011,nonmetal;7,N,Nitrogen,14.007,nonmetal;8,O,Oxygen,15.999,nonmetal;9,F,Fluorine,18.998,halogen;10,Ne,Neon,20.180,noble;11,Na,Sodium,22.990,alkali;12,Mg,Magnesium,24.305,alkaline;13,Al,Aluminium,26.982,post;14,Si,Silicon,28.085,metalloid;15,P,Phosphorus,30.974,nonmetal;16,S,Sulfur,32.06,nonmetal;17,Cl,Chlorine,35.45,halogen;18,Ar,Argon,39.948,noble;19,K,Potassium,39.098,alkali;20,Ca,Calcium,40.078,alkaline;21,Sc,Scandium,44.956,transition;22,Ti,Titanium,47.867,transition;23,V,Vanadium,50.942,transition;24,Cr,Chromium,51.996,transition;25,Mn,Manganese,54.938,transition;26,Fe,Iron,55.845,transition;27,Co,Cobalt,58.933,transition;28,Ni,Nickel,58.693,transition;29,Cu,Copper,63.546,transition;30,Zn,Zinc,65.38,transition;31,Ga,Gallium,69.723,post;32,Ge,Germanium,72.630,metalloid;33,As,Arsenic,74.922,metalloid;34,Se,Selenium,78.971,nonmetal;35,Br,Bromine,79.904,halogen;36,Kr,Krypton,83.798,noble;37,Rb,Rubidium,85.468,alkali;38,Sr,Strontium,87.62,alkaline;39,Y,Yttrium,88.906,transition;40,Zr,Zirconium,91.224,transition;41,Nb,Niobium,92.906,transition;42,Mo,Molybdenum,95.95,transition;43,Tc,Technetium,98,transition;44,Ru,Ruthenium,101.07,transition;45,Rh,Rhodium,102.91,transition;46,Pd,Palladium,106.42,transition;47,Ag,Silver,107.87,transition;48,Cd,Cadmium,112.41,transition;49,In,Indium,114.82,post;50,Sn,Tin,118.71,post;51,Sb,Antimony,121.76,metalloid;52,Te,Tellurium,127.60,metalloid;53,I,Iodine,126.90,halogen;54,Xe,Xenon,131.29,noble;55,Cs,Caesium,132.91,alkali;56,Ba,Barium,137.33,alkaline;57,La,Lanthanum,138.91,lanthanide;58,Ce,Cerium,140.12,lanthanide;59,Pr,Praseodymium,140.91,lanthanide;60,Nd,Neodymium,144.24,lanthanide;61,Pm,Promethium,145,lanthanide;62,Sm,Samarium,150.36,lanthanide;63,Eu,Europium,151.96,lanthanide;64,Gd,Gadolinium,157.25,lanthanide;65,Tb,Terbium,158.93,lanthanide;66,Dy,Dysprosium,162.50,lanthanide;67,Ho,Holmium,164.93,lanthanide;68,Er,Erbium,167.26,lanthanide;69,Tm,Thulium,168.93,lanthanide;70,Yb,Ytterbium,173.05,lanthanide;71,Lu,Lutetium,174.97,lanthanide;72,Hf,Hafnium,178.49,transition;73,Ta,Tantalum,180.95,transition;74,W,Tungsten,183.84,transition;75,Re,Rhenium,186.21,transition;76,Os,Osmium,190.23,transition;77,Ir,Iridium,192.22,transition;78,Pt,Platinum,195.08,transition;79,Au,Gold,196.97,transition;80,Hg,Mercury,200.59,transition;81,Tl,Thallium,204.38,post;82,Pb,Lead,207.2,post;83,Bi,Bismuth,208.98,post;84,Po,Polonium,209,post;85,At,Astatine,210,halogen;86,Rn,Radon,222,noble;87,Fr,Francium,223,alkali;88,Ra,Radium,226,alkaline;89,Ac,Actinium,227,actinide;90,Th,Thorium,232.04,actinide;91,Pa,Protactinium,231.04,actinide;92,U,Uranium,238.03,actinide;93,Np,Neptunium,237,actinide;94,Pu,Plutonium,244,actinide;95,Am,Americium,243,actinide;96,Cm,Curium,247,actinide;97,Bk,Berkelium,247,actinide;98,Cf,Californium,251,actinide;99,Es,Einsteinium,252,actinide;100,Fm,Fermium,257,actinide;101,Md,Mendelevium,258,actinide;102,No,Nobelium,259,actinide;103,Lr,Lawrencium,266,actinide;104,Rf,Rutherfordium,267,transition;105,Db,Dubnium,268,transition;106,Sg,Seaborgium,269,transition;107,Bh,Bohrium,270,transition;108,Hs,Hassium,269,transition;109,Mt,Meitnerium,278,transition;110,Ds,Darmstadtium,281,transition;111,Rg,Roentgenium,282,transition;112,Cn,Copernicium,285,transition;113,Nh,Nihonium,286,post;114,Fl,Flerovium,289,post;115,Mc,Moscovium,290,post;116,Lv,Livermorium,293,post;117,Ts,Tennessine,294,halogen;118,Og,Oganesson,294,noble';
-const elems = ELEMENTS_RAW.split(';').map((r) => {
-const [z, sym, name, mass, cat] = r.split(',');
-return { z, sym, name, mass, cat };
-});
-const box = el('div', 'stack');
+return el('div', 'stack', searchIn, chipsEl, listEl);
+}
+function buildPeriodicTableBox() {
+const elems = getPeriodicElements();
 const searchIn = el('input', { type: 'search', className: 'input', placeholder: isZh() ? '搜索元素符号、名称或原子序数 (如 Au, 79)…' : 'Search symbol, name, or Z (e.g. Au, 79)…' });
 const grid = el('div', 'elem-grid');
 const orbitalDetail = el('div', { className: 'card card--quiet card--pad stack', 'data-testid': 'util-orbital-detail' });
 orbitalDetail.hidden = true;
 const renderOrbital = (elem) => {
 clear(orbitalDetail);
-const z = Number(elem.z) || 1;
-const cfg = electronConfigOf(z);
+const cfg = electronConfigOf(Number(elem.z) || 1);
 const last = cfg.subshells[cfg.subshells.length - 1] || { label: '1s', count: 1, cap: 2 };
 const boxes = Math.ceil(last.cap / 2);
 const boxNodes = [];
-for (let i = 0; i < boxes; i++) {
-const up = last.count > i ? '↑' : '';
-const dn = last.count > i + boxes ? '↓' : '';
-boxNodes.push(el('span', { className: 'chip mono', text: (up + dn) || '·' }));
-}
-orbitalDetail.appendChild(el('div', 'row row--between row--wrap',
-el('strong', { text: `${elem.z} · ${elem.sym} (${elem.name})` }),
-el('span', { className: 'mono chip chip--accent', text: cfg.text })
-));
-orbitalDetail.appendChild(el('div', 'row row--wrap',
-el('span', { className: 'cmdk__meta', text: `${last.label}:` }),
-...boxNodes
-));
+for (let i = 0; i < boxes; i++) boxNodes.push(el('span', { className: 'chip mono', text: `${last.count > i ? '↑' : ''}${last.count > i + boxes ? '↓' : ''}` || '·' }));
+orbitalDetail.appendChild(el('div', 'row row--between row--wrap', el('strong', { text: `${elem.z} · ${elem.sym} (${elem.name})` }), el('span', { className: 'mono chip chip--accent', text: cfg.text })));
+orbitalDetail.appendChild(el('div', 'row row--wrap', el('span', { className: 'cmdk__meta', text: `${last.label}:` }), ...boxNodes));
 orbitalDetail.hidden = false;
 };
 const draw = () => {
 clear(grid);
 const q = searchIn.value.trim().toLowerCase();
-const shown = elems.filter((e) => !q || e.sym.toLowerCase() === q || e.sym.toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || e.z === q).slice(0, q ? 40 : 18);
-if (!shown.length) {
-grid.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') }));
-return;
-}
+const shown = elems.filter((e) => !q || e.sym.toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || e.z === q).slice(0, q ? 40 : 18);
+if (!shown.length) { grid.appendChild(el('div', { className: 'cmdk__meta', text: t('cmd_empty') })); return; }
 for (const e of shown) {
-grid.appendChild(el('button', {
-type: 'button',
-className: 'elem-tile',
-'data-testid': `elem-tile-${e.sym}`,
-onClick: () => renderOrbital(e)
-},
-el('div', 'row row--between',
-el('span', { className: 'mono cmdk__meta', text: e.z }),
-el('span', { className: 'cmdk__meta', text: e.cat })
-),
+grid.appendChild(el('button', { type: 'button', className: 'elem-tile', 'data-testid': `elem-tile-${e.sym}`, onClick: () => renderOrbital(e) },
+el('div', 'row row--between', el('span', { className: 'mono cmdk__meta', text: e.z }), el('span', { className: 'cmdk__meta', text: e.cat })),
 el('strong', { style: { fontSize: '18px' }, text: e.sym }),
-el('span', { className: 'cmdk__meta truncate', text: `${e.name} · ${e.mass}` })));
+el('span', { className: 'cmdk__meta truncate', text: `${e.name} · ${e.mass}` })
+));
 }
 };
 searchIn.addEventListener('input', draw);
 draw();
-box.appendChild(searchIn);
-box.appendChild(orbitalDetail);
-box.appendChild(grid);
-return box;
-}));
-root.appendChild(accordionModule(isZh() ? '自定义公式库' : 'Custom Formulas', initialSub === 'formulas', () => {
+return el('div', 'stack', searchIn, orbitalDetail, grid);
+}
+function buildCustomFormulasBox(store) {
 const box = el('div', { className: 'stack', 'data-testid': 'util-custom-formulas' });
 const draw = () => {
 clear(box);
 const nameIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '公式名称' : 'Formula name', 'data-testid': 'formula-title-input' });
 const exprIn = el('input', { type: 'text', className: 'input mono', placeholder: 'E = mc^2', 'data-testid': 'formula-expr-input' });
-const subjSel = el('select', 'select',
-el('option', { value: '', text: t('unfiled') }),
-...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
+const subjSel = el('select', 'select', el('option', { value: '', text: t('unfiled') }), ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) })));
 const list = (store.all('formulas') || []).filter((f) => f && !f._del);
 box.appendChild(el('div', 'row row--wrap', nameIn, exprIn, subjSel, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'formula-add-btn',
-text: t('add'),
-onClick: () => {
-if (!nameIn.value.trim() || !exprIn.value.trim()) return;
-store.add('formulas', { title: nameIn.value.trim(), expr: exprIn.value.trim(), subjectId: subjSel.value || '' });
-draw();
-}
+type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'formula-add-btn', text: t('add'),
+onClick: () => { if (!nameIn.value.trim() || !exprIn.value.trim()) return; store.add('formulas', { title: nameIn.value.trim(), expr: exprIn.value.trim(), subjectId: subjSel.value || '' }); draw(); }
 })));
-for (const f of list) {
-box.appendChild(el('div', 'kv-row',
-el('div', null,
-el('strong', { text: f.title || '' }),
-el('div', { className: 'mono cmdk__meta', text: f.expr || '' })
-),
-el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('formulas', f.id); draw(); } })
-));
-}
+for (const f of list) box.appendChild(el('div', 'kv-row', el('div', null, el('strong', { text: f.title || '' }), el('div', { className: 'mono cmdk__meta', text: f.expr || '' })), el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('formulas', f.id); draw(); } })));
 if (!list.length) box.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
 };
 draw();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '错题本' : 'Mistake Log', initialSub === 'mistakes', () => {
+}
+function buildMistakeLogBox(store) {
 const box = el('div', { className: 'stack', 'data-testid': 'util-mistake-log' });
 const draw = () => {
 clear(box);
@@ -14628,47 +13821,25 @@ const topicIn = el('input', { type: 'text', className: 'input', placeholder: isZ
 const fixIn = el('input', { type: 'text', className: 'input', placeholder: isZh() ? '订正思路…' : 'Correction note…' });
 const list = (store.all('mistakes') || []).filter((m) => m && !m._del);
 box.appendChild(el('div', 'row row--wrap', topicIn, fixIn, el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-text: t('add'),
-onClick: () => {
-if (!topicIn.value.trim()) return;
-store.add('mistakes', { topic: topicIn.value.trim(), fix: fixIn.value.trim(), reviewed: false });
-draw();
-}
+type: 'button', className: 'btn btn--sm btn--primary', text: t('add'),
+onClick: () => { if (!topicIn.value.trim()) return; store.add('mistakes', { topic: topicIn.value.trim(), fix: fixIn.value.trim(), reviewed: false }); draw(); }
 })));
 for (const m of list) {
-box.appendChild(el('div', 'kv-row',
-el('div', null,
-el('strong', { text: m.topic || '' }),
-m.fix ? el('div', { className: 'cmdk__meta', text: m.fix }) : null
-),
-el('div', 'row',
-el('button', {
-type: 'button',
-className: `btn btn--xs${m.reviewed ? ' btn--primary' : ' btn--soft'}`,
-text: m.reviewed ? (isZh() ? '已掌握' : 'Reviewed') : (isZh() ? '待复习' : 'Review'),
-onClick: () => { store.patch('mistakes', m.id, { reviewed: !m.reviewed }); draw(); }
-}),
+box.appendChild(el('div', 'kv-row', el('div', null, el('strong', { text: m.topic || '' }), m.fix ? el('div', { className: 'cmdk__meta', text: m.fix }) : null), el('div', 'row',
+el('button', { type: 'button', className: `btn btn--xs${m.reviewed ? ' btn--primary' : ' btn--soft'}`, text: m.reviewed ? (isZh() ? '已掌握' : 'Reviewed') : (isZh() ? '待复习' : 'Review'), onClick: () => { store.patch('mistakes', m.id, { reviewed: !m.reviewed }); draw(); } }),
 el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('mistakes', m.id); draw(); } })
-)
-));
+)));
 }
 if (!list.length) box.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
 };
 draw();
 return box;
-}));
-root.appendChild(accordionModule(isZh() ? '复习节奏与睡眠周期' : 'Revision & Sleep Calculators', initialSub === 'sleep', () => {
-const box = el('div', { className: 'stack', 'data-testid': 'util-rev-sleep' });
+}
+function buildRevisionSleepBox() {
 const chaptersIn = el('input', { type: 'number', className: 'input mono', min: 1, value: '10', style: { maxWidth: '80px' } });
 const daysIn = el('input', { type: 'number', className: 'input mono', min: 1, value: '5', style: { maxWidth: '80px' } });
 const paceOut = el('span', { className: 'chip chip--accent mono' });
-const updPace = () => {
-const ch = Math.max(1, Number(chaptersIn.value) || 1);
-const dy = Math.max(1, Number(daysIn.value) || 1);
-paceOut.textContent = `${(ch / dy).toFixed(1)} ch/day`;
-};
+const updPace = () => { paceOut.textContent = `${((Math.max(1, Number(chaptersIn.value) || 1)) / (Math.max(1, Number(daysIn.value) || 1))).toFixed(1)} ch/day`; };
 chaptersIn.addEventListener('input', updPace);
 daysIn.addEventListener('input', updPace);
 updPace();
@@ -14681,28 +13852,39 @@ if (!m) return;
 const wakeMin = Number(m[1]) * 60 + Number(m[2]);
 for (const cycles of [6, 5, 4]) {
 const bed = (wakeMin - cycles * 90 - 15 + 1440 * 2) % 1440;
-const hh = String(Math.floor(bed / 60)).padStart(2, '0');
-const mm = String(bed % 60).padStart(2, '0');
-sleepOut.appendChild(el('span', { className: 'chip mono', text: `${hh}:${mm} (${cycles}c)` }));
+sleepOut.appendChild(el('span', { className: 'chip mono', text: `${String(Math.floor(bed / 60)).padStart(2, '0')}:${String(bed % 60).padStart(2, '0')} (${cycles}c)` }));
 }
 };
 wakeIn.addEventListener('input', updSleep);
 updSleep();
-box.appendChild(el('div', 'row row--wrap', el('span', { text: isZh() ? '章节/天数' : 'Chapters / Days' }), chaptersIn, daysIn, paceOut));
-box.appendChild(el('div', 'row row--wrap', el('span', { text: isZh() ? '起床时间' : 'Wake time' }), wakeIn, sleepOut));
-return box;
-}));
-root.appendChild(accordionModule(isZh() ? '打印中心' : 'Print Hub', initialSub === 'printhub', () => {
-const box = el('div', { className: 'stack', 'data-testid': 'util-print-hub' });
-box.appendChild(el('div', {
-className: 'cmdk__meta',
-text: isZh() ? '打印当前课表、未完成作业或复习公式页。' : 'Print a clean sheet of your timetable, open homework, or formulas.'
-}));
-box.appendChild(el('div', 'row row--wrap',
-el('button', { type: 'button', className: 'btn btn--sm btn--primary no-print', text: isZh() ? '打印当前视图' : 'Print Sheet', onClick: () => globalThis.print?.() })
-));
-return box;
-}));
+return el('div', { className: 'stack', 'data-testid': 'util-rev-sleep' },
+el('div', 'row row--wrap', el('span', { text: isZh() ? '章节/天数' : 'Chapters / Days' }), chaptersIn, daysIn, paceOut),
+el('div', 'row row--wrap', el('span', { text: isZh() ? '起床时间' : 'Wake time' }), wakeIn, sleepOut)
+);
+}
+function buildPrintHubBox() {
+return el('div', { className: 'stack', 'data-testid': 'util-print-hub' },
+el('div', { className: 'cmdk__meta', text: isZh() ? '打印当前课表、未完成作业或复习公式页。' : 'Print a clean sheet of your timetable, open homework, or formulas.' }),
+el('div', 'row row--wrap', el('button', { type: 'button', className: 'btn btn--sm btn--primary no-print', text: isZh() ? '打印当前视图' : 'Print Sheet', onClick: () => globalThis.print?.() }))
+);
+}
+function renderUtilitiesStudio(initialSub = '') {
+const store = getStore();
+const u = getU();
+const root = el('div', 'stack');
+const sections = [
+[isZh() ? '重要日倒计时' : 'Countdowns', initialSub === 'countdown' || !initialSub, () => buildCountdownsBox(store, u)],
+[isZh() ? '阅读记录' : 'Reading Log', initialSub === 'reading', () => buildReadingLogBox(store)],
+[isZh() ? '考勤与出勤记录' : 'Attendance Log', initialSub === 'attendance', () => buildAttendanceBox(store, u)],
+[isZh() ? '同房间文件快传' : 'File Transfer', initialSub === 'transfer', buildFileTransferBox],
+[isZh() ? '高频数理公式速查' : 'Formula Quick Reference', initialSub === 'formulas' || !initialSub, buildFormulaReferenceBox],
+[isZh() ? '元素周期表速查' : 'Periodic Table', initialSub === 'elements', buildPeriodicTableBox],
+[isZh() ? '自定义公式库' : 'Custom Formulas', initialSub === 'formulas', () => buildCustomFormulasBox(store)],
+[isZh() ? '错题本' : 'Mistake Log', initialSub === 'mistakes', () => buildMistakeLogBox(store)],
+[isZh() ? '复习节奏与睡眠周期' : 'Revision & Sleep Calculators', initialSub === 'sleep', buildRevisionSleepBox],
+[isZh() ? '打印中心' : 'Print Hub', initialSub === 'printhub', buildPrintHubBox]
+];
+for (const [title, open, builder] of sections) root.appendChild(accordionModule(title, open, builder));
 root.appendChild(el('div', 'card card--pad row row--between',
 el('strong', { text: st('set_subjects') }),
 el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('edit'), onClick: () => openSubjectsManager() })
@@ -15551,119 +14733,7 @@ ensureStudyLoaded().then((ok) => {
 if (ok) getChunk('study')?.openEventDialog?.(dayKey, onSaved, existingEv);
 });
 }
-function renderTodayView(ctx) {
-const store = getStore();
-const u = getU();
-const today = u.today();
-if (lastTodayKey && lastTodayKey !== today) {
-selectedDay = today;
-monthCursor = today;
-}
-lastTodayKey = today;
-if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
-if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
-const root = el('div', 'stack');
-const topBody = el('div', 'tasklist');
-const seeAllBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-onClick: () => ctx.navigate('tasks', 'list')
-});
-const topTitleEl = el('span', { 'data-testid': 'top3-title', text: st('top3_title_today') });
-const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
-el('div', 'card__head',
-el('div', 'card__title', icon('today', 16), topTitleEl),
-seeAllBtn
-),
-topBody
-);
-const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
-const rerender = () => {
-clear(root);
-root.appendChild(buildContent());
-};
-function buildContent() {
-const horizon = resolveEffortHorizon(new Date());
-const budget = computeEffortBudget(today, undefined, { store, u });
-const frag = document.createDocumentFragment();
-const silenceOn = getSilencePref();
-const zh = isZh();
-if (ctx?.sub === 'calendar' && todayMode === 'today') {
-todayMode = 'month';
-showMonth = true;
-}
-const qn = budget.topQueue.length;
-topTitleEl.textContent = qn === 0
-? (zh ? '今日抉择' : 'Decisions')
-: qn === 1
-? (zh ? '一项抉择' : 'One Decision')
-: qn === 2
-? (zh ? '两项抉择' : 'Two Decisions')
-: (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
-const modeDefs = [
-['today', zh ? '今日' : 'Today'],
-['month', zh ? '月历' : 'Month'],
-['week', zh ? '周视图' : 'Week'],
-['agenda', zh ? '议程' : 'Agenda']
-];
-const modeBar = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'today-mode-bar' },
-...modeDefs.map(([mId, lbl]) => el('button', {
-type: 'button',
-role: 'tab',
-'data-testid': `today-mode-${mId}`,
-'aria-selected': String(todayMode === mId),
-className: `seg__btn${todayMode === mId ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => {
-todayMode = mId;
-showMonth = (mId === 'month');
-rerender();
-}
-}))
-);
-const jumpTodayBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'today-jump-btn',
-text: zh ? '回到今天' : 'Today',
-onClick: () => {
-selectedDay = today;
-monthCursor = today.slice(0, 7);
-rerender();
-}
-});
-frag.appendChild(renderContextualTipBanner('today', {
-onAction: () => openHolidaysManagerModal(rerender)
-}));
-frag.appendChild(el('div', 'vanir-filter-strip',
-el('div', 'row row--wrap', modeBar, jumpTodayBtn),
-el('button', {
-type: 'button',
-className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`,
-'data-testid': 'decisions-silence-btn',
-'aria-pressed': String(silenceOn),
-onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
-}, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '免打扰: 开' : 'Quiet: ON') : (zh ? '免打扰' : 'Quiet') }))
-));
-const holidays = (store.all('holidays') || []).filter((h) => h && !h._del);
-const activeHol = u.holidayOn ? u.holidayOn(today, holidays) : null;
-const nextDay = u.nextSchoolDay ? u.nextSchoolDay(today, holidays) : u.addDays(today, 1);
-frag.appendChild(el('div', { className: 'card card--pad row row--between row--wrap', 'data-testid': 'today-school-day-banner' },
-el('span', {
-className: 'cmdk__meta',
-text: activeHol
-? (zh ? `假期：${activeHol.name || '休息日'} · 下次上学：${nextDay}（截止日期已自动顺延）` : `Holiday: ${activeHol.name || 'Break'} · Next school day: ${nextDay} (deadlines auto-shifted)`)
-: (zh ? `下次上学：${nextDay}` : `Next school day: ${nextDay}`)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'today-add-holiday-btn',
-text: zh ? '+ 假期' : '+ Holiday',
-onClick: () => openHolidaysManagerModal(rerender)
-})
-));
-if (todayMode === 'agenda') {
+function renderTodayAgendaView(store, u, today, holidays) {
 const agendaCard = el('div', { className: 'card card--pad stack', 'data-testid': 'today-agenda-view' });
 let any = false;
 for (let i = 0; i < 14; i++) {
@@ -15680,25 +14750,16 @@ el('strong', { text: `${dk}${hol ? ` · ${hol.name}` : ''}` }),
 ));
 }
 if (!any) agendaCard.appendChild(el('div', { className: 'empty', text: t('task_empty') }));
-frag.appendChild(agendaCard);
-return frag;
+return agendaCard;
 }
-if (todayMode === 'today') {
-frag.appendChild(el('div', 'today-grid',
-buildNowCard(today),
-buildBudgetCard(budget, rerender, horizon)
-));
-}
+function renderWorkloadOutlookStrip(store, u, today, zh, ctx) {
 const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
 const horizonEnd = u.addDays(today, horizonDays);
 const openH = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate <= horizonEnd);
 const totalHMin = openH.reduce((acc, tk) => acc + (Number(tk.estMinutes) || 25), 0);
 const horizonExams = (store.all('countdowns') || []).filter((c) => c && !c._del && (!c.date || c.date <= horizonEnd));
 const dueCardsAll = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= horizonEnd));
-frag.appendChild(el('div', {
-className: 'card card--quiet card--pad row row--between row--wrap',
-'data-testid': 'long-horizon-foresight-strip'
-},
+return el('div', { className: 'card card--quiet card--pad row row--between row--wrap', 'data-testid': 'long-horizon-foresight-strip' },
 el('div', 'row',
 icon('chart', 15),
 el('strong', { text: zh ? `${horizonDays}日负荷概览` : `${horizonDays}d Workload Outlook` }),
@@ -15709,12 +14770,127 @@ text: zh
 : `${openH.length} tasks (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} upcoming exams · ${dueCardsAll.length} flashcards due`
 })
 ),
-el('button', {
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: zh ? '工作量预测 →' : 'Forecast →', onClick: () => ctx.navigate('tasks', 'forecast') })
+);
+}
+function renderTodayWeekCalendarCard(store, u, today, rerender) {
+const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
+const todosForDay = (dk) => (typeof store.todosFor === 'function'
+? store.todosFor(dk)
+: store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
+const weekDays = [];
+for (let i = 0; i < 7; i++) {
+const k = u.addDays(weekStart, i);
+const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
+const hasEv = store.eventsFor(k).length > 0;
+weekDays.push(el('button', {
 type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: zh ? '工作量预测 →' : 'Forecast →',
-onClick: () => ctx.navigate('tasks', 'forecast')
+className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
+onClick: () => { selectedDay = k; monthCursor = k; rerender(); }
+},
+el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
+el('span', { className: 'weekstrip__num', text: String(u.fromKey(k).getDate()) }),
+el('span', 'weekstrip__dots', hasTask ? el('span', 'weekstrip__dot') : null, hasEv ? el('span', 'weekstrip__dot') : null)));
+}
+const dayDetail = el('div', 'stack');
+const dayLessons = store.lessonsFor(selectedDay);
+const dayHw = store.homeworkFor(selectedDay);
+const dayTodos = todosForDay(selectedDay);
+const dayEvents = store.eventsFor(selectedDay);
+if (dayLessons.length) {
+dayDetail.appendChild(el('div', 'chips chips--scroll', ...dayLessons.map((l) => {
+const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
+return el('span', { className: 'chip', text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim() });
 })));
+}
+for (const ev of dayEvents) {
+dayDetail.appendChild(el('div', 'kv-row',
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`, onClick: () => openEventDialogLazy(selectedDay, rerender, ev) }),
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('events', ev.id); rerender(); } })
+));
+}
+for (const h of dayHw) {
+dayDetail.appendChild(el('div', 'kv-row', el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }), el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })));
+}
+for (const td of dayTodos) {
+dayDetail.appendChild(el('div', 'kv-row', el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }), el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })));
+}
+if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
+dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+}
+const calBody = el('div', 'card__body', el('div', 'weekstrip', ...weekDays), dayDetail);
+if (showMonth) {
+const renderDrawer = getChunk('study')?.renderMonthDrawer;
+if (renderDrawer) {
+calBody.appendChild(renderDrawer({ monthCursor, selectedDay, onCursor: (next) => { monthCursor = next; rerender(); }, onSelectDay: (k) => { selectedDay = k; rerender(); } }));
+} else {
+ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
+}
+}
+return el('div', 'card',
+el('div', 'card__head',
+el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+el('div', 'row',
+el('button', { type: 'button', className: 'btn btn--xs', text: st('add_event'), onClick: () => openEventDialogLazy(selectedDay, rerender) }),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: showMonth ? st('hide_month') : st('month_toggle'), onClick: () => { showMonth = !showMonth; rerender(); } })
+)
+),
+calBody
+);
+}
+function renderTodayView(ctx) {
+const store = getStore();
+const u = getU();
+const today = u.today();
+if (lastTodayKey && lastTodayKey !== today) { selectedDay = today; monthCursor = today; }
+lastTodayKey = today;
+if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
+if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
+const root = el('div', 'stack');
+const topBody = el('div', 'tasklist');
+const seeAllBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate('tasks', 'list') });
+const topTitleEl = el('span', { 'data-testid': 'top3-title', text: st('top3_title_today') });
+const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
+el('div', 'card__head', el('div', 'card__title', icon('today', 16), topTitleEl), seeAllBtn),
+topBody
+);
+const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
+const rerender = () => { clear(root); root.appendChild(buildContent()); };
+function buildContent() {
+const horizon = resolveEffortHorizon(new Date());
+const budget = computeEffortBudget(today, undefined, { store, u });
+const frag = document.createDocumentFragment();
+const silenceOn = getSilencePref();
+const zh = isZh();
+if (ctx?.sub === 'calendar' && todayMode === 'today') { todayMode = 'month'; showMonth = true; }
+const qn = budget.topQueue.length;
+topTitleEl.textContent = qn === 0 ? (zh ? '今日抉择' : 'Decisions') : qn === 1 ? (zh ? '一项抉择' : 'One Decision') : qn === 2 ? (zh ? '两项抉择' : 'Two Decisions') : (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
+const modeBar = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'today-mode-bar' },
+...[['today', zh ? '今日' : 'Today'], ['month', zh ? '月历' : 'Month'], ['week', zh ? '周视图' : 'Week'], ['agenda', zh ? '议程' : 'Agenda']].map(([mId, lbl]) => el('button', {
+type: 'button', role: 'tab', 'data-testid': `today-mode-${mId}`, 'aria-selected': String(todayMode === mId),
+className: `seg__btn${todayMode === mId ? ' is-active' : ''}`, text: lbl,
+onClick: () => { todayMode = mId; showMonth = (mId === 'month'); rerender(); }
+}))
+);
+const jumpTodayBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-jump-btn', text: zh ? '回到今天' : 'Today', onClick: () => { selectedDay = today; monthCursor = today.slice(0, 7); rerender(); } });
+frag.appendChild(renderContextualTipBanner('today', { onAction: () => openHolidaysManagerModal(rerender) }));
+frag.appendChild(el('div', 'vanir-filter-strip',
+el('div', 'row row--wrap', modeBar, jumpTodayBtn),
+el('button', {
+type: 'button', className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`, 'data-testid': 'decisions-silence-btn', 'aria-pressed': String(silenceOn),
+onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
+}, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '免打扰: 开' : 'Quiet: ON') : (zh ? '免打扰' : 'Quiet') }))
+));
+const holidays = (store.all('holidays') || []).filter((h) => h && !h._del);
+const activeHol = u.holidayOn ? u.holidayOn(today, holidays) : null;
+const nextDay = u.nextSchoolDay ? u.nextSchoolDay(today, holidays) : u.addDays(today, 1);
+frag.appendChild(el('div', { className: 'card card--pad row row--between row--wrap', 'data-testid': 'today-school-day-banner' },
+el('span', { className: 'cmdk__meta', text: activeHol ? (zh ? `假期：${activeHol.name || '休息日'} · 下次上学：${nextDay}（截止日期已自动顺延）` : `Holiday: ${activeHol.name || 'Break'} · Next school day: ${nextDay} (deadlines auto-shifted)`) : (zh ? `下次上学：${nextDay}` : `Next school day: ${nextDay}`) }),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-add-holiday-btn', text: zh ? '+ 假期' : '+ Holiday', onClick: () => openHolidaysManagerModal(rerender) })
+));
+if (todayMode === 'agenda') { frag.appendChild(renderTodayAgendaView(store, u, today, holidays)); return frag; }
+if (todayMode === 'today') frag.appendChild(el('div', 'today-grid', buildNowCard(today), buildBudgetCard(budget, rerender, horizon)));
+frag.appendChild(renderWorkloadOutlookStrip(store, u, today, zh, ctx));
 frag.appendChild(renderQuickCapture({
 onCreated: (added, flyMeta) => {
 rerender();
@@ -15724,158 +14900,29 @@ if (destEl) flyCapsuleToTarget(flyMeta.srcRect, destEl, flyMeta.summary || added
 }
 }
 }));
-if (budget.overdueCount > 0) {
-frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
-}
+if (budget.overdueCount > 0) frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
 const dueCards = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
 if (dueCards.length > 0) {
-frag.appendChild(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'today-due-recall-pill',
-text: zh ? `待复习闪卡 · ${dueCards.length} 张 →` : `Flashcards Due · ${dueCards.length} →`,
-onClick: () => ctx.navigate('study', 'recall')
-}));
+frag.appendChild(el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-due-recall-pill', text: zh ? `待复习闪卡 · ${dueCards.length} 张 →` : `Flashcards Due · ${dueCards.length} →`, onClick: () => ctx.navigate('study', 'recall') }));
 }
 frag.appendChild(buildAdaptivePlanCard(today, store, u, rerender));
-const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
-seeAllBtn.textContent = st('see_all_tasks', { n: allOpenCount });
+seeAllBtn.textContent = st('see_all_tasks', { n: store.stats().open + (store.todoStats?.().open || 0) });
 if (!budget.topQueue.length) {
 patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
 topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
 } else {
 patchKeyedList(
-topBody,
-budget.topQueue,
-(tk) => `${tk.kind}:${tk.id}`,
-(tk) => {
-const r = renderTaskRow(tk, { onMutate: rerender });
-r.setAttribute('data-sig', topSig(tk));
-return r;
-},
+topBody, budget.topQueue, (tk) => `${tk.kind}:${tk.id}`,
+(tk) => { const r = renderTaskRow(tk, { onMutate: rerender }); r.setAttribute('data-sig', topSig(tk)); return r; },
 (existingRow, tk) => {
 const ns = topSig(tk);
 if (existingRow.getAttribute?.('data-sig') === ns) return existingRow;
-const r = renderTaskRow(tk, { onMutate: rerender });
-r.setAttribute('data-sig', ns);
-return r;
+const r = renderTaskRow(tk, { onMutate: rerender }); r.setAttribute('data-sig', ns); return r;
 }
 );
 }
 frag.appendChild(topCard);
-const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
-const weekDays = [];
-const todosForDay = (dk) => (typeof store.todosFor === 'function'
-? store.todosFor(dk)
-: store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
-for (let i = 0; i < 7; i++) {
-const k = u.addDays(weekStart, i);
-const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
-const hasEv = store.eventsFor(k).length > 0;
-const dt = u.fromKey(k);
-weekDays.push(el('button', {
-type: 'button',
-className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
-onClick: () => {
-selectedDay = k;
-monthCursor = k;
-rerender();
-}
-},
-el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
-el('span', { className: 'weekstrip__num', text: String(dt.getDate()) }),
-el('span', 'weekstrip__dots',
-hasTask ? el('span', 'weekstrip__dot') : null,
-hasEv ? el('span', 'weekstrip__dot') : null
-)));
-}
-const dayDetail = el('div', 'stack');
-const dayLessons = store.lessonsFor(selectedDay);
-const dayHw = store.homeworkFor(selectedDay);
-const dayTodos = todosForDay(selectedDay);
-const dayEvents = store.eventsFor(selectedDay);
-if (dayLessons.length) {
-dayDetail.appendChild(el('div', 'chips chips--scroll',
-...dayLessons.map((l) => {
-const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
-return el('span', {
-className: 'chip',
-text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim()
-});
-})
-));
-}
-for (const ev of dayEvents) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
-onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: t('delete'),
-onClick: () => {
-store.remove('events', ev.id);
-rerender();
-}
-})
-));
-}
-for (const h of dayHw) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }),
-el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })
-));
-}
-for (const td of dayTodos) {
-dayDetail.appendChild(el('div', 'kv-row',
-el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }),
-el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })
-));
-}
-if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
-dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
-}
-const calBody = el('div', 'card__body',
-el('div', 'weekstrip', ...weekDays),
-dayDetail
-);
-if (showMonth) {
-const renderDrawer = getChunk('study')?.renderMonthDrawer;
-if (renderDrawer) {
-calBody.appendChild(renderDrawer({
-monthCursor,
-selectedDay,
-onCursor: (next) => { monthCursor = next; rerender(); },
-onSelectDay: (k) => { selectedDay = k; rerender(); }
-}));
-} else {
-ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
-}
-}
-frag.appendChild(el('div', 'card',
-el('div', 'card__head',
-el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
-el('div', 'row',
-el('button', {
-type: 'button',
-className: 'btn btn--xs',
-text: st('add_event'),
-onClick: () => openEventDialogLazy(selectedDay, rerender)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: showMonth ? st('hide_month') : st('month_toggle'),
-onClick: () => { showMonth = !showMonth; rerender(); }
-})
-)
-),
-calBody
-));
+frag.appendChild(renderTodayWeekCalendarCard(store, u, today, rerender));
 return frag;
 }
 rerender();
@@ -16690,39 +15737,26 @@ n += r.attachments.length;
 }
 return n;
 }
-function renderTasksView(ctx = {}) {
-if (ctx.sub === 'forecast' || ctx.sub === 'matrix' || ctx.sub === 'todo' || ctx.sub === 'files') {
-viewState.tab = ctx.sub;
+function applyTasksSubRoute(sub) {
+if (sub === 'forecast' || sub === 'matrix' || sub === 'todo' || sub === 'files') {
+viewState.tab = sub;
 if (viewState.tab === 'todo' && viewState.filter === 'done') viewState.filter = 'open';
 if (viewState.tab === 'todo' && viewState.viewMode === 'correction') viewState.viewMode = 'list';
-} else if (ctx.sub === 'correction') {
+} else if (sub === 'correction') {
 viewState.tab = 'homework';
 viewState.viewMode = 'correction';
-} else if (ctx.sub === 'board') {
+} else if (sub === 'board') {
 viewState.tab = 'homework';
 viewState.viewMode = 'board';
-} else if (ctx.sub === 'list' || ctx.sub === 'homework') {
+} else if (sub === 'list' || sub === 'homework') {
 viewState.tab = 'homework';
 if (viewState.filter === 'done') viewState.filter = 'open';
-} else if (ctx.sub === 'done') {
+} else if (sub === 'done') {
 viewState.tab = 'done';
 viewState.filter = 'done';
 }
-const store = getStore();
-const u = getU();
-const zh = isZh();
-const root = el('div', { className: 'stack tasks-root', 'data-testid': 'tasks-root' });
-const workspace = el('div', 'tasks-workspace');
-const mainCol = el('div', 'tasks-maincol');
-const listSlot = el('div', { className: 'tasks-data-slot', 'data-testid': 'tasks-list-slot' });
-const kpiRow = el('div', { className: 'tasks-kpis', 'data-testid': 'tasks-kpi-grid' });
-const ringCard = el('div', { className: 'tasks-ring-card', 'data-testid': 'tasks-progress-card' });
-const composerSlot = el('div');
-const filterSlot = el('div');
-const listWrap = el('div', 'tasklist');
-let composerInputRef = null;
-const taskSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.raw?.status || ''}|${tk.raw?.inProgress ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
-const getModeTasks = () => {
+}
+function getScopedTasksForView(store) {
 const all = getUnifiedTasks({ includeDone: true }, { store });
 const hwAll = all.filter((tk) => tk.kind === 'homework');
 const tdAll = all.filter((tk) => tk.kind === 'todo');
@@ -16730,32 +15764,13 @@ const scopeAll = viewState.tab === 'todo'
 ? (viewState.includeHw ? all : tdAll)
 : (viewState.tab === 'homework' ? hwAll : all);
 return { all, hwAll, tdAll, scopeAll };
-};
-const tabBar = el('div', { className: 'seg seg--fill tasks-tabbar', role: 'tablist', 'data-testid': 'tasks-tabbar' });
-const bridgeBar = el('div', { className: 'menu__list', 'data-testid': 'tasks-bridges' });
-const moreMenu = el('details', { className: 'menu tasks-more' },
-el('summary', {
-className: 'btn btn--sm btn--ghost',
-'data-testid': 'tasks-more-btn',
-'aria-label': zh ? '更多视图' : 'More views',
-title: zh ? '更多' : 'More'
-}, icon('more', 16)),
-bridgeBar
-);
-moreMenu.addEventListener('keydown', (e) => {
-if (e.key === 'Escape' && moreMenu.open) {
-e.preventDefault();
-moreMenu.open = false;
-moreMenu.querySelector?.('summary')?.focus?.();
 }
-});
-moreMenu.addEventListener('focusout', (e) => {
-if (moreMenu.open && e.relatedTarget && !moreMenu.contains?.(e.relatedTarget)) {
-moreMenu.open = false;
+function tasksRowSig(tk) {
+const attIds = Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : '';
+return `${tk.kind}|${tk.done ? 1 : 0}|${tk.raw?.status || ''}|${tk.raw?.inProgress ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${attIds}`;
 }
-});
-const drawHeaderBars = () => {
-const { all, hwAll } = getModeTasks();
+function renderTasksHeaderAndBridges(tabBar, bridgeBar, moreMenu, store, zh, ctx, drawAll) {
+const { all, hwAll } = getScopedTasksForView(store);
 const openHw = hwAll.filter((tk) => !tk.done).length;
 const openTd = all.filter((tk) => tk.kind === 'todo' && !tk.done).length;
 const doneAll = all.filter((tk) => tk.done).length;
@@ -16770,10 +15785,7 @@ const tabs = [
 for (const [id, tid, label, cnt] of tabs) {
 const active = viewState.tab === id;
 tabBar.appendChild(el('button', {
-type: 'button',
-role: 'tab',
-'data-testid': tid,
-'aria-selected': String(active),
+type: 'button', role: 'tab', 'data-testid': tid, 'aria-selected': String(active),
 className: `seg__btn${active ? ' is-active' : ''}`,
 onClick: () => {
 viewState.tab = id;
@@ -16782,39 +15794,24 @@ else if (viewState.filter === 'done') viewState.filter = 'open';
 playUiTick();
 drawAll();
 }
-},
-el('span', { text: label }),
-cnt !== null ? el('span', { className: 'tasks-tab-count', text: String(cnt) }) : null));
+}, el('span', { text: label }), cnt !== null ? el('span', { className: 'tasks-tab-count', text: String(cnt) }) : null));
 }
 clear(bridgeBar);
 const mkBridge = (tid, ic, label, active, onClick) => el('button', {
-type: 'button',
-className: `menu__item${active ? ' is-active' : ''}`,
-'data-testid': tid,
-onClick: () => {
-onClick();
-moreMenu.open = false;
-}
+type: 'button', className: `menu__item${active ? ' is-active' : ''}`, 'data-testid': tid,
+onClick: () => { onClick(); moreMenu.open = false; }
 }, icon(ic, 15), el('span', { text: label }));
-bridgeBar.appendChild(mkBridge('tasks-bridge-holidays', 'calendar', zh ? '假期顺延' : 'Holidays', false, () => {
-openHolidaysManagerModal(drawAll);
-}));
+bridgeBar.appendChild(mkBridge('tasks-bridge-holidays', 'calendar', zh ? '假期顺延' : 'Holidays', false, () => openHolidaysManagerModal(drawAll)));
 bridgeBar.appendChild(mkBridge('tasks-bridge-plan', 'clock', zh ? '规划今晚' : 'Plan tonight', false, () => {
 if (ctx.navigate) ctx.navigate('today');
 else globalThis.location.hash = '#today';
 }));
-bridgeBar.appendChild(mkBridge('tasks-tab-forecast', 'chart', zh ? '工作量预测' : 'Forecast', viewState.tab === 'forecast', () => {
-viewState.tab = 'forecast';
-drawAll();
-}));
-bridgeBar.appendChild(mkBridge('tasks-tab-matrix', 'compass', zh ? '优先级矩阵' : 'Priority matrix', viewState.tab === 'matrix', () => {
-viewState.tab = 'matrix';
-drawAll();
-}));
-};
-const drawKpisAndRing = () => {
+bridgeBar.appendChild(mkBridge('tasks-tab-forecast', 'chart', zh ? '工作量预测' : 'Forecast', viewState.tab === 'forecast', () => { viewState.tab = 'forecast'; drawAll(); }));
+bridgeBar.appendChild(mkBridge('tasks-tab-matrix', 'compass', zh ? '优先级矩阵' : 'Priority matrix', viewState.tab === 'matrix', () => { viewState.tab = 'matrix'; drawAll(); }));
+}
+function renderTasksKpiAndProgress(kpiRow, ringCard, store, u, zh, drawAll) {
 const today = u.today();
-const { scopeAll } = getModeTasks();
+const { scopeAll } = getScopedTasksForView(store);
 const openCnt = scopeAll.filter((tk) => !tk.done).length;
 const todayCnt = scopeAll.filter((tk) => !tk.done && tk.dueDate === today).length;
 const inProgCnt = scopeAll.filter((tk) => getTaskWorkflowStatus(tk) === 'in_progress').length;
@@ -16835,310 +15832,186 @@ const kpiDefs = [
 for (const [targetFilter, ic, lbl, val] of kpiDefs) {
 const active = viewState.filter === targetFilter;
 kpiRow.appendChild(el('button', {
-type: 'button',
-className: `tasks-kpi-tile${active ? ' is-active' : ''}`,
-'data-testid': `tasks-kpi-${targetFilter}`,
-'aria-pressed': String(active),
+type: 'button', className: `tasks-kpi-tile${active ? ' is-active' : ''}`,
+'data-testid': `tasks-kpi-${targetFilter}`, 'aria-pressed': String(active),
 onClick: () => {
 viewState.filter = targetFilter;
-if ((targetFilter === 'in_progress' || targetFilter === 'correction') && viewState.viewMode === 'board') {
-viewState.viewMode = 'list';
-}
+if ((targetFilter === 'in_progress' || targetFilter === 'correction') && viewState.viewMode === 'board') viewState.viewMode = 'list';
 if (viewState.tab === 'done' && targetFilter !== 'done') viewState.tab = 'homework';
 drawAll();
 }
-},
-el('span', 'tasks-kpi-tile__head',
-icon(ic, 13),
-el('span', { className: 'tasks-kpi-tile__lbl', text: lbl })
-),
-el('span', { className: 'tasks-kpi-tile__val', text: String(val) })));
+}, el('span', 'tasks-kpi-tile__head', icon(ic, 13), el('span', { className: 'tasks-kpi-tile__lbl', text: lbl })), el('span', { className: 'tasks-kpi-tile__val', text: String(val) })));
 }
 clear(ringCard);
-const ringTitle = viewState.tab === 'todo' ? (zh ? '待办' : 'To-Do')
-: (viewState.tab === 'done' ? (zh ? '已完成' : 'Finished') : (zh ? '作业' : 'Homework'));
+const ringTitle = viewState.tab === 'todo' ? (zh ? '待办' : 'To-Do') : (viewState.tab === 'done' ? (zh ? '已完成' : 'Finished') : (zh ? '作业' : 'Homework'));
 ringCard.appendChild(el('div', 'tasks-ring-card__head',
 el('span', { text: ringTitle }),
 el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost tasks-reset-btn',
-'data-testid': 'tasks-reset-progress-btn',
-'aria-label': zh ? '重置进度' : 'Reset progress',
-title: zh ? '重置进度' : 'Reset progress',
-onClick: () => {
-store.setSettings({ progressResetAt: u.today() });
-showToast(zh ? '已重置进度统计起点。' : 'Progress ring reset to today.', 'ok');
-}
+type: 'button', className: 'btn btn--xs btn--ghost tasks-reset-btn', 'data-testid': 'tasks-reset-progress-btn',
+'aria-label': zh ? '重置进度' : 'Reset progress', title: zh ? '重置进度' : 'Reset progress',
+onClick: () => { store.setSettings({ progressResetAt: u.today() }); showToast(zh ? '已重置进度统计起点。' : 'Progress ring reset to today.', 'ok'); }
 }, icon('rotateCcw', 13))
 ));
 ringCard.appendChild(el('div', 'tasks-ring-card__body',
-el('div', 'tasks-ring__wrap',
-makeProgressRingSvg(pct),
-el('span', { className: 'tasks-ring__pct', text: `${pct}%` })
-),
-el('div', 'tasks-ring-card__meta',
-el('div', { className: 'tasks-ring-card__done', text: `${doneCnt} / ${totalCnt}` }),
-el('div', { className: 'tasks-ring-card__sub', text: zh ? '已完成' : 'Done' })
-)
+el('div', 'tasks-ring__wrap', makeProgressRingSvg(pct), el('span', { className: 'tasks-ring__pct', text: `${pct}%` })),
+el('div', 'tasks-ring-card__meta', el('div', { className: 'tasks-ring-card__done', text: `${doneCnt} / ${totalCnt}` }), el('div', { className: 'tasks-ring-card__sub', text: zh ? '已完成' : 'Done' }))
 ));
-};
-const drawComposer = () => {
-clear(composerSlot);
-if (viewState.tab !== 'homework' && viewState.tab !== 'todo') {
-composerInputRef = null;
-return;
 }
+function renderTasksComposerCard(composerSlot, store, u, zh, drawAll) {
+clear(composerSlot);
+if (viewState.tab !== 'homework' && viewState.tab !== 'todo') return;
 const isTodo = viewState.tab === 'todo';
 const inp = el('input', {
-type: 'text',
-className: 'input tasks-comp__input',
-'data-testid': 'tasks-composer-input',
-placeholder: isTodo
-? (zh ? '输入待办并按 Enter 添加…' : 'Add a to-do and press Enter...')
-: (zh ? '输入作业并按 Enter 添加…' : 'Add homework and press Enter...'),
+type: 'text', className: 'input tasks-comp__input', 'data-testid': 'tasks-composer-input',
+placeholder: isTodo ? (zh ? '输入待办并按 Enter 添加…' : 'Add a to-do and press Enter...') : (zh ? '输入作业并按 Enter 添加…' : 'Add homework and press Enter...'),
 'aria-label': isTodo ? (zh ? '添加待办' : 'Add a to-do') : (zh ? '添加作业' : 'Add homework')
 });
-composerInputRef = inp;
 const submit = () => {
 const raw = inp.value.trim();
-if (!raw) {
-showToast(t('task_title_req'), 'warn');
-inp.focus();
-return;
-}
+if (!raw) { showToast(t('task_title_req'), 'warn'); inp.focus(); return; }
 const parsed = parseQuickLine(raw, { store, u, zh });
-const dueDate = viewState.compDate === 'today' ? u.today()
-: (viewState.compDate === 'tomorrow' ? u.addDays(u.today(), 1) : '');
-const overrides = {
-dueDate: parsed.dueDate || dueDate,
-subjectId: parsed.subjectId || viewState.compSubj || '',
-priority: viewState.compPri
-};
-const added = createTaskFromParsed(parsed, isTodo ? 'todo' : 'homework', overrides, { store, u });
-if (added) {
+const dueDate = viewState.compDate === 'today' ? u.today() : (viewState.compDate === 'tomorrow' ? u.addDays(u.today(), 1) : '');
+const added = createTaskFromParsed(parsed, isTodo ? 'todo' : 'homework', { dueDate: parsed.dueDate || dueDate, subjectId: parsed.subjectId || viewState.compSubj || '', priority: viewState.compPri }, { store, u });
+if (!added) return;
 inp.value = '';
 playUiTick();
-if (added.holidayShiftedFrom) {
 showToast(
-zh
-? `${t('toast_saved')}: ${added.title}（已自动避开假期顺延至 ${added.dueDate}）`
-: `${t('toast_saved')}: ${added.title} (shifted off holiday to ${added.dueDate})`,
+added.holidayShiftedFrom
+? (zh ? `${t('toast_saved')}: ${added.title}（已自动避开假期顺延至 ${added.dueDate}）` : `${t('toast_saved')}: ${added.title} (shifted off holiday to ${added.dueDate})`)
+: `${t('toast_saved')}: ${added.title}`,
 'ok'
 );
-} else {
-showToast(`${t('toast_saved')}: ${added.title}`, 'ok');
-}
 drawAll();
-}
 };
-inp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' && !e.isComposing) {
-e.preventDefault();
-submit();
-}
-});
-const addBtn = el('button', {
-type: 'button',
-className: 'btn btn--primary tasks-comp__add',
-'data-testid': 'tasks-composer-submit',
-'aria-label': isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
-title: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
-onClick: submit
-}, icon('plus', 16));
-const detailsBtn = el('button', {
-type: 'button',
-className: 'btn tasks-comp__details',
-'data-testid': 'tasks-composer-details',
-'aria-label': zh ? '详情' : 'Details',
-title: zh ? '详情' : 'Details',
-onClick: () => openTaskEditor(null, drawAll)
-}, icon('edit', 15));
+inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } });
+const addBtn = el('button', { type: 'button', className: 'btn btn--primary tasks-comp__add', 'data-testid': 'tasks-composer-submit', 'aria-label': isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'), title: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'), onClick: submit }, icon('plus', 16));
+const detailsBtn = el('button', { type: 'button', className: 'btn tasks-comp__details', 'data-testid': 'tasks-composer-details', 'aria-label': zh ? '详情' : 'Details', title: zh ? '详情' : 'Details', onClick: () => openTaskEditor(null, drawAll) }, icon('edit', 15));
 const dateLabels = { today: zh ? '今日' : 'Today', tomorrow: zh ? '明天' : 'Tomorrow', none: zh ? '无日期' : 'No date' };
 const priLabels = { low: zh ? '低' : 'Low', normal: zh ? '普通' : 'Normal', high: zh ? '高' : 'High' };
-const subjLabel = viewState.compSubj ? store.subjectName(viewState.compSubj) : (zh ? '未分配' : 'Unassigned');
-const dateSeg = el('div', { className: 'seg tasks-comp__seg', role: 'tablist' },
-...Object.entries(dateLabels).map(([id, lbl]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(viewState.compDate === id),
-className: `seg__btn${viewState.compDate === id ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => { viewState.compDate = id; drawComposer(); }
-}))
+const redrawComposer = () => renderTasksComposerCard(composerSlot, store, u, zh, drawAll);
+const makeOptSeg = (labels, field) => el('div', { className: 'seg tasks-comp__seg', role: 'tablist' },
+...Object.entries(labels).map(([id, lbl]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(viewState[field] === id), className: `seg__btn${viewState[field] === id ? ' is-active' : ''}`, text: lbl, onClick: () => { viewState[field] = id; redrawComposer(); } }))
 );
-const priSeg = el('div', { className: 'seg tasks-comp__seg', role: 'tablist' },
-...Object.entries(priLabels).map(([id, lbl]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(viewState.compPri === id),
-className: `seg__btn${viewState.compPri === id ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => { viewState.compPri = id; drawComposer(); }
-}))
-);
-const subjSelect = el('select', {
-className: 'select tasks-comp__subj-sel',
-'data-testid': 'tasks-composer-subject',
-'aria-label': zh ? '科目' : 'Subject'
-},
+const summaryText = () => `${dateLabels[viewState.compDate]} · ${priLabels[viewState.compPri]} · ${viewState.compSubj ? store.subjectName(viewState.compSubj) : (zh ? '未分配' : 'Unassigned')}`;
+const compSum = el('summary', { className: 'disclosure__sum', text: summaryText() });
+const subjSelect = el('select', { className: 'select tasks-comp__subj-sel', 'data-testid': 'tasks-composer-subject', 'aria-label': zh ? '科目' : 'Subject' },
 el('option', { value: '', text: zh ? '未分配' : 'Unassigned' }),
 ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
 );
 subjSelect.value = viewState.compSubj;
-subjSelect.addEventListener('change', () => {
-viewState.compSubj = subjSelect.value;
-compSum.textContent = `${dateLabels[viewState.compDate]} · ${priLabels[viewState.compPri]} · ${viewState.compSubj ? store.subjectName(viewState.compSubj) : (zh ? '未分配' : 'Unassigned')}`;
-});
-const subjWrap = el('div', { className: 'tasks-comp__subj-wrap', 'data-testid': 'tasks-composer-subjects' }, subjSelect);
-const compSum = el('summary', { className: 'disclosure__sum', text: `${dateLabels[viewState.compDate]} · ${priLabels[viewState.compPri]} · ${subjLabel}` });
+subjSelect.addEventListener('change', () => { viewState.compSubj = subjSelect.value; compSum.textContent = summaryText(); });
 const compMore = el('details', { className: 'disclosure tasks-comp__more', 'data-testid': 'tasks-composer-options' },
 compSum,
-el('div', 'disclosure__body', el('div', 'tasks-comp__row2', dateSeg, priSeg, subjWrap))
+el('div', 'disclosure__body', el('div', 'tasks-comp__row2', makeOptSeg(dateLabels, 'compDate'), makeOptSeg(priLabels, 'compPri'), el('div', { className: 'tasks-comp__subj-wrap', 'data-testid': 'tasks-composer-subjects' }, subjSelect)))
 );
 if (viewState.compOpen) compMore.open = true;
 compMore.addEventListener('toggle', () => { viewState.compOpen = Boolean(compMore.open); });
-composerSlot.appendChild(el('div', { className: 'tasks-glass-card tasks-comp', 'data-testid': 'tasks-inline-composer' },
-el('div', 'tasks-comp__row1', inp, addBtn, detailsBtn),
-compMore
-));
-};
-const drawFilterCard = () => {
+composerSlot.appendChild(el('div', { className: 'tasks-glass-card tasks-comp', 'data-testid': 'tasks-inline-composer' }, el('div', 'tasks-comp__row1', inp, addBtn, detailsBtn), compMore));
+}
+function renderTasksFilterBar(filterSlot, store, zh, onRedrawBars, drawAll, drawDataSlot) {
 clear(filterSlot);
 if (viewState.tab === 'files' || viewState.tab === 'forecast' || viewState.tab === 'matrix') return;
-const { scopeAll } = getModeTasks();
-const subjSel = el('select', 'select tasks-filter-subj',
-el('option', { value: '', text: zh ? '— 科目 —' : '— Subject —' }),
-...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
+const subjSel = el('select', 'select tasks-filter-subj', el('option', { value: '', text: zh ? '— 科目 —' : '— Subject —' }), ...store.activeSubjects().map((s) => el('option', { value: s.id, text: store.subjectName(s.id) })));
 subjSel.value = viewState.subject;
 subjSel.addEventListener('change', () => { viewState.subject = subjSel.value; drawDataSlot(); });
-const searchInp = el('input', {
-type: 'search',
-className: 'input tasks-filter-search',
-value: viewState.search,
-placeholder: t('search'),
-'aria-label': t('search')
-});
+const searchInp = el('input', { type: 'search', className: 'input tasks-filter-search', value: viewState.search, placeholder: t('search'), 'aria-label': t('search') });
 searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawDataSlot(); });
 const vmOptions = viewState.tab === 'homework'
-? [
-['list', zh ? '列表' : 'List'],
-['board', zh ? '看板' : 'Board'],
-['correction', zh ? '订正' : 'Correction'],
-['table', zh ? '表格' : 'Table']
-]
-: [
-['list', zh ? '列表' : 'List'],
-['table', zh ? '表格' : 'Table'],
-['board', zh ? '看板' : 'Board']
-];
-if (viewState.tab !== 'homework' && viewState.viewMode === 'correction') {
-viewState.viewMode = 'list';
-}
+? [['list', zh ? '列表' : 'List'], ['board', zh ? '看板' : 'Board'], ['correction', zh ? '订正' : 'Correction'], ['table', zh ? '表格' : 'Table']]
+: [['list', zh ? '列表' : 'List'], ['table', zh ? '表格' : 'Table'], ['board', zh ? '看板' : 'Board']];
+if (viewState.tab !== 'homework' && viewState.viewMode === 'correction') viewState.viewMode = 'list';
 const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg' },
 ...vmOptions.map(([id, label]) => el('button', {
-type: 'button',
-role: 'tab',
-'data-testid': `tasks-vm-${id}`,
-'aria-selected': String(viewState.viewMode === id),
-className: `seg__btn${viewState.viewMode === id ? ' is-active' : ''}`,
-text: label,
+type: 'button', role: 'tab', 'data-testid': `tasks-vm-${id}`, 'aria-selected': String(viewState.viewMode === id),
+className: `seg__btn${viewState.viewMode === id ? ' is-active' : ''}`, text: label,
 onClick: () => {
-if (id === 'board' || id === 'correction') {
-recordFeatureInteraction('tasks_4state_or_correction');
-}
+if (id === 'board' || id === 'correction') recordFeatureInteraction('tasks_4state_or_correction');
 viewState.viewMode = id;
-drawHeaderBars();
-drawFilterCard();
+onRedrawBars();
+renderTasksFilterBar(filterSlot, store, zh, onRedrawBars, drawAll, drawDataSlot);
 drawDataSlot();
 }
 }))
 );
 const incHwBtn = el('button', {
-type: 'button',
-className: `tasks-inc-hw${viewState.includeHw ? ' is-active' : ''}`,
-'data-testid': 'tasks-include-hw-btn',
-'aria-pressed': String(viewState.includeHw),
-title: zh ? '包含作业项' : 'Include homework items',
-onClick: () => {
-viewState.includeHw = !viewState.includeHw;
-drawAll();
-}
+type: 'button', className: `tasks-inc-hw${viewState.includeHw ? ' is-active' : ''}`, 'data-testid': 'tasks-include-hw-btn',
+'aria-pressed': String(viewState.includeHw), title: zh ? '包含作业项' : 'Include homework items',
+onClick: () => { viewState.includeHw = !viewState.includeHw; drawAll(); }
 }, icon(viewState.includeHw ? 'check' : 'circle', 13), el('span', { text: zh ? '作业' : 'Homework' }));
-const infoStrip = el('span', {
-className: 'cmdk__meta mono',
-'data-testid': 'tasks-info-strip',
-style: { marginLeft: 'auto', whiteSpace: 'nowrap' },
-text: ''
-});
-filterSlot.appendChild(el('div', { className: 'tasks-toolbar', 'data-testid': 'tasks-filter-card' },
-vmSeg,
-searchInp,
-subjSel,
-viewState.tab === 'todo' ? incHwBtn : null,
-infoStrip
-));
+const infoStrip = el('span', { className: 'cmdk__meta mono', 'data-testid': 'tasks-info-strip', style: { marginLeft: 'auto', whiteSpace: 'nowrap' }, text: '' });
+filterSlot.appendChild(el('div', { className: 'tasks-toolbar', 'data-testid': 'tasks-filter-card' }, vmSeg, searchInp, subjSel, viewState.tab === 'todo' ? incHwBtn : null, infoStrip));
 globalThis.__VANIR_GLASS_FX__?.syncSegGlider?.(vmSeg);
-};
+}
+function filterTasksForDataSlot(scopeAll, store, today) {
+const q = viewState.search.trim().toLowerCase();
+const filteredBase = scopeAll.filter((tk) => {
+if (viewState.subject && tk.subjectId !== viewState.subject) return false;
+return !q || `${tk.title} ${store.subjectName(tk.subjectId)}`.toLowerCase().includes(q);
+});
+const filtered = filteredBase.filter((tk) => {
+if (viewState.filter === 'done') return tk.done;
+if (tk.done) return false;
+if (viewState.filter === 'in_progress') return getTaskWorkflowStatus(tk) === 'in_progress';
+if (viewState.filter === 'correction') return getTaskWorkflowStatus(tk) === 'correction';
+if (viewState.filter === 'today') return tk.dueDate === today;
+if (viewState.filter === 'priority') return tk.raw?.priority === 'high' || tk.hwPriority === 'ui';
+return true;
+});
+return { filteredBase, filtered };
+}
+function renderTasksView(ctx = {}) {
+applyTasksSubRoute(ctx.sub);
+const store = getStore();
+const u = getU();
+const zh = isZh();
+const root = el('div', { className: 'stack tasks-root', 'data-testid': 'tasks-root' });
+const workspace = el('div', 'tasks-workspace');
+const mainCol = el('div', 'tasks-maincol');
+const listSlot = el('div', { className: 'tasks-data-slot', 'data-testid': 'tasks-list-slot' });
+const kpiRow = el('div', { className: 'tasks-kpis', 'data-testid': 'tasks-kpi-grid' });
+const ringCard = el('div', { className: 'tasks-ring-card', 'data-testid': 'tasks-progress-card' });
+const composerSlot = el('div');
+const filterSlot = el('div');
+const listWrap = el('div', 'tasklist');
+const tabBar = el('div', { className: 'seg seg--fill tasks-tabbar', role: 'tablist', 'data-testid': 'tasks-tabbar' });
+const bridgeBar = el('div', { className: 'menu__list', 'data-testid': 'tasks-bridges' });
+const moreMenu = el('details', { className: 'menu tasks-more' },
+el('summary', { className: 'btn btn--sm btn--ghost', 'data-testid': 'tasks-more-btn', 'aria-label': zh ? '更多视图' : 'More views', title: zh ? '更多' : 'More' }, icon('more', 16)),
+bridgeBar
+);
+moreMenu.addEventListener('keydown', (e) => {
+if (e.key === 'Escape' && moreMenu.open) { e.preventDefault(); moreMenu.open = false; moreMenu.querySelector?.('summary')?.focus?.(); }
+});
+moreMenu.addEventListener('focusout', (e) => {
+if (moreMenu.open && e.relatedTarget && !moreMenu.contains?.(e.relatedTarget)) moreMenu.open = false;
+});
 const drawDataSlot = () => {
 clear(listSlot);
 if (viewState.tab === 'forecast' || viewState.tab === 'matrix') {
 const study = getChunk('study');
 const fn = viewState.tab === 'forecast' ? study?.renderForecastPane : study?.renderMatrixPane;
-if (fn) {
-listSlot.appendChild(fn(viewState));
-} else {
+if (fn) { listSlot.appendChild(fn(viewState)); return; }
 listSlot.appendChild(el('div', 'card card--pad', el('span', { className: 'cmdk__meta', text: zh ? '正在加载…' : 'Loading…' })));
 ensureStudyLoaded().then((ok) => { if (ok) drawDataSlot(); });
-}
 return;
 }
-if (viewState.tab === 'files') {
-listSlot.appendChild(renderTasksFilesPane({ onMutate: drawAll }));
-return;
-}
-const today = u.today();
-const { scopeAll } = getModeTasks();
-const matchCommon = (tk) => {
-if (viewState.subject && tk.subjectId !== viewState.subject) return false;
-if (viewState.search.trim()) {
-const hay = `${tk.title} ${store.subjectName(tk.subjectId)}`.toLowerCase();
-if (!hay.includes(viewState.search.trim().toLowerCase())) return false;
-}
-return true;
-};
-const filteredBase = scopeAll.filter(matchCommon);
-const filtered = filteredBase.filter((tk) => {
-const wf = getTaskWorkflowStatus(tk);
-if (viewState.filter === 'done') return tk.done;
-if (tk.done) return false;
-if (viewState.filter === 'in_progress') return wf === 'in_progress';
-if (viewState.filter === 'correction') return wf === 'correction';
-if (viewState.filter === 'today') return tk.dueDate === today;
-if (viewState.filter === 'priority') return tk.raw?.priority === 'high' || tk.hwPriority === 'ui';
-return true;
-});
+if (viewState.tab === 'files') { listSlot.appendChild(renderTasksFilesPane({ onMutate: drawAll })); return; }
+const { scopeAll } = getScopedTasksForView(store);
+const { filteredBase, filtered } = filterTasksForDataSlot(scopeAll, store, u.today());
 const infoNode = filterSlot.querySelector?.('[data-testid="tasks-info-strip"]');
 if (infoNode) {
 const estMins = filtered.reduce((sum, tk) => sum + (Number(tk.estMinutes) || 0), 0);
-infoNode.textContent = zh
-? `${filtered.length} 项 · 预计 ${estMins}m`
-: `${filtered.length} item${filtered.length === 1 ? '' : 's'} · ${estMins}m est`;
+infoNode.textContent = zh ? `${filtered.length} 项 · 预计 ${estMins}m` : `${filtered.length} item${filtered.length === 1 ? '' : 's'} · ${estMins}m est`;
 }
 if (viewState.viewMode === 'correction' && viewState.tab === 'homework') {
 listSlot.appendChild(renderTasksCorrectionDesk(filteredBase.filter((tk) => !tk.done), { onMutate: drawAll }));
 return;
 }
 if (viewState.viewMode === 'board' && viewState.tab !== 'done') {
-const openBoard = filteredBase.filter((tk) => !tk.done);
-const doneBoard = filteredBase.filter((tk) => tk.done);
-listSlot.appendChild(renderTasksKanbanBoard(openBoard, doneBoard, { onMutate: drawAll }));
+listSlot.appendChild(renderTasksKanbanBoard(filteredBase.filter((tk) => !tk.done), filteredBase.filter((tk) => tk.done), { onMutate: drawAll }));
 return;
 }
-if (viewState.viewMode === 'table') {
-listSlot.appendChild(renderTasksNotionTable(filtered, { onMutate: drawAll }));
-return;
-}
+if (viewState.viewMode === 'table') { listSlot.appendChild(renderTasksNotionTable(filtered, { onMutate: drawAll })); return; }
 if (!filtered.length) {
 patchKeyedList(listWrap, [], (tk) => tk.id, () => el('div'));
 listSlot.appendChild(el('div', 'card empty', icon('check', 24), el('span', { text: t('task_empty') })));
@@ -17146,16 +16019,10 @@ return;
 }
 listSlot.appendChild(listWrap);
 patchKeyedList(
-listWrap,
-filtered,
-(tk) => `${tk.kind}:${tk.id}`,
-(tk) => {
-const row = renderTaskRow(tk, { onMutate: drawAll });
-row.setAttribute('data-sig', taskSig(tk));
-return row;
-},
+listWrap, filtered, (tk) => `${tk.kind}:${tk.id}`,
+(tk) => { const row = renderTaskRow(tk, { onMutate: drawAll }); row.setAttribute('data-sig', tasksRowSig(tk)); return row; },
 (existingRow, tk) => {
-const nextSig = taskSig(tk);
+const nextSig = tasksRowSig(tk);
 if (existingRow.getAttribute?.('data-sig') === nextSig) return existingRow;
 const fresh = renderTaskRow(tk, { onMutate: drawAll });
 fresh.setAttribute('data-sig', nextSig);
@@ -17163,11 +16030,12 @@ return fresh;
 }
 );
 };
+const drawHeaderBars = () => renderTasksHeaderAndBridges(tabBar, bridgeBar, moreMenu, store, zh, ctx, drawAll);
 const drawAll = () => {
 drawHeaderBars();
-drawKpisAndRing();
-drawComposer();
-drawFilterCard();
+renderTasksKpiAndProgress(kpiRow, ringCard, store, u, zh, drawAll);
+renderTasksComposerCard(composerSlot, store, u, zh, drawAll);
+renderTasksFilterBar(filterSlot, store, zh, drawHeaderBars, drawAll, drawDataSlot);
 drawDataSlot();
 };
 mainCol.appendChild(el('div', 'tasks-summary', kpiRow, ringCard));
@@ -17177,13 +16045,8 @@ mainCol.appendChild(listSlot);
 workspace.appendChild(mainCol);
 const tipSlot = renderContextualTipBanner('tasks', {
 onAction: (tipId) => {
-if (tipId === 'tip_tasks_holidays') {
-openHolidaysManagerModal(drawAll);
-} else {
-viewState.tab = 'homework';
-viewState.viewMode = 'correction';
-drawAll();
-}
+if (tipId === 'tip_tasks_holidays') openHolidaysManagerModal(drawAll);
+else { viewState.tab = 'homework'; viewState.viewMode = 'correction'; drawAll(); }
 }
 });
 root.appendChild(el('div', 'tasks-head', tabBar, moreMenu));
@@ -17370,38 +16233,8 @@ return best;
 return null;
 }
 }
-function renderLiveHomeWidgets(gridEl, ctx = {}) {
-const store = getStore();
-const u = getU();
-if (!gridEl || !store) return;
-const zh = isZh();
-const list = getHomeWidgets(store);
-clear(gridEl);
-const openHw = (store.all('homework') || []).filter((x) => x && !x._del && !x.done && x.status !== 'done');
-const openTd = (store.all('todos') || []).filter((x) => x && !x._del && !x.done && x.status !== 'done');
-const allOpen = [...openHw, ...openTd];
-list.forEach((m) => {
-const card = el('div', {
-className: 'home-widget-card',
-role: 'button',
-tabindex: '0',
-'data-testid': `home-widget-${m.id}`,
-onClick: (ev) => {
-if (ev.target?.closest?.('button,input')) return;
-ctx.navigate?.(m.view, m.sub || '');
-},
-onKeydown: (ev) => {
-if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) {
-ev.preventDefault();
-ctx.navigate?.(m.view, m.sub || '');
-}
-}
-},
-el('div', 'home-widget-card__head',
-el('span', { className: 'home-widget-card__ico' }, icon(m.icon, 15)),
-el('span', { className: 'home-widget-card__title', text: getManifestLabel(m, zh) })
-));
-if (m.id === 'today') {
+const HOME_WIDGET_BUILDERS = {
+today(card, { store, u, zh, allOpen }) {
 const budget = computeEffortBudget(u?.today?.() || '', undefined, { store, u });
 const cap = Math.max(30, Number(budget?.capMins || 90));
 const planned = Math.max(0, Number(budget?.openMins || 0));
@@ -17411,31 +16244,23 @@ card.appendChild(el('div', { className: 'progress home-today-prog', style: { hei
 el('div', { className: 'progress__fill', style: { width: `${pct}%`, height: '100%', borderRadius: '999px' } })
 ));
 const top = allOpen[0];
-if (top) {
+if (!top) { card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '今日节奏充裕' : 'Clear pace today' })); return; }
 card.appendChild(el('div', 'row row--between',
 el('span', { className: 'home-widget-card__meta', text: top.title || '' }),
 el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: zh ? '专注' : 'Focus',
+type: 'button', className: 'btn btn--xs btn--soft', text: zh ? '专注' : 'Focus',
 onClick: () => startFocusTask({ id: top.id, title: top.title, collection: top.subjectId ? 'homework' : 'todos', minutes: top.estMinutes || 25 })
 })
 ));
-} else {
-card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '今日节奏充裕' : 'Clear pace today' }));
-}
-} else if (m.id === 'tasks') {
+},
+tasks(card, { store, zh, allOpen, ctx }) {
 const top2 = allOpen.slice(0, 2);
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: `${allOpen.length}` }));
-if (!top2.length) {
-card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '全部已完成' : 'All caught up' }));
-} else {
+if (!top2.length) { card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '全部已完成' : 'All caught up' })); return; }
 for (const item of top2) {
 const undoRef = { fn: null };
 const chk = el('button', {
-type: 'button',
-className: 'px-check',
-'aria-label': zh ? '标记完成' : 'Complete task',
+type: 'button', className: 'px-check', 'aria-label': zh ? '标记完成' : 'Complete task',
 onClick: () => {
 undoRef.fn = setTaskDone(item, true, { store });
 showToast(zh ? `已完成：${item.title}` : `Done: ${item.title}`, 'ok', {
@@ -17449,32 +16274,25 @@ ctx.onMutate?.();
 ctx.onMutate?.();
 }
 });
-card.appendChild(el('div', { className: 'row', style: { gap: '7px', minWidth: '0' } },
-chk,
-el('span', { className: 'home-widget-card__meta', style: { flex: '1 1 auto' }, text: item.title || '' })
-));
+card.appendChild(el('div', { className: 'row', style: { gap: '7px', minWidth: '0' } }, chk, el('span', { className: 'home-widget-card__meta', style: { flex: '1 1 auto' }, text: item.title || '' })));
 }
-}
-} else if (m.id === 'timetable') {
+},
+timetable(card, { store, u, zh }) {
 const next = findNextLesson(store, u);
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: next ? next.start : (zh ? '已下课' : 'Clear') }));
 card.appendChild(el('span', {
 className: 'home-widget-card__meta',
-text: next
-? `${next.subject}${next.room ? ` · ${next.room}` : ''}${next.live ? (zh ? ' (进行中)' : ' (Live)') : ` (${next.inMin}m)`}`
-: (zh ? '今日无更多课程' : 'No more classes today')
+text: next ? `${next.subject}${next.room ? ` · ${next.room}` : ''}${next.live ? (zh ? ' (进行中)' : ' (Live)') : ` (${next.inMin}m)`}` : (zh ? '今日无更多课程' : 'No more classes today')
 }));
-} else if (m.id === 'notes') {
+},
+notes(card, { store, zh }) {
 const allNotes = [...(store.all('folio_note') || []), ...(store.all('notes') || [])]
 .filter((n) => n && !n._del && !n.unspoken)
 .sort((a, b) => Number(b.updated || b.updatedAt || 0) - Number(a.updated || a.updatedAt || 0));
-const latest = allNotes[0];
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: `${allNotes.length}` }));
-card.appendChild(el('span', {
-className: 'home-widget-card__meta',
-text: latest ? (latest.title || (zh ? '无标题笔记' : 'Untitled')) : (zh ? '点击新建笔记' : 'Start a fresh note')
-}));
-} else if (m.id === 'tool_gpa') {
+card.appendChild(el('span', { className: 'home-widget-card__meta', text: allNotes[0] ? (allNotes[0].title || (zh ? '无标题笔记' : 'Untitled')) : (zh ? '点击新建笔记' : 'Start a fresh note') }));
+},
+tool_gpa(card, { store, zh }) {
 const G = getShsidGpa();
 let gpaText = '—';
 let sub = zh ? '打开 GPA 计算器' : 'Grades & GPA';
@@ -17491,35 +16309,50 @@ sub = typeof sem.unweighted === 'number' ? `UW ${sem.unweighted.toFixed(2)}` : s
 } catch (_) {}
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: gpaText }));
 card.appendChild(el('span', { className: 'home-widget-card__meta', text: sub }));
-} else if (m.id === 'tool_focus') {
+},
+tool_focus(card, { store, u, zh }) {
 const todayKey = u?.today ? u.today() : '';
 const mins = (store.all('studySessions') || [])
 .filter((s) => s && !s._del && String(s.date || s.day || '').slice(0, 10) === todayKey)
 .reduce((sum, s) => sum + Number(s.minutes || s.durationMin || 0), 0);
 const focusRunning = Boolean(getFocusSnapshot?.()?.running);
 card.appendChild(el('div', 'row row--between',
-el('div', 'row',
-focusRunning ? icon('progressRing', 15) : null,
-el('span', { className: 'home-widget-card__metric', text: `${mins}m` })
-),
+el('div', 'row', focusRunning ? icon('progressRing', 15) : null, el('span', { className: 'home-widget-card__metric', text: `${mins}m` })),
 el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'aria-label': zh ? '启动 25 分钟专注' : 'Start 25m focus',
+type: 'button', className: 'btn btn--xs btn--primary', 'aria-label': zh ? '启动 25 分钟专注' : 'Start 25m focus',
 onClick: () => startFocusTask({ id: `quick_${Date.now()}`, title: zh ? '自由专注' : 'Focus session', estMinutes: 25 })
 }, icon('play', 12), el('span', { text: '25m' }))
 ));
 card.appendChild(el('span', { className: 'home-widget-card__meta', text: focusRunning ? (zh ? '专注进行中' : 'Session running') : (zh ? '今日已记录' : 'Logged today') }));
-} else if (m.id === 'tool_countdown') {
+},
+tool_countdown(card, { store, u, zh }) {
 const todayKey = u?.today ? u.today() : '';
-const items = (store.all('countdowns') || []).filter((c) => c && !c._del && c.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date));
-const nearest = items[0];
+const nearest = (store.all('countdowns') || []).filter((c) => c && !c._del && c.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date))[0];
 const days = nearest && u?.diffDays ? u.diffDays(todayKey, nearest.date) : null;
 card.appendChild(el('span', { className: 'home-widget-card__metric', text: days !== null ? `${days}d` : '—' }));
 card.appendChild(el('span', { className: 'home-widget-card__meta', text: nearest ? (nearest.title || nearest.name || nearest.date) : (zh ? '暂无倒计时' : 'No upcoming dates') }));
-} else {
-card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '点击打开工具' : 'Open tool' }));
 }
+};
+function renderLiveHomeWidgets(gridEl, ctx = {}) {
+const store = getStore();
+const u = getU();
+if (!gridEl || !store) return;
+const zh = isZh();
+clear(gridEl);
+const allOpen = [
+...(store.all('homework') || []).filter((x) => x && !x._del && !x.done && x.status !== 'done'),
+...(store.all('todos') || []).filter((x) => x && !x._del && !x.done && x.status !== 'done')
+];
+const wCtx = { store, u, zh, allOpen, ctx };
+getHomeWidgets(store).forEach((m) => {
+const card = el('div', {
+className: 'home-widget-card', role: 'button', tabindex: '0', 'data-testid': `home-widget-${m.id}`,
+onClick: (ev) => { if (!ev.target?.closest?.('button,input')) ctx.navigate?.(m.view, m.sub || ''); },
+onKeydown: (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) { ev.preventDefault(); ctx.navigate?.(m.view, m.sub || ''); } }
+}, el('div', 'home-widget-card__head', el('span', { className: 'home-widget-card__ico' }, icon(m.icon, 15)), el('span', { className: 'home-widget-card__title', text: getManifestLabel(m, zh) })));
+const builder = HOME_WIDGET_BUILDERS[m.id];
+if (builder) builder(card, wCtx);
+else card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '点击打开工具' : 'Open tool' }));
 gridEl.appendChild(card);
 });
 }
@@ -21051,223 +19884,81 @@ if (!existing || existing._del) return false;
 openWithNotesDesk({ existing, onSaved }, [store, existing, '', onSaved]);
 return true;
 }
-function renderFastNotesList(onToggleGalaxy) {
-const store = getStore();
-ensureNotesDeskLoaded();
-const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
-const chipsSlot = el('div', 'chips chips--scroll');
-const listSlot = el('div', 'notes-list');
-const subTitle = el('div', { className: 'mac-infobar mono', 'data-testid': 'notes-info-strip' });
-const openNoteModal = (existing) => {
-const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
-const refreshList = () => { drawChips(); drawCards(); };
-openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refreshList }, [store, existing, defaultSubjectId, refreshList]);
-};
-function drawChips() {
-clear(chipsSlot);
-const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
-const starredNum = notes.filter((n) => n.starred).length;
-subTitle.textContent = isZh()
-? `${notes.length} 篇笔记 · 极速列表${starredNum ? ` · ★ ${starredNum}` : ''}`
-: `${notes.length} notes · Fast List${starredNum ? ` · ★ ${starredNum}` : ''}`;
-const mk = (key, label) => el('button', {
-type: 'button',
-className: `chip${filterSubject === key ? ' is-active' : ''}`,
-text: label,
-onClick: () => { filterSubject = key; drawChips(); drawCards(); }
-});
-chipsSlot.appendChild(mk('all', `${t('all')} (${notes.length})`));
-const starredCount = notes.filter((n) => n.starred).length;
-if (starredCount) chipsSlot.appendChild(mk('starred', `★ ${st('notes_starred')} (${starredCount})`));
-for (const s of store.activeSubjects()) {
-const sid = `ps_${s.id}`;
-const cnt = notes.filter((n) => n.subjectId === sid || n.subjectId === s.id).length;
-if (cnt) chipsSlot.appendChild(mk(sid, `${store.subjectName(s.id)} (${cnt})`));
-}
-}
-function drawCards() {
-clear(listSlot);
-const q = filterQ.trim().toLowerCase();
-const notes = store.all('folio_note')
-.filter((n) => n && !n._del && !n.unspoken)
-.slice()
-.sort((a, b) => {
-if (Boolean(a.starred) !== Boolean(b.starred)) return a.starred ? -1 : 1;
-return (b.updated || 0) - (a.updated || 0);
-})
-.filter((n) => {
-if (filterSubject === 'starred' && !n.starred) return false;
-if (filterSubject !== 'all' && filterSubject !== 'starred') {
-if (n.subjectId !== filterSubject && `ps_${n.subjectId}` !== filterSubject) return false;
-}
-if (!q) return true;
+function buildFastNoteCard(n, store, onOpen, onMutated) {
 const sm = resolveSubjectMeta(store, n.subjectId);
-return `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')} ${sm ? sm.name : ''}`.toLowerCase().includes(q);
-});
-if (!notes.length) {
-listSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') })));
-return;
-}
-for (const n of notes) {
-const sm = resolveSubjectMeta(n.subjectId);
 const excerpt = String(n.body || '').replace(/\s+/g, ' ').trim();
 const starBtn = el('button', {
-type: 'button',
-className: 'iconbtn',
-style: { flexShrink: '0' },
-'aria-label': st('notes_starred'),
+type: 'button', className: 'iconbtn', style: { flexShrink: '0' }, 'aria-label': st('notes_starred'),
 onClick: (e) => {
 e.stopPropagation();
 store.put('folio_note', { ...n, starred: !n.starred, updated: Date.now() });
 getSync()?.now?.();
-drawChips();
-drawCards();
+onMutated();
 }
 }, icon(n.starred ? 'starFilled' : 'star', 16));
 const popBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'note-card-popout',
+type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'note-card-popout',
 'aria-label': isZh() ? '在新窗口打开' : 'Open in New Window',
 title: isZh() ? '在新窗口打开' : 'Open in New Window',
 style: { flexShrink: '0', maxWidth: '100%' },
 onClick: (e) => {
 e.stopPropagation();
 const loaded = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
-if (loaded?.openNoteWindow) {
-loaded.openNoteWindow(n.id, n.title);
-return;
-}
+if (loaded?.openNoteWindow) { loaded.openNoteWindow(n.id, n.title); return; }
 ensureNotesDeskLoaded().then((ok) => {
 if (ok) (getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__)?.openNoteWindow?.(n.id, n.title);
 });
 }
 }, createPixelIcon('popout', 10), el('span', { text: isZh() ? '新窗口' : 'New Window' }));
-listSlot.appendChild(el('div', {
-className: 'note-card',
-role: 'button',
-tabIndex: 0,
+return el('div', {
+className: 'note-card', role: 'button', tabIndex: 0,
 style: { minWidth: 0, maxWidth: '100%', overflow: 'hidden', boxSizing: 'border-box' },
-onClick: () => openNoteModal(n),
-onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteModal(n); } }
+onClick: () => onOpen(n),
+onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n); } }
 },
 el('div', {
 'data-testid': 'note-card-header',
 style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%', minWidth: 0, overflow: 'hidden' }
 },
-el('div', {
-style: { display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 0', minWidth: 0, overflow: 'hidden' }
-},
+el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 0', minWidth: 0, overflow: 'hidden' } },
 sm ? el('span', { className: 'taskrow__dot', style: { background: sm.color, flexShrink: '0' } }) : null,
 el('strong', {
-'data-testid': 'note-card-title',
-title: n.title || 'Untitled',
-text: n.title || 'Untitled',
+'data-testid': 'note-card-title', title: n.title || 'Untitled', text: n.title || 'Untitled',
 style: { display: 'block', flex: '1 1 0', minWidth: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 })
 ),
-starBtn
-),
-el('div', {
-'data-testid': 'note-card-actions',
-style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%', minWidth: 0, maxWidth: '100%' }
-}, popBtn),
+starBtn),
+el('div', { 'data-testid': 'note-card-actions', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%', minWidth: 0, maxWidth: '100%' } }, popBtn),
 excerpt ? el('div', {
 className: 'cmdk__meta note-card__excerpt',
 style: { overflow: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word', maxWidth: '100%' },
 text: excerpt.length > 120 ? excerpt.slice(0, 120) + '…' : excerpt
 }) : null,
 n.attachment?.id ? el('div', { className: 'row row--wrap', style: { minWidth: 0, width: '100%' } },
-el('span', {
-className: 'chip mono',
-style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}`
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--primary',
-'data-testid': 'note-attachment-show',
-text: isZh() ? '查看文件' : 'Show File',
-onClick: (e) => {
-e.stopPropagation();
-openAttachment(n.attachment, store);
-}
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'note-attachment-download',
-text: isZh() ? '下载附件' : 'Download',
-onClick: (e) => {
-e.stopPropagation();
-downloadAttachment(n.attachment, store);
-}
-})
+el('span', { className: 'chip mono', style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, text: `${n.attachment.name || 'File'} · ${formatFileSize(n.attachment.size)}` }),
+el('button', { type: 'button', className: 'btn btn--xs btn--primary', 'data-testid': 'note-attachment-show', text: isZh() ? '查看文件' : 'Show File', onClick: (e) => { e.stopPropagation(); openAttachment(n.attachment, store); } }),
+el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'note-attachment-download', text: isZh() ? '下载附件' : 'Download', onClick: (e) => { e.stopPropagation(); downloadAttachment(n.attachment, store); } })
 ) : null,
 el('div', { className: 'row row--between', style: { gap: '6px', flexWrap: 'wrap', minWidth: 0, width: '100%' } },
-sm ? el('span', {
-className: 'chip',
-style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-text: sm.name
-}) : el('span'),
+sm ? el('span', { className: 'chip', style: { maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, text: sm.name }) : el('span'),
 n.updated ? el('span', { className: 'mono cmdk__meta', style: { flexShrink: '0' }, text: new Date(n.updated).toLocaleDateString() }) : null
-)));
+));
 }
-}
-const searchInp = el('input', {
-type: 'search',
-className: 'input',
-value: filterQ,
-placeholder: st('notes_search_ph'),
-'aria-label': st('notes_search_ph')
-});
-searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
-const subTabs = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'memories-mode-seg' },
-el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(notesSubTab === 'memories'),
-className: `seg__btn${notesSubTab === 'memories' ? ' is-active' : ''}`,
-text: t('nav_notes'),
-onClick: () => { notesSubTab = 'memories'; renderUnspokenOrMemories(); }
-}),
-el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(notesSubTab === 'unspoken'),
-className: `seg__btn${notesSubTab === 'unspoken' ? ' is-active' : ''}`,
-'data-testid': 'memories-unspoken-tab',
-text: isZh() ? '私密随笔' : 'Private Notes',
-onClick: () => { notesSubTab = 'unspoken'; renderUnspokenOrMemories(); }
-})
-);
-const bodyHost = el('div', 'stack');
-const dotIndexSlot = el('div', { className: 'notes-dot-index', 'data-testid': 'notes-dot-index' });
-function drawDotIndex() {
+function renderDotIndexPane(dotIndexSlot, store, openNoteModal) {
 clear(dotIndexSlot);
 const zh = isZh();
-const notes = store.all('folio_note')
-.filter((n) => n && !n._del && !n.unspoken)
-.slice()
-.sort((a, b) => (b.updated || 0) - (a.updated || 0));
-if (!notes.length) {
-dotIndexSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') })));
-return;
-}
+const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken).slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
+if (!notes.length) { dotIndexSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') }))); return; }
 const latest = notes[0];
 const latestSm = resolveSubjectMeta(store, latest.subjectId);
-dotIndexSlot.appendChild(el('button', {
-type: 'button',
-className: 'notes-continue-pill',
-'data-testid': 'notes-continue-writing',
-onClick: () => openNoteModal(latest)
-},
+dotIndexSlot.appendChild(el('button', { type: 'button', className: 'notes-continue-pill', 'data-testid': 'notes-continue-writing', onClick: () => openNoteModal(latest) },
 el('div', { className: 'stack', style: { gap: '2px', minWidth: '0', textAlign: 'left', flex: '1 1 auto' } },
 el('span', { className: 'eyebrow', text: zh ? '继续写作' : 'Continue Writing' }),
 el('strong', { className: 'display-num truncate', style: { fontSize: '20px' }, text: latest.title || (zh ? '无标题笔记' : 'Untitled') }),
 el('span', { className: 'cmdk__meta truncate', text: latestSm ? latestSm.name : (zh ? '通用笔记' : 'General') })
 ),
-icon('chevronRight', 18)));
+icon('chevronRight', 18)
+));
 const groups = new Map();
 for (const n of notes) {
 const key = n.subjectId || '__general__';
@@ -21280,13 +19971,9 @@ const sm = sid === '__general__' ? null : resolveSubjectMeta(store, sid);
 const col = sm?.color || 'var(--accent)';
 const dots = el('div', 'dotindex-dots');
 for (const item of list) {
-dots.appendChild(el('button', {
-type: 'button',
-className: 'dotindex-dot-btn',
-'aria-label': item.title || 'Untitled',
-'data-tip': item.title || 'Untitled',
-onClick: () => openNoteModal(item)
-}, el('span', { className: 'dotindex-dot', style: { background: col } })));
+dots.appendChild(el('button', { type: 'button', className: 'dotindex-dot-btn', 'aria-label': item.title || 'Untitled', 'data-tip': item.title || 'Untitled', onClick: () => openNoteModal(item) },
+el('span', { className: 'dotindex-dot', style: { background: col } })
+));
 }
 grid.appendChild(el('div', 'card dotindex-card',
 el('span', { className: 'taskrow__rail', 'aria-hidden': 'true', style: { background: col } }),
@@ -21299,14 +19986,7 @@ dots
 }
 dotIndexSlot.appendChild(grid);
 }
-function renderUnspokenOrMemories() {
-clear(bodyHost);
-Array.from(subTabs.children).forEach((b, i) => {
-const act = (i === 0 && notesSubTab === 'memories') || (i === 1 && notesSubTab === 'unspoken');
-b.classList.toggle('is-active', act);
-b.setAttribute('aria-selected', String(act));
-});
-if (notesSubTab === 'unspoken') {
+function renderUnspokenNotesPane(bodyHost, store, rerender) {
 const zh = isZh();
 const pages = getUnspokenPages(store);
 const tInp = el('input', { type: 'text', className: 'input', 'data-testid': 'unspoken-title-input', placeholder: zh ? '未寄之题…' : 'Unsent title (optional)…' });
@@ -21328,124 +20008,113 @@ for (let k = 0; k < 40; k++) ctx.fillRect((k * 17) % 218, (k * 23) % 68, 2, 2);
 notice.hidden = false;
 notice.textContent = lastForgottenNotice;
 const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-if (reduced || typeof globalThis.setTimeout !== 'function') {
-renderUnspokenOrMemories();
-} else {
-setTimeout(() => renderUnspokenOrMemories(), 180);
-}
+if (reduced || typeof globalThis.setTimeout !== 'function') rerender();
+else setTimeout(rerender, 180);
 };
-const compCard = el('div', { className: 'card card--pad stack unspoken-card', 'data-testid': 'unspoken-composer' },
+bodyHost.appendChild(el('div', { className: 'card card--pad stack unspoken-card', 'data-testid': 'unspoken-composer' },
 el('div', 'row row--between',
 el('strong', { text: zh ? '私密随笔' : 'Private Notes' }),
 el('span', { className: 'cmdk__meta', text: zh ? '不索引 · 不进全局检索 · 可随时彻底清除' : 'Unindexed · Excluded from search & @refs · Delete anytime' })
 ),
-tInp,
-bInp,
-ashCanvas,
-notice,
+tInp, bInp, ashCanvas, notice,
 el('div', 'row row--between row--wrap',
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'unspoken-preserve-btn',
-text: t('save'),
-onClick: () => {
-const added = addUnspokenPage({ title: tInp.value, body: bInp.value }, store);
-if (added) { lastForgottenNotice = ''; renderUnspokenOrMemories(); }
-}
-}),
-pages[0]
-? el('button', {
-type: 'button',
-className: 'btn btn--sm btn--ghost',
-'data-testid': 'unspoken-forget-btn',
-text: zh ? '永久删除' : 'Delete Permanently',
-onClick: () => burnEntry(pages[0].id)
-})
-: null
+el('button', { type: 'button', className: 'btn btn--sm btn--primary', 'data-testid': 'unspoken-preserve-btn', text: t('save'), onClick: () => { if (addUnspokenPage({ title: tInp.value, body: bInp.value }, store)) { lastForgottenNotice = ''; rerender(); } } }),
+pages[0] ? el('button', { type: 'button', className: 'btn btn--sm btn--ghost', 'data-testid': 'unspoken-forget-btn', text: zh ? '永久删除' : 'Delete Permanently', onClick: () => burnEntry(pages[0].id) }) : null
 )
-);
-bodyHost.appendChild(compCard);
+));
 for (const pg of pages) {
 bodyHost.appendChild(el('div', { className: 'card card--quiet card--pad stack unspoken-card-item', 'data-unspoken-id': pg.id, style: { minWidth: 0, overflow: 'hidden' } },
 el('div', { className: 'row row--between', style: { flexWrap: 'wrap', gap: '6px', minWidth: 0 } },
 el('strong', { style: { minWidth: 0, overflowWrap: 'anywhere' }, text: pg.title }),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'unspoken-forget-btn',
-style: { flexShrink: '0' },
-text: zh ? '永久删除' : 'Delete Permanently',
-onClick: () => burnEntry(pg.id)
-})
+el('button', { type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'unspoken-forget-btn', style: { flexShrink: '0' }, text: zh ? '永久删除' : 'Delete Permanently', onClick: () => burnEntry(pg.id) })
 ),
 pg.body ? el('p', { className: 'cmdk__meta', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }, text: pg.body }) : null
 ));
 }
-return;
 }
+function renderFastNotesList(onToggleGalaxy) {
+const store = getStore();
+ensureNotesDeskLoaded();
+const root = el('div', { className: 'stack', 'data-testid': 'fast-notes-list' });
+const chipsSlot = el('div', 'chips chips--scroll');
+const listSlot = el('div', 'notes-list');
+const subTitle = el('div', { className: 'mac-infobar mono', 'data-testid': 'notes-info-strip' });
+const openNoteModal = (existing) => {
+const defaultSubjectId = (filterSubject !== 'all' && filterSubject !== 'starred') ? filterSubject : '';
+const refreshList = () => { drawChips(); drawCards(); };
+openWithNotesDesk({ existing: existing || null, defaultSubjectId, onSaved: refreshList }, [store, existing, defaultSubjectId, refreshList]);
+};
+function drawChips() {
+clear(chipsSlot);
+const notes = store.all('folio_note').filter((n) => n && !n._del && !n.unspoken);
+const starredNum = notes.filter((n) => n.starred).length;
+subTitle.textContent = isZh()
+? `${notes.length} 篇笔记 · 极速列表${starredNum ? ` · ★ ${starredNum}` : ''}`
+: `${notes.length} notes · Fast List${starredNum ? ` · ★ ${starredNum}` : ''}`;
+const mk = (key, label) => el('button', { type: 'button', className: `chip${filterSubject === key ? ' is-active' : ''}`, text: label, onClick: () => { filterSubject = key; drawChips(); drawCards(); } });
+chipsSlot.appendChild(mk('all', `${t('all')} (${notes.length})`));
+if (starredNum) chipsSlot.appendChild(mk('starred', `★ ${st('notes_starred')} (${starredNum})`));
+for (const s of store.activeSubjects()) {
+const sid = `ps_${s.id}`;
+const cnt = notes.filter((n) => n.subjectId === sid || n.subjectId === s.id).length;
+if (cnt) chipsSlot.appendChild(mk(sid, `${store.subjectName(s.id)} (${cnt})`));
+}
+}
+function drawCards() {
+clear(listSlot);
+const q = filterQ.trim().toLowerCase();
+const notes = store.all('folio_note')
+.filter((n) => n && !n._del && !n.unspoken)
+.slice()
+.sort((a, b) => (Boolean(a.starred) !== Boolean(b.starred)) ? (a.starred ? -1 : 1) : ((b.updated || 0) - (a.updated || 0)))
+.filter((n) => {
+if (filterSubject === 'starred' && !n.starred) return false;
+if (filterSubject !== 'all' && filterSubject !== 'starred' && n.subjectId !== filterSubject && `ps_${n.subjectId}` !== filterSubject) return false;
+if (!q) return true;
+const sm = resolveSubjectMeta(store, n.subjectId);
+return `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')} ${sm ? sm.name : ''}`.toLowerCase().includes(q);
+});
+if (!notes.length) { listSlot.appendChild(el('div', 'card empty', icon('notes', 24), el('span', { text: st('notes_empty') }))); return; }
+const refreshList = () => { drawChips(); drawCards(); };
+for (const n of notes) listSlot.appendChild(buildFastNoteCard(n, store, openNoteModal, refreshList));
+}
+const searchInp = el('input', { type: 'search', className: 'input', value: filterQ, placeholder: st('notes_search_ph'), 'aria-label': st('notes_search_ph') });
+searchInp.addEventListener('input', () => { filterQ = searchInp.value; drawCards(); });
+const subTabs = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'memories-mode-seg' },
+el('button', { type: 'button', role: 'tab', 'aria-selected': String(notesSubTab === 'memories'), className: `seg__btn${notesSubTab === 'memories' ? ' is-active' : ''}`, text: t('nav_notes'), onClick: () => { notesSubTab = 'memories'; renderUnspokenOrMemories(); } }),
+el('button', { type: 'button', role: 'tab', 'aria-selected': String(notesSubTab === 'unspoken'), className: `seg__btn${notesSubTab === 'unspoken' ? ' is-active' : ''}`, 'data-testid': 'memories-unspoken-tab', text: isZh() ? '私密随笔' : 'Private Notes', onClick: () => { notesSubTab = 'unspoken'; renderUnspokenOrMemories(); } })
+);
+const bodyHost = el('div', 'stack');
+const dotIndexSlot = el('div', { className: 'notes-dot-index', 'data-testid': 'notes-dot-index' });
+function renderUnspokenOrMemories() {
+clear(bodyHost);
+Array.from(subTabs.children).forEach((b, i) => {
+const act = (i === 0 && notesSubTab === 'memories') || (i === 1 && notesSubTab === 'unspoken');
+b.classList.toggle('is-active', act);
+b.setAttribute('aria-selected', String(act));
+});
+if (notesSubTab === 'unspoken') { renderUnspokenNotesPane(bodyHost, store, renderUnspokenOrMemories); return; }
 const layoutSeg = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'notes-layout-seg' },
 ...[['list', isZh() ? '列表' : 'Fast List'], ['dots', isZh() ? '点阵索引' : 'Dot Index']].map(([mode, lbl]) => el('button', {
-type: 'button',
-role: 'tab',
-'aria-selected': String(notesLayout === mode),
-className: `seg__btn${notesLayout === mode ? ' is-active' : ''}`,
-text: lbl,
-onClick: () => {
-notesLayout = mode;
-renderUnspokenOrMemories();
-}
+type: 'button', role: 'tab', 'aria-selected': String(notesLayout === mode), className: `seg__btn${notesLayout === mode ? ' is-active' : ''}`, text: lbl,
+onClick: () => { notesLayout = mode; renderUnspokenOrMemories(); }
 })),
-el('button', {
-type: 'button',
-role: 'tab',
-'data-testid': 'notes-layout-galaxy-btn',
-'aria-selected': 'false',
-className: 'seg__btn',
-text: t('notes_to_galaxy'),
-onClick: () => {
-recordFeatureInteraction('galaxy_fly_or_at');
-onToggleGalaxy?.();
-}
-})
+el('button', { type: 'button', role: 'tab', 'data-testid': 'notes-layout-galaxy-btn', 'aria-selected': 'false', className: 'seg__btn', text: t('notes_to_galaxy'), onClick: () => { recordFeatureInteraction('galaxy_fly_or_at'); onToggleGalaxy?.(); } })
 );
-const headerCard = el('div', 'card card--pad stack',
+bodyHost.appendChild(el('div', 'card card--pad stack',
 el('div', 'row row--between row--wrap',
 el('strong', { text: notesLayout === 'dots' ? (isZh() ? '学科点阵索引' : 'Dot Index') : st('notes_fast_list') }),
-el('div', 'row row--wrap',
-layoutSeg,
+el('div', 'row row--wrap', layoutSeg,
 el('button', { type: 'button', className: 'btn btn--sm btn--primary', text: st('notes_new'), onClick: () => openNoteModal(null) }),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-text: t('notes_to_galaxy'),
-onClick: () => {
-recordFeatureInteraction('galaxy_fly_or_at');
-onToggleGalaxy?.();
-}
-})
+el('button', { type: 'button', className: 'btn btn--sm btn--soft', text: t('notes_to_galaxy'), onClick: () => { recordFeatureInteraction('galaxy_fly_or_at'); onToggleGalaxy?.(); } })
 )
 ),
-subTitle,
-notesLayout === 'list' ? searchInp : null,
-notesLayout === 'list' ? chipsSlot : null
-);
-bodyHost.appendChild(headerCard);
-if (notesLayout === 'dots') {
-bodyHost.appendChild(dotIndexSlot);
-drawDotIndex();
-} else {
-bodyHost.appendChild(listSlot);
-drawChips();
-drawCards();
+subTitle, notesLayout === 'list' ? searchInp : null, notesLayout === 'list' ? chipsSlot : null
+));
+if (notesLayout === 'dots') { bodyHost.appendChild(dotIndexSlot); renderDotIndexPane(dotIndexSlot, store, openNoteModal); }
+else { bodyHost.appendChild(listSlot); drawChips(); drawCards(); }
 }
-}
-root.appendChild(renderContextualTipBanner('notes', {
-onAction: () => {
-recordFeatureInteraction('galaxy_fly_or_at');
-onToggleGalaxy?.();
-}
-}));
+root.appendChild(renderContextualTipBanner('notes', { onAction: () => { recordFeatureInteraction('galaxy_fly_or_at'); onToggleGalaxy?.(); } }));
 root.appendChild(subTabs);
 root.appendChild(bodyHost);
 renderUnspokenOrMemories();
@@ -21610,15 +20279,213 @@ const { isZh, t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
 const { invalidateAdaptivePlans } = __req("core/tasks.js");
-const { getTaskWorkflowStatus, syncCorrectionToMistakeLog } = __req("features/tasks/task-workflow.js");
+const { getTaskWorkflowStatus, priLabel, syncCorrectionToMistakeLog } = __req("features/tasks/task-workflow.js");
 const { resolveHolidaySafeDueDate } = __req("core/holidays.js");
 const { recordFeatureInteraction } = __req("ui/contextual-tips.js");
 const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
 const { showToast } = __req("ui/toast.js");
 const { openDialog } = __req("ui/dialog.js");
 const { downloadAttachment, formatFileSize, openAttachment, readFileAsAttachment, syncTaskAttachmentsMeta } = __req("core/attachments.js");
-function priLabel(p) {
-return t(`pri_${p}`) || p;
+function parseHomeworkScoreInput(scoreValInp, scoreMaxInp) {
+const sv = scoreValInp.value.trim();
+if (!sv) return null;
+if (/^[a-f][+-]?$/i.test(sv)) return { kind: 'letter', letter: sv.toUpperCase() };
+const num = Number(sv);
+const mx = Number(scoreMaxInp?.value) || 100;
+return isFinite(num) ? { kind: 'points', value: num, max: mx } : undefined;
+}
+function buildTaskAttachmentsEditor(initialAttachments, zh) {
+let attachments = initialAttachments.map((x) => ({ ...x }));
+const attListEl = el('div', 'row row--wrap');
+const drawAttachments = () => {
+clear(attListEl);
+for (const att of attachments) {
+attListEl.appendChild(el('span', { className: 'chip', 'data-testid': 'task-editor-att-chip' },
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'task-editor-show-file',
+title: zh ? '查看文件' : 'Show File',
+style: { border: 0, padding: '0 4px', height: 'auto', minHeight: 0 },
+text: `${att.name} (${formatFileSize(att.size)})`,
+onClick: () => openAttachment(att)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': zh ? '下载' : 'Download',
+title: zh ? '下载' : 'Download',
+style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
+text: '↓',
+onClick: () => downloadAttachment(att)
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'aria-label': t('delete'),
+style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
+text: '×',
+onClick: () => {
+attachments = attachments.filter((x) => x.id !== att.id);
+drawAttachments();
+}
+})
+));
+}
+};
+drawAttachments();
+const attInp = el('input', {
+type: 'file',
+multiple: true,
+hidden: true,
+'data-testid': 'task-attach-input',
+onChange: async () => {
+for (const f of Array.from(attInp.files || [])) {
+try {
+attachments.push(await readFileAsAttachment(f));
+} catch (_) {
+showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
+}
+}
+attInp.value = '';
+drawAttachments();
+}
+});
+const attBox = el('div', { className: 'field field--wide', 'data-testid': 'task-attachments-box' },
+el('span', { className: 'field__label', text: zh ? '附件' : 'Attachments' }),
+el('div', 'row row--wrap',
+attInp,
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'task-attach-btn',
+'aria-label': zh ? '添加文件' : 'Attach file',
+onClick: () => attInp.click()
+}, icon('plus', 13), el('span', { text: zh ? '文件' : 'File' })),
+attListEl
+)
+);
+return { el: attBox, getAttachments: () => attachments };
+}
+function buildTaskStatusSelector(initialStatus, zh) {
+const statusOpts = [
+['todo', 'circle', zh ? '待办' : 'To do'],
+['in_progress', 'progressRing', zh ? '进行中' : 'In Progress'],
+['correction', 'correction', zh ? '订正' : 'Correction'],
+['done', 'checkCircle', zh ? '已完成' : 'Done']
+];
+let statusVal = initialStatus;
+const statusBtns = new Map();
+const statusSeg = el('div', { className: 'task-status-seg', role: 'tablist', 'data-testid': 'task-editor-status-seg' });
+for (const [sid, sIcon, slabel] of statusOpts) {
+const act = statusVal === sid;
+const btn = el('button', {
+type: 'button',
+role: 'tab',
+'data-testid': `task-status-${sid}`,
+'aria-selected': String(act),
+className: `seg__btn${act ? ' is-active' : ''}`,
+onClick: () => {
+if (statusVal === sid) return;
+statusVal = sid;
+if (sid === 'in_progress' || sid === 'correction') {
+recordFeatureInteraction('tasks_4state_or_correction');
+}
+for (const [k, b] of statusBtns.entries()) {
+b.classList.toggle('is-active', k === statusVal);
+b.setAttribute('aria-selected', String(k === statusVal));
+}
+}
+}, icon(sIcon, 15), el('span', { text: slabel }));
+statusBtns.set(sid, btn);
+statusSeg.appendChild(btn);
+}
+const statusField = el('div', 'field field--wide',
+el('span', { className: 'field__label', text: zh ? '状态' : 'Status' }),
+statusSeg,
+el('span', {
+className: 'cmdk__meta',
+text: zh ? '标记为「订正」的任务会自动同步至错题本。' : 'Items set to Correction sync automatically to Mistake Log.'
+})
+);
+return { el: statusField, getStatus: () => statusVal };
+}
+function saveEditedTaskRecord(state) {
+const {
+store, u, zh, isNew, existingTask, raw, kind, statusVal, prevAttachments, attachments,
+titleInp, subjSel, dueInp, estInp, priSel, catSel, descArea, scoreValInp, scoreMaxInp, onSaved
+} = state;
+const cleanTitle = titleInp.value.trim();
+if (!cleanTitle) {
+showToast(t('task_title_req'), 'warn');
+titleInp.focus();
+return false;
+}
+const estMins = Math.max(5, Math.min(480, Number(estInp.value) || 30));
+const col = kind === 'todo' ? 'todos' : 'homework';
+const rawDue = dueInp.value || '';
+const safeDue = rawDue
+? resolveHolidaySafeDueDate(rawDue, {
+store,
+u,
+estMinutes: estMins,
+excludeKey: existingTask?.id ? `${col}:${existingTask.id}` : ''
+})
+: { dueDate: '', shifted: false, holiday: null };
+const patch = {
+title: cleanTitle,
+subjectId: subjSel.value || '',
+dueDate: safeDue.dueDate,
+...(safeDue.shifted ? { holidayShiftedFrom: rawDue } : {}),
+estMinutes: estMins,
+priority: normalizePriority(priSel.value, kind),
+desc: descArea.value.trim(),
+status: statusVal,
+inProgress: statusVal === 'in_progress',
+completedAt: statusVal === 'done' ? (raw.completedAt || new Date().toISOString()) : '',
+attachments
+};
+if (kind === 'homework') {
+patch.category = catSel.value || 'homework';
+if (scoreValInp) {
+const parsedScore = parseHomeworkScoreInput(scoreValInp, scoreMaxInp);
+if (parsedScore !== undefined) patch.score = parsedScore;
+}
+} else {
+patch.done = statusVal === 'done';
+}
+let targetId = existingTask?.id || '';
+if (isNew) {
+const baseNew = kind === 'todo'
+? { ...patch, done: statusVal === 'done', createdAt: new Date().toISOString() }
+: { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], createdAt: new Date().toISOString() };
+targetId = store.add(col, baseNew)?.id || '';
+} else {
+store.patch(col, existingTask.id, patch);
+}
+if (targetId && (attachments.length || prevAttachments.length)) {
+syncTaskAttachmentsMeta(
+{ id: targetId, kind, title: cleanTitle, subjectId: patch.subjectId || '' },
+prevAttachments,
+attachments,
+store
+);
+}
+if (targetId && (statusVal === 'correction' || (kind === 'homework' && patch.category === 'correction'))) {
+syncCorrectionToMistakeLog({ id: targetId, ...patch, status: 'correction', category: 'correction' }, store);
+}
+invalidateAdaptivePlans(store);
+getSync()?.now?.();
+showToast(
+safeDue.shifted
+? (zh
+? `已保存，截止日期已自动避开假期「${safeDue.holiday?.name || ''}」顺延至 ${safeDue.dueDate}。`
+: `Saved & shifted deadline off "${safeDue.holiday?.name || 'Holiday'}" to ${safeDue.dueDate}.`)
+: t('toast_saved'),
+'ok'
+);
+onSaved?.();
+return true;
 }
 function openTaskEditor(existingTask, onSaved) {
 const store = getStore();
@@ -21673,126 +20540,17 @@ className: 'textarea',
 value: raw.desc || ''
 });
 const prevAttachments = Array.isArray(raw.attachments) ? raw.attachments.map((x) => ({ ...x })) : [];
-let attachments = prevAttachments.map((x) => ({ ...x }));
 const zh = isZh();
-const attListEl = el('div', 'row row--wrap');
-const drawAttachments = () => {
-clear(attListEl);
-for (const att of attachments) {
-attListEl.appendChild(el('span', { className: 'chip', 'data-testid': 'task-editor-att-chip' },
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'task-editor-show-file',
-title: zh ? '查看文件' : 'Show File',
-style: { border: 0, padding: '0 4px', height: 'auto', minHeight: 0 },
-text: `${att.name} (${formatFileSize(att.size)})`,
-onClick: () => openAttachment(att)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'aria-label': zh ? '下载' : 'Download',
-title: zh ? '下载' : 'Download',
-style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
-text: '↓',
-onClick: () => downloadAttachment(att)
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'aria-label': t('delete'),
-style: { border: 0, padding: '0 3px', height: 'auto', minHeight: 0 },
-text: '×',
-onClick: () => {
-attachments = attachments.filter((x) => x.id !== att.id);
-drawAttachments();
-}
-})
-));
-}
-};
-drawAttachments();
-const attInp = el('input', {
-type: 'file',
-multiple: true,
-hidden: true,
-'data-testid': 'task-attach-input',
-onChange: async () => {
-for (const f of Array.from(attInp.files || [])) {
-try {
-const item = await readFileAsAttachment(f);
-attachments.push(item);
-} catch (_) {
-showToast(zh ? '无法读取该文件。' : 'Could not read attachment.', 'warn');
-}
-}
-attInp.value = '';
-drawAttachments();
-}
-});
-const attBox = el('div', { className: 'field field--wide', 'data-testid': 'task-attachments-box' },
-el('span', { className: 'field__label', text: zh ? '附件' : 'Attachments' }),
-el('div', 'row row--wrap',
-attInp,
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'task-attach-btn',
-'aria-label': zh ? '添加文件' : 'Attach file',
-onClick: () => attInp.click()
-}, icon('plus', 13), el('span', { text: zh ? '文件' : 'File' })),
-attListEl
-)
-);
-const statusOpts = [
-['todo', 'circle', zh ? '待办' : 'To do'],
-['in_progress', 'progressRing', zh ? '进行中' : 'In Progress'],
-['correction', 'correction', zh ? '订正' : 'Correction'],
-['done', 'checkCircle', zh ? '已完成' : 'Done']
-];
-let statusVal = existingTask ? getTaskWorkflowStatus(existingTask) : 'todo';
-const statusBtns = new Map();
-const statusSeg = el('div', { className: 'task-status-seg', role: 'tablist', 'data-testid': 'task-editor-status-seg' });
-for (const [sid, sIcon, slabel] of statusOpts) {
-const act = statusVal === sid;
-const btn = el('button', {
-type: 'button',
-role: 'tab',
-'data-testid': `task-status-${sid}`,
-'aria-selected': String(act),
-className: `seg__btn${act ? ' is-active' : ''}`,
-onClick: () => {
-if (statusVal === sid) return;
-statusVal = sid;
-if (sid === 'in_progress' || sid === 'correction') {
-recordFeatureInteraction('tasks_4state_or_correction');
-}
-for (const [k, b] of statusBtns.entries()) {
-b.classList.toggle('is-active', k === statusVal);
-b.setAttribute('aria-selected', String(k === statusVal));
-}
-}
-}, icon(sIcon, 15), el('span', { text: slabel }));
-statusBtns.set(sid, btn);
-statusSeg.appendChild(btn);
-}
-const statusField = el('div', 'field field--wide',
-el('span', { className: 'field__label', text: zh ? '状态' : 'Status' }),
-statusSeg,
-el('span', {
-className: 'cmdk__meta',
-text: zh ? '标记为「订正」的任务会自动同步至错题本。' : 'Items set to Correction sync automatically to Mistake Log.'
-})
-);
+const attCtrl = buildTaskAttachmentsEditor(prevAttachments, zh);
+const statusCtrl = buildTaskStatusSelector(existingTask ? getTaskWorkflowStatus(existingTask) : 'todo', zh);
 const grid = el('div', 'formgrid',
 el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),
 el('label', 'field', el('span', { className: 'field__label', text: t('subject_label') }), subjSel),
 el('label', 'field', el('span', { className: 'field__label', text: t('due_label') }), dueInp),
 el('label', 'field', el('span', { className: 'field__label', text: t('est_label') }), estInp),
 el('label', 'field', el('span', { className: 'field__label', text: t('pri_label') }), priSel),
-statusField,
-attBox,
+statusCtrl.el,
+attCtrl.el,
 el('label', 'field field--wide', el('span', { className: 'field__label', text: st('notes_body') }), descArea)
 );
 const catField = el('label', 'field field--wide', el('span', { className: 'field__label', text: t('cat_label') }), catSel);
@@ -21861,93 +20619,28 @@ actions.push({
 label: t('save'),
 kind: 'primary',
 submit: true,
-onClick: () => {
-const cleanTitle = titleInp.value.trim();
-if (!cleanTitle) {
-showToast(t('task_title_req'), 'warn');
-titleInp.focus();
-return false;
-}
-const estMins = Math.max(5, Math.min(480, Number(estInp.value) || 30));
-const col = kind === 'todo' ? 'todos' : 'homework';
-const rawDue = dueInp.value || '';
-const safeDue = rawDue
-? resolveHolidaySafeDueDate(rawDue, {
+onClick: () => saveEditedTaskRecord({
 store,
 u,
-estMinutes: estMins,
-excludeKey: existingTask?.id ? `${col}:${existingTask.id}` : ''
-})
-: { dueDate: '', shifted: false, holiday: null };
-const patch = {
-title: cleanTitle,
-subjectId: subjSel.value || '',
-dueDate: safeDue.dueDate,
-...(safeDue.shifted ? { holidayShiftedFrom: rawDue } : {}),
-estMinutes: estMins,
-priority: normalizePriority(priSel.value, kind),
-desc: descArea.value.trim()
-};
-if (kind === 'homework') {
-patch.category = catSel.value || 'homework';
-patch.status = statusVal;
-patch.inProgress = statusVal === 'in_progress';
-patch.completedAt = statusVal === 'done' ? (raw.completedAt || new Date().toISOString()) : '';
-if (scoreValInp) {
-const sv = scoreValInp.value.trim();
-if (!sv) {
-patch.score = null;
-} else if (/^[a-f][+-]?$/i.test(sv)) {
-patch.score = { kind: 'letter', letter: sv.toUpperCase() };
-} else {
-const num = Number(sv);
-const mx = Number(scoreMaxInp?.value) || 100;
-if (isFinite(num)) patch.score = { kind: 'points', value: num, max: mx };
-}
-}
-} else {
-patch.status = statusVal;
-patch.done = statusVal === 'done';
-patch.inProgress = statusVal === 'in_progress';
-patch.completedAt = statusVal === 'done' ? (raw.completedAt || new Date().toISOString()) : '';
-}
-patch.attachments = attachments;
-let targetId = existingTask?.id || '';
-if (isNew) {
-const addedRec = store.add(col, kind === 'todo'
-? { ...patch, done: statusVal === 'done', status: statusVal, inProgress: statusVal === 'in_progress', createdAt: new Date().toISOString() }
-: { ...patch, assignedDate: u.today(), dueTime: '', tags: [], labels: [], subtasks: [], status: statusVal, inProgress: statusVal === 'in_progress', createdAt: new Date().toISOString() }
-);
-targetId = addedRec?.id || '';
-} else {
-store.patch(col, existingTask.id, patch);
-}
-if (targetId && (attachments.length || prevAttachments.length)) {
-syncTaskAttachmentsMeta(
-{ id: targetId, kind, title: cleanTitle, subjectId: patch.subjectId || '' },
+zh,
+isNew,
+existingTask,
+raw,
+kind,
+statusVal: statusCtrl.getStatus(),
 prevAttachments,
-attachments,
-store
-);
-}
-if (targetId && (statusVal === 'correction' || (kind === 'homework' && patch.category === 'correction'))) {
-syncCorrectionToMistakeLog({ id: targetId, ...patch, status: 'correction', category: 'correction' }, store);
-}
-invalidateAdaptivePlans(store);
-getSync()?.now?.();
-if (safeDue.shifted) {
-showToast(
-zh
-? `已保存，截止日期已自动避开假期「${safeDue.holiday?.name || ''}」顺延至 ${safeDue.dueDate}。`
-: `Saved & shifted deadline off "${safeDue.holiday?.name || 'Holiday'}" to ${safeDue.dueDate}.`,
-'ok'
-);
-} else {
-showToast(t('toast_saved'), 'ok');
-}
-onSaved?.();
-return true;
-}
+attachments: attCtrl.getAttachments(),
+titleInp,
+subjSel,
+dueInp,
+estInp,
+priSel,
+catSel,
+descArea,
+scoreValInp,
+scoreMaxInp,
+onSaved
+})
 });
 openDialog({
 title: isNew ? t('task_new') : (raw.title || t('edit')),
@@ -22684,14 +21377,7 @@ else groups.push([sorted[i]]);
 }
 return groups.map((g) => g.reduce((s, v) => s + v, 0) / g.length);
 }
-function detectColoredCellGrid(rgba, width, height) {
-const empty = { hSegments: [], vSegments: [], hLines: [], vLines: [], coloredCells: [] };
-if (!rgba || rgba.length < width * height * 4 || width < 24 || height < 16) return empty;
-const maxDim = Math.max(width, height);
-const scale = Math.min(1, 480 / maxDim);
-const dw = Math.max(16, Math.round(width * scale));
-const dh = Math.max(12, Math.round(height * scale));
-const invScale = 1 / scale;
+function downsampleToRgb(rgba, width, height, dw, dh, invScale) {
 const ds = new Uint8Array(dw * dh * 3);
 for (let y = 0; y < dh; y++) {
 const sy = clampInt(Math.floor(y * invScale), 0, height - 1);
@@ -22704,6 +21390,9 @@ ds[doff + 1] = rgba[so + 1];
 ds[doff + 2] = rgba[so + 2];
 }
 }
+return ds;
+}
+function computeChromaEdges(ds, dw, dh) {
 const hEdge = new Uint8Array(dw * dh);
 const vEdge = new Uint8Array(dw * dh);
 let edgeCount = 0;
@@ -22723,112 +21412,51 @@ if (dcH >= 20) vEdge[p] = 1;
 if (dcV >= 20 || dcH >= 20) edgeCount++;
 }
 }
-if (!interiorPixels || edgeCount / interiorPixels > 0.25) return empty;
-const minHRun = Math.max(12, Math.round(dw * 0.05));
-const minVRun = Math.max(10, Math.round(dh * 0.04));
-const rawH = [];
-const rawV = [];
-for (let y = 2; y < dh - 2; y++) {
+return { hEdge, vEdge, edgeRatio: interiorPixels ? edgeCount / interiorPixels : 1 };
+}
+function scanAxisEdgeRuns(edgeBuf, dw, dh, invScale, minRun, horizontal) {
+const outerMax = (horizontal ? dh : dw) - 2;
+const innerMax = (horizontal ? dw : dh) - 2;
+const out = [];
+for (let o = 2; o < outerMax; o++) {
 let start = -1;
 let gap = 0;
-for (let x = 2; x < dw - 2; x++) {
-if (hEdge[y * dw + x]) {
-if (start < 0) start = x;
-gap = 0;
-} else if (start >= 0) {
-if (++gap > 2) {
-const end = x - gap;
-if (end - start + 1 >= minHRun) {
-rawH.push({ y: y * invScale, x0: start * invScale, x1: (end + 1) * invScale });
+for (let i = 2; i < innerMax; i++) {
+const hit = edgeBuf[horizontal ? (o * dw + i) : (i * dw + o)];
+if (hit) { if (start < 0) start = i; gap = 0; continue; }
+if (start < 0 || ++gap <= 2) continue;
+const end = i - gap;
+if (end - start + 1 >= minRun) {
+out.push(horizontal
+? { y: o * invScale, x0: start * invScale, x1: (end + 1) * invScale }
+: { x: o * invScale, y0: start * invScale, y1: (end + 1) * invScale });
 }
 start = -1;
 gap = 0;
 }
+if (start < 0) continue;
+const end = innerMax - 1 - gap;
+if (end - start + 1 >= minRun) {
+out.push(horizontal
+? { y: o * invScale, x0: start * invScale, x1: (end + 1) * invScale }
+: { x: o * invScale, y0: start * invScale, y1: (end + 1) * invScale });
 }
 }
-if (start >= 0) {
-const end = dw - 3 - gap;
-if (end - start + 1 >= minHRun) {
-rawH.push({ y: y * invScale, x0: start * invScale, x1: (end + 1) * invScale });
+return out;
 }
+function estimatePerimeterBackground(ds, dw, dh) {
+const bgR = [], bgG = [], bgB = [];
+const pushPx = (x, y) => { const o = (y * dw + x) * 3; bgR.push(ds[o]); bgG.push(ds[o + 1]); bgB.push(ds[o + 2]); };
+for (let x = 0; x < dw; x += 2) { pushPx(x, 0); pushPx(x, dh - 1); }
+for (let y = 1; y < dh - 1; y += 2) { pushPx(0, y); pushPx(dw - 1, y); }
+return [medianByte(bgR), medianByte(bgG), medianByte(bgB)];
 }
-}
-for (let x = 2; x < dw - 2; x++) {
-let start = -1;
-let gap = 0;
-for (let y = 2; y < dh - 2; y++) {
-if (vEdge[y * dw + x]) {
-if (start < 0) start = y;
-gap = 0;
-} else if (start >= 0) {
-if (++gap > 2) {
-const end = y - gap;
-if (end - start + 1 >= minVRun) {
-rawV.push({ x: x * invScale, y0: start * invScale, y1: (end + 1) * invScale });
-}
-start = -1;
-gap = 0;
-}
-}
-}
-if (start >= 0) {
-const end = dh - 3 - gap;
-if (end - start + 1 >= minVRun) {
-rawV.push({ x: x * invScale, y0: start * invScale, y1: (end + 1) * invScale });
-}
-}
-}
-let hSegments = dedupeH(rawH);
-let vSegments = dedupeV(rawV);
-const coloredCells = [];
-if (hSegments.length >= 2 && vSegments.length >= 2) {
-const bgR = [];
-const bgG = [];
-const bgB = [];
-for (let x = 0; x < dw; x += 2) {
-for (const y of [0, dh - 1]) {
-const o = (y * dw + x) * 3;
-bgR.push(ds[o]);
-bgG.push(ds[o + 1]);
-bgB.push(ds[o + 2]);
-}
-}
-for (let y = 1; y < dh - 1; y += 2) {
-for (const x of [0, dw - 1]) {
-const o = (y * dw + x) * 3;
-bgR.push(ds[o]);
-bgG.push(ds[o + 1]);
-bgB.push(ds[o + 2]);
-}
-}
-const baseR = medianByte(bgR);
-const baseG = medianByte(bgG);
-const baseB = medianByte(bgB);
-const fg = new Uint8Array(dw * dh);
-for (let y = 1; y < dh - 1; y++) {
-for (let x = 1; x < dw - 1; x++) {
-const p = y * dw + x;
-if (hEdge[p] || vEdge[p]) continue;
-const o = p * 3;
-if (deltaC(ds[o], ds[o + 1], ds[o + 2], baseR, baseG, baseB) >= 16) {
-fg[p] = 1;
-}
-}
-}
-const visited = new Uint8Array(dw * dh);
-const queue = new Int32Array(dw * dh);
-const origAreaLimit = width * height * 0.75;
-for (let p = 0; p < dw * dh; p++) {
-if (!fg[p] || visited[p]) continue;
-let head = 0;
-let tail = 0;
-queue[tail++] = p;
-visited[p] = 1;
-let minBx = dw;
-let maxBx = 0;
-let minBy = dh;
-let maxBy = 0;
-let area = 0;
+function floodFillComponent(fg, visited, queue, startP, dw, dh) {
+let head = 0, tail = 0, area = 0;
+let minBx = dw, maxBx = 0, minBy = dh, maxBy = 0;
+queue[tail++] = startP;
+visited[startP] = 1;
+const tryPush = (np) => { if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; } };
 while (head < tail) {
 const cur = queue[head++];
 const cy = Math.floor(cur / dw);
@@ -22838,27 +21466,34 @@ if (cx < minBx) minBx = cx;
 if (cx > maxBx) maxBx = cx;
 if (cy < minBy) minBy = cy;
 if (cy > maxBy) maxBy = cy;
-if (cx > 0) {
-const np = cur - 1;
-if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
+if (cx > 0) tryPush(cur - 1);
+if (cx + 1 < dw) tryPush(cur + 1);
+if (cy > 0) tryPush(cur - dw);
+if (cy + 1 < dh) tryPush(cur + dw);
 }
-if (cx + 1 < dw) {
-const np = cur + 1;
-if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
+return { minBx, maxBx, minBy, maxBy, area };
 }
-if (cy > 0) {
-const np = cur - dw;
-if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
+function extractPastelCellBoxes(rgba, width, height, ds, hEdge, vEdge, dw, dh, invScale) {
+const [baseR, baseG, baseB] = estimatePerimeterBackground(ds, dw, dh);
+const fg = new Uint8Array(dw * dh);
+for (let y = 1; y < dh - 1; y++) {
+for (let x = 1; x < dw - 1; x++) {
+const p = y * dw + x;
+if (hEdge[p] || vEdge[p]) continue;
+const o = p * 3;
+if (deltaC(ds[o], ds[o + 1], ds[o + 2], baseR, baseG, baseB) >= 16) fg[p] = 1;
 }
-if (cy + 1 < dh) {
-const np = cur + dw;
-if (fg[np] && !visited[np]) { visited[np] = 1; queue[tail++] = np; }
 }
-}
+const visited = new Uint8Array(dw * dh);
+const queue = new Int32Array(dw * dh);
+const origAreaLimit = width * height * 0.75;
+const coloredCells = [];
+for (let p = 0; p < dw * dh; p++) {
+if (!fg[p] || visited[p]) continue;
+const { minBx, maxBx, minBy, maxBy, area } = floodFillComponent(fg, visited, queue, p, dw, dh);
 const dBoxW = maxBx - minBx + 1;
 const dBoxH = maxBy - minBy + 1;
-if (dBoxW < 6 || dBoxH < 5) continue;
-if (area / (dBoxW * dBoxH) < 0.50) continue;
+if (dBoxW < 6 || dBoxH < 5 || area / (dBoxW * dBoxH) < 0.50) continue;
 const x0 = clampInt(Math.round((minBx - 1) * invScale), 0, width - 1);
 const y0 = clampInt(Math.round((minBy - 1) * invScale), 0, height - 1);
 const x1 = clampInt(Math.round((maxBx + 2) * invScale), 0, width);
@@ -22870,8 +21505,27 @@ const hex = sampleCellBackgroundHex(rgba, width, height, { x0, y0, x1, y1 });
 const rgb = hexToRgb(hex);
 if (!rgb || deltaC(rgb[0], rgb[1], rgb[2], baseR, baseG, baseB) < 16) continue;
 coloredCells.push({ x0, y0, x1, y1, hex });
-hSegments.push({ y: y0, x0, x1 }, { y: y1, x0, x1 });
-vSegments.push({ x: x0, y0, y1 }, { x: x1, y0, y1 });
+}
+return coloredCells;
+}
+function detectColoredCellGrid(rgba, width, height) {
+const empty = { hSegments: [], vSegments: [], hLines: [], vLines: [], coloredCells: [] };
+if (!rgba || rgba.length < width * height * 4 || width < 24 || height < 16) return empty;
+const scale = Math.min(1, 480 / Math.max(width, height));
+const dw = Math.max(16, Math.round(width * scale));
+const dh = Math.max(12, Math.round(height * scale));
+const invScale = 1 / scale;
+const ds = downsampleToRgb(rgba, width, height, dw, dh, invScale);
+const { hEdge, vEdge, edgeRatio } = computeChromaEdges(ds, dw, dh);
+if (edgeRatio > 0.25) return empty;
+let hSegments = dedupeH(scanAxisEdgeRuns(hEdge, dw, dh, invScale, Math.max(12, Math.round(dw * 0.05)), true));
+let vSegments = dedupeV(scanAxisEdgeRuns(vEdge, dw, dh, invScale, Math.max(10, Math.round(dh * 0.04)), false));
+let coloredCells = [];
+if (hSegments.length >= 2 && vSegments.length >= 2) {
+coloredCells = extractPastelCellBoxes(rgba, width, height, ds, hEdge, vEdge, dw, dh, invScale);
+for (const c of coloredCells) {
+hSegments.push({ y: c.y0, x0: c.x0, x1: c.x1 }, { y: c.y1, x0: c.x0, x1: c.x1 });
+vSegments.push({ x: c.x0, y0: c.y0, y1: c.y1 }, { x: c.x1, y0: c.y0, y1: c.y1 });
 }
 hSegments = dedupeH(hSegments);
 vSegments = dedupeV(vSegments);
@@ -23204,68 +21858,31 @@ return out;
 function canonicalSkeleton(text) {
 return normalizeText(text).toLowerCase();
 }
-function applyDynamicConsensus(lessons, knownSubjectSet) {
-if (!lessons.length) return;
-const confirmedRooms = new Set();
-const confirmedTeachers = new Set();
-let multiLineCells = 0;
-let lastLineIsRoom = 0;
-for (const ls of lessons) {
-if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
-if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
-if (ls.blockLines && ls.blockLines.length >= 2) {
-multiLineCells++;
-const last = ls.blockLines[ls.blockLines.length - 1];
-const rm = extractRoom(last);
-if (rm || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) {
-lastLineIsRoom++;
-}
-}
-}
-const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
-for (const ls of lessons) {
-if (!ls.room && ls.leftovers?.length) {
+function matchConfirmedLeftover(ls, field, vocabSet) {
+if (ls[field] || !ls.leftovers?.length) return;
 for (let i = ls.leftovers.length - 1; i >= 0; i--) {
 const cand = ls.leftovers[i].text;
-if (confirmedRooms.has(cand.toLowerCase())) {
-ls.room = cand;
+if (!vocabSet.has(cand.toLowerCase())) continue;
+ls[field] = cand;
 ls.leftovers.splice(i, 1);
-break;
+return;
 }
 }
-}
-if (!ls.teacher && ls.leftovers?.length) {
-for (let i = ls.leftovers.length - 1; i >= 0; i--) {
-const cand = ls.leftovers[i].text;
-if (confirmedTeachers.has(cand.toLowerCase())) {
-ls.teacher = cand;
-ls.leftovers.splice(i, 1);
-break;
-}
-}
-}
-if (!ls.room && roomSlotDominant && ls.blockLines?.length >= 2) {
+function promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms) {
+if (ls.room || !ls.blockLines || ls.blockLines.length < 2) return;
 const lastIdx = ls.blockLines.length - 1;
 const lastText = normalizeText(extractWeek(ls.blockLines[lastIdx]).rest);
 const isLeftover = ls.leftovers?.some((l) => l.origIdx === lastIdx && l.text === lastText);
-const candidate = isLeftover
-? lastText
-: (ls.blockLines.length >= 2 && !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase()) ? lastText : '');
-if (candidate && candidate.length <= 22 && !/^[\W_]+$/.test(candidate) && !COURSE_CODE_NOISE_RE.test(candidate)) {
-if (isLeftover || /\d|[-#]/.test(candidate)) {
+const fallbackOk = !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase());
+const candidate = isLeftover ? lastText : (fallbackOk ? lastText : '');
+if (!candidate || candidate.length > 22 || /^[\W_]+$/.test(candidate) || COURSE_CODE_NOISE_RE.test(candidate)) return;
+if (!isLeftover && !/\d|[-#]/.test(candidate)) return;
 ls.room = candidate;
-if (ls.leftovers) {
-ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
-}
+if (ls.leftovers) ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
 if (ls.subjectEn === candidate) ls.subjectEn = '';
 confirmedRooms.add(candidate.toLowerCase());
 }
-}
-}
-ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
-delete ls.leftovers;
-delete ls.blockLines;
-}
+function buildUnclippedVocabIndex(lessons) {
 const fullRooms = new Map();
 const fullTeachers = [];
 const fullSubjects = [];
@@ -23280,76 +21897,53 @@ subjectFreq.set(k, { name: prev?.name || ls.subject, count: (prev?.count || 0) +
 if (ls._clippedCol) continue;
 if (ls.room) {
 const rmLow = ls.room.toLowerCase();
-if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) {
-fullRooms.set(rmLow, ls.room);
+if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) fullRooms.set(rmLow, ls.room);
 }
-}
-if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) {
-fullTeachers.push(ls.teacher);
-}
-if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) {
-fullSubjects.push(ls.subject);
-}
+if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) fullTeachers.push(ls.teacher);
+if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) fullSubjects.push(ls.subject);
 if (ls.teacher && ls.subject) {
 const tk = ls.teacher.toLowerCase();
 if (!teacherToSubjects.has(tk)) teacherToSubjects.set(tk, new Set());
 teacherToSubjects.get(tk).add(ls.subject);
 }
 }
-const fullRoomList = Array.from(fullRooms.values());
-for (const ls of lessons) {
-if (ls._clippedCol) {
+return { fullRoomList: Array.from(fullRooms.values()), fullTeachers, fullSubjects, teacherToSubjects, subjectFreq };
+}
+function recoverClippedColumnTokens(ls, idx) {
+if (!ls._clippedCol) return;
 if (ls.room) {
 const rmLock = extractImmutableTokens(ls.room);
 const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
-if (prefixM) {
-const codePrefix = prefixM[1].toLowerCase();
-const roomHits = fullRoomList.filter(
-(r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-);
-const uniqRooms = Array.from(new Set(roomHits));
-if (uniqRooms.length === 1) ls.room = uniqRooms[0];
-} else {
-const rmLow = ls.room.toLowerCase();
-const hits = fullRoomList.filter(
-(r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-);
+const needle = prefixM ? prefixM[1].toLowerCase() : ls.room.toLowerCase();
+const hits = Array.from(new Set(idx.fullRoomList.filter(
+(r) => r.toLowerCase().startsWith(needle) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+)));
 if (hits.length === 1) ls.room = hits[0];
-}
 }
 if (ls.teacher && ls.teacher.length >= 4) {
 const tcLow = ls.teacher.toLowerCase();
-const hits = fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
+const hits = idx.fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
 if (hits.length === 1) ls.teacher = hits[0];
 }
 if (ls.subject && ls.subject.length >= 3) {
 const subLow = ls.subject.toLowerCase();
 const subLock = extractImmutableTokens(ls.subject);
-const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
-const scopedHits = teacherSubs.filter(
-(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-);
-if (scopedHits.length === 1) {
-ls.subject = scopedHits[0];
-} else {
-const globalHits = fullSubjects.filter(
-(s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-);
-if (globalHits.length === 1) ls.subject = globalHits[0];
+const matchesSub = (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock);
+const teacherSubs = ls.teacher ? Array.from(idx.teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
+const scopedHits = teacherSubs.filter(matchesSub);
+const chosen = scopedHits.length === 1 ? scopedHits : idx.fullSubjects.filter(matchesSub);
+if (chosen.length === 1) ls.subject = chosen[0];
 }
 }
-}
-delete ls._clippedCol;
-if (ls.subject && /(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) {
-const strippedSubj = ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2');
-const lock = extractImmutableTokens(strippedSubj);
+function repairSubjectOcrGlitches(ls, subjectFreq, lessonCount) {
+if (!ls.subject || !/(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) return;
+const lock = extractImmutableTokens(ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2'));
 const sk1 = glitchSkeleton(ls.subject);
 const sk2 = glitchSkeletonAlt(ls.subject);
-const minCount = lessons.length <= 4 ? 1 : 2;
+const minCount = lessonCount <= 4 ? 1 : 2;
 const candidates = [];
 for (const entry of subjectFreq.values()) {
-if (entry.count < minCount) continue;
-if (extractImmutableTokens(entry.name) !== lock) continue;
+if (entry.count < minCount || extractImmutableTokens(entry.name) !== lock) continue;
 const cSk = canonicalSkeleton(entry.name);
 if (cSk === sk1 || cSk === sk2) candidates.push(entry);
 }
@@ -23358,9 +21952,8 @@ ls.subject = candidates[0].name;
 addReviewReason(ls, 'script_repair');
 }
 }
-}
-for (let i = 0; i < lessons.length; i++) {
-const row = lessons[i];
+function recoverAbWeekPairStamps(lessons) {
+for (const row of lessons) {
 const pair = lessons.filter((r) => r.day === row.day && r.periodIndex === row.periodIndex);
 if (pair.length !== 2 || pair.some((r) => (r.week || 'all') !== 'all')) continue;
 const wkA = OCR_WEEK_A_STAMP_RE.test(pair[0].source) ? 'A' : (OCR_WEEK_B_STAMP_RE.test(pair[0].source) ? 'B' : '');
@@ -23369,6 +21962,38 @@ if (!wkA && !wkB) continue;
 pair[0].week = wkA || (wkB === 'A' ? 'B' : 'A');
 pair[1].week = wkB || (pair[0].week === 'A' ? 'B' : 'A');
 }
+}
+function applyDynamicConsensus(lessons, knownSubjectSet) {
+if (!lessons.length) return;
+const confirmedRooms = new Set();
+const confirmedTeachers = new Set();
+let multiLineCells = 0;
+let lastLineIsRoom = 0;
+for (const ls of lessons) {
+if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
+if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
+if (ls.blockLines && ls.blockLines.length >= 2) {
+multiLineCells++;
+const last = ls.blockLines[ls.blockLines.length - 1];
+if (extractRoom(last) || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) lastLineIsRoom++;
+}
+}
+const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
+for (const ls of lessons) {
+matchConfirmedLeftover(ls, 'room', confirmedRooms);
+matchConfirmedLeftover(ls, 'teacher', confirmedTeachers);
+if (roomSlotDominant) promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms);
+ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
+delete ls.leftovers;
+delete ls.blockLines;
+}
+const vocabIdx = buildUnclippedVocabIndex(lessons);
+for (const ls of lessons) {
+recoverClippedColumnTokens(ls, vocabIdx);
+delete ls._clippedCol;
+repairSubjectOcrGlitches(ls, vocabIdx.subjectFreq, lessons.length);
+}
+recoverAbWeekPairStamps(lessons);
 }
 function mergeSplitLessons(lessons) {
 const merged = [];
@@ -23530,39 +22155,9 @@ addReviewReason(parsed, 'low_confidence');
 }
 return parsed;
 }
-function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
-const pageNum = Number(page.page) || (pageIdx + 1);
-const items = (page.items || [])
-.map((it) => ({
-...it,
-s: normalizeText(it.s),
-x: Number(it.x) || 0,
-y: Number(it.y) || 0,
-w: Number(it.w) || 0,
-h: Number(it.h) || 10
-}))
-.filter((it) => it.s);
-if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
-let minX = Infinity;
-let maxX = -Infinity;
-let minY = Infinity;
-let maxY = -Infinity;
-for (const it of items) {
-if (it.x < minX) minX = it.x;
-if (it.x + it.w > maxX) maxX = it.x + it.w;
-if (it.y < minY) minY = it.y;
-if (it.y > maxY) maxY = it.y;
-}
-const spanW = Math.max(maxX - minX, 1);
-const spanH = Math.max(maxY - minY, 1);
-const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
-const cards = [
-...(Array.isArray(page.filledCells) ? page.filledCells : []),
-...(Array.isArray(page.coloredCells) ? page.coloredCells : [])
-];
-const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
+function detectPageWeekdayAxes(items, minX, spanW) {
 const yBands = [];
-for (const it of dayCandidates) {
+for (const it of items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0)) {
 const band = yBands.find((b) => Math.abs(b.y - it.y) <= 14);
 if (band) band.items.push(it);
 else yBands.push({ y: it.y, items: [it] });
@@ -23572,52 +22167,38 @@ for (const b of yBands) {
 const uniq = [];
 for (const it of b.items) {
 const d = dayOf(it.s);
-if (d >= 0 && !uniq.some((u) => u.day === d)) {
-uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
-}
+if (d >= 0 && !uniq.some((u) => u.day === d)) uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
 }
 if (uniq.length > topDays.length) topDays = uniq;
 }
 topDays.sort((a, b) => a.day - b.day);
 const leftDays = [];
 for (const it of items) {
-if (it.x <= minX + spanW * 0.25 && it.s.length <= 24) {
+if (it.x > minX + spanW * 0.25 || it.s.length > 24) continue;
 const d = dayOf(it.s);
-if (d >= 0 && !leftDays.some((x) => x.day === d)) {
-leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
-}
-}
+if (d >= 0 && !leftDays.some((x) => x.day === d)) leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
 }
 leftDays.sort((a, b) => a.y - b.y);
-const transposed = leftDays.length >= 3 && topDays.length < 3;
-const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-if (transposed) {
+return { topDays, leftDays, transposed: leftDays.length >= 3 && topDays.length < 3 };
+}
+function parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards) {
+const { minX, maxX, minY, maxY, spanW, spanH } = bounds;
 const periodHeaders = items
 .filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
 .sort((a, b) => a.x - b.x)
 .map((it, idx) => {
 const tm = parseTimeRange(it.s);
 const num = it.s.match(/\d{1,2}/)?.[0];
-return {
-index: num && !tm ? Number(num) : idx + 1,
-x: it.x + it.w * 0.5,
-start: tm?.start || '',
-end: tm?.end || ''
-};
+return { index: num && !tm ? Number(num) : idx + 1, x: it.x + it.w * 0.5, start: tm?.start || '', end: tm?.end || '' };
 });
 if (!periodHeaders.length) return { lessons: [], periods: [], defaultRoom: '', transposed: true };
 const colBoxes = periodHeaders.map((ph, i) => {
 const step = periodHeaders.length > 1 ? (periodHeaders[1].x - periodHeaders[0].x) / 2 : spanW * 0.1;
-const left = i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2;
-const right = i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2;
-return { ...ph, left, right };
+return { ...ph, left: i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2, right: i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2 };
 });
 const rowBoxes = leftDays.map((ld, i) => {
 const step = leftDays.length > 1 ? (leftDays[1].y - leftDays[0].y) / 2 : 40;
-const top = i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2;
-const bottom = i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2;
-return { day: ld.day, top, bottom };
+return { day: ld.day, top: i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2, bottom: i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2 };
 });
 const lessons = [];
 for (const rb of rowBoxes) {
@@ -23627,30 +22208,24 @@ if (!cellItems.length) continue;
 for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
 const parsed = classifyCellLines(blk, knownSubjectSet);
 if (!parsed) continue;
-parsed.day = rb.day;
-parsed.periodIndex = cb.index;
-parsed.start = cb.start;
-parsed.end = cb.end;
-parsed.parseMethod = 'transposed-grid';
+Object.assign(parsed, { day: rb.day, periodIndex: cb.index, start: cb.start, end: cb.end, parseMethod: 'transposed-grid' });
 attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
 lessons.push(parsed);
 }
 }
 }
-const defaultRoom = detectHeaderRoom(items, leftDays[0].y - 10);
 return {
 lessons,
 periods: colBoxes.map((c) => ({ index: c.index, start: c.start, end: c.end })).filter((p) => p.start),
-defaultRoom,
+defaultRoom: detectHeaderRoom(items, leftDays[0].y - 10),
 transposed: true
 };
 }
-let dayCols = topDays;
-if (dayCols.length < 3) {
-dayCols = [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + spanW * ((d + 0.5) / 5), guess: true }));
+function nearestPeriodNum(periodNumbers, y) {
+return periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best), null);
 }
-const headerY = dayCols[0]?.y ?? (minY + spanH * 0.14);
-const defaultRoom = detectHeaderRoom(items, headerY);
+function buildStandardRowBands(items, bounds, headerY, hLines) {
+const { minX, maxY, spanW } = bounds;
 const timeAnchors = items
 .filter((it) => it.x < minX + spanW * 0.22 && TIME_RE.test(it.s) && it.y > headerY - 2)
 .map((it) => ({ ...parseTimeRange(it.s), y: it.y, h: it.h }))
@@ -23660,73 +22235,50 @@ const pairedTimes = [];
 for (const t of timeAnchors) {
 const prev = pairedTimes[pairedTimes.length - 1];
 const gap = Math.max(17, 2.5 * t.h, prev ? 2.5 * prev.h : 0);
-if (prev && !prev.end && t.y - prev.y < gap) {
-prev.end = t.start;
-} else {
-pairedTimes.push({ ...t });
-}
+if (prev && !prev.end && t.y - prev.y < gap) prev.end = t.start;
+else pairedTimes.push({ ...t });
 }
 const periodNumbers = items
 .filter((it) => it.x < minX + spanW * 0.18 && /^(?:Period\s*|P|第)?([1-9]\d?)节?$/i.test(it.s) && it.y > headerY - 2)
 .map((it) => ({ n: Number(it.s.match(/\d{1,2}/)[0]), y: it.y }))
 .sort((a, b) => a.y - b.y);
-let rowAnchors = pairedTimes.length >= 1
-? pairedTimes
-: periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
+let rowAnchors = pairedTimes.length >= 1 ? pairedTimes : periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
 if (!rowAnchors.length) {
-const bodyYs = items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b);
 const clusters = [];
-for (const y of bodyYs) {
+for (const y of items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b)) {
 if (!clusters.length || y - clusters[clusters.length - 1] > 22) clusters.push(y);
 }
 rowAnchors = clusters.slice(0, 12).map((y, idx) => ({ y, start: '', end: '', index: idx + 1 }));
 }
 const mergedHLines = [];
 for (const y of hLines) {
-if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) {
-mergedHLines.push(y);
-} else {
-mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
+if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) mergedHLines.push(y);
+else mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
 }
-}
-let rowBands = null;
 if (mergedHLines.length >= rowAnchors.length + 1) {
 const snapped = rowAnchors.map((ra, idx) => {
 for (let i = 0; i < mergedHLines.length - 1; i++) {
-if (ra.y >= mergedHLines[i] - 2 && ra.y < mergedHLines[i + 1] + 2) {
-const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-return {
-index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-top: mergedHLines[i],
-bottom: mergedHLines[i + 1],
-start: ra.start || '',
-end: ra.end || ''
-};
-}
+if (ra.y < mergedHLines[i] - 2 || ra.y >= mergedHLines[i + 1] + 2) continue;
+const mn = nearestPeriodNum(periodNumbers, ra.y);
+return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: mergedHLines[i], bottom: mergedHLines[i + 1], start: ra.start || '', end: ra.end || '' };
 }
 return null;
 });
-if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) {
-rowBands = snapped;
+if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) return { rowBands: snapped, vectorMatched: true };
 }
-}
-const vectorMatched = Boolean(rowBands);
-if (!rowBands) {
-rowBands = rowAnchors.map((ra, idx) => {
+const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
+return {
+vectorMatched: false,
+rowBands: rowAnchors.map((ra, idx) => {
 const prevY = rowAnchors[idx - 1]?.y ?? (ra.y - 26);
 const nextY = rowAnchors[idx + 1]?.y ?? maxY;
-const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
-const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-return {
-index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2,
-bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2,
-start: ra.start || '',
-end: ra.end || ''
+const mn = nearestPeriodNum(periodNumbers, ra.y);
+return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2, bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2, start: ra.start || '', end: ra.end || '' };
+})
 };
-});
 }
-let colBands = [];
+function buildStandardColBands(dayCols, bounds, vLines, pageWidth) {
+const { minX, maxX, spanW } = bounds;
 if (vLines.length >= 2) {
 const bracketed = dayCols.map((dc) => {
 let left = null;
@@ -23735,28 +22287,20 @@ for (const vx of vLines) {
 if (vx <= dc.x) left = vx;
 else if (right === null) right = vx;
 }
-if (left !== null && right === null) {
-right = Math.max(maxX + 6, page.width || maxX + 6);
-}
-return left !== null && right !== null && right - left >= 24
-? { day: dc.day, left, right, clipped: Boolean(dc.clipped) }
-: null;
+if (left !== null && right === null) right = Math.max(maxX + 6, pageWidth || maxX + 6);
+return left !== null && right !== null && right - left >= 24 ? { day: dc.day, left, right, clipped: Boolean(dc.clipped) } : null;
 });
-if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) {
-colBands = bracketed;
+if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) return bracketed;
 }
-}
-if (!colBands.length) {
-dayCols.forEach((dc, idx) => {
 const step = dayCols.length > 1 ? (dayCols[1].x - dayCols[0].x) / 2 : spanW * 0.12;
-colBands.push({
+return dayCols.map((dc, idx) => ({
 day: dc.day,
 left: idx === 0 ? Math.max(minX, dc.x - step) : (dayCols[idx - 1].x + dc.x) / 2,
 right: idx === dayCols.length - 1 ? Math.max(maxX + 6, dc.x + step) : (dc.x + dayCols[idx + 1].x) / 2,
 clipped: Boolean(dc.clipped)
-});
-});
+}));
 }
+function extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched) {
 const itemsInBand = (col, row) => items.filter((it) => {
 const cy = it.y - (it.h || 8) * 0.35;
 return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
@@ -23775,16 +22319,11 @@ while (endIdx + 1 < rowBands.length && (endIdx - rIdx + 1) < 4) {
 const curBottom = rowBands[endIdx].bottom;
 const nextRow = rowBands[endIdx + 1];
 const nextItems = itemsInBand(col, nextRow);
-const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, rowBands[endIdx].bottom);
+const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, curBottom);
 const cardSpansNext = Boolean(activeCard && activeCard.y1 > curBottom + Math.max(8, (nextRow.bottom - nextRow.top) * 0.25));
-const missingDivider = hSegments.length > 0 &&
-hasAnyBoundaryRule(hSegments, curBottom) &&
-!hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
+const missingDivider = hSegments.length > 0 && hasAnyBoundaryRule(hSegments, curBottom) && !hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
 if (!cardSpansNext && !missingDivider) break;
-if (nextItems.length > 0 && !cardSpansNext) {
-const nextCls = classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet);
-if (nextCls && nextCls.subject) break;
-}
+if (nextItems.length > 0 && !cardSpansNext && classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet)?.subject) break;
 endIdx++;
 consumedRows.add(endIdx);
 if (nextItems.length) cellItems.push(...nextItems);
@@ -23794,28 +22333,43 @@ const periodSpan = endIdx - rIdx + 1;
 for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
 const parsed = classifyCellLines(blk, knownSubjectSet);
 if (!parsed) continue;
-parsed.day = col.day;
-parsed.periodIndex = startRow.index;
-parsed.start = startRow.start;
-parsed.end = endRow.end || startRow.end;
-parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
-parsed._clippedCol = Boolean(col.clipped);
-attachCellTelemetry(
-parsed,
-pageNum,
-{ x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom },
-cellItems,
-cards,
-periodSpan
-);
+Object.assign(parsed, { day: col.day, periodIndex: startRow.index, start: startRow.start, end: endRow.end || startRow.end, parseMethod: vectorMatched ? 'vector-grid' : 'text-layout', _clippedCol: Boolean(col.clipped) });
+attachCellTelemetry(parsed, pageNum, { x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom }, cellItems, cards, periodSpan);
 lessons.push(parsed);
 }
 }
 }
+return lessons;
+}
+function parseSinglePage(page, knownSubjectSet, _isOcr, pageIdx = 0) {
+const pageNum = Number(page.page) || (pageIdx + 1);
+const items = (page.items || [])
+.map((it) => ({ ...it, s: normalizeText(it.s), x: Number(it.x) || 0, y: Number(it.y) || 0, w: Number(it.w) || 0, h: Number(it.h) || 10 }))
+.filter((it) => it.s);
+if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
+let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+for (const it of items) {
+if (it.x < minX) minX = it.x;
+if (it.x + it.w > maxX) maxX = it.x + it.w;
+if (it.y < minY) minY = it.y;
+if (it.y > maxY) maxY = it.y;
+}
+const bounds = { minX, maxX, minY, maxY, spanW: Math.max(maxX - minX, 1), spanH: Math.max(maxY - minY, 1) };
+const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
+const cards = [...(Array.isArray(page.filledCells) ? page.filledCells : []), ...(Array.isArray(page.coloredCells) ? page.coloredCells : [])];
+const { topDays, leftDays, transposed } = detectPageWeekdayAxes(items, minX, bounds.spanW);
+if (transposed) return parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards);
+const dayCols = topDays.length >= 3 ? topDays : [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + bounds.spanW * ((d + 0.5) / 5), guess: true }));
+const headerY = dayCols[0]?.y ?? (minY + bounds.spanH * 0.14);
+const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+const { rowBands, vectorMatched } = buildStandardRowBands(items, bounds, headerY, hLines);
+const colBands = buildStandardColBands(dayCols, bounds, vLines, page.width);
+const lessons = extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched);
 return {
 lessons,
 periods: rowBands.filter((r) => r.start).map((r) => ({ index: r.index, start: r.start, end: r.end })),
-defaultRoom,
+defaultRoom: detectHeaderRoom(items, headerY),
 transposed: false
 };
 }
@@ -25068,39 +23622,23 @@ topHex = hex;
 }
 return topCount / colored.length >= 0.6 ? topHex : fallbackHex;
 }
-function commitTimetableImport(rawRows, opts = {}) {
-const store = opts.store || getStore();
-const rows = (rawRows || [])
-.map((r) => ({ ...r, subject: String(r?.subject || '').trim() }))
-.filter((r) => r.subject);
-if (!rows.length) {
-return { ok: false, validationError: loc('Add at least one class before importing.', '请至少填写一节课程后再导入。') };
-}
-const allSubjects = store.all('subjects').filter((s) => s && !s._del);
-const subById = new Map(allSubjects.map((s) => [s.id, s]));
-const distinctSubjects = Array.from(new Set(rows.map((r) => r.subject)));
-const mapping = opts.subjectMap || new Map();
+function validateSubjectMappings(distinctSubjects, mapping, allSubjects, store, subById) {
 const plannedNew = [];
 for (const name of distinctSubjects) {
 const cfg = mapping.get(name) || autoSubjectPlan(name, allSubjects);
 if (cfg.mode === 'sync') {
 const target = store.get('subjects', cfg.targetId);
 if (!target) {
-return {
-ok: false,
-validationError: loc(`Choose an existing subject for "${name}".`, `请为“${name}”选择一个现有科目。`)
-};
+return { ok: false, validationError: loc(`Choose an existing subject for "${name}".`, `请为“${name}”选择一个现有科目。`) };
 }
 if (cfg.nameSrc === 'pdf' && name !== target.name) {
-const patch = { name, ...( /[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
+const patch = { name, ...(/[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
 if (store.findSubjectDuplicate({ ...target, ...patch }, target.id)) {
-return {
-ok: false,
-validationError: loc(`"${name}" conflicts with another subject.`, `“${name}”与另一已有科目重名。`)
-};
+return { ok: false, validationError: loc(`"${name}" conflicts with another subject.`, `“${name}”与另一已有科目重名。`) };
 }
 }
-} else {
+continue;
+}
 const baseTarget = cfg.nameSrc === 'existing' && cfg.targetId ? subById.get(cfg.targetId) : null;
 const finalName = String((baseTarget ? baseTarget.name : name) || '').trim();
 const code = String(cfg.code || '').trim();
@@ -25129,37 +23667,32 @@ validationError: loc(
 }
 plannedNew.push({ origName: name, finalName, code, dupKey });
 }
+return { ok: true };
 }
-const snap = store.snapshot?.('pre-timetable-import');
-const snapAt = snap?.at;
-try {
+function resolveOrCreateImportedSubjects(distinctSubjects, mapping, allSubjects, rows, store, subById, settings) {
 const resolvedIds = {};
-const existingPeriods = store.all('periods').filter((p) => p && !p._del).slice();
-const periodByIdx = new Map(existingPeriods.map((p) => [Number(p.index), p]));
-const settings = store.settings?.() || {};
 let colorIdx = allSubjects.length;
 const moveRefs = (fromId, toId) => {
-if (fromId && toId && fromId !== toId) {
+if (!fromId || !toId || fromId === toId) return;
 store.moveSubjectReferences(fromId, toId);
 if (subById.has(fromId)) store.patch('subjects', fromId, { archived: true });
-}
 };
 for (const name of distinctSubjects) {
 const cfg = mapping.get(name) || autoSubjectPlan(name, allSubjects);
 if (cfg.mode === 'sync') {
 const sub = subById.get(cfg.targetId);
 if (cfg.nameSrc === 'pdf' && name && name !== sub.name) {
-const patch = { name, ...( /[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
+const patch = { name, ...(/[\u4e00-\u9fa5]/.test(name) ? { nameZh: name } : {}) };
 store.patch('subjects', sub.id, patch);
 subById.set(sub.id, { ...sub, ...patch });
 }
 resolvedIds[name] = sub.id;
 moveRefs(cfg.moveFromId, sub.id);
-} else {
+continue;
+}
 const baseTarget = cfg.nameSrc === 'existing' && cfg.targetId ? subById.get(cfg.targetId) : null;
 const finalName = String((baseTarget ? baseTarget.name : name) || '').trim();
-const fallbackColor = PALETTE[colorIdx++ % PALETTE.length];
-const chosenColor = pickConsistentSubjectColor(name, rows, fallbackColor);
+const chosenColor = pickConsistentSubjectColor(name, rows, PALETTE[colorIdx++ % PALETTE.length]);
 const created = store.addSubject({
 name: finalName,
 nameZh: /[\u4e00-\u9fa5]/.test(finalName) ? finalName : '',
@@ -25176,30 +23709,17 @@ subById.set(created.subject.id, created.subject);
 resolvedIds[name] = created.subject.id;
 moveRefs(cfg.moveFromId, created.subject.id);
 }
+return resolvedIds;
 }
-if (typeof opts.onBeforeLessons === 'function') opts.onBeforeLessons();
-if (opts.syncPeriodTimes && Array.isArray(opts.detectedPeriods)) {
-for (const dp of opts.detectedPeriods) {
-const existingP = periodByIdx.get(Number(dp.index));
-if (existingP && dp.start) {
-store.patch('periods', existingP.id, { start: dp.start, ...(dp.end ? { end: dp.end } : {}) });
-}
-}
-}
+function writeImportedLessonRows(rows, resolvedIds, periodByIdx, store, conflictMode) {
 let added = 0;
 let replaced = 0;
 let skipped = 0;
-const conflictMode = opts.conflictMode === 'replace' ? 'replace' : 'skip';
 for (const r of rows) {
 const pIdx = Math.min(12, Math.max(1, Number(r.periodIndex) || 1));
 let per = periodByIdx.get(pIdx);
 if (!per) {
-per = store.add('periods', {
-index: pIdx,
-label: `P${pIdx}`,
-start: r.start || '08:00',
-end: r.end || '08:45'
-});
+per = store.add('periods', { index: pIdx, label: `P${pIdx}`, start: r.start || '08:00', end: r.end || '08:45' });
 periodByIdx.set(pIdx, per);
 }
 const subjectId = resolvedIds[r.subject];
@@ -25209,30 +23729,52 @@ const clash = store.all('timetable').find(
 (cur) => cur && !cur._del && cur.day === r.day && cur.periodId === per.id && (cur.week || 'all') === week
 );
 const lessonData = {
-subjectId,
-periodId: per.id,
-day: r.day,
-week,
+subjectId, periodId: per.id, day: r.day, week,
 teacher: String(r.teacher || '').trim(),
 room: String(r.room || '').trim(),
 note: String(r.note || '').trim()
 };
-if (clash) {
-if (conflictMode === 'replace') {
+if (!clash) {
+store.add('timetable', lessonData);
+added++;
+} else if (conflictMode === 'replace') {
 store.patch('timetable', clash.id, lessonData);
 replaced++;
 } else {
 skipped++;
 }
-} else {
-store.add('timetable', lessonData);
-added++;
+}
+return { added, replaced, skipped };
+}
+function commitTimetableImport(rawRows, opts = {}) {
+const store = opts.store || getStore();
+const rows = (rawRows || [])
+.map((r) => ({ ...r, subject: String(r?.subject || '').trim() }))
+.filter((r) => r.subject);
+if (!rows.length) {
+return { ok: false, validationError: loc('Add at least one class before importing.', '请至少填写一节课程后再导入。') };
+}
+const allSubjects = store.all('subjects').filter((s) => s && !s._del);
+const subById = new Map(allSubjects.map((s) => [s.id, s]));
+const distinctSubjects = Array.from(new Set(rows.map((r) => r.subject)));
+const mapping = opts.subjectMap || new Map();
+const validation = validateSubjectMappings(distinctSubjects, mapping, allSubjects, store, subById);
+if (!validation.ok) return validation;
+const snapAt = store.snapshot?.('pre-timetable-import')?.at;
+try {
+const existingPeriods = store.all('periods').filter((p) => p && !p._del).slice();
+const periodByIdx = new Map(existingPeriods.map((p) => [Number(p.index), p]));
+const resolvedIds = resolveOrCreateImportedSubjects(distinctSubjects, mapping, allSubjects, rows, store, subById, store.settings?.() || {});
+if (typeof opts.onBeforeLessons === 'function') opts.onBeforeLessons();
+if (opts.syncPeriodTimes && Array.isArray(opts.detectedPeriods)) {
+for (const dp of opts.detectedPeriods) {
+const existingP = periodByIdx.get(Number(dp.index));
+if (existingP && dp.start) store.patch('periods', existingP.id, { start: dp.start, ...(dp.end ? { end: dp.end } : {}) });
 }
 }
-if (rows.some((r) => r.week === 'A' || r.week === 'B')) {
-store.setSettings?.({ rotation: true });
-}
-return { ok: true, added, replaced, skipped };
+const counts = writeImportedLessonRows(rows, resolvedIds, periodByIdx, store, opts.conflictMode === 'replace' ? 'replace' : 'skip');
+if (rows.some((r) => r.week === 'A' || r.week === 'B')) store.setSettings?.({ rotation: true });
+return { ok: true, ...counts };
 } catch (err) {
 let rolledBack = false;
 if (snapAt && typeof store.restoreSnapshot === 'function') {
@@ -25324,13 +23866,235 @@ ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, dstW, dstH);
 } catch (_) {}
 return out;
 }
-function openTimetableImport(onImported, opts = {}) {
-let cb = onImported;
-let options = opts;
-if (onImported && typeof onImported === 'object') {
-options = onImported;
-cb = onImported.onImported;
+function renderTimetableImportStats(statsSlot, rows, meta, onApplyDefaultRoom) {
+clear(statsSlot);
+const active = rows.filter((r) => r.subject?.trim());
+const roomsCount = active.filter((r) => r.room?.trim()).length;
+const teachersCount = active.filter((r) => r.teacher?.trim()).length;
+statsSlot.appendChild(el('span', { className: 'chip chip--accent', text: loc(`${active.length} lessons`, `${active.length} 节课程`) }));
+statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${roomsCount} rooms detected`, `${roomsCount} 间教室`) }));
+if (teachersCount) statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${teachersCount} teachers`, `${teachersCount} 位教师`) }));
+if (meta.transposed) statsSlot.appendChild(el('span', { className: 'chip', text: loc('Transposed grid', '横置课表') }));
+if (!meta.defaultRoom) return;
+statsSlot.appendChild(el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+text: loc(`Apply header room (${meta.defaultRoom})`, `填充默认教室 (${meta.defaultRoom})`),
+onClick: onApplyDefaultRoom
+}));
 }
+function renderTimetableSubjectMapping(slot, rows, subjects, subjectMap, store) {
+clear(slot);
+const names = Array.from(new Set(rows.map((r) => r.subject?.trim()).filter(Boolean)));
+if (!names.length) return;
+slot.appendChild(el('strong', { text: loc('Subject Mapping', '科目同步映射') }));
+for (const nm of names) {
+if (!subjectMap.has(nm)) subjectMap.set(nm, autoSubjectPlan(nm, subjects));
+const cfg = subjectMap.get(nm);
+const modeSel = el('select', { className: 'select', 'aria-label': `${nm} mode` },
+el('option', { value: 'new', text: loc('Create new subject', '新建科目') }),
+...(subjects.length ? [el('option', { value: 'sync', text: loc('Sync existing course', '同步现有科目') })] : [])
+);
+modeSel.value = cfg.mode;
+const targetSel = el('select', { className: 'select', 'aria-label': `${nm} target` },
+el('option', { value: '', text: loc('Choose existing…', '选择现有课程…') }),
+...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
+);
+targetSel.value = cfg.targetId || '';
+targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
+const codeInp = el('input', { type: 'text', className: 'input', placeholder: loc('Optional code', '可选课程代码'), value: cfg.code || '' });
+codeInp.style.maxWidth = '130px';
+codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
+modeSel.addEventListener('change', () => {
+cfg.mode = modeSel.value;
+targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
+codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
+});
+targetSel.addEventListener('change', () => { cfg.targetId = targetSel.value; });
+codeInp.addEventListener('input', () => { cfg.code = codeInp.value; });
+slot.appendChild(el('div', 'ttimp__map', el('span', { className: 'ttimp__mapname', text: nm }), modeSel, targetSel, codeInp));
+}
+}
+function renderTimetableListTable(ctx) {
+const { tableEl, rows, reviewOnly, renderEditor, renderStats, pageCanvases, lastPreviewCanvas, lastPages } = ctx;
+tableEl.className = 'ttimp__table ttimp__list';
+tableEl.appendChild(el('thead', null, el('tr', null,
+el('th', { text: loc('Day', '星期') }),
+el('th', { text: loc('Period', '节次') }),
+el('th', { text: t('subject_label') }),
+el('th', { text: stTr('tt_room') }),
+el('th', { text: stTr('tt_teacher') }),
+el('th', { text: stTr('tt_week_scope') }),
+el('th', { text: '' })
+)));
+const tbody = el('tbody');
+const dows = isZh() ? DOW_ZH : DOW_EN;
+rows.forEach((r, idx) => {
+if (reviewOnly && !r.reviewRequired && r.confirmed) return;
+const daySel = el('select', 'select', ...dows.map((d, di) => el('option', { value: String(di), text: d })));
+daySel.value = String(r.day || 0);
+daySel.addEventListener('change', () => { r.day = Number(daySel.value); });
+const pInp = el('input', { type: 'number', className: 'input', min: 1, max: 12, value: String(r.periodIndex || 1) });
+pInp.style.width = '58px';
+pInp.addEventListener('change', () => { r.periodIndex = Math.min(12, Math.max(1, Math.round(Number(pInp.value)) || 1)); });
+const subInp = el('input', { type: 'text', className: 'input', list: 'ttimp-subj-list', value: r.subject || '', placeholder: t('subject_label') });
+subInp.addEventListener('input', () => { r.subject = subInp.value.trim(); r.confirmed = Boolean(r.subject); r.reviewRequired = false; r.reviewReasons = []; });
+subInp.addEventListener('change', renderEditor);
+const cropCanvas = r.subject && r.reviewRequired ? createCellCropCanvas(r, pageCanvases, lastPreviewCanvas, lastPages) : null;
+const confirmRowBtn = r.subject && r.reviewRequired
+? el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'ttimp-confirm-row', text: loc('Confirm ✓', '确认 ✓'), onClick: () => { r.confirmed = true; r.reviewRequired = false; r.reviewReasons = []; renderEditor(); } })
+: null;
+const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: stTr('tt_room') });
+rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
+rmInp.addEventListener('change', renderStats);
+const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: stTr('tt_teacher') });
+tcInp.addEventListener('input', () => { r.teacher = tcInp.value.trim(); });
+const wSel = el('select', 'select', el('option', { value: 'all', text: stTr('tt_both') }), el('option', { value: 'A', text: 'A' }), el('option', { value: 'B', text: 'B' }));
+wSel.value = r.week || 'all';
+wSel.addEventListener('change', () => { r.week = wSel.value; });
+const delBtn = el('button', { type: 'button', className: 'iconbtn', 'aria-label': t('delete'), onClick: () => { rows.splice(idx, 1); renderEditor(); } }, icon('close', 16));
+tbody.appendChild(el('tr', r.subject && (r.reviewRequired || !r.confirmed) ? 'needs-review' : '',
+el('td', null, daySel), el('td', null, pInp), el('td', null, subInp, cropCanvas, confirmRowBtn),
+el('td', null, rmInp), el('td', null, tcInp), el('td', null, wSel), el('td', null, delBtn)
+));
+});
+tableEl.appendChild(tbody);
+}
+function buildGridLessonCard(item, d, pIdx, ctx) {
+const { rows, renderEditor, renderStats, pageCanvases, lastPreviewCanvas, lastPages } = ctx;
+const needsRev = Boolean(item.subject && (item.reviewRequired || !item.confirmed));
+const card = el('div', `ttimp__lesson${needsRev ? ' needs-review' : ''}`);
+const wkBadge = el('span', { className: 'chip', style: { fontSize: '10px', padding: '1px 6px' }, text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : stTr('tt_both')) });
+const spanChip = (item.periodSpan || 1) > 1 ? el('span', { className: 'chip chip--accent', style: { fontSize: '10px', padding: '1px 5px' }, text: `${item.periodSpan}P` }) : null;
+const confirmBtn = item.subject
+? el('button', {
+type: 'button',
+className: item.reviewRequired ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--ghost',
+...(item.reviewRequired ? { 'data-testid': 'ttimp-confirm-row' } : {}),
+text: item.reviewRequired ? loc('Confirm ✓', '确认 ✓') : (item.confirmed ? '✓' : loc('Check', '核对')),
+onClick: () => {
+if (item.reviewRequired) { item.confirmed = true; item.reviewRequired = false; item.reviewReasons = []; }
+else item.confirmed = !item.confirmed;
+renderEditor();
+}
+})
+: null;
+const cropCanvas = item.subject && item.reviewRequired ? createCellCropCanvas(item, pageCanvases, lastPreviewCanvas, lastPages) : null;
+const ensureInRows = () => { if (!rows.includes(item)) rows.push(item); };
+const subInp = el('input', { type: 'text', className: 'input ttimp__subj', list: 'ttimp-subj-list', placeholder: `+ ${loc('Subject', '科目')}`, value: item.subject || '', 'aria-label': `Day ${d + 1} P${pIdx} subject` });
+subInp.addEventListener('input', () => {
+ensureInRows();
+item.subject = subInp.value.trim(); item.confirmed = Boolean(item.subject); item.reviewRequired = false; item.reviewReasons = [];
+card.classList.toggle('needs-review', false);
+});
+subInp.addEventListener('change', renderEditor);
+const rmInp = el('input', { type: 'text', className: 'input ttimp__mini', placeholder: stTr('tt_room'), value: item.room || '', 'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_room')}` });
+rmInp.addEventListener('input', () => { ensureInRows(); item.room = rmInp.value.trim(); });
+rmInp.addEventListener('change', renderStats);
+const tcInp = el('input', { type: 'text', className: 'input ttimp__mini', placeholder: stTr('tt_teacher'), value: item.teacher || '', 'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_teacher')}` });
+tcInp.addEventListener('input', () => { ensureInRows(); item.teacher = tcInp.value.trim(); });
+card.appendChild(el('div', 'row row--between', el('div', 'row', wkBadge, spanChip), confirmBtn));
+if (cropCanvas) card.appendChild(cropCanvas);
+card.appendChild(subInp);
+card.appendChild(el('div', 'ttimp__minirow', rmInp, tcInp));
+return card;
+}
+function renderTimetableGridTable(ctx) {
+const { tableEl, store, rows, detectedPeriods, weekFilter, reviewOnly } = ctx;
+tableEl.className = 'ttimp__table ttimp__grid';
+const daysCount = rows.some((r) => r.day >= 5 && r.subject) ? 7 : 5;
+const dows = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
+const maxP = Math.max(8, store.all('periods').length, ...rows.map((r) => Number(r.periodIndex) || 0));
+tableEl.appendChild(el('thead', null, el('tr', null, el('th', 'ttimp__ph', loc('Period', '节次')), ...dows.map((d) => el('th', { text: d })))));
+const tbody = el('tbody');
+const existingPeriods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+for (let pIdx = 1; pIdx <= maxP; pIdx++) {
+const detP = detectedPeriods.find((x) => x.index === pIdx);
+const exP = existingPeriods[pIdx - 1];
+const timeStr = detP?.start ? `${detP.start}${detP.end ? '–' + detP.end : ''}` : (exP?.start ? `${exP.start}–${exP.end}` : '');
+const tr = el('tr', null, el('th', 'ttimp__ph', el('div', { style: { fontWeight: '700' }, text: `P${pIdx}` }), timeStr ? el('div', { className: 'mono cmdk__meta', style: { fontSize: '10px' }, text: timeStr }) : null));
+for (let d = 0; d < daysCount; d++) {
+const cellMatches = rows.filter((r) =>
+r.day === d && Number(r.periodIndex) === pIdx &&
+(weekFilter === 'all' || (r.week || 'all') === weekFilter || (r.week || 'all') === 'all') &&
+(!reviewOnly || r.reviewRequired || !r.confirmed)
+);
+const list = cellMatches.length ? cellMatches : [blankLesson(d, pIdx, weekFilter)];
+const td = el('td', 'ttimp__cell');
+for (const item of list) td.appendChild(buildGridLessonCard(item, d, pIdx, ctx));
+tr.appendChild(td);
+}
+tbody.appendChild(tr);
+}
+tableEl.appendChild(tbody);
+}
+async function runPdfTimetableImport(file, ctx) {
+const { ac, isStale, subjects, updateProg, statusText, previewWrap, previewCanvasSlot, showGridOverlay, pageCanvases, setPreview, applyDetectedRows } = ctx;
+statusText.textContent = loc('Reading PDF vector grid & text offline…', '正在离线解析 PDF 表格线与文本…');
+const doc = await readPdfDocument(file, updateProg, { signal: ac.signal });
+if (isStale()) return;
+pageCanvases.clear();
+if (doc.preview) pageCanvases.set(1, doc.preview);
+setPreview(doc.preview, doc.pages);
+previewWrap.style.display = 'flex';
+drawPreviewWithOverlay(previewCanvasSlot, doc.preview, doc.pages, showGridOverlay());
+const textParsed = parsePages((doc.pages || []).filter((p) => !p.needsScanOcr), { knownSubjects: subjects });
+const allRows = [...textParsed];
+const mergedPeriods = new Map();
+for (const p of textParsed.periods || []) if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
+const scanPageMap = new Map();
+for (const sc of doc.scans) {
+pageCanvases.set(sc.page, sc.canvas);
+statusText.textContent = loc(`Running offline OCR on scanned page ${sc.page}…`, `正在离线 OCR 识别扫描页第 ${sc.page} 页…`);
+const ocrPage = await recognizeCanvas(sc.canvas, updateProg, { knownSubjects: subjects, signal: ac.signal, pageNum: sc.page });
+if (isStale()) return;
+allRows.push(...(ocrPage.rows || []));
+scanPageMap.set(sc.page, ocrPage);
+for (const p of ocrPage.rows?.periods || []) if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
+}
+if (doc.scans.length) {
+const nextPages = doc.pages.map((p) => scanPageMap.get(p.page) || p);
+setPreview(doc.preview, nextPages);
+drawPreviewWithOverlay(previewCanvasSlot, doc.preview, nextPages, showGridOverlay());
+}
+const mergedPeriodsArr = Array.from(mergedPeriods.values()).sort((a, b) => a.index - b.index);
+const scanMeta = Array.from(scanPageMap.values())[0]?.rows?.meta || {};
+const mergedMeta = {
+defaultRoom: textParsed.meta?.defaultRoom || scanMeta.defaultRoom || '',
+daysDetected: new Set(allRows.map((r) => r.day)).size,
+periodCount: mergedPeriodsArr.length || textParsed.meta?.periodCount || scanMeta.periodCount || 0,
+transposed: Boolean(textParsed.meta?.transposed || scanMeta.transposed)
+};
+if (!allRows.length) {
+statusText.textContent = loc('No timetable grid detected in this PDF. Edit manually below.', '此 PDF 未检测到标准课表网格，请在下方手动编辑。');
+applyDetectedRows([]);
+return;
+}
+const rmCount = allRows.filter((r) => r.room).length;
+statusText.textContent = loc(`Extracted ${allRows.length} classes (${rmCount} rooms detected) cleanly from PDF.`, `已从 PDF 精准提取 ${allRows.length} 节课（含 ${rmCount} 个教室）。`);
+applyDetectedRows(allRows, mergedPeriodsArr, mergedMeta, false);
+}
+async function runImageTimetableImport(file, ctx) {
+const { ac, isStale, subjects, updateProg, statusText, previewWrap, previewCanvasSlot, showGridOverlay, pageCanvases, setPreview, applyDetectedRows } = ctx;
+statusText.textContent = loc('Preparing image for offline OCR (eng+chi_sim)…', '正在增强图像对比度与纠偏（纯离线 OCR）…');
+const ocr = await recognizeImageFile(file, updateProg, { knownSubjects: subjects, signal: ac.signal });
+if (isStale()) return;
+pageCanvases.clear();
+if (ocr.preview) pageCanvases.set(1, ocr.preview);
+setPreview(ocr.preview, [ocr]);
+previewWrap.style.display = 'flex';
+drawPreviewWithOverlay(previewCanvasSlot, ocr.preview, [ocr], showGridOverlay());
+const rmCount = ocr.rows.filter((r) => r.room).length;
+const flagged = ocr.rows.filter((r) => r.reviewRequired).length;
+statusText.textContent = loc(
+`OCR extracted ${ocr.rows.length} classes (${rmCount} rooms, ${flagged} need review).`,
+`离线识别到 ${ocr.rows.length} 节课（含 ${rmCount} 个教室，${flagged} 项待核对）。`
+);
+applyDetectedRows(ocr.rows, ocr.rows.periods, ocr.rows.meta, false);
+}
+function openTimetableImport(onImported, opts = {}) {
+const options = onImported && typeof onImported === 'object' ? onImported : opts;
+const cb = onImported && typeof onImported === 'object' ? onImported.onImported : onImported;
 const store = options?.store || getStore();
 const subjects = store.all('subjects').filter((s) => s && !s._del && !s.archived);
 const ac = new AbortController();
@@ -25349,39 +24113,19 @@ const pageCanvases = new Map();
 let loadSeq = 0;
 const subjectMap = new Map();
 const root = el('div', 'ttimp stack');
-const fileInp = el('input', {
-type: 'file',
-className: 'ttimp__file',
-accept: '.pdf,image/png,image/jpeg,image/webp',
-'aria-label': loc('Choose timetable PDF or photo', '选择课表 PDF 或照片')
-});
-const statusText = el('div', {
-className: 'cmdk__meta',
-'aria-live': 'polite',
-text: loc('Offline engine ready (PDF vector + bundled eng/chi_sim OCR).', '离线引擎就绪（支持 PDF 矢量网格 + 本地内置中英识别）。')
-});
+const fileInp = el('input', { type: 'file', className: 'ttimp__file', accept: '.pdf,image/png,image/jpeg,image/webp', 'aria-label': loc('Choose timetable PDF or photo', '选择课表 PDF 或照片') });
+const statusText = el('div', { className: 'cmdk__meta', 'aria-live': 'polite', text: loc('Offline engine ready (PDF vector + bundled eng/chi_sim OCR).', '离线引擎就绪（支持 PDF 矢量网格 + 本地内置中英识别）。') });
 const progFill = el('div', { className: 'progress__fill', style: { width: '0%' } });
 const progWrap = el('div', 'progress', progFill);
 progWrap.style.display = 'none';
-const dropzone = el('label', 'ttimp__dropzone',
-icon('upload', 20),
-el('strong', { text: stTr('tt_imp_drop') }),
-el('span', { className: 'cmdk__meta', text: 'PDF · PNG · JPG · WEBP · 100% On-Device' }),
-fileInp
-);
+const dropzone = el('label', 'ttimp__dropzone', icon('upload', 20), el('strong', { text: stTr('tt_imp_drop') }), el('span', { className: 'cmdk__meta', text: 'PDF · PNG · JPG · WEBP · 100% On-Device' }), fileInp);
 let pasteOpen = false;
 const pasteArea = el('textarea', {
-className: 'textarea',
-rows: 4,
-placeholder: loc(
-'One per line: "Mon 1 AP Physics | Dr. Lin | Lab 302"\nOr paste an Excel / Google Sheets table directly.',
-'每行一节："周一 1 物理 | 李老师 | 实验楼302"\n或直接从 Excel / 表格复制整张课表。'
-)
+className: 'textarea', rows: 4,
+placeholder: loc('One per line: "Mon 1 AP Physics | Dr. Lin | Lab 302"\nOr paste an Excel / Google Sheets table directly.', '每行一节："周一 1 物理 | 李老师 | 实验楼302"\n或直接从 Excel / 表格复制整张课表。')
 });
-const parseTextBtn = el('button', {
-type: 'button',
-className: 'btn btn--sm btn--soft',
-text: loc('Fill grid from text', '从文本提取课表'),
+const pasteBody = el('div', 'stack', pasteArea, el('div', 'row row--between', el('button', {
+type: 'button', className: 'btn btn--sm btn--soft', text: loc('Fill grid from text', '从文本提取课表'),
 onClick: () => {
 const parsed = parseText(pasteArea.value, { knownSubjects: subjects });
 if (!parsed.length) {
@@ -25391,30 +24135,17 @@ return;
 applyDetectedRows(parsed, parsed.periods, parsed.meta, true);
 statusText.textContent = loc(`${parsed.length} classes extracted cleanly (with rooms/teachers).`, `已从文本智能解析 ${parsed.length} 节课程。`);
 }
-});
-const pasteBody = el('div', 'stack', pasteArea, el('div', 'row row--between', parseTextBtn));
+})));
 pasteBody.style.display = 'none';
-const pasteToggle = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: stTr('tt_imp_paste_toggle'),
-onClick: () => {
-pasteOpen = !pasteOpen;
-pasteBody.style.display = pasteOpen ? 'flex' : 'none';
-}
-});
+const pasteToggle = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: stTr('tt_imp_paste_toggle'), onClick: () => { pasteOpen = !pasteOpen; pasteBody.style.display = pasteOpen ? 'flex' : 'none'; } });
 const previewWrap = el('div', 'ttimp__preview');
+const previewCanvasSlot = el('div', 'ttimp__canvasslot');
 const overlayChk = el('input', { type: 'checkbox', checked: true });
 overlayChk.addEventListener('change', () => {
 showGridOverlay = overlayChk.checked;
 drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
 });
-const previewCanvasSlot = el('div', 'ttimp__canvasslot');
-const previewControls = el('div', 'row row--between row--wrap',
-el('strong', { className: 'cmdk__meta', text: loc('Source preview', '原图预览') }),
-el('label', 'row', overlayChk, el('span', { className: 'cmdk__meta', text: loc('Show detected grid', '显示识别网格线') }))
-);
-previewWrap.appendChild(previewControls);
+previewWrap.appendChild(el('div', 'row row--between row--wrap', el('strong', { className: 'cmdk__meta', text: loc('Source preview', '原图预览') }), el('label', 'row', overlayChk, el('span', { className: 'cmdk__meta', text: loc('Show detected grid', '显示识别网格线') }))));
 previewWrap.appendChild(previewCanvasSlot);
 previewWrap.style.display = 'none';
 const statsSlot = el('div', 'ttimp__stats');
@@ -25430,34 +24161,10 @@ el('option', { value: 'A', text: stTr('tt_week_a') }),
 el('option', { value: 'B', text: stTr('tt_week_b') })
 );
 wkSel.addEventListener('change', () => { weekFilter = wkSel.value; renderEditor(); });
-const reviewBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: loc('Review needed', '仅看未确认'),
-onClick: () => { reviewOnly = !reviewOnly; renderEditor(); }
-});
-const addRowBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: `+ ${loc('Row', '加一行')}`,
-onClick: () => {
-rows.push(blankLesson(0, 1, weekFilter));
-renderEditor();
-}
-});
-const checkAllBtn = el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-text: loc('Check all', '全确认'),
-onClick: () => {
-rows.forEach((r) => { if (r.subject) r.confirmed = true; });
-renderEditor();
-}
-});
-const controlsBar = el('div', 'row row--between row--wrap',
-el('div', 'row row--wrap', gridBtn, listBtn, wkSel),
-el('div', 'row row--wrap', reviewBtn, addRowBtn, checkAllBtn)
-);
+const reviewBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: loc('Review needed', '仅看未确认'), onClick: () => { reviewOnly = !reviewOnly; renderEditor(); } });
+const addRowBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: `+ ${loc('Row', '加一行')}`, onClick: () => { rows.push(blankLesson(0, 1, weekFilter)); renderEditor(); } });
+const checkAllBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: loc('Check all', '全确认'), onClick: () => { rows.forEach((r) => { if (r.subject) r.confirmed = true; }); renderEditor(); } });
+const controlsBar = el('div', 'row row--between row--wrap', el('div', 'row row--wrap', gridBtn, listBtn, wkSel), el('div', 'row row--wrap', reviewBtn, addRowBtn, checkAllBtn));
 const syncPerChk = el('input', { type: 'checkbox', checked: true });
 syncPerChk.addEventListener('change', () => { syncPeriodTimes = syncPerChk.checked; });
 const replaceChk = el('input', { type: 'checkbox', checked: false });
@@ -25466,337 +24173,48 @@ const optionsRow = el('div', 'row row--between row--wrap card card--pad',
 el('label', 'row', syncPerChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_sync_periods') })),
 el('label', 'row', replaceChk, el('span', { className: 'cmdk__meta', text: stTr('tt_imp_replace') }))
 );
-function refreshDatalist() {
+const refreshDatalist = () => {
 clear(subjDatalist);
 const seen = new Set();
-for (const s of subjects) {
-for (const nm of [s.name, s.nameZh]) {
-if (nm && !seen.has(nm)) {
-seen.add(nm);
-subjDatalist.appendChild(el('option', { value: nm }));
-}
-}
-}
-for (const r of rows) {
-if (r.subject && !seen.has(r.subject)) {
-seen.add(r.subject);
-subjDatalist.appendChild(el('option', { value: r.subject }));
-}
-}
-}
-function renderStats() {
-clear(statsSlot);
-const active = rows.filter((r) => r.subject?.trim());
-const roomsCount = active.filter((r) => r.room?.trim()).length;
-const teachersCount = active.filter((r) => r.teacher?.trim()).length;
-statsSlot.appendChild(el('span', { className: 'chip chip--accent', text: loc(`${active.length} lessons`, `${active.length} 节课程`) }));
-statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${roomsCount} rooms detected`, `${roomsCount} 间教室`) }));
-if (teachersCount) statsSlot.appendChild(el('span', { className: 'chip', text: loc(`${teachersCount} teachers`, `${teachersCount} 位教师`) }));
-if (meta.transposed) statsSlot.appendChild(el('span', { className: 'chip', text: loc('Transposed grid', '横置课表') }));
-if (meta.defaultRoom) {
-statsSlot.appendChild(el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-text: loc(`Apply header room (${meta.defaultRoom})`, `填充默认教室 (${meta.defaultRoom})`),
-onClick: () => {
+for (const s of subjects) for (const nm of [s.name, s.nameZh]) if (nm && !seen.has(nm)) { seen.add(nm); subjDatalist.appendChild(el('option', { value: nm })); }
+for (const r of rows) if (r.subject && !seen.has(r.subject)) { seen.add(r.subject); subjDatalist.appendChild(el('option', { value: r.subject })); }
+};
+const renderStats = () => renderTimetableImportStats(statsSlot, rows, meta, () => {
 let filled = 0;
-rows.forEach((r) => {
-if (r.subject && !r.room) {
-r.room = meta.defaultRoom;
-filled++;
-}
-});
+rows.forEach((r) => { if (r.subject && !r.room) { r.room = meta.defaultRoom; filled++; } });
 showToast(loc(`Applied room to ${filled} classes`, `已填充 ${filled} 节课教室`), 'ok');
 renderEditor();
-}
-}));
-}
-}
-function renderSubjectSync() {
-clear(subjectSyncSlot);
-const names = Array.from(new Set(rows.map((r) => r.subject?.trim()).filter(Boolean)));
-if (!names.length) return;
-subjectSyncSlot.appendChild(el('strong', { text: loc('Subject Mapping', '科目同步映射') }));
-for (const nm of names) {
-if (!subjectMap.has(nm)) subjectMap.set(nm, autoSubjectPlan(nm, subjects));
-const cfg = subjectMap.get(nm);
-const modeSel = el('select', { className: 'select', 'aria-label': `${nm} mode` },
-el('option', { value: 'new', text: loc('Create new subject', '新建科目') }),
-...(subjects.length ? [el('option', { value: 'sync', text: loc('Sync existing course', '同步现有科目') })] : [])
-);
-modeSel.value = cfg.mode;
-const targetSel = el('select', { className: 'select', 'aria-label': `${nm} target` },
-el('option', { value: '', text: loc('Choose existing…', '选择现有课程…') }),
-...subjects.map((s) => el('option', { value: s.id, text: store.subjectName(s.id) }))
-);
-targetSel.value = cfg.targetId || '';
-targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
-const codeInp = el('input', {
-type: 'text',
-className: 'input',
-placeholder: loc('Optional code', '可选课程代码'),
-value: cfg.code || ''
 });
-codeInp.style.maxWidth = '130px';
-codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
-modeSel.addEventListener('change', () => {
-cfg.mode = modeSel.value;
-targetSel.style.display = cfg.mode === 'sync' ? '' : 'none';
-codeInp.style.display = cfg.mode === 'new' ? '' : 'none';
-});
-targetSel.addEventListener('change', () => { cfg.targetId = targetSel.value; });
-codeInp.addEventListener('input', () => { cfg.code = codeInp.value; });
-subjectSyncSlot.appendChild(el('div', 'ttimp__map',
-el('span', { className: 'ttimp__mapname', text: nm }),
-modeSel,
-targetSel,
-codeInp
-));
-}
-}
 function renderEditor() {
 const flaggedCount = rows.filter((r) => r.subject?.trim() && r.reviewRequired).length;
 gridBtn.className = `btn btn--xs ${viewMode === 'grid' ? 'btn--soft' : 'btn--ghost'}`;
 listBtn.className = `btn btn--xs ${viewMode === 'list' ? 'btn--soft' : 'btn--ghost'}`;
 reviewBtn.className = `btn btn--xs ${reviewOnly ? 'btn--primary' : 'btn--ghost'}`;
 reviewBtn.setAttribute('data-testid', 'ttimp-review-toggle');
-reviewBtn.textContent = flaggedCount > 0
-? loc(`Needs Review (${flaggedCount})`, `需复核 (${flaggedCount})`)
-: loc('All Verified', '已全部核对');
+reviewBtn.textContent = flaggedCount > 0 ? loc(`Needs Review (${flaggedCount})`, `需复核 (${flaggedCount})`) : loc('All Verified', '已全部核对');
 wkSel.value = weekFilter;
 refreshDatalist();
 renderStats();
 clear(tableEl);
-if (viewMode === 'list') {
-tableEl.className = 'ttimp__table ttimp__list';
-const head = el('tr', null,
-el('th', { text: loc('Day', '星期') }),
-el('th', { text: loc('Period', '节次') }),
-el('th', { text: t('subject_label') }),
-el('th', { text: stTr('tt_room') }),
-el('th', { text: stTr('tt_teacher') }),
-el('th', { text: stTr('tt_week_scope') }),
-el('th', { text: '' })
-);
-tableEl.appendChild(el('thead', null, head));
-const tbody = el('tbody');
-const dows = isZh() ? DOW_ZH : DOW_EN;
-rows.forEach((r, idx) => {
-if (reviewOnly && !r.reviewRequired && r.confirmed) return;
-const daySel = el('select', 'select', ...dows.map((d, di) => el('option', { value: String(di), text: d })));
-daySel.value = String(r.day || 0);
-daySel.addEventListener('change', () => { r.day = Number(daySel.value); });
-const pInp = el('input', { type: 'number', className: 'input', min: 1, max: 12, value: String(r.periodIndex || 1) });
-pInp.style.width = '58px';
-pInp.addEventListener('change', () => { r.periodIndex = Math.min(12, Math.max(1, Math.round(Number(pInp.value)) || 1)); });
-const subInp = el('input', { type: 'text', className: 'input', list: 'ttimp-subj-list', value: r.subject || '', placeholder: t('subject_label') });
-subInp.addEventListener('input', () => {
-r.subject = subInp.value.trim();
-r.confirmed = Boolean(r.subject);
-r.reviewRequired = false;
-r.reviewReasons = [];
-});
-subInp.addEventListener('change', () => { renderEditor(); });
-const cropCanvas = r.subject && r.reviewRequired
-? createCellCropCanvas(r, pageCanvases, lastPreviewCanvas, lastPages)
-: null;
-const confirmRowBtn = r.subject && r.reviewRequired
-? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'ttimp-confirm-row',
-text: loc('Confirm ✓', '确认 ✓'),
-onClick: () => {
-r.confirmed = true;
-r.reviewRequired = false;
-r.reviewReasons = [];
-renderEditor();
-}
-})
-: null;
-const rmInp = el('input', { type: 'text', className: 'input', value: r.room || '', placeholder: stTr('tt_room') });
-rmInp.addEventListener('input', () => { r.room = rmInp.value.trim(); });
-rmInp.addEventListener('change', () => renderStats());
-const tcInp = el('input', { type: 'text', className: 'input', value: r.teacher || '', placeholder: stTr('tt_teacher') });
-tcInp.addEventListener('input', () => { r.teacher = tcInp.value.trim(); });
-const wSel = el('select', 'select',
-el('option', { value: 'all', text: stTr('tt_both') }),
-el('option', { value: 'A', text: 'A' }),
-el('option', { value: 'B', text: 'B' })
-);
-wSel.value = r.week || 'all';
-wSel.addEventListener('change', () => { r.week = wSel.value; });
-const delBtn = el('button', {
-type: 'button',
-className: 'iconbtn',
-'aria-label': t('delete'),
-onClick: () => { rows.splice(idx, 1); renderEditor(); }
-}, icon('close', 16));
-tbody.appendChild(el('tr', r.subject && (r.reviewRequired || !r.confirmed) ? 'needs-review' : '',
-el('td', null, daySel),
-el('td', null, pInp),
-el('td', null, subInp, cropCanvas, confirmRowBtn),
-el('td', null, rmInp),
-el('td', null, tcInp),
-el('td', null, wSel),
-el('td', null, delBtn)
-));
-});
-tableEl.appendChild(tbody);
-renderSubjectSync();
-return;
-}
-tableEl.className = 'ttimp__table ttimp__grid';
-const hasWeekend = rows.some((r) => r.day >= 5 && r.subject);
-const daysCount = hasWeekend ? 7 : 5;
-const dows = (isZh() ? DOW_ZH : DOW_EN).slice(0, daysCount);
-const maxP = Math.max(
-8,
-store.all('periods').length,
-...rows.map((r) => Number(r.periodIndex) || 0)
-);
-const thead = el('thead', null,
-el('tr', null,
-el('th', 'ttimp__ph', loc('Period', '节次')),
-...dows.map((d) => el('th', { text: d }))
-)
-);
-tableEl.appendChild(thead);
-const tbody = el('tbody');
-const existingPeriods = store.all('periods').slice().sort((a, b) => (a.index || 0) - (b.index || 0));
-for (let pIdx = 1; pIdx <= maxP; pIdx++) {
-const detP = detectedPeriods.find((x) => x.index === pIdx);
-const exP = existingPeriods[pIdx - 1];
-const timeStr = detP?.start ? `${detP.start}${detP.end ? '–' + detP.end : ''}` : (exP?.start ? `${exP.start}–${exP.end}` : '');
-const tr = el('tr', null,
-el('th', 'ttimp__ph',
-el('div', { style: { fontWeight: '700' }, text: `P${pIdx}` }),
-timeStr ? el('div', { className: 'mono cmdk__meta', style: { fontSize: '10px' }, text: timeStr }) : null
-)
-);
-for (let d = 0; d < daysCount; d++) {
-const cellMatches = rows.filter(
-(r) => r.day === d && Number(r.periodIndex) === pIdx &&
-(weekFilter === 'all' || (r.week || 'all') === weekFilter || (r.week || 'all') === 'all') &&
-(!reviewOnly || r.reviewRequired || !r.confirmed)
-);
-const list = cellMatches.length ? cellMatches : [blankLesson(d, pIdx, weekFilter)];
-const td = el('td', 'ttimp__cell');
-for (const item of list) {
-const needsRev = Boolean(item.subject && (item.reviewRequired || !item.confirmed));
-const card = el('div', `ttimp__lesson${needsRev ? ' needs-review' : ''}`);
-const wkBadge = el('span', {
-className: 'chip',
-style: { fontSize: '10px', padding: '1px 6px' },
-text: item.week === 'A' ? 'A' : (item.week === 'B' ? 'B' : stTr('tt_both'))
-});
-const spanChip = (item.periodSpan || 1) > 1
-? el('span', {
-className: 'chip chip--accent',
-style: { fontSize: '10px', padding: '1px 5px' },
-text: `${item.periodSpan}P`
-})
-: null;
-const confirmBtn = item.subject
-? el('button', {
-type: 'button',
-className: item.reviewRequired ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--ghost',
-...(item.reviewRequired ? { 'data-testid': 'ttimp-confirm-row' } : {}),
-text: item.reviewRequired
-? loc('Confirm ✓', '确认 ✓')
-: (item.confirmed ? '✓' : loc('Check', '核对')),
-onClick: () => {
-if (item.reviewRequired) {
-item.confirmed = true;
-item.reviewRequired = false;
-item.reviewReasons = [];
-} else {
-item.confirmed = !item.confirmed;
-}
-renderEditor();
-}
-})
-: null;
-const cropCanvas = item.subject && item.reviewRequired
-? createCellCropCanvas(item, pageCanvases, lastPreviewCanvas, lastPages)
-: null;
-const subInp = el('input', {
-type: 'text',
-className: 'input ttimp__subj',
-list: 'ttimp-subj-list',
-placeholder: `+ ${loc('Subject', '科目')}`,
-value: item.subject || '',
-'aria-label': `Day ${d + 1} P${pIdx} subject`
-});
-subInp.addEventListener('input', () => {
-if (!rows.includes(item)) rows.push(item);
-item.subject = subInp.value.trim();
-item.confirmed = Boolean(item.subject);
-item.reviewRequired = false;
-item.reviewReasons = [];
-card.classList.toggle('needs-review', false);
-});
-subInp.addEventListener('change', () => { renderEditor(); });
-const rmInp = el('input', {
-type: 'text',
-className: 'input ttimp__mini',
-placeholder: stTr('tt_room'),
-value: item.room || '',
-'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_room')}`
-});
-rmInp.addEventListener('input', () => {
-if (!rows.includes(item)) rows.push(item);
-item.room = rmInp.value.trim();
-});
-rmInp.addEventListener('change', () => renderStats());
-const tcInp = el('input', {
-type: 'text',
-className: 'input ttimp__mini',
-placeholder: stTr('tt_teacher'),
-value: item.teacher || '',
-'aria-label': `Day ${d + 1} P${pIdx} ${stTr('tt_teacher')}`
-});
-tcInp.addEventListener('input', () => {
-if (!rows.includes(item)) rows.push(item);
-item.teacher = tcInp.value.trim();
-});
-card.appendChild(el('div', 'row row--between', el('div', 'row', wkBadge, spanChip), confirmBtn));
-if (cropCanvas) card.appendChild(cropCanvas);
-card.appendChild(subInp);
-card.appendChild(el('div', 'ttimp__minirow', rmInp, tcInp));
-td.appendChild(card);
-}
-tr.appendChild(td);
-}
-tbody.appendChild(tr);
-}
-tableEl.appendChild(tbody);
-renderSubjectSync();
+const tblCtx = { tableEl, store, rows, detectedPeriods, weekFilter, reviewOnly, renderEditor, renderStats, pageCanvases, lastPreviewCanvas, lastPages };
+if (viewMode === 'list') renderTimetableListTable(tblCtx);
+else renderTimetableGridTable(tblCtx);
+renderTimetableSubjectMapping(subjectSyncSlot, rows, subjects, subjectMap, store);
 }
 function applyDetectedRows(newRows, newPeriods = [], newMeta = {}, autoConfirm = false) {
 rows = newRows.length
-? newRows.map((r) => {
-const merged = { ...blankLesson(r.day, r.periodIndex, r.week), ...r };
-if (autoConfirm) {
-merged.confirmed = true;
-merged.reviewRequired = false;
-} else {
-merged.confirmed = r.reviewRequired ? false : (r.confirmed !== undefined ? Boolean(r.confirmed) : true);
-}
-return merged;
-})
+? newRows.map((r) => ({ ...blankLesson(r.day, r.periodIndex, r.week), ...r, confirmed: autoConfirm ? true : (r.reviewRequired ? false : (r.confirmed !== undefined ? Boolean(r.confirmed) : true)), ...(autoConfirm ? { reviewRequired: false } : {}) }))
 : [blankLesson(0, 1, 'all')];
 detectedPeriods = Array.isArray(newPeriods) ? newPeriods : [];
 meta = { defaultRoom: '', daysDetected: 0, periodCount: 0, transposed: false, ...(newMeta || {}) };
 const hasAll = rows.some((r) => r.subject && (r.week || 'all') === 'all');
-if (!hasAll && rows.some((r) => r.subject && r.week === 'A')) weekFilter = 'A';
-else if (!hasAll && rows.some((r) => r.subject && r.week === 'B')) weekFilter = 'B';
-else weekFilter = 'all';
+weekFilter = (!hasAll && rows.some((r) => r.subject && r.week === 'A')) ? 'A' : (!hasAll && rows.some((r) => r.subject && r.week === 'B')) ? 'B' : 'all';
 renderEditor();
 }
 async function processFile(file) {
 if (!file) return;
 const mySeq = ++loadSeq;
+const isStale = () => mySeq !== loadSeq || ac.signal.aborted;
 fileInp.disabled = true;
 progWrap.style.display = 'block';
 progFill.style.width = '8%';
@@ -25811,167 +24229,60 @@ else if (/refining/i.test(st)) statusText.textContent = loc('Refining low-confid
 else if (/checking orientation/i.test(st)) statusText.textContent = `${loc('Checking page orientation…', '正在检测图片方向…')} ${pct}%`;
 else statusText.textContent = loc('Analyzing timetable offline…', '正在本机离线解析课表…');
 };
+const fileCtx = {
+ac, isStale, subjects, updateProg, statusText, previewWrap, previewCanvasSlot, pageCanvases, applyDetectedRows,
+showGridOverlay: () => showGridOverlay,
+setPreview: (cv, pages) => { lastPreviewCanvas = cv; lastPages = pages; }
+};
 try {
 const isPdf = /\.pdf$/i.test(file.name || '') || file.type === 'application/pdf';
-if (isPdf) {
-statusText.textContent = loc('Reading PDF vector grid & text offline…', '正在离线解析 PDF 表格线与文本…');
-const doc = await readPdfDocument(file, updateProg, { signal: ac.signal });
-if (mySeq !== loadSeq || ac.signal.aborted) return;
-pageCanvases.clear();
-if (doc.preview) pageCanvases.set(1, doc.preview);
-lastPreviewCanvas = doc.preview;
-lastPages = doc.pages;
-previewWrap.style.display = 'flex';
-drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
-const textPages = (doc.pages || []).filter((p) => !p.needsScanOcr);
-const textParsed = parsePages(textPages, { knownSubjects: subjects });
-const allRows = [...textParsed];
-const mergedPeriods = new Map();
-for (const p of textParsed.periods || []) {
-if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
-}
-const scanPageMap = new Map();
-if (doc.scans.length) {
-for (const sc of doc.scans) {
-pageCanvases.set(sc.page, sc.canvas);
-statusText.textContent = loc(
-`Running offline OCR on scanned page ${sc.page}…`,
-`正在离线 OCR 识别扫描页第 ${sc.page} 页…`
-);
-const ocrPage = await recognizeCanvas(sc.canvas, updateProg, {
-knownSubjects: subjects,
-signal: ac.signal,
-pageNum: sc.page
-});
-if (mySeq !== loadSeq || ac.signal.aborted) return;
-allRows.push(...(ocrPage.rows || []));
-scanPageMap.set(sc.page, ocrPage);
-for (const p of ocrPage.rows?.periods || []) {
-if (p && !mergedPeriods.has(p.index)) mergedPeriods.set(p.index, p);
-}
-}
-lastPages = doc.pages.map((p) => scanPageMap.get(p.page) || p);
-drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
-}
-const mergedPeriodsArr = Array.from(mergedPeriods.values()).sort((a, b) => a.index - b.index);
-const scanMeta = Array.from(scanPageMap.values())[0]?.rows?.meta || {};
-const mergedMeta = {
-defaultRoom: textParsed.meta?.defaultRoom || scanMeta.defaultRoom || '',
-daysDetected: new Set(allRows.map((r) => r.day)).size,
-periodCount: mergedPeriodsArr.length || textParsed.meta?.periodCount || scanMeta.periodCount || 0,
-transposed: Boolean(textParsed.meta?.transposed || scanMeta.transposed)
-};
-const parsed = Object.assign(allRows, { periods: mergedPeriodsArr, meta: mergedMeta });
-if (!parsed.length) {
-statusText.textContent = loc('No timetable grid detected in this PDF. Edit manually below.', '此 PDF 未检测到标准课表网格，请在下方手动编辑。');
-applyDetectedRows([]);
-return;
-}
-const rmCount = parsed.filter((r) => r.room).length;
-statusText.textContent = loc(
-`Extracted ${parsed.length} classes (${rmCount} rooms detected) cleanly from PDF.`,
-`已从 PDF 精准提取 ${parsed.length} 节课（含 ${rmCount} 个教室）。`
-);
-applyDetectedRows(parsed, parsed.periods, parsed.meta, false);
-} else {
-statusText.textContent = loc('Preparing image for offline OCR (eng+chi_sim)…', '正在增强图像对比度与纠偏（纯离线 OCR）…');
-const ocr = await recognizeImageFile(file, updateProg, { knownSubjects: subjects, signal: ac.signal });
-if (mySeq !== loadSeq || ac.signal.aborted) return;
-pageCanvases.clear();
-if (ocr.preview) pageCanvases.set(1, ocr.preview);
-lastPreviewCanvas = ocr.preview;
-lastPages = [ocr];
-previewWrap.style.display = 'flex';
-drawPreviewWithOverlay(previewCanvasSlot, lastPreviewCanvas, lastPages, showGridOverlay);
-const rmCount = ocr.rows.filter((r) => r.room).length;
-const flagged = ocr.rows.filter((r) => r.reviewRequired).length;
-statusText.textContent = loc(
-`OCR extracted ${ocr.rows.length} classes (${rmCount} rooms, ${flagged} need review).`,
-`离线识别到 ${ocr.rows.length} 节课（含 ${rmCount} 个教室，${flagged} 项待核对）。`
-);
-applyDetectedRows(ocr.rows, ocr.rows.periods, ocr.rows.meta, false);
-}
+if (isPdf) await runPdfTimetableImport(file, fileCtx);
+else await runImageTimetableImport(file, fileCtx);
 } catch (err) {
-if (mySeq !== loadSeq || err?.name === 'AbortError' || ac.signal.aborted) return;
+if (isStale() || err?.name === 'AbortError') return;
 statusText.textContent = `${loc('Could not recognize file: ', '识别失败：')}${formatImportError(err)}`;
 showToast(formatImportError(err), 'error');
 } finally {
 if (mySeq === loadSeq) {
 fileInp.disabled = false;
 progFill.style.width = '100%';
-setTimeout(() => {
-if (mySeq === loadSeq) progWrap.style.display = 'none';
-}, 400);
+setTimeout(() => { if (mySeq === loadSeq) progWrap.style.display = 'none'; }, 400);
 }
 }
 }
-fileInp.addEventListener('change', () => {
-const f = fileInp.files?.[0];
-if (f) processFile(f);
-});
+fileInp.addEventListener('change', () => { const f = fileInp.files?.[0]; if (f) processFile(f); });
 globalThis.addEventListener('paste', (e) => {
-const items = e.clipboardData?.items;
-if (!items) return;
-for (const it of items) {
-if (it.type && it.type.startsWith('image/')) {
+for (const it of e.clipboardData?.items || []) {
+if (!it.type?.startsWith('image/')) continue;
 const file = it.getAsFile();
-if (file) {
-e.preventDefault();
-processFile(file);
-return;
-}
-}
+if (file) { e.preventDefault(); processFile(file); return; }
 }
 }, { signal: ac.signal });
-root.appendChild(dropzone);
-root.appendChild(el('div', 'row row--between row--wrap', statusText, pasteToggle));
-root.appendChild(progWrap);
-root.appendChild(pasteBody);
-root.appendChild(previewWrap);
-root.appendChild(statsSlot);
-root.appendChild(controlsBar);
-root.appendChild(tableWrap);
-root.appendChild(optionsRow);
-root.appendChild(subjectSyncSlot);
+[dropzone, el('div', 'row row--between row--wrap', statusText, pasteToggle), progWrap, pasteBody, previewWrap, statsSlot, controlsBar, tableWrap, optionsRow, subjectSyncSlot].forEach((n) => root.appendChild(n));
 if (options?.initialState) {
 const init = options.initialState;
 if (Array.isArray(init.pages)) lastPages = init.pages;
-if (init.previewCanvas) {
-lastPreviewCanvas = init.previewCanvas;
-pageCanvases.set(1, init.previewCanvas);
-}
-if (init.pageCanvases && typeof init.pageCanvases.forEach === 'function') {
-init.pageCanvases.forEach((cv, k) => pageCanvases.set(Number(k), cv));
-}
+if (init.previewCanvas) { lastPreviewCanvas = init.previewCanvas; pageCanvases.set(1, init.previewCanvas); }
+init.pageCanvases?.forEach?.((cv, k) => pageCanvases.set(Number(k), cv));
 if (init.viewMode) viewMode = init.viewMode;
 if (typeof init.reviewOnly === 'boolean') reviewOnly = init.reviewOnly;
-if (Array.isArray(init.rows)) {
-applyDetectedRows(init.rows, init.periods || [], init.meta || {}, Boolean(init.autoConfirm));
-}
+if (Array.isArray(init.rows)) applyDetectedRows(init.rows, init.periods || [], init.meta || {}, Boolean(init.autoConfirm));
 }
 renderEditor();
 openDialog({
 title: stTr('tt_imp_title'),
 body: root,
 size: 'lg',
-onClose: () => { ac.abort(); },
+onClose: () => ac.abort(),
 actions: [
-{ label: t('cancel'), onClick: () => { ac.abort(); } },
+{ label: t('cancel'), onClick: () => ac.abort() },
 {
 label: stTr('tt_imp_apply'),
 kind: 'primary',
 onClick: () => {
-const res = commitTimetableImport(rows, {
-store,
-subjectMap,
-detectedPeriods,
-syncPeriodTimes,
-conflictMode
-});
+const res = commitTimetableImport(rows, { store, subjectMap, detectedPeriods, syncPeriodTimes, conflictMode });
 if (!res.ok) {
-const errText = res.rolledBack
-? stTr('tt_err_rolled_back').replace('{msg}', res.message || '')
-: (res.validationError || res.message || 'Import failed');
+const errText = res.rolledBack ? stTr('tt_err_rolled_back').replace('{msg}', res.message || '') : (res.validationError || res.message || 'Import failed');
 statusText.textContent = errText;
 showToast(errText, 'error');
 return false;
@@ -25980,13 +24291,7 @@ ac.abort();
 getSync()?.now?.();
 globalThis.App?.refresh?.();
 if (typeof cb === 'function') cb();
-showToast(
-loc(
-`Imported ${res.added} lessons${res.replaced ? `, replaced ${res.replaced}` : ''}${res.skipped ? `, skipped ${res.skipped}` : ''}.`,
-`已导入 ${res.added} 节课${res.replaced ? `，覆盖 ${res.replaced} 节` : ''}${res.skipped ? `，跳过 ${res.skipped} 个冲突` : ''}。`
-),
-'ok'
-);
+showToast(loc(`Imported ${res.added} lessons${res.replaced ? `, replaced ${res.replaced}` : ''}${res.skipped ? `, skipped ${res.skipped}` : ''}.`, `已导入 ${res.added} 节课${res.replaced ? `，覆盖 ${res.replaced} 节` : ''}${res.skipped ? `，跳过 ${res.skipped} 个冲突` : ''}。`), 'ok');
 return true;
 }
 }

@@ -9,12 +9,19 @@ import { buildCopilotContext } from '../copilot/context-graph.ts';
 import { buildScheduleInputFromStore, computeAdaptiveSchedule } from '../planner/scheduler.ts';
 import type { AtCommitResult, AtGhostPrediction, AtRuntimeContext } from './types.ts';
 
-function pad2(n: number): string {
+export function pad2(n: number): string {
   const v = Math.floor(Math.max(0, n));
   return v < 10 ? `0${v}` : String(v);
 }
 
-function todayKeyFromCtx(ctx: AtRuntimeContext): string {
+export function addDaysKey(dayKey: string, delta: number): string {
+  const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return dayKey;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+export function todayKeyFromCtx(ctx: AtRuntimeContext): string {
   if (ctx.todayKey) return ctx.todayKey;
   if (ctx.u?.today) return String(ctx.u.today());
   const d = ctx.nowDate || new Date();
@@ -83,126 +90,185 @@ function harvestChecklistItems(body: string): string[] {
   return items;
 }
 
-export function executeWorkflowLine(
-  textBeforeCaret: string,
-  ctx: AtRuntimeContext = {}
-): AtCommitResult | null {
-  const m = parseWorkflowMatch(textBeforeCaret);
-  if (!m) return null;
-  const store = ctx.storeRef || (globalThis as { Store?: Record<string, any> }).Store;
-  const u = ctx.u || (globalThis as { U?: Record<string, any> }).U;
-  const todayKey = todayKeyFromCtx(ctx);
-  const zh = Boolean(ctx.isZh?.());
-  const body = String(ctx.getNoteBody ? ctx.getNoteBody() : textBeforeCaret);
-  const noteId = String(ctx.noteId || 'note');
-  const subjectId = cleanSubjectId(ctx.subjectId);
+interface StoreFlashcardRecord {
+  id?: string;
+  _del?: boolean;
+  sourceKey?: string;
+  front?: string;
+  back?: string;
+  subjectId?: string;
+  noteId?: string;
+  nextReview?: string;
+  due?: string;
+}
 
-  if (m.name === 'study-pack') {
-    const addedCardIds: string[] = [];
-    const patchedCardSnapshots: Array<{ id: string; prev: Record<string, unknown> }> = [];
-    const addedTodoIds: string[] = [];
+interface PatchedCardSnapshot {
+  readonly id: string;
+  readonly prev: {
+    readonly front: string;
+    readonly back: string;
+    readonly subjectId: string;
+    readonly noteId: string;
+  };
+}
 
-    // Stage 1: Extract FSRS flashcards (with snapshot for atomic undo)
-    let cardsCreated = 0;
-    let cardsUpdated = 0;
-    if (store?.all && store?.add && store?.patch) {
-      const existing = (store.all('flashcards') || []).filter((c: Record<string, any>) => c && !c._del);
-      const bySource = new Map<string, Record<string, any>>();
-      for (const c of existing) {
-        if (typeof c.sourceKey === 'string' && c.sourceKey) bySource.set(c.sourceKey, c);
-      }
-      const extracted = extractCardsFromNote({ id: noteId, subjectId, body });
-      for (const ec of extracted) {
-        const hit = bySource.get(ec.sourceKey);
-        if (hit && typeof hit.id === 'string') {
-          if (hit.front !== ec.front || hit.back !== ec.back || (hit.subjectId || '') !== ec.subjectId) {
-            patchedCardSnapshots.push({
-              id: hit.id,
-              prev: { front: hit.front, back: hit.back, subjectId: hit.subjectId || '', noteId: hit.noteId || '' }
-            });
-            store.patch('flashcards', hit.id, { front: ec.front, back: ec.back, subjectId: ec.subjectId, noteId: ec.noteId });
-            cardsUpdated++;
-          }
-        } else {
-          const rec = store.add('flashcards', {
-            front: ec.front,
-            back: ec.back,
-            subjectId: ec.subjectId,
-            noteId: ec.noteId,
-            sourceKey: ec.sourceKey,
-            nextReview: todayKey,
-            box: 0,
-            fsrs: migrateLegacyBoxToFsrs(0, todayKey)
-          });
-          if (rec?.id) {
-            addedCardIds.push(String(rec.id));
-            bySource.set(ec.sourceKey, rec);
-          }
-          cardsCreated++;
-        }
-      }
+interface WorkflowMatch {
+  readonly name: 'study-pack' | 'exam-brief';
+  readonly lineStart: number;
+  readonly cmdStart: number;
+  readonly cmdEnd: number;
+  readonly lineKey: string;
+}
 
-      // Stage 2: Harvest unchecked `- [ ] ...` checklist items into `todos`
-      const g = globalThis as { __NOEMA_CHUNKS__?: Record<string, any>; __LANDSCAPE_NLP__?: Record<string, any> };
-      const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
-      const existingTodoTitles = new Set(
-        (store.all('todos') || [])
-          .filter((t: Record<string, any>) => t && !t._del)
-          .map((t: Record<string, any>) => String(t.title || '').trim().toLowerCase())
-      );
-      for (const rawTitle of harvestChecklistItems(body)) {
-        const analyzed = nlp?.analyzeOmnibar ? nlp.analyzeOmnibar(rawTitle, { store, u, zh, now: ctx.nowDate || new Date() }) : null;
-        const cleanTitle = String(analyzed?.cleanTitle || rawTitle).trim();
-        if (!cleanTitle || existingTodoTitles.has(cleanTitle.toLowerCase())) continue;
-        existingTodoTitles.add(cleanTitle.toLowerCase());
-        const added = store.add('todos', {
-          title: cleanTitle,
-          done: false,
-          completedAt: '',
-          priority: analyzed?.priority === 'high' ? 'high' : 'normal',
-          dueDate: String(analyzed?.dueDate || todayKey),
-          subjectId: String(analyzed?.subjectId || subjectId || ''),
-          estMinutes: Number(analyzed?.estMinutes || 25) || 25,
-          notes: `Harvested from note ${noteId}`,
-          pinned: false,
-          subtasks: []
+function syncStudyPackFlashcards(
+  store: Record<string, any>,
+  noteId: string,
+  subjectId: string,
+  body: string,
+  todayKey: string
+): { created: number; updated: number; addedIds: string[]; patchedSnaps: PatchedCardSnapshot[] } {
+  const addedIds: string[] = [];
+  const patchedSnaps: PatchedCardSnapshot[] = [];
+  let created = 0;
+  let updated = 0;
+
+  const existing = (store.all('flashcards') || []).filter((c: StoreFlashcardRecord) => c && !c._del);
+  const bySource = new Map<string, StoreFlashcardRecord>();
+  for (const c of existing) {
+    if (typeof c.sourceKey === 'string' && c.sourceKey) bySource.set(c.sourceKey, c);
+  }
+  for (const ec of extractCardsFromNote({ id: noteId, subjectId, body })) {
+    const hit = bySource.get(ec.sourceKey);
+    if (hit && typeof hit.id === 'string') {
+      if (hit.front !== ec.front || hit.back !== ec.back || (hit.subjectId || '') !== ec.subjectId) {
+        patchedSnaps.push({
+          id: hit.id,
+          prev: { front: hit.front || '', back: hit.back || '', subjectId: hit.subjectId || '', noteId: hit.noteId || '' }
         });
-        if (added?.id) addedTodoIds.push(String(added.id));
+        store.patch('flashcards', hit.id, { front: ec.front, back: ec.back, subjectId: ec.subjectId, noteId: ec.noteId });
+        updated++;
       }
-      store.flush?.();
+      continue;
     }
+    const rec = store.add('flashcards', {
+      front: ec.front,
+      back: ec.back,
+      subjectId: ec.subjectId,
+      noteId: ec.noteId,
+      sourceKey: ec.sourceKey,
+      nextReview: todayKey,
+      box: 0,
+      fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+    });
+    if (rec?.id) {
+      addedIds.push(String(rec.id));
+      bySource.set(ec.sourceKey, rec);
+    }
+    created++;
+  }
+  return { created, updated, addedIds, patchedSnaps };
+}
 
-    // Stage 3: Adaptive Scheduler capacity check (read-only)
-    const uObj = { today: () => String(u?.today?.() || todayKey), addDays: typeof u?.addDays === 'function' ? u.addDays.bind(u) : undefined };
-    const sched = computeAdaptiveSchedule(buildScheduleInputFromStore(store || { all: () => [], settings: () => ({}), lessonsFor: () => [] }, uObj, ctx.nowDate || new Date()));
+function harvestStudyPackTodos(
+  store: Record<string, any>,
+  u: Record<string, any> | undefined,
+  zh: boolean,
+  ctx: AtRuntimeContext,
+  noteId: string,
+  subjectId: string,
+  body: string,
+  todayKey: string
+): string[] {
+  const g = globalThis as { __NOEMA_CHUNKS__?: Record<string, any>; __LANDSCAPE_NLP__?: Record<string, any> };
+  const nlp = g.__NOEMA_CHUNKS__?.nlp || g.__LANDSCAPE_NLP__;
+  const existingTitles = new Set<string>(
+    (store.all('todos') || [])
+      .filter((t: Record<string, any>) => t && !t._del)
+      .map((t: Record<string, any>) => String(t.title || '').trim().toLowerCase())
+  );
+  const addedTodoIds: string[] = [];
+  for (const rawTitle of harvestChecklistItems(body)) {
+    const analyzed = nlp?.analyzeOmnibar ? nlp.analyzeOmnibar(rawTitle, { store, u, zh, now: ctx.nowDate || new Date() }) : null;
+    const cleanTitle = String(analyzed?.cleanTitle || rawTitle).trim();
+    if (!cleanTitle || existingTitles.has(cleanTitle.toLowerCase())) continue;
+    existingTitles.add(cleanTitle.toLowerCase());
+    const added = store.add('todos', {
+      title: cleanTitle,
+      done: false,
+      completedAt: '',
+      priority: analyzed?.priority === 'high' ? 'high' : 'normal',
+      dueDate: String(analyzed?.dueDate || todayKey),
+      subjectId: String(analyzed?.subjectId || subjectId || ''),
+      estMinutes: Number(analyzed?.estMinutes || 25) || 25,
+      notes: `Harvested from note ${noteId}`,
+      pinned: false,
+      subtasks: []
+    });
+    if (added?.id) addedTodoIds.push(String(added.id));
+  }
+  return addedTodoIds;
+}
 
-    // Stage 4: Ledger replacement + 1 atomic Undo
-    const cardTotalDelta = cardsCreated + cardsUpdated;
-    const replacement = zh
-      ? `> [Study Pack 已同步：+${cardTotalDelta} 张闪卡，+${addedTodoIds.length} 项待办 · 今日已排 ${sched.todayBlocks.length} 个时段]`
-      : `> [Study Pack Synced: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks · ${sched.todayBlocks.length} blocks scheduled today]`;
+function executeStudyPackWorkflow(
+  m: WorkflowMatch,
+  store: Record<string, any> | undefined,
+  u: Record<string, any> | undefined,
+  ctx: AtRuntimeContext,
+  zh: boolean,
+  noteId: string,
+  subjectId: string,
+  body: string,
+  todayKey: string
+): AtCommitResult {
+  let cardsDelta = 0;
+  let addedCardIds: string[] = [];
+  let patchedCardSnapshots: PatchedCardSnapshot[] = [];
+  let addedTodoIds: string[] = [];
 
-    const undo = () => {
+  if (store?.all && store?.add && store?.patch) {
+    const cardRes = syncStudyPackFlashcards(store, noteId, subjectId, body, todayKey);
+    cardsDelta = cardRes.created + cardRes.updated;
+    addedCardIds = cardRes.addedIds;
+    patchedCardSnapshots = cardRes.patchedSnaps;
+    addedTodoIds = harvestStudyPackTodos(store, u, zh, ctx, noteId, subjectId, body, todayKey);
+    store.flush?.();
+  }
+
+  const uObj = { today: () => String(u?.today?.() || todayKey), addDays: typeof u?.addDays === 'function' ? u.addDays.bind(u) : undefined };
+  const sched = computeAdaptiveSchedule(buildScheduleInputFromStore(store || { all: () => [], settings: () => ({}), lessonsFor: () => [] }, uObj, ctx.nowDate || new Date()));
+
+  const replacement = zh
+    ? `> [Study Pack 已同步：+${cardsDelta} 张闪卡，+${addedTodoIds.length} 项待办 · 今日已排 ${sched.todayBlocks.length} 个时段]`
+    : `> [Study Pack Synced: ${cardsDelta} cards, ${addedTodoIds.length} tasks · ${sched.todayBlocks.length} blocks scheduled today]`;
+
+  return {
+    ok: true,
+    replacement,
+    replaceStart: m.cmdStart,
+    replaceEnd: m.cmdEnd,
+    toastMsg: zh
+      ? `Study Pack 完成：${cardsDelta} 闪卡，${addedTodoIds.length} 任务`
+      : `Study Pack complete: ${cardsDelta} cards, ${addedTodoIds.length} tasks`,
+    undo: () => {
       for (const cid of addedCardIds) store?.remove?.('flashcards', cid);
       for (const snap of patchedCardSnapshots) store?.patch?.('flashcards', snap.id, snap.prev);
       for (const tid of addedTodoIds) store?.remove?.('todos', tid);
       store?.flush?.();
-    };
+    },
+    createdIds: [...addedCardIds, ...addedTodoIds]
+  };
+}
 
-    return {
-      ok: true,
-      replacement,
-      replaceStart: m.cmdStart,
-      replaceEnd: m.cmdEnd,
-      toastMsg: zh
-        ? `Study Pack 完成：${cardTotalDelta} 闪卡，${addedTodoIds.length} 任务`
-        : `Study Pack complete: ${cardTotalDelta} cards, ${addedTodoIds.length} tasks`,
-      undo,
-      createdIds: [...addedCardIds, ...addedTodoIds]
-    };
-  }
-
-  // @workflow: exam-brief
+function executeExamBriefWorkflow(
+  m: WorkflowMatch,
+  store: Record<string, any> | undefined,
+  ctx: AtRuntimeContext,
+  zh: boolean,
+  noteId: string,
+  subjectId: string,
+  body: string,
+  todayKey: string
+): AtCommitResult {
   const copilot = buildCopilotContext({
     taskId: noteId,
     title: String(ctx.getNoteTitle?.() || body.slice(0, 80) || subjectId || 'Exam'),
@@ -221,7 +287,7 @@ export function executeWorkflowLine(
       subjectId: cleanSubjectId(mk.subjectId),
       reviewed: Boolean(mk.reviewed)
     })),
-    flashcards: (store?.all?.('flashcards') || []).filter((f: Record<string, any>) => f && !f._del).map((f: Record<string, any>) => ({
+    flashcards: (store?.all?.('flashcards') || []).filter((f: StoreFlashcardRecord) => f && !f._del).map((f: StoreFlashcardRecord) => ({
       id: String(f.id),
       subjectId: cleanSubjectId(f.subjectId),
       nextReview: f.nextReview ? String(f.nextReview) : '',
@@ -242,12 +308,9 @@ export function executeWorkflowLine(
   for (const mk of copilot.mistakes.slice(0, 3)) {
     lines.push(`- [ ] ${zh ? '错题' : 'Mistake'}: ${mk.topic}${mk.fix ? ` (${mk.fix})` : ''}`);
   }
-  for (const fm of formulas) {
-    lines.push(`- Formula: \`${fm}\``);
-  }
+  for (const fm of formulas) lines.push(`- Formula: \`${fm}\``);
   for (const tk of openTasks) {
-    const kind = tk.kind === 'todo' ? 'Task' : 'HW';
-    lines.push(`- [ ] @[${kind}: ${tk.title}|${tk.id}]`);
+    lines.push(`- [ ] @[${tk.kind === 'todo' ? 'Task' : 'HW'}: ${tk.title}|${tk.id}]`);
   }
 
   return {
@@ -258,4 +321,23 @@ export function executeWorkflowLine(
     toastMsg: zh ? '已插入考前速览清单' : 'Inserted Exam Review Brief',
     undo: () => {}
   };
+}
+
+export function executeWorkflowLine(
+  textBeforeCaret: string,
+  ctx: AtRuntimeContext = {}
+): AtCommitResult | null {
+  const m = parseWorkflowMatch(textBeforeCaret);
+  if (!m) return null;
+  const store = ctx.storeRef || (globalThis as { Store?: Record<string, any> }).Store;
+  const u = ctx.u || (globalThis as { U?: Record<string, any> }).U;
+  const todayKey = todayKeyFromCtx(ctx);
+  const zh = Boolean(ctx.isZh?.());
+  const body = String(ctx.getNoteBody ? ctx.getNoteBody() : textBeforeCaret);
+  const noteId = String(ctx.noteId || 'note');
+  const subjectId = cleanSubjectId(ctx.subjectId);
+
+  return m.name === 'study-pack'
+    ? executeStudyPackWorkflow(m, store, u, ctx, zh, noteId, subjectId, body, todayKey)
+    : executeExamBriefWorkflow(m, store, ctx, zh, noteId, subjectId, body, todayKey);
 }

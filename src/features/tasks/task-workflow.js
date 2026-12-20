@@ -3,7 +3,12 @@
  * and idempotent Mistake Log synchronization. Bundled lazily inside `dist/study.js`.
  */
 import { getStore } from '../../core/env.js';
+import { t } from '../../core/i18n.js';
 import { invalidateAdaptivePlans } from '../../core/tasks.js';
+
+export function priLabel(p) {
+  return t(`pri_${p}`) || p;
+}
 
 /**
  * Resolve normalized 4-state workflow status: 'todo' | 'in_progress' | 'correction' | 'done'.

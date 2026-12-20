@@ -17,23 +17,95 @@ export function extractCalcPrediction(textBeforeCaret, ctx = {}) {
   return extractAtPrediction(textBeforeCaret, ctx);
 }
 
+function buildHighlightedTitleSpan(el, titleStr, hlNeedle) {
+  const titleSpan = el('span', { className: 'note-at__title' });
+  const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
+  if (hitIdx < 0 || !hlNeedle.length) {
+    titleSpan.appendChild(el('span', { text: titleStr }));
+    return titleSpan;
+  }
+  if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
+  titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
+  if (hitIdx + hlNeedle.length < titleStr.length) {
+    titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
+  }
+  return titleSpan;
+}
+
+function computeActionUndoPatch(curText, replacement, replaceStart, origCmd) {
+  const idx = curText.indexOf(replacement, Math.max(0, replaceStart - 8));
+  if (idx >= 0) {
+    return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + replacement.length), caretPos: idx + origCmd.length };
+  }
+  const lastIdx = curText.lastIndexOf(replacement);
+  if (lastIdx >= 0) {
+    return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + replacement.length), caretPos: lastIdx + origCmd.length };
+  }
+  return null;
+}
+
+function renderAtCandidatesList(popupEl, { el, clear, isZh, matches, activeIdx, triggerQuery, onCommit }) {
+  clear(popupEl);
+  if (!matches.length) {
+    popupEl.appendChild(el('div', { className: 'note-at-empty cmdk__meta', text: isZh?.() ? '无匹配项' : 'No matching reference' }));
+    popupEl.hidden = false;
+    return;
+  }
+  const qParts = triggerQuery.trim().split(/\s+/);
+  const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
+  const multiCat = new Set(matches.map((m) => m.category)).size > 1;
+  let lastCat = '';
+
+  matches.forEach((item, idx) => {
+    if (multiCat && item.category && item.category !== lastCat) {
+      lastCat = item.category;
+      popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
+    }
+    const fallbackTid = item.id === 'tool:calculator'
+      ? 'note-at-item-calculator'
+      : (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
+    const row = el('button', {
+      type: 'button',
+      className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
+      role: 'option',
+      'aria-selected': String(idx === activeIdx),
+      'data-testid': item.testId || fallbackTid,
+      onClick: () => onCommit(idx)
+    },
+    el('span', { className: 'note-at__badge', text: item.badge }),
+    buildHighlightedTitleSpan(el, String(item.title || ''), hlNeedle),
+    item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
+    );
+    row.addEventListener('pointerdown', (e) => e.preventDefault?.());
+    popupEl.appendChild(row);
+  });
+  popupEl.hidden = false;
+}
+
+function handleAtTextareaKeydown(e, ctrl) {
+  if (e.isComposing || e.keyCode === 229) return;
+  const stop = () => { e.preventDefault?.(); e.stopPropagation?.(); };
+  if (ctrl.isPopupOpen()) {
+    const len = ctrl.getMatchCount();
+    if (e.key === 'ArrowDown' && len) { stop(); ctrl.stepActive(1); }
+    else if (e.key === 'ArrowUp' && len) { stop(); ctrl.stepActive(-1); }
+    else if ((e.key === 'Enter' || e.key === 'Tab') && len) { stop(); ctrl.commitActive(); }
+    else if (e.key === 'Escape') { stop(); ctrl.hidePopup(); }
+    return;
+  }
+  if (ctrl.hasInlinePred()) {
+    if (e.key === 'Tab') { stop(); ctrl.commitInline(); }
+    else if (e.key === 'Escape') { stop(); ctrl.dismissInline(); }
+    return;
+  }
+  if (ctrl.hasActionPred()) {
+    if (e.key === 'Enter') { stop(); ctrl.commitAction(); }
+    else if (e.key === 'Escape') { stop(); ctrl.dismissAction(); }
+  }
+}
+
 export function attachNoteAtAssistant(opts = {}) {
-  const {
-    textarea,
-    editorWrap,
-    toolbarEl,
-    storeRef,
-    syncRef,
-    getU,
-    showToast,
-    el,
-    clear,
-    isZh,
-    noteId = '',
-    getSubjectId,
-    getNoteTitle,
-    ac
-  } = opts;
+  const { textarea, editorWrap, toolbarEl, storeRef, syncRef, getU, showToast, el, clear, isZh, noteId = '', getSubjectId, getNoteTitle, ac } = opts;
   if (!textarea || !editorWrap || !el || !clear) {
     return { update: () => {}, hide: () => {}, isPopupOpen: () => false };
   }
@@ -41,28 +113,11 @@ export function attachNoteAtAssistant(opts = {}) {
   const mirrorPre = el('span', { className: 'note-calc-mirror__pre' });
   const ghostEl = el('span', { className: 'note-calc-ghost', 'data-testid': 'note-calc-ghost' });
   const mirrorEl = el('div', { className: 'note-calc-mirror', 'aria-hidden': 'true' }, mirrorPre, ghostEl);
-
-  const popupEl = el('div', {
-    className: 'note-at-popup card',
-    'data-testid': 'note-at-popup',
-    role: 'listbox'
-  });
+  const popupEl = el('div', { className: 'note-at-popup card', 'data-testid': 'note-at-popup', role: 'listbox' });
   popupEl.hidden = true;
-
-  const tabPillBtn = el('button', {
-    type: 'button',
-    className: 'btn btn--xs btn--ghost note-calc-tab-pill',
-    'data-testid': 'note-calc-tab-pill',
-    title: 'Tab'
-  });
+  const tabPillBtn = el('button', { type: 'button', className: 'btn btn--xs btn--ghost note-calc-tab-pill', 'data-testid': 'note-calc-tab-pill', title: 'Tab' });
   tabPillBtn.hidden = true;
-
-  const actionPillBtn = el('button', {
-    type: 'button',
-    className: 'btn btn--xs btn--primary note-at-action-pill',
-    'data-testid': 'note-at-action-pill',
-    title: 'Enter'
-  });
+  const actionPillBtn = el('button', { type: 'button', className: 'btn btn--xs btn--primary note-at-action-pill', 'data-testid': 'note-at-action-pill', title: 'Enter' });
   actionPillBtn.hidden = true;
 
   editorWrap.insertBefore?.(mirrorEl, textarea);
@@ -87,8 +142,7 @@ export function attachNoteAtAssistant(opts = {}) {
   let dismissedLineKey = '';
 
   const buildCtx = () => ({
-    storeRef,
-    syncRef,
+    storeRef, syncRef,
     u: typeof getU === 'function' ? getU() : undefined,
     isZh,
     noteId: String((typeof noteId === 'function' ? noteId() : noteId) || ''),
@@ -98,43 +152,27 @@ export function attachNoteAtAssistant(opts = {}) {
   });
 
   const hidePopup = () => {
-    triggerStart = -1;
-    triggerQuery = '';
-    matches = [];
-    activeIdx = 0;
-    popupEl.hidden = true;
-    clear(popupEl);
+    triggerStart = -1; triggerQuery = ''; matches = []; activeIdx = 0;
+    popupEl.hidden = true; clear(popupEl);
   };
-
   const clearGhost = () => {
-    activeInlinePred = null;
-    activeActionPred = null;
-    mirrorPre.textContent = '';
-    ghostEl.textContent = '';
-    mirrorEl.scrollTop = textarea.scrollTop || 0;
-    tabPillBtn.hidden = true;
-    tabPillBtn.textContent = '';
-    actionPillBtn.hidden = true;
-    actionPillBtn.textContent = '';
+    activeInlinePred = null; activeActionPred = null;
+    mirrorPre.textContent = ''; ghostEl.textContent = ''; mirrorEl.scrollTop = textarea.scrollTop || 0;
+    tabPillBtn.hidden = true; tabPillBtn.textContent = '';
+    actionPillBtn.hidden = true; actionPillBtn.textContent = '';
   };
-
   const emitInput = () => {
     try { textarea.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {
       try { textarea.dispatchEvent({ type: 'input', target: textarea }); } catch (__) {}
     }
   };
-
   const setCaret = (pos) => {
     if (typeof textarea.setSelectionRange === 'function') {
       try { textarea.setSelectionRange(pos, pos); } catch (_) {}
-    } else {
-      try {
-        textarea.selectionStart = pos;
-        textarea.selectionEnd = pos;
-      } catch (_) {}
+      return;
     }
+    try { textarea.selectionStart = pos; textarea.selectionEnd = pos; } catch (_) {}
   };
-
   const insertAtSelection = (startIdx, endIdx, inserted) => {
     const val = String(textarea.value || '');
     textarea.value = val.slice(0, startIdx) + inserted + val.slice(endIdx);
@@ -153,53 +191,34 @@ export function attachNoteAtAssistant(opts = {}) {
     insertAtSelection(startIdx, caret, inserted);
     return true;
   };
-
   const commitInlinePrediction = () => {
     if (!activeInlinePred) return false;
     const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
     const text = activeInlinePred.ghostText;
-    dismissedLineKey = '';
-    clearGhost();
+    dismissedLineKey = ''; clearGhost();
     insertAtSelection(caret, caret, text);
     return true;
   };
-
   const commitActionPrediction = () => {
     if (!activeActionPred) return false;
     const caret = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : String(textarea.value || '').length;
     const fullBeforeVal = String(textarea.value || '');
-    const before = fullBeforeVal.slice(0, caret);
-    const res = executeAtCommand(before, buildCtx());
-    if (!res || !res.ok) return false;
+    const res = executeAtCommand(fullBeforeVal.slice(0, caret), buildCtx());
+    if (!res?.ok) return false;
     const origCmd = fullBeforeVal.slice(res.replaceStart, res.replaceEnd);
-    dismissedLineKey = '';
-    clearGhost();
+    dismissedLineKey = ''; clearGhost();
     insertAtSelection(res.replaceStart, res.replaceEnd, res.replacement);
     syncRef?.now?.();
     showToast?.(res.toastMsg, 'ok', {
       label: isZh?.() ? '撤销' : 'Undo',
       onClick: () => {
         res.undo?.();
-        const applyRevert = (curText) => {
-          const idx = curText.indexOf(res.replacement, Math.max(0, res.replaceStart - 8));
-          if (idx >= 0) {
-            return { next: curText.slice(0, idx) + origCmd + curText.slice(idx + res.replacement.length), caretPos: idx + origCmd.length };
-          }
-          const lastIdx = curText.lastIndexOf(res.replacement);
-          if (lastIdx >= 0) {
-            return { next: curText.slice(0, lastIdx) + origCmd + curText.slice(lastIdx + res.replacement.length), caretPos: lastIdx + origCmd.length };
-          }
-          return null;
-        };
+        const revertFn = (cur) => computeActionUndoPatch(cur, res.replacement, res.replaceStart, origCmd);
         if (textarea.isConnected !== false) {
-          const patch = applyRevert(String(textarea.value || ''));
-          if (patch) {
-            textarea.value = patch.next;
-            setCaret(patch.caretPos);
-            emitInput();
-          }
+          const patch = revertFn(String(textarea.value || ''));
+          if (patch) { textarea.value = patch.next; setCaret(patch.caretPos); emitInput(); }
         } else if (typeof opts.onApplyText === 'function') {
-          opts.onApplyText(applyRevert);
+          opts.onApplyText(revertFn);
         }
       }
     });
@@ -211,60 +230,7 @@ export function attachNoteAtAssistant(opts = {}) {
   actionPillBtn.addEventListener('pointerdown', (e) => e.preventDefault?.());
   actionPillBtn.addEventListener('click', () => commitActionPrediction());
 
-  const renderPopup = () => {
-    clear(popupEl);
-    if (!matches.length) {
-      popupEl.appendChild(el('div', {
-        className: 'note-at-empty cmdk__meta',
-        text: isZh?.() ? '无匹配项' : 'No matching reference'
-      }));
-      popupEl.hidden = false;
-      return;
-    }
-
-    const qParts = triggerQuery.trim().split(/\s+/);
-    const hlNeedle = (qParts.length > 1 ? qParts.slice(1).join(' ') : triggerQuery).toLowerCase();
-    let lastCat = '';
-    const multiCat = new Set(matches.map((m) => m.category)).size > 1;
-
-    matches.forEach((item, idx) => {
-      if (multiCat && item.category && item.category !== lastCat) {
-        lastCat = item.category;
-        popupEl.appendChild(el('div', { className: 'note-at-cat', text: item.category }));
-      }
-      const titleSpan = el('span', { className: 'note-at__title' });
-      const titleStr = String(item.title || '');
-      const hitIdx = hlNeedle ? titleStr.toLowerCase().indexOf(hlNeedle) : -1;
-      if (hitIdx >= 0 && hlNeedle.length > 0) {
-        if (hitIdx > 0) titleSpan.appendChild(el('span', { text: titleStr.slice(0, hitIdx) }));
-        titleSpan.appendChild(el('mark', { className: 'note-at__hl', text: titleStr.slice(hitIdx, hitIdx + hlNeedle.length) }));
-        if (hitIdx + hlNeedle.length < titleStr.length) {
-          titleSpan.appendChild(el('span', { text: titleStr.slice(hitIdx + hlNeedle.length) }));
-        }
-      } else {
-        titleSpan.appendChild(el('span', { text: titleStr }));
-      }
-
-      const fallbackTid = item.id === 'tool:calculator'
-        ? 'note-at-item-calculator'
-        : (item.kind === 'HW' || item.kind === 'Task' ? 'note-at-item-task' : `note-at-item-${String(item.id || idx).replace(/[^a-z0-9_-]/gi, '-')}`);
-      const row = el('button', {
-        type: 'button',
-        className: `note-at-row${idx === activeIdx ? ' is-active' : ''}`,
-        role: 'option',
-        'aria-selected': String(idx === activeIdx),
-        'data-testid': item.testId || fallbackTid,
-        onClick: () => commitCandidate(idx)
-      },
-      el('span', { className: 'note-at__badge', text: item.badge }),
-      titleSpan,
-      item.meta ? el('span', { className: 'note-at__meta cmdk__meta', text: item.meta }) : null
-      );
-      row.addEventListener('pointerdown', (e) => e.preventDefault?.());
-      popupEl.appendChild(row);
-    });
-    popupEl.hidden = false;
-  };
+  const renderPopup = () => renderAtCandidatesList(popupEl, { el, clear, isZh, matches, activeIdx, triggerQuery, onCommit: commitCandidate });
 
   const syncMirrorMetrics = () => {
     try {
@@ -280,19 +246,11 @@ export function attachNoteAtAssistant(opts = {}) {
   };
 
   const update = () => {
-    if (textarea.hidden) {
-      hidePopup();
-      clearGhost();
-      return;
-    }
+    if (textarea.hidden) { hidePopup(); clearGhost(); return; }
     const val = String(textarea.value || '');
     const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : val.length;
     const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
-    if (start !== end) {
-      hidePopup();
-      clearGhost();
-      return;
-    }
+    if (start !== end) { hidePopup(); clearGhost(); return; }
     const before = val.slice(0, start);
     const scopedTrig = before.match(/(?:^|[\s([{"'])(@(note|hw|task|subject|exam|book|reading|mistake|card)\s+([^@\n:]*))$/i);
     const simpleTrig = !scopedTrig ? before.match(/(?:^|[\s([{"'])(@([^\s@:]*))$/) : null;
@@ -306,32 +264,24 @@ export function attachNoteAtAssistant(opts = {}) {
       return;
     }
     hidePopup();
-
     const pred = extractAtPrediction(before, buildCtx());
-    if (pred && pred.lineKey !== dismissedLineKey) {
-      if (pred.kind === 'inline') {
-        activeActionPred = null;
-        actionPillBtn.hidden = true;
-        actionPillBtn.textContent = '';
-        activeInlinePred = pred;
-        syncMirrorMetrics();
-        mirrorPre.textContent = before;
-        ghostEl.textContent = pred.ghostText;
-        tabPillBtn.textContent = pred.pillLabel || `Tab → ${pred.ghostText}`;
-        tabPillBtn.hidden = false;
-      } else {
-        activeInlinePred = null;
-        mirrorPre.textContent = '';
-        ghostEl.textContent = '';
-        tabPillBtn.hidden = true;
-        tabPillBtn.textContent = '';
-        activeActionPred = pred;
-        actionPillBtn.textContent = pred.pillLabel;
-        actionPillBtn.hidden = false;
-      }
-    } else {
+    if (!pred || pred.lineKey === dismissedLineKey) {
       clearGhost();
       if (!pred) dismissedLineKey = '';
+      return;
+    }
+    clearGhost();
+    if (pred.kind === 'inline') {
+      activeInlinePred = pred;
+      syncMirrorMetrics();
+      mirrorPre.textContent = before;
+      ghostEl.textContent = pred.ghostText;
+      tabPillBtn.textContent = pred.pillLabel || `Tab → ${pred.ghostText}`;
+      tabPillBtn.hidden = false;
+    } else {
+      activeActionPred = pred;
+      actionPillBtn.textContent = pred.pillLabel;
+      actionPillBtn.hidden = false;
     }
   };
 
@@ -339,69 +289,23 @@ export function attachNoteAtAssistant(opts = {}) {
   textarea.addEventListener('input', update, sig);
   textarea.addEventListener('click', update, sig);
   textarea.addEventListener('keyup', (e) => {
-    if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) return;
-    update();
+    if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) update();
   }, sig);
-  textarea.addEventListener('scroll', () => {
-    mirrorEl.scrollTop = textarea.scrollTop || 0;
-  }, sig);
-  textarea.addEventListener('blur', () => {
-    setTimeout(() => { hidePopup(); clearGhost(); }, 120);
-  }, sig);
-  textarea.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (!popupEl.hidden) {
-      if (e.key === 'ArrowDown' && matches.length) {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        activeIdx = (activeIdx + 1) % matches.length;
-        renderPopup();
-      } else if (e.key === 'ArrowUp' && matches.length) {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        activeIdx = (activeIdx - 1 + matches.length) % matches.length;
-        renderPopup();
-      } else if ((e.key === 'Enter' || e.key === 'Tab') && matches.length) {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        commitCandidate(activeIdx);
-      } else if (e.key === 'Escape') {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        hidePopup();
-      }
-      return;
-    }
-    if (activeInlinePred) {
-      if (e.key === 'Tab') {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        commitInlinePrediction();
-      } else if (e.key === 'Escape') {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        dismissedLineKey = activeInlinePred.lineKey;
-        clearGhost();
-      }
-      return;
-    }
-    if (activeActionPred) {
-      if (e.key === 'Enter') {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        commitActionPrediction();
-      } else if (e.key === 'Escape') {
-        e.preventDefault?.();
-        e.stopPropagation?.();
-        dismissedLineKey = activeActionPred.lineKey;
-        clearGhost();
-      }
-    }
-  }, { capture: true, ...(ac ? { signal: ac.signal } : {}) });
+  textarea.addEventListener('scroll', () => { mirrorEl.scrollTop = textarea.scrollTop || 0; }, sig);
+  textarea.addEventListener('blur', () => { setTimeout(() => { hidePopup(); clearGhost(); }, 120); }, sig);
+  textarea.addEventListener('keydown', (e) => handleAtTextareaKeydown(e, {
+    isPopupOpen: () => !popupEl.hidden,
+    getMatchCount: () => matches.length,
+    stepActive: (delta) => { activeIdx = (activeIdx + delta + matches.length) % matches.length; renderPopup(); },
+    commitActive: () => commitCandidate(activeIdx),
+    hidePopup,
+    hasInlinePred: () => Boolean(activeInlinePred),
+    commitInline: commitInlinePrediction,
+    dismissInline: () => { dismissedLineKey = activeInlinePred.lineKey; clearGhost(); },
+    hasActionPred: () => Boolean(activeActionPred),
+    commitAction: commitActionPrediction,
+    dismissAction: () => { dismissedLineKey = activeActionPred.lineKey; clearGhost(); }
+  }), { capture: true, ...(ac ? { signal: ac.signal } : {}) });
 
-  return {
-    update,
-    hide: () => { hidePopup(); clearGhost(); },
-    isPopupOpen: () => !popupEl.hidden
-  };
+  return { update, hide: () => { hidePopup(); clearGhost(); }, isPopupOpen: () => !popupEl.hidden };
 }

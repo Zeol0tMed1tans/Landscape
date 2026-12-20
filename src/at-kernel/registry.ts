@@ -9,7 +9,7 @@ import { migrateLegacyBoxToFsrs } from '../fsrs/fsrs.ts';
 import { cleanSubjectId } from '../fsrs/note-extractor.ts';
 import { computeAdaptiveSchedule, buildScheduleInputFromStore } from '../planner/scheduler.ts';
 import { computeMolarMass, lookupElement, lookupFormula } from './reference-data.ts';
-import { executeWorkflowLine, predictWorkflowLine } from './workflows.ts';
+import { addDaysKey, executeWorkflowLine, pad2, predictWorkflowLine, todayKeyFromCtx } from './workflows.ts';
 import type {
   AtCandidate,
   AtCategory,
@@ -328,18 +328,6 @@ const COMMAND_CATALOG: readonly ToolCommandDef[] = [
   }
 ];
 
-function pad2(n: number): string {
-  const s = Math.floor(Math.max(0, n));
-  return s < 10 ? `0${s}` : String(s);
-}
-
-function addDaysKey(dayKey: string, delta: number): string {
-  const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return dayKey;
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
-  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
-}
-
 function dayOfWeekLabel(dayKey: string, zh: boolean): string {
   const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return '';
@@ -347,13 +335,6 @@ function dayOfWeekLabel(dayKey: string, zh: boolean): string {
   const en = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const cn = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   return (zh ? cn : en)[dt.getUTCDay()] || '';
-}
-
-function todayKeyFromCtx(ctx: AtRuntimeContext): string {
-  if (ctx.todayKey) return ctx.todayKey;
-  if (ctx.u?.today) return String(ctx.u.today());
-  const d = ctx.nowDate || new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 export function resolveTemporalOffline(
@@ -445,15 +426,134 @@ function matchCandidateScore(c: AtCandidate, qLow: string): number {
   return 0;
 }
 
+const SCOPE_KIND_MAP: Readonly<Record<string, readonly string[]>> = {
+  note: ['Note'],
+  hw: ['HW', 'Task'],
+  task: ['HW', 'Task'],
+  subject: ['Subject'],
+  exam: ['Exam'],
+  book: ['Reading'],
+  reading: ['Reading'],
+  mistake: ['Mistake'],
+  card: ['Card']
+};
+
+function collectStoreLinkCandidates(storeRef: Record<string, any>, zh: boolean): AtCandidate[] {
+  const out: AtCandidate[] = [];
+  const cleanSub = (id: unknown) => String(id || '').replace(/^ps_/, '').trim();
+  const openTasks = typeof storeRef.unifiedTasks === 'function'
+    ? storeRef.unifiedTasks({ includeDone: false })
+    : [
+        ...(storeRef.all?.('homework') || []).filter((x: Record<string, any>) => x && !x._del && x.status !== 'done')
+          .map((x: Record<string, any>) => ({ kind: 'homework', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
+        ...(storeRef.all?.('todos') || []).filter((x: Record<string, any>) => x && !x._del && !x.done)
+          .map((x: Record<string, any>) => ({ kind: 'todo', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
+      ];
+
+  for (const tk of openTasks) {
+    const title = String(tk?.title || '').trim();
+    if (!title) continue;
+    const isTodo = tk.kind === 'todo';
+    const badge = isTodo ? 'Task' : 'HW';
+    const subName = tk.subjectId ? (storeRef.subjectName?.(tk.subjectId) || '') : '';
+    out.push({
+      id: `${tk.kind}:${tk.id}`, tier: 2, category: 'LINKS', kind: badge, title, badge,
+      meta: [subName, tk.dueDate || ''].filter(Boolean).join(' · '),
+      insertText: `@[${badge}: ${title}] `,
+      aliases: [badge.toLowerCase(), isTodo ? 'todo' : 'homework', subName].filter(Boolean),
+      testId: 'note-at-item-task'
+    });
+  }
+  for (const note of storeRef.all?.('folio_note') || []) {
+    if (!note || note._del || note.unspoken) continue;
+    const title = String(note.title || '').trim();
+    if (!title) continue;
+    const subName = note.subjectId ? (storeRef.subjectName?.(cleanSub(note.subjectId)) || '') : '';
+    out.push({
+      id: `note:${note.id}`, tier: 2, category: 'LINKS', kind: 'Note', title, badge: 'Note',
+      meta: subName || (zh ? '笔记双链' : 'Linked Note'),
+      insertText: `@[Note: ${title}|${note.id}] `,
+      aliases: ['note', 'n', '笔记']
+    });
+  }
+  const subjects = typeof storeRef.activeSubjects === 'function'
+    ? storeRef.activeSubjects()
+    : (storeRef.all?.('subjects') || []).filter((s: Record<string, any>) => s && !s._del && !s.archived);
+  for (const sub of subjects) {
+    const name = (zh && sub.nameZh) ? sub.nameZh : sub.name;
+    if (!name) continue;
+    out.push({
+      id: `subject:${sub.id}`, tier: 2, category: 'LINKS', kind: 'Subject', title: String(name), badge: 'Subj',
+      meta: sub.code || sub.room || (zh ? '学科' : 'Subject'),
+      insertText: `@[Subject: ${String(name)}|${sub.id}] `,
+      aliases: ['subject', 'subj', '学科']
+    });
+  }
+  for (const cd of storeRef.all?.('countdowns') || []) {
+    if (!cd || cd._del || !cd.title) continue;
+    out.push({
+      id: `exam:${cd.id}`, tier: 2, category: 'LINKS', kind: 'Exam', title: String(cd.title), badge: 'Exam',
+      meta: cd.date || (zh ? '考试倒计时' : 'Exam countdown'),
+      insertText: `@[Exam: ${String(cd.title)}|${cd.id}] `,
+      aliases: ['exam', 'countdown', '考试']
+    });
+  }
+  for (const bk of storeRef.all?.('reading') || []) {
+    if (!bk || bk._del || !bk.title) continue;
+    const cur = Number(bk.current || 0);
+    const tot = Number(bk.total || 0);
+    const pct = tot > 0 ? Math.round((cur / tot) * 100) : 0;
+    out.push({
+      id: `book:${bk.id}`, tier: 2, category: 'LINKS', kind: 'Reading', title: String(bk.title), badge: 'Book',
+      meta: tot > 0 ? `p.${cur}/${tot} (${pct}%)` : (zh ? '阅读进度' : 'Reading'),
+      insertText: `@[Reading: ${String(bk.title)}|${bk.id}] `,
+      aliases: ['book', 'reading', '阅读', '书']
+    });
+  }
+  for (const mk of storeRef.all?.('mistakes') || []) {
+    if (!mk || mk._del || !mk.topic) continue;
+    out.push({
+      id: `mistake:${mk.id}`, tier: 2, category: 'LINKS', kind: 'Mistake', title: String(mk.topic), badge: 'Err',
+      meta: String(mk.fix || '').slice(0, 48) || (zh ? '错题本' : 'Mistake'),
+      insertText: `@[Mistake: ${String(mk.topic)}|${mk.id}] `,
+      aliases: ['mistake', 'error', '错题']
+    });
+  }
+  for (const fc of storeRef.all?.('flashcards') || []) {
+    if (!fc || fc._del || !fc.front) continue;
+    out.push({
+      id: `card:${fc.id}`, tier: 2, category: 'LINKS', kind: 'Card', title: String(fc.front), badge: 'Card',
+      meta: String(fc.back || '').slice(0, 48) || 'FSRS',
+      insertText: `@[Card: ${String(fc.front)}|${fc.id}] `,
+      aliases: ['card', 'flashcard', '闪卡']
+    });
+  }
+  return out;
+}
+
+function resolveScopedCandidates(out: readonly AtCandidate[], qLow: string): AtCandidate[] | null {
+  const spaceIdx = qLow.indexOf(' ');
+  const prefixWord = spaceIdx >= 0 ? qLow.slice(0, spaceIdx) : qLow;
+  const scopedKinds = SCOPE_KIND_MAP[prefixWord];
+  if (!scopedKinds) return null;
+  const scopedPool = out.filter((c) => scopedKinds.includes(c.kind));
+  if (spaceIdx < 0 && scopedPool.length === 0) return null;
+  const innerQ = spaceIdx >= 0 ? qLow.slice(spaceIdx + 1).trim() : qLow;
+  const filtered = spaceIdx < 0
+    ? scopedPool
+    : scopedPool.filter((c) => !innerQ || c.title.toLowerCase().includes(innerQ) || c.meta.toLowerCase().includes(innerQ));
+  if (filtered.length === 0) return null;
+  const cmdMatches = out.filter((c) => c.category !== 'LINKS' && matchCandidateScore(c, qLow) > 0);
+  return [...cmdMatches.slice(0, 2), ...filtered].slice(0, 12);
+}
+
 export function filterAtCandidates(
   query: string,
   storeRef: Record<string, any> | null | undefined,
   isZh?: () => boolean
 ): AtCandidate[] {
   const zh = Boolean(isZh?.());
-  const raw = String(query || '').trim();
-  const qLow = raw.toLowerCase();
-
+  const qLow = String(query || '').trim().toLowerCase();
   const out: AtCandidate[] = COMMAND_CATALOG.map((def) => ({
     id: def.id,
     tier: def.tier,
@@ -466,141 +566,8 @@ export function filterAtCandidates(
     aliases: def.aliases,
     testId: def.testId
   }));
+  if (storeRef) out.push(...collectStoreLinkCandidates(storeRef, zh));
 
-  if (storeRef) {
-    const cleanSub = (id: unknown) => String(id || '').replace(/^ps_/, '').trim();
-    const openTasks = typeof storeRef.unifiedTasks === 'function'
-      ? storeRef.unifiedTasks({ includeDone: false })
-      : [
-          ...(storeRef.all?.('homework') || []).filter((x: Record<string, any>) => x && !x._del && x.status !== 'done')
-            .map((x: Record<string, any>) => ({ kind: 'homework', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate })),
-          ...(storeRef.all?.('todos') || []).filter((x: Record<string, any>) => x && !x._del && !x.done)
-            .map((x: Record<string, any>) => ({ kind: 'todo', id: x.id, title: x.title, subjectId: x.subjectId, dueDate: x.dueDate }))
-        ];
-
-    for (const tk of openTasks) {
-      const title = String(tk?.title || '').trim();
-      if (!title) continue;
-      const isTodo = tk.kind === 'todo';
-      const badge = isTodo ? 'Task' : 'HW';
-      const subName = tk.subjectId ? (storeRef.subjectName?.(tk.subjectId) || '') : '';
-      out.push({
-        id: `${tk.kind}:${tk.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: badge,
-        title,
-        badge,
-        meta: [subName, tk.dueDate || ''].filter(Boolean).join(' · '),
-        insertText: `@[${badge}: ${title}] `,
-        aliases: [badge.toLowerCase(), isTodo ? 'todo' : 'homework', subName].filter(Boolean),
-        testId: 'note-at-item-task'
-      });
-    }
-
-    for (const note of storeRef.all?.('folio_note') || []) {
-      if (!note || note._del || note.unspoken) continue;
-      const title = String(note.title || '').trim();
-      if (!title) continue;
-      const subName = note.subjectId ? (storeRef.subjectName?.(cleanSub(note.subjectId)) || '') : '';
-      out.push({
-        id: `note:${note.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Note',
-        title,
-        badge: 'Note',
-        meta: subName || (zh ? '笔记双链' : 'Linked Note'),
-        insertText: `@[Note: ${title}|${note.id}] `,
-        aliases: ['note', 'n', '笔记']
-      });
-    }
-
-    const subjects = typeof storeRef.activeSubjects === 'function'
-      ? storeRef.activeSubjects()
-      : (storeRef.all?.('subjects') || []).filter((s: Record<string, any>) => s && !s._del && !s.archived);
-    for (const sub of subjects) {
-      const name = (zh && sub.nameZh) ? sub.nameZh : sub.name;
-      if (!name) continue;
-      out.push({
-        id: `subject:${sub.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Subject',
-        title: String(name),
-        badge: 'Subj',
-        meta: sub.code || sub.room || (zh ? '学科' : 'Subject'),
-        insertText: `@[Subject: ${String(name)}|${sub.id}] `,
-        aliases: ['subject', 'subj', '学科']
-      });
-    }
-
-    for (const cd of storeRef.all?.('countdowns') || []) {
-      if (!cd || cd._del || !cd.title) continue;
-      out.push({
-        id: `exam:${cd.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Exam',
-        title: String(cd.title),
-        badge: 'Exam',
-        meta: cd.date || (zh ? '考试倒计时' : 'Exam countdown'),
-        insertText: `@[Exam: ${String(cd.title)}|${cd.id}] `,
-        aliases: ['exam', 'countdown', '考试']
-      });
-    }
-
-    for (const bk of storeRef.all?.('reading') || []) {
-      if (!bk || bk._del || !bk.title) continue;
-      const cur = Number(bk.current || 0);
-      const tot = Number(bk.total || 0);
-      const pct = tot > 0 ? Math.round((cur / tot) * 100) : 0;
-      out.push({
-        id: `book:${bk.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Reading',
-        title: String(bk.title),
-        badge: 'Book',
-        meta: tot > 0 ? `p.${cur}/${tot} (${pct}%)` : (zh ? '阅读进度' : 'Reading'),
-        insertText: `@[Reading: ${String(bk.title)}|${bk.id}] `,
-        aliases: ['book', 'reading', '阅读', '书']
-      });
-    }
-
-    for (const mk of storeRef.all?.('mistakes') || []) {
-      if (!mk || mk._del || !mk.topic) continue;
-      out.push({
-        id: `mistake:${mk.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Mistake',
-        title: String(mk.topic),
-        badge: 'Err',
-        meta: String(mk.fix || '').slice(0, 48) || (zh ? '错题本' : 'Mistake'),
-        insertText: `@[Mistake: ${String(mk.topic)}|${mk.id}] `,
-        aliases: ['mistake', 'error', '错题']
-      });
-    }
-
-    for (const fc of storeRef.all?.('flashcards') || []) {
-      if (!fc || fc._del || !fc.front) continue;
-      out.push({
-        id: `card:${fc.id}`,
-        tier: 2,
-        category: 'LINKS',
-        kind: 'Card',
-        title: String(fc.front),
-        badge: 'Card',
-        meta: String(fc.back || '').slice(0, 48) || 'FSRS',
-        insertText: `@[Card: ${String(fc.front)}|${fc.id}] `,
-        aliases: ['card', 'flashcard', '闪卡']
-      });
-    }
-  }
-
-  // Gate O compatibility: when query is empty or matches 'c'/'ca'/'cal...', Calculator leads cleanly;
-  // maintain stable deterministic ranking while preserving open task & Tier 2 link matches.
   if (!qLow) {
     const calc = out[0]!;
     const tasks = out.filter((c) => c.kind === 'HW' || c.kind === 'Task').slice(0, 4);
@@ -609,33 +576,8 @@ export function filterAtCandidates(
     return [calc, ...tasks, ...links, ...cmds].slice(0, 12);
   }
 
-  // Scope filter when user types `@note ...`, `@exam ...`, `@book ...`, `@mistake ...`, `@subject ...`
-  const scopeMap: Record<string, string[]> = {
-    note: ['Note'],
-    hw: ['HW', 'Task'],
-    task: ['HW', 'Task'],
-    subject: ['Subject'],
-    exam: ['Exam'],
-    book: ['Reading'],
-    reading: ['Reading'],
-    mistake: ['Mistake'],
-    card: ['Card']
-  };
-  const spaceIdx = qLow.indexOf(' ');
-  const prefixWord = spaceIdx >= 0 ? qLow.slice(0, spaceIdx) : qLow;
-  const scopedKinds = scopeMap[prefixWord];
-  const innerQ = spaceIdx >= 0 ? qLow.slice(spaceIdx + 1).trim() : qLow;
-
-  if (scopedKinds && (spaceIdx >= 0 || out.some((c) => scopedKinds.includes(c.kind)))) {
-    const scopedPool = out.filter((c) => scopedKinds.includes(c.kind));
-    const filtered = !spaceIdx
-      ? scopedPool
-      : scopedPool.filter((c) => !innerQ || c.title.toLowerCase().includes(innerQ) || c.meta.toLowerCase().includes(innerQ));
-    if (filtered.length > 0 && (spaceIdx >= 0 || scopedPool.length > 0)) {
-      const cmdMatches = out.filter((c) => c.category !== 'LINKS' && matchCandidateScore(c, qLow) > 0);
-      return [...cmdMatches.slice(0, 2), ...filtered].slice(0, 12);
-    }
-  }
+  const scoped = resolveScopedCandidates(out, qLow);
+  if (scoped) return scoped;
 
   return out
     .map((item) => ({ item, score: matchCandidateScore(item, qLow) }))
@@ -1007,6 +949,32 @@ function predictActionLine(textBeforeCaret: string, ctx: AtRuntimeContext): AtGh
  * Execute Tier 3 inline action or Tier 4 multi-step workflow at the caret.
  * Returns durable replacement token + 1-tap Undo closure reverting Store mutations.
  */
+function commitStoreAddAction(
+  store: Record<string, any> | undefined,
+  collection: string,
+  payload: Record<string, unknown>,
+  meta: {
+    readonly cmdStart: number;
+    readonly cmdEnd: number;
+    readonly formatReplacement: (id: string) => string;
+    readonly toastMsg: string;
+  }
+): AtCommitResult | null {
+  if (!store?.add) return null;
+  const rec = store.add(collection, payload);
+  store.flush?.();
+  const id = String(rec?.id || '');
+  return {
+    ok: true,
+    replacement: meta.formatReplacement(id),
+    replaceStart: meta.cmdStart,
+    replaceEnd: meta.cmdEnd,
+    toastMsg: meta.toastMsg,
+    createdIds: id ? [id] : [],
+    undo: () => { if (id) { store.remove?.(collection, id); store.flush?.(); } }
+  };
+}
+
 export function executeAtCommand(
   textBeforeCaret: string,
   ctx: AtRuntimeContext = {}
@@ -1022,8 +990,7 @@ export function executeAtCommand(
   const zh = Boolean(ctx.isZh?.());
 
   if (act.cmd === 'hw') {
-    if (!store?.add) return null;
-    const rec = store.add('homework', {
+    return commitStoreAddAction(store, 'homework', {
       title: act.data.title,
       subjectId: act.data.subjectId || subjectId,
       dueDate: act.data.dueDate || todayKey,
@@ -1031,23 +998,15 @@ export function executeAtCommand(
       priority: act.data.priority === 'ui' ? 'ui' : 'normal',
       category: 'homework',
       status: 'todo'
+    }, {
+      cmdStart: act.cmdStart,
+      cmdEnd: act.cmdEnd,
+      formatReplacement: (id) => `- [ ] @[HW: ${act.data.title}|${id}]`,
+      toastMsg: zh ? `已创建作业：${act.data.title}` : `Created HW: ${act.data.title}`
     });
-    store.flush?.();
-    const id = String(rec?.id || '');
-    return {
-      ok: true,
-      replacement: `- [ ] @[HW: ${act.data.title}|${id}]`,
-      replaceStart: act.cmdStart,
-      replaceEnd: act.cmdEnd,
-      toastMsg: zh ? `已创建作业：${act.data.title}` : `Created HW: ${act.data.title}`,
-      createdIds: id ? [id] : [],
-      undo: () => { if (id) { store.remove?.('homework', id); store.flush?.(); } }
-    };
   }
-
   if (act.cmd === 'todo') {
-    if (!store?.add) return null;
-    const rec = store.add('todos', {
+    return commitStoreAddAction(store, 'todos', {
       title: act.data.title,
       done: false,
       completedAt: '',
@@ -1058,23 +1017,15 @@ export function executeAtCommand(
       notes: '',
       pinned: false,
       subtasks: []
+    }, {
+      cmdStart: act.cmdStart,
+      cmdEnd: act.cmdEnd,
+      formatReplacement: (id) => `- [ ] @[Task: ${act.data.title}|${id}]`,
+      toastMsg: zh ? `已创建待办：${act.data.title}` : `Created Todo: ${act.data.title}`
     });
-    store.flush?.();
-    const id = String(rec?.id || '');
-    return {
-      ok: true,
-      replacement: `- [ ] @[Task: ${act.data.title}|${id}]`,
-      replaceStart: act.cmdStart,
-      replaceEnd: act.cmdEnd,
-      toastMsg: zh ? `已创建待办：${act.data.title}` : `Created Todo: ${act.data.title}`,
-      createdIds: id ? [id] : [],
-      undo: () => { if (id) { store.remove?.('todos', id); store.flush?.(); } }
-    };
   }
-
   if (act.cmd === 'card') {
-    if (!store?.add) return null;
-    const rec = store.add('flashcards', {
+    return commitStoreAddAction(store, 'flashcards', {
       front: act.data.front,
       back: act.data.back,
       subjectId,
@@ -1082,42 +1033,27 @@ export function executeAtCommand(
       nextReview: todayKey,
       box: 0,
       fsrs: migrateLegacyBoxToFsrs(0, todayKey)
+    }, {
+      cmdStart: act.cmdStart,
+      cmdEnd: act.cmdEnd,
+      formatReplacement: (id) => `@[Card: ${act.data.front}|${id}]`,
+      toastMsg: zh ? `已创建闪卡：${act.data.front}` : `Created Card: ${act.data.front}`
     });
-    store.flush?.();
-    const id = String(rec?.id || '');
-    return {
-      ok: true,
-      replacement: `@[Card: ${act.data.front}|${id}]`,
-      replaceStart: act.cmdStart,
-      replaceEnd: act.cmdEnd,
-      toastMsg: zh ? `已创建闪卡：${act.data.front}` : `Created Card: ${act.data.front}`,
-      createdIds: id ? [id] : [],
-      undo: () => { if (id) { store.remove?.('flashcards', id); store.flush?.(); } }
-    };
   }
-
   if (act.cmd === 'mistake') {
-    if (!store?.add) return null;
-    const rec = store.add('mistakes', {
+    return commitStoreAddAction(store, 'mistakes', {
       topic: act.data.topic,
       fix: act.data.fix || '',
       date: todayKey,
       reviewed: false,
       subjectId
+    }, {
+      cmdStart: act.cmdStart,
+      cmdEnd: act.cmdEnd,
+      formatReplacement: (id) => `@[Mistake: ${act.data.topic}|${id}]`,
+      toastMsg: zh ? `已录入错题：${act.data.topic}` : `Logged Mistake: ${act.data.topic}`
     });
-    store.flush?.();
-    const id = String(rec?.id || '');
-    return {
-      ok: true,
-      replacement: `@[Mistake: ${act.data.topic}|${id}]`,
-      replaceStart: act.cmdStart,
-      replaceEnd: act.cmdEnd,
-      toastMsg: zh ? `已录入错题：${act.data.topic}` : `Logged Mistake: ${act.data.topic}`,
-      createdIds: id ? [id] : [],
-      undo: () => { if (id) { store.remove?.('mistakes', id); store.flush?.(); } }
-    };
   }
-
   if (act.cmd === 'alarm') {
     const saved = saveCustomAlarm({ time: act.data.time, label: act.data.label, enabled: true, subjectId }, { store });
     const id = String(saved?.id || '');
@@ -1131,27 +1067,18 @@ export function executeAtCommand(
       undo: () => { if (id) deleteCustomAlarm(id, { store }); }
     };
   }
-
   if (act.cmd === 'countdown') {
-    if (!store?.add) return null;
-    const rec = store.add('countdowns', {
+    return commitStoreAddAction(store, 'countdowns', {
       title: act.data.title,
       date: act.data.date,
       subjectId
+    }, {
+      cmdStart: act.cmdStart,
+      cmdEnd: act.cmdEnd,
+      formatReplacement: (id) => `@[Exam: ${act.data.title}|${id}]`,
+      toastMsg: zh ? `已添加倒计时：${act.data.title}` : `Exam tracked: ${act.data.title}`
     });
-    store.flush?.();
-    const id = String(rec?.id || '');
-    return {
-      ok: true,
-      replacement: `@[Exam: ${act.data.title}|${id}]`,
-      replaceStart: act.cmdStart,
-      replaceEnd: act.cmdEnd,
-      toastMsg: zh ? `已添加倒计时：${act.data.title}` : `Exam tracked: ${act.data.title}`,
-      createdIds: id ? [id] : [],
-      undo: () => { if (id) { store.remove?.('countdowns', id); store.flush?.(); } }
-    };
   }
-
   if (act.cmd === 'focus') {
     const fid = `at_foc_${Date.now()}`;
     (globalThis as { App?: Record<string, any> }).App?.startFocusTask?.({
@@ -1174,7 +1101,6 @@ export function executeAtCommand(
       }
     };
   }
-
   if (act.cmd === 'illuminate') {
     const mode = act.data.mode === 'plot' ? 'plot' : 'echo';
     const val = mode === 'plot' ? act.data.expr : act.data.topic;
@@ -1187,7 +1113,6 @@ export function executeAtCommand(
       undo: () => {}
     };
   }
-
   return null;
 }
 

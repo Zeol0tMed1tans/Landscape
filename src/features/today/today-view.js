@@ -410,169 +410,34 @@ function openEventDialogLazy(dayKey, onSaved, existingEv = null) {
  * Render the Today Command Center view.
  * @param {{ scope: any, navigate: (view: string, sub?: string) => void }} ctx
  */
-export function renderTodayView(ctx) {
-  const store = getStore();
-  const u = getU();
-  const today = u.today();
-  if (lastTodayKey && lastTodayKey !== today) {
-    selectedDay = today;
-    monthCursor = today;
+function renderTodayAgendaView(store, u, today, holidays) {
+  const agendaCard = el('div', { className: 'card card--pad stack', 'data-testid': 'today-agenda-view' });
+  let any = false;
+  for (let i = 0; i < 14; i++) {
+    const dk = u.addDays(today, i);
+    const hws = store.homeworkFor(dk);
+    const evs = store.eventsFor(dk);
+    const hol = u.holidayOn ? u.holidayOn(dk, holidays) : null;
+    if (!hws.length && !evs.length && !hol) continue;
+    any = true;
+    agendaCard.appendChild(el('div', 'stack',
+      el('strong', { text: `${dk}${hol ? ` · ${hol.name}` : ''}` }),
+      ...evs.map((ev) => el('div', { className: 'cmdk__meta', text: `• ${ev.time ? ev.time + ' ' : ''}${ev.title}` })),
+      ...hws.map((hw) => el('div', { className: 'cmdk__meta', text: `• ${hw.title} (${store.subjectName(hw.subjectId) || t('quick_hw')})` }))
+    ));
   }
-  lastTodayKey = today;
-  if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
-  if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
+  if (!any) agendaCard.appendChild(el('div', { className: 'empty', text: t('task_empty') }));
+  return agendaCard;
+}
 
-  const root = el('div', 'stack');
-  const topBody = el('div', 'tasklist');
-  const seeAllBtn = el('button', {
-    type: 'button',
-    className: 'btn btn--xs btn--soft',
-    onClick: () => ctx.navigate('tasks', 'list')
-  });
-  const topTitleEl = el('span', { 'data-testid': 'top3-title', text: st('top3_title_today') });
-  const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
-    el('div', 'card__head',
-      el('div', 'card__title', icon('today', 16), topTitleEl),
-      seeAllBtn
-    ),
-    topBody
-  );
-  const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
-
-  const rerender = () => {
-    clear(root);
-    root.appendChild(buildContent());
-  };
-
-  function buildContent() {
-    const horizon = resolveEffortHorizon(new Date());
-    const budget = computeEffortBudget(today, undefined, { store, u });
-    const frag = document.createDocumentFragment();
-    const silenceOn = getSilencePref();
-    const zh = isZh();
-    if (ctx?.sub === 'calendar' && todayMode === 'today') {
-      todayMode = 'month';
-      showMonth = true;
-    }
-    const qn = budget.topQueue.length;
-    topTitleEl.textContent = qn === 0
-      ? (zh ? '今日抉择' : 'Decisions')
-      : qn === 1
-        ? (zh ? '一项抉择' : 'One Decision')
-        : qn === 2
-          ? (zh ? '两项抉择' : 'Two Decisions')
-          : (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
-
-    const modeDefs = [
-      ['today', zh ? '今日' : 'Today'],
-      ['month', zh ? '月历' : 'Month'],
-      ['week', zh ? '周视图' : 'Week'],
-      ['agenda', zh ? '议程' : 'Agenda']
-    ];
-    const modeBar = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'today-mode-bar' },
-      ...modeDefs.map(([mId, lbl]) => el('button', {
-        type: 'button',
-        role: 'tab',
-        'data-testid': `today-mode-${mId}`,
-        'aria-selected': String(todayMode === mId),
-        className: `seg__btn${todayMode === mId ? ' is-active' : ''}`,
-        text: lbl,
-        onClick: () => {
-          todayMode = mId;
-          showMonth = (mId === 'month');
-          rerender();
-        }
-      }))
-    );
-
-    const jumpTodayBtn = el('button', {
-      type: 'button',
-      className: 'btn btn--xs btn--soft',
-      'data-testid': 'today-jump-btn',
-      text: zh ? '回到今天' : 'Today',
-      onClick: () => {
-        selectedDay = today;
-        monthCursor = today.slice(0, 7);
-        rerender();
-      }
-    });
-
-    // Top mode switcher + compact Today jump + Quiet Mode toggle
-    frag.appendChild(renderContextualTipBanner('today', {
-      onAction: () => openHolidaysManagerModal(rerender)
-    }));
-    frag.appendChild(el('div', 'vanir-filter-strip',
-      el('div', 'row row--wrap', modeBar, jumpTodayBtn),
-      el('button', {
-        type: 'button',
-        className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`,
-        'data-testid': 'decisions-silence-btn',
-        'aria-pressed': String(silenceOn),
-        onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
-      }, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '免打扰: 开' : 'Quiet: ON') : (zh ? '免打扰' : 'Quiet') }))
-    ));
-
-    // Holiday / Next School Day Banner + Holiday Registration & Auto-Deadline Shift Modal
-    const holidays = (store.all('holidays') || []).filter((h) => h && !h._del);
-    const activeHol = u.holidayOn ? u.holidayOn(today, holidays) : null;
-    const nextDay = u.nextSchoolDay ? u.nextSchoolDay(today, holidays) : u.addDays(today, 1);
-    frag.appendChild(el('div', { className: 'card card--pad row row--between row--wrap', 'data-testid': 'today-school-day-banner' },
-      el('span', {
-        className: 'cmdk__meta',
-        text: activeHol
-          ? (zh ? `假期：${activeHol.name || '休息日'} · 下次上学：${nextDay}（截止日期已自动顺延）` : `Holiday: ${activeHol.name || 'Break'} · Next school day: ${nextDay} (deadlines auto-shifted)`)
-          : (zh ? `下次上学：${nextDay}` : `Next school day: ${nextDay}`)
-      }),
-      el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--soft',
-        'data-testid': 'today-add-holiday-btn',
-        text: zh ? '+ 假期' : '+ Holiday',
-        onClick: () => openHolidaysManagerModal(rerender)
-      })
-    ));
-
-    // Agenda mode: chronological 14-day view
-    if (todayMode === 'agenda') {
-      const agendaCard = el('div', { className: 'card card--pad stack', 'data-testid': 'today-agenda-view' });
-      let any = false;
-      for (let i = 0; i < 14; i++) {
-        const dk = u.addDays(today, i);
-        const hws = store.homeworkFor(dk);
-        const evs = store.eventsFor(dk);
-        const hol = u.holidayOn ? u.holidayOn(dk, holidays) : null;
-        if (!hws.length && !evs.length && !hol) continue;
-        any = true;
-        agendaCard.appendChild(el('div', 'stack',
-          el('strong', { text: `${dk}${hol ? ` · ${hol.name}` : ''}` }),
-          ...evs.map((ev) => el('div', { className: 'cmdk__meta', text: `• ${ev.time ? ev.time + ' ' : ''}${ev.title}` })),
-          ...hws.map((hw) => el('div', { className: 'cmdk__meta', text: `• ${hw.title} (${store.subjectName(hw.subjectId) || t('quick_hw')})` }))
-        ));
-      }
-      if (!any) agendaCard.appendChild(el('div', { className: 'empty', text: t('task_empty') }));
-      frag.appendChild(agendaCard);
-      return frag;
-    }
-
-    // Top 2-column command grid: Now Card + Weight Strip
-    if (todayMode === 'today') {
-      frag.appendChild(el('div', 'today-grid',
-        buildNowCard(today),
-        buildBudgetCard(budget, rerender, horizon)
-      ));
-    }
-
-    // Long-Horizon Predicted Execution Omen Strip (7 / 14 / 30d window)
-    const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
-    const horizonEnd = u.addDays(today, horizonDays);
-    const openH = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate <= horizonEnd);
-    const totalHMin = openH.reduce((acc, tk) => acc + (Number(tk.estMinutes) || 25), 0);
-    const horizonExams = (store.all('countdowns') || []).filter((c) => c && !c._del && (!c.date || c.date <= horizonEnd));
-    const dueCardsAll = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= horizonEnd));
-    frag.appendChild(el('div', {
-      className: 'card card--quiet card--pad row row--between row--wrap',
-      'data-testid': 'long-horizon-foresight-strip'
-    },
+function renderWorkloadOutlookStrip(store, u, today, zh, ctx) {
+  const horizonDays = Number(store.settings()?.foresightHorizonDays) || 14;
+  const horizonEnd = u.addDays(today, horizonDays);
+  const openH = getUnifiedTasks({ includeDone: false }, { store }).filter((tk) => tk.dueDate && tk.dueDate <= horizonEnd);
+  const totalHMin = openH.reduce((acc, tk) => acc + (Number(tk.estMinutes) || 25), 0);
+  const horizonExams = (store.all('countdowns') || []).filter((c) => c && !c._del && (!c.date || c.date <= horizonEnd));
+  const dueCardsAll = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= horizonEnd));
+  return el('div', { className: 'card card--quiet card--pad row row--between row--wrap', 'data-testid': 'long-horizon-foresight-strip' },
     el('div', 'row',
       icon('chart', 15),
       el('strong', { text: zh ? `${horizonDays}日负荷概览` : `${horizonDays}d Workload Outlook` }),
@@ -583,14 +448,137 @@ export function renderTodayView(ctx) {
           : `${openH.length} tasks (${u.fmtMinutes(totalHMin)}) · ${horizonExams.length} upcoming exams · ${dueCardsAll.length} flashcards due`
       })
     ),
-    el('button', {
-      type: 'button',
-      className: 'btn btn--xs btn--ghost',
-      text: zh ? '工作量预测 →' : 'Forecast →',
-      onClick: () => ctx.navigate('tasks', 'forecast')
-    })));
+    el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: zh ? '工作量预测 →' : 'Forecast →', onClick: () => ctx.navigate('tasks', 'forecast') })
+  );
+}
 
-    // Inline Quick-Capture
+function renderTodayWeekCalendarCard(store, u, today, rerender) {
+  const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
+  const todosForDay = (dk) => (typeof store.todosFor === 'function'
+    ? store.todosFor(dk)
+    : store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
+  const weekDays = [];
+  for (let i = 0; i < 7; i++) {
+    const k = u.addDays(weekStart, i);
+    const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
+    const hasEv = store.eventsFor(k).length > 0;
+    weekDays.push(el('button', {
+      type: 'button',
+      className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
+      onClick: () => { selectedDay = k; monthCursor = k; rerender(); }
+    },
+    el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
+    el('span', { className: 'weekstrip__num', text: String(u.fromKey(k).getDate()) }),
+    el('span', 'weekstrip__dots', hasTask ? el('span', 'weekstrip__dot') : null, hasEv ? el('span', 'weekstrip__dot') : null)));
+  }
+
+  const dayDetail = el('div', 'stack');
+  const dayLessons = store.lessonsFor(selectedDay);
+  const dayHw = store.homeworkFor(selectedDay);
+  const dayTodos = todosForDay(selectedDay);
+  const dayEvents = store.eventsFor(selectedDay);
+  if (dayLessons.length) {
+    dayDetail.appendChild(el('div', 'chips chips--scroll', ...dayLessons.map((l) => {
+      const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
+      return el('span', { className: 'chip', text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim() });
+    })));
+  }
+  for (const ev of dayEvents) {
+    dayDetail.appendChild(el('div', 'kv-row',
+      el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`, onClick: () => openEventDialogLazy(selectedDay, rerender, ev) }),
+      el('button', { type: 'button', className: 'btn btn--xs btn--ghost', text: t('delete'), onClick: () => { store.remove('events', ev.id); rerender(); } })
+    ));
+  }
+  for (const h of dayHw) {
+    dayDetail.appendChild(el('div', 'kv-row', el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }), el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })));
+  }
+  for (const td of dayTodos) {
+    dayDetail.appendChild(el('div', 'kv-row', el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }), el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })));
+  }
+  if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
+    dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
+  }
+
+  const calBody = el('div', 'card__body', el('div', 'weekstrip', ...weekDays), dayDetail);
+  if (showMonth) {
+    const renderDrawer = getChunk('study')?.renderMonthDrawer;
+    if (renderDrawer) {
+      calBody.appendChild(renderDrawer({ monthCursor, selectedDay, onCursor: (next) => { monthCursor = next; rerender(); }, onSelectDay: (k) => { selectedDay = k; rerender(); } }));
+    } else {
+      ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
+    }
+  }
+  return el('div', 'card',
+    el('div', 'card__head',
+      el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
+      el('div', 'row',
+        el('button', { type: 'button', className: 'btn btn--xs', text: st('add_event'), onClick: () => openEventDialogLazy(selectedDay, rerender) }),
+        el('button', { type: 'button', className: 'btn btn--xs btn--soft', text: showMonth ? st('hide_month') : st('month_toggle'), onClick: () => { showMonth = !showMonth; rerender(); } })
+      )
+    ),
+    calBody
+  );
+}
+
+export function renderTodayView(ctx) {
+  const store = getStore();
+  const u = getU();
+  const today = u.today();
+  if (lastTodayKey && lastTodayKey !== today) { selectedDay = today; monthCursor = today; }
+  lastTodayKey = today;
+  if (!selectedDay || !u.isValidDateKey(selectedDay)) selectedDay = today;
+  if (!monthCursor || !u.isValidDateKey(monthCursor)) monthCursor = today;
+
+  const root = el('div', 'stack');
+  const topBody = el('div', 'tasklist');
+  const seeAllBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', onClick: () => ctx.navigate('tasks', 'list') });
+  const topTitleEl = el('span', { 'data-testid': 'top3-title', text: st('top3_title_today') });
+  const topCard = el('div', { className: 'card', 'data-testid': 'today-top-card' },
+    el('div', 'card__head', el('div', 'card__title', icon('today', 16), topTitleEl), seeAllBtn),
+    topBody
+  );
+  const topSig = (tk) => `${tk.kind}|${tk.done ? 1 : 0}|${tk.title}|${tk.dueDate || ''}|${tk.subjectId || ''}|${tk.raw?.category || ''}|${tk.priority || ''}|${tk.estMinutes || 0}|${Array.isArray(tk.raw?.attachments) ? tk.raw.attachments.map((a) => a.id).join(',') : ''}`;
+  const rerender = () => { clear(root); root.appendChild(buildContent()); };
+
+  function buildContent() {
+    const horizon = resolveEffortHorizon(new Date());
+    const budget = computeEffortBudget(today, undefined, { store, u });
+    const frag = document.createDocumentFragment();
+    const silenceOn = getSilencePref();
+    const zh = isZh();
+    if (ctx?.sub === 'calendar' && todayMode === 'today') { todayMode = 'month'; showMonth = true; }
+    const qn = budget.topQueue.length;
+    topTitleEl.textContent = qn === 0 ? (zh ? '今日抉择' : 'Decisions') : qn === 1 ? (zh ? '一项抉择' : 'One Decision') : qn === 2 ? (zh ? '两项抉择' : 'Two Decisions') : (horizon === 'today' ? st('top3_title_today') : st('top3_title'));
+
+    const modeBar = el('div', { className: 'seg', role: 'tablist', 'data-testid': 'today-mode-bar' },
+      ...[['today', zh ? '今日' : 'Today'], ['month', zh ? '月历' : 'Month'], ['week', zh ? '周视图' : 'Week'], ['agenda', zh ? '议程' : 'Agenda']].map(([mId, lbl]) => el('button', {
+        type: 'button', role: 'tab', 'data-testid': `today-mode-${mId}`, 'aria-selected': String(todayMode === mId),
+        className: `seg__btn${todayMode === mId ? ' is-active' : ''}`, text: lbl,
+        onClick: () => { todayMode = mId; showMonth = (mId === 'month'); rerender(); }
+      }))
+    );
+    const jumpTodayBtn = el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-jump-btn', text: zh ? '回到今天' : 'Today', onClick: () => { selectedDay = today; monthCursor = today.slice(0, 7); rerender(); } });
+
+    frag.appendChild(renderContextualTipBanner('today', { onAction: () => openHolidaysManagerModal(rerender) }));
+    frag.appendChild(el('div', 'vanir-filter-strip',
+      el('div', 'row row--wrap', modeBar, jumpTodayBtn),
+      el('button', {
+        type: 'button', className: `btn btn--xs${silenceOn ? ' btn--primary' : ' btn--ghost'}`, 'data-testid': 'decisions-silence-btn', 'aria-pressed': String(silenceOn),
+        onClick: () => { setSilencePref(!getSilencePref()); rerender(); }
+      }, icon('silence', 16), el('span', { text: silenceOn ? (zh ? '免打扰: 开' : 'Quiet: ON') : (zh ? '免打扰' : 'Quiet') }))
+    ));
+
+    const holidays = (store.all('holidays') || []).filter((h) => h && !h._del);
+    const activeHol = u.holidayOn ? u.holidayOn(today, holidays) : null;
+    const nextDay = u.nextSchoolDay ? u.nextSchoolDay(today, holidays) : u.addDays(today, 1);
+    frag.appendChild(el('div', { className: 'card card--pad row row--between row--wrap', 'data-testid': 'today-school-day-banner' },
+      el('span', { className: 'cmdk__meta', text: activeHol ? (zh ? `假期：${activeHol.name || '休息日'} · 下次上学：${nextDay}（截止日期已自动顺延）` : `Holiday: ${activeHol.name || 'Break'} · Next school day: ${nextDay} (deadlines auto-shifted)`) : (zh ? `下次上学：${nextDay}` : `Next school day: ${nextDay}`) }),
+      el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-add-holiday-btn', text: zh ? '+ 假期' : '+ Holiday', onClick: () => openHolidaysManagerModal(rerender) })
+    ));
+
+    if (todayMode === 'agenda') { frag.appendChild(renderTodayAgendaView(store, u, today, holidays)); return frag; }
+    if (todayMode === 'today') frag.appendChild(el('div', 'today-grid', buildNowCard(today), buildBudgetCard(budget, rerender, horizon)));
+    frag.appendChild(renderWorkloadOutlookStrip(store, u, today, zh, ctx));
     frag.appendChild(renderQuickCapture({
       onCreated: (added, flyMeta) => {
         rerender();
@@ -600,175 +588,30 @@ export function renderTodayView(ctx) {
         }
       }
     }));
-
-    // 1-Tap Decision Triage if unresolved burdens exist
-    if (budget.overdueCount > 0) {
-      frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
-    }
-
-    // Calm #today Remembrance Due Pill when echoes are due
+    if (budget.overdueCount > 0) frag.appendChild(buildForgivenessBanner(budget.overdueCount, rerender, horizon));
     const dueCards = store.all('flashcards').filter((c) => c && !c._del && (!c.nextReview || c.nextReview <= today));
     if (dueCards.length > 0) {
-      frag.appendChild(el('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--soft',
-        'data-testid': 'today-due-recall-pill',
-        text: zh ? `待复习闪卡 · ${dueCards.length} 张 →` : `Flashcards Due · ${dueCards.length} →`,
-        onClick: () => ctx.navigate('study', 'recall')
-      }));
+      frag.appendChild(el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'today-due-recall-pill', text: zh ? `待复习闪卡 · ${dueCards.length} 张 →` : `Flashcards Due · ${dueCards.length} →`, onClick: () => ctx.navigate('study', 'recall') }));
     }
-
-    // Adaptive Study Plan card with [1-Tap Reflow] & Undo
     frag.appendChild(buildAdaptivePlanCard(today, store, u, rerender));
 
-    // Tonight's Top 3 Queue (persistent container + keyed reconciliation keeps untouched task rows stable)
-    const allOpenCount = store.stats().open + (store.todoStats?.().open || 0);
-    seeAllBtn.textContent = st('see_all_tasks', { n: allOpenCount });
+    seeAllBtn.textContent = st('see_all_tasks', { n: store.stats().open + (store.todoStats?.().open || 0) });
     if (!budget.topQueue.length) {
       patchKeyedList(topBody, [], (tk) => `${tk.kind}:${tk.id}`, () => el('div'));
       topBody.appendChild(el('div', 'empty', icon('check', 24), el('span', { text: t('task_empty') })));
     } else {
       patchKeyedList(
-        topBody,
-        budget.topQueue,
-        (tk) => `${tk.kind}:${tk.id}`,
-        (tk) => {
-          const r = renderTaskRow(tk, { onMutate: rerender });
-          r.setAttribute('data-sig', topSig(tk));
-          return r;
-        },
+        topBody, budget.topQueue, (tk) => `${tk.kind}:${tk.id}`,
+        (tk) => { const r = renderTaskRow(tk, { onMutate: rerender }); r.setAttribute('data-sig', topSig(tk)); return r; },
         (existingRow, tk) => {
           const ns = topSig(tk);
           if (existingRow.getAttribute?.('data-sig') === ns) return existingRow;
-          const r = renderTaskRow(tk, { onMutate: rerender });
-          r.setAttribute('data-sig', ns);
-          return r;
+          const r = renderTaskRow(tk, { onMutate: rerender }); r.setAttribute('data-sig', ns); return r;
         }
       );
     }
     frag.appendChild(topCard);
-
-    // 7-Day Week Strip + Expandable Month Calendar Drawer
-    const weekStart = u.weekStartKey(selectedDay, store.settings().weekStartMonday !== false);
-    const weekDays = [];
-    const todosForDay = (dk) => (typeof store.todosFor === 'function'
-      ? store.todosFor(dk)
-      : store.all('todos').filter((td) => td && !td._del && !td.done && td.dueDate === dk));
-
-    for (let i = 0; i < 7; i++) {
-      const k = u.addDays(weekStart, i);
-      const hasTask = store.homeworkFor(k).length > 0 || todosForDay(k).length > 0;
-      const hasEv = store.eventsFor(k).length > 0;
-      const dt = u.fromKey(k);
-      weekDays.push(el('button', {
-        type: 'button',
-        className: `weekstrip__day${k === today ? ' is-today' : ''}${k === selectedDay ? ' is-selected' : ''}`,
-        onClick: () => {
-          selectedDay = k;
-          monthCursor = k;
-          rerender();
-        }
-      },
-      el('span', { className: 'weekstrip__dow', text: u.weekdayShort(k, isZh() ? 'zh' : 'en') }),
-      el('span', { className: 'weekstrip__num', text: String(dt.getDate()) }),
-      el('span', 'weekstrip__dots',
-        hasTask ? el('span', 'weekstrip__dot') : null,
-        hasEv ? el('span', 'weekstrip__dot') : null
-      )));
-    }
-
-    const dayDetail = el('div', 'stack');
-    const dayLessons = store.lessonsFor(selectedDay);
-    const dayHw = store.homeworkFor(selectedDay);
-    const dayTodos = todosForDay(selectedDay);
-    const dayEvents = store.eventsFor(selectedDay);
-
-    if (dayLessons.length) {
-      dayDetail.appendChild(el('div', 'chips chips--scroll',
-        ...dayLessons.map((l) => {
-          const pLbl = l.period?.label || (l.period?.index ? `P${l.period.index}` : '');
-          return el('span', {
-            className: 'chip',
-            text: `${pLbl} ${store.subjectName(l.subjectId)}`.trim()
-          });
-        })
-      ));
-    }
-    for (const ev of dayEvents) {
-      dayDetail.appendChild(el('div', 'kv-row',
-        el('button', {
-          type: 'button',
-          className: 'btn btn--xs btn--ghost',
-          text: `${ev.time ? ev.time + ' · ' : ''}${ev.title}${ev.repeat && ev.repeat !== 'none' ? ` (${ev.repeat})` : ''}`,
-          onClick: () => openEventDialogLazy(selectedDay, rerender, ev)
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--xs btn--ghost',
-          text: t('delete'),
-          onClick: () => {
-            store.remove('events', ev.id);
-            rerender();
-          }
-        })
-      ));
-    }
-    for (const h of dayHw) {
-      dayDetail.appendChild(el('div', 'kv-row',
-        el('span', { text: `${h.title} (${store.subjectName(h.subjectId) || t('quick_hw')})` }),
-        el('span', { className: 'mono cmdk__meta', text: `${h.estMinutes || 30}m` })
-      ));
-    }
-    for (const td of dayTodos) {
-      dayDetail.appendChild(el('div', 'kv-row',
-        el('span', { text: `${td.title} (${store.subjectName(td.subjectId) || t('quick_todo')})` }),
-        el('span', { className: 'mono cmdk__meta', text: `${td.estMinutes || 20}m` })
-      ));
-    }
-    if (!dayLessons.length && !dayEvents.length && !dayHw.length && !dayTodos.length) {
-      dayDetail.appendChild(el('div', { className: 'cmdk__meta', text: t('task_empty') }));
-    }
-
-    const calBody = el('div', 'card__body',
-      el('div', 'weekstrip', ...weekDays),
-      dayDetail
-    );
-
-    if (showMonth) {
-      const renderDrawer = getChunk('study')?.renderMonthDrawer;
-      if (renderDrawer) {
-        calBody.appendChild(renderDrawer({
-          monthCursor,
-          selectedDay,
-          onCursor: (next) => { monthCursor = next; rerender(); },
-          onSelectDay: (k) => { selectedDay = k; rerender(); }
-        }));
-      } else {
-        ensureStudyLoaded().then((ok) => { if (ok && showMonth) rerender(); });
-      }
-    }
-
-    frag.appendChild(el('div', 'card',
-      el('div', 'card__head',
-        el('div', 'card__title', icon('calendar', 16), el('span', { text: u.formatDateLong(selectedDay, isZh() ? 'zh' : 'en') })),
-        el('div', 'row',
-          el('button', {
-            type: 'button',
-            className: 'btn btn--xs',
-            text: st('add_event'),
-            onClick: () => openEventDialogLazy(selectedDay, rerender)
-          }),
-          el('button', {
-            type: 'button',
-            className: 'btn btn--xs btn--soft',
-            text: showMonth ? st('hide_month') : st('month_toggle'),
-            onClick: () => { showMonth = !showMonth; rerender(); }
-          })
-        )
-      ),
-      calBody
-    ));
-
+    frag.appendChild(renderTodayWeekCalendarCard(store, u, today, rerender));
     return frag;
   }
 

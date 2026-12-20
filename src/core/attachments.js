@@ -346,58 +346,67 @@ export function syncTaskAttachmentsMeta(taskSpec, prevAttachments, nextAttachmen
  * @param {{ maxInlineBytes?: number }} [opts]
  * @returns {Promise<{ migrated: number, bytesFreed: number }>}
  */
-export async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = {}) {
-  const store = storeOverride || getStore();
-  if (!store) return { migrated: 0, bytesFreed: 0 };
-  const maxInlineBytes = Number.isFinite(Number(opts?.maxInlineBytes)) ? Math.max(0, Number(opts.maxInlineBytes)) : INLINE_ATTACHMENT_MAX_BYTES;
+function shouldOffloadInlineAttachment(att, maxInlineBytes) {
+  if (!att?.id || !att.dataUrl) return false;
+  if (maxInlineBytes === 0) return true;
+  const sizeNum = Number(att.size) || 0;
+  return sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes;
+}
+
+async function persistInlineAttachmentBlob(att) {
+  const sizeNum = Number(att.size) || 0;
+  if (await hasAttachmentBlob(att.id)) return { ok: true, size: sizeNum, blob: null };
+  const blob = dataUrlToBlob(att.dataUrl, att.mime);
+  if (!blob) return { ok: false, size: sizeNum, blob: null };
+  const ok = await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
+  return { ok, size: sizeNum || blob.size, blob: ok ? blob : null };
+}
+
+async function migrateTaskCollectionAttachments(store, col, maxInlineBytes, synced) {
+  const kind = col === 'todos' ? 'todo' : 'homework';
   let migrated = 0;
   let bytesFreed = 0;
-  const synced = Boolean(getSync()?.state?.()?.code);
-
-  for (const col of ['homework', 'todos']) {
-    const kind = col === 'todos' ? 'todo' : 'homework';
-    for (const rec of (store.all?.(col) || [])) {
-      if (!rec || rec._del || !Array.isArray(rec.attachments) || !rec.attachments.length) continue;
-      let changed = false;
-      const nextAtts = [];
-      for (const att of rec.attachments) {
-        const sizeNum = Number(att?.size) || 0;
-        const overCap = Boolean(att?.id && att.dataUrl && (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes));
-        if (overCap) {
-          const blob = dataUrlToBlob(att.dataUrl, att.mime);
-          if (blob) {
-            const ok = await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-            if (ok) {
-              bytesFreed += att.dataUrl.length;
-              const stripped = { ...att, storage: 'idb', dataUrl: '', size: sizeNum || blob.size };
-              nextAtts.push(stripped);
-              syncAttachmentNote({ id: rec.id, kind, title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
-              if (synced && !stripped.remoteFileId) uploadAttachmentBlobToRelay({ id: rec.id, kind }, stripped, store, blob).catch(() => {});
-              changed = true;
-              migrated++;
-              continue;
-            }
-          }
-        }
+  for (const rec of (store.all?.(col) || [])) {
+    if (!rec || rec._del || !Array.isArray(rec.attachments) || !rec.attachments.length) continue;
+    let changed = false;
+    const nextAtts = [];
+    for (const att of rec.attachments) {
+      if (!shouldOffloadInlineAttachment(att, maxInlineBytes)) {
         nextAtts.push(att);
+        continue;
       }
-      if (changed) store.patch(col, rec.id, { attachments: nextAtts });
+      const persisted = await persistInlineAttachmentBlob(att);
+      if (!persisted.ok) {
+        nextAtts.push(att);
+        continue;
+      }
+      bytesFreed += att.dataUrl.length;
+      const stripped = { ...att, storage: 'idb', dataUrl: '', size: persisted.size };
+      nextAtts.push(stripped);
+      syncAttachmentNote({ id: rec.id, kind, title: rec.title || '', subjectId: rec.subjectId || '' }, stripped, store);
+      if (synced && !stripped.remoteFileId) {
+        uploadAttachmentBlobToRelay({ id: rec.id, kind }, stripped, store, persisted.blob).catch(() => {});
+      }
+      changed = true;
+      migrated++;
     }
+    if (changed) store.patch(col, rec.id, { attachments: nextAtts });
   }
+  return { migrated, bytesFreed };
+}
 
+async function migrateFolioNoteAttachments(store, maxInlineBytes) {
+  let migrated = 0;
+  let bytesFreed = 0;
   for (const n of (store.all?.('folio_note') || [])) {
     if (!n || n._del || !n.attachment?.id || !n.attachment.dataUrl) continue;
     const att = n.attachment;
-    const sizeNum = Number(att.size) || 0;
     if (att.taskId) {
       const ownerCol = att.taskKind === 'todo' ? 'todos' : 'homework';
       const owner = store.get?.(ownerCol, att.taskId);
       const ownerAtt = owner && !owner._del && Array.isArray(owner.attachments) ? owner.attachments.find((x) => x && x.id === att.id) : null;
-      const hasOwnerData = Boolean(ownerAtt?.dataUrl) || await hasAttachmentBlob(att.id);
-      if (!hasOwnerData) {
-        const blob = dataUrlToBlob(att.dataUrl, att.mime);
-        if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-      }
+      const persisted = ownerAtt?.dataUrl ? { ok: true } : await persistInlineAttachmentBlob(att);
+      if (!persisted.ok) continue;
       bytesFreed += att.dataUrl.length;
       store.put('folio_note', {
         ...n,
@@ -407,21 +416,30 @@ export async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = 
       migrated++;
       continue;
     }
-    if (maxInlineBytes === 0 || sizeNum > maxInlineBytes || att.dataUrl.length > maxInlineBytes) {
-      if (!(await hasAttachmentBlob(att.id))) {
-        const blob = dataUrlToBlob(att.dataUrl, att.mime);
-        if (blob) await putAttachmentBlob(att.id, blob, { name: att.name, mime: att.mime, size: sizeNum || blob.size });
-      }
-      bytesFreed += att.dataUrl.length;
-      store.put('folio_note', {
-        ...n,
-        attachment: { ...att, storage: 'idb', dataUrl: '' },
-        updated: Date.now()
-      });
-      migrated++;
-    }
+    if (!shouldOffloadInlineAttachment(att, maxInlineBytes)) continue;
+    const persisted = await persistInlineAttachmentBlob(att);
+    if (!persisted.ok) continue;
+    bytesFreed += att.dataUrl.length;
+    store.put('folio_note', {
+      ...n,
+      attachment: { ...att, storage: 'idb', dataUrl: '', size: persisted.size },
+      updated: Date.now()
+    });
+    migrated++;
   }
+  return { migrated, bytesFreed };
+}
 
+export async function migrateInlineAttachmentsToBlobStore(storeOverride, opts = {}) {
+  const store = storeOverride || getStore();
+  if (!store) return { migrated: 0, bytesFreed: 0 };
+  const maxInlineBytes = Number.isFinite(Number(opts?.maxInlineBytes)) ? Math.max(0, Number(opts.maxInlineBytes)) : INLINE_ATTACHMENT_MAX_BYTES;
+  const synced = Boolean(getSync()?.state?.()?.code);
+  const hw = await migrateTaskCollectionAttachments(store, 'homework', maxInlineBytes, synced);
+  const td = await migrateTaskCollectionAttachments(store, 'todos', maxInlineBytes, synced);
+  const fn = await migrateFolioNoteAttachments(store, maxInlineBytes);
+  const migrated = hw.migrated + td.migrated + fn.migrated;
+  const bytesFreed = hw.bytesFreed + td.bytesFreed + fn.bytesFreed;
   if (migrated > 0) store.flush?.();
   return { migrated, bytesFreed };
 }

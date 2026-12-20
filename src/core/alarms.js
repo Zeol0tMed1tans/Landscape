@@ -5,8 +5,11 @@
  * Stores user config in Store.settings() (`v10Alarms`, `v10AlarmPrefs`) with
  * localStorage fallback so V9/V10 relay sync & exports remain 100% compatible.
  */
-import { getStore, getU, safeStorage } from './env.js';
+import { getStore, safeStorage } from './env.js';
 import { getUnifiedTasks, setTaskDone } from './tasks.js';
+import { pad2, parseHm } from './omnibar.js';
+
+export { pad2, parseHm };
 
 const LS_ALARMS = 'sp.v10.alarms';
 const LS_PREFS = 'sp.v10.alarmPrefs';
@@ -35,19 +38,6 @@ export function resetAlarmRuntime() {
     safeStorage()?.removeItem(LS_NOTIFS);
     safeStorage()?.removeItem(LS_NOTIF_DISMISSED);
   } catch (_) {}
-}
-
-export function pad2(n) {
-  return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-}
-
-export function parseHm(hhmm) {
-  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return { h, m: min, totalMins: h * 60 + min, str: `${pad2(h)}:${pad2(min)}` };
 }
 
 export function shiftHm(hhmm, deltaMins) {
@@ -222,219 +212,182 @@ export function diffDaysLocal(dayKeyA, dayKeyB) {
  * @param {Date} [now]
  * @param {{ store?: any, u?: any }} [deps]
  */
+function indexTodayLessonsBySubject(todayLessons) {
+  const bySubject = new Map();
+  for (const l of todayLessons) {
+    const sid = l?.subjectId || l?.entry?.subjectId || '';
+    if (!sid || bySubject.has(sid)) continue;
+    const lessonStart = parseHm(l.start || l.period?.start)?.str || '';
+    if (!lessonStart) continue;
+    bySubject.set(sid, {
+      lessonStart,
+      room: (l?.room || l?.entry?.room || '').trim()
+    });
+  }
+  return bySubject;
+}
+
+function makeSyncedAlarm(prefs, todayKey, task, fields) {
+  const { muteKey, time, triggerAt } = fields;
+  return {
+    id: muteKey,
+    muteKey,
+    dayKey: todayKey,
+    triggerAt: triggerAt !== undefined ? triggerAt : timestampForDayHm(todayKey, time),
+    shortTitle: task.title,
+    room: '',
+    subjectId: task.subjectId || '',
+    leadMins: 0,
+    enabled: !prefs.mutedKeys[muteKey],
+    taskRef: task,
+    kind: 'synced',
+    ...fields
+  };
+}
+
+function deriveOverdueTaskAlarm(task, ctx) {
+  const daysOver = diffDaysLocal(task.dueDate, ctx.todayKey);
+  if (daysOver < 1 || daysOver > 2) return null;
+  return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+    muteKey: `overdue:${task.kind}:${task.id}`,
+    category: 'overdue',
+    time: ctx.nowHm,
+    dueDate: task.dueDate,
+    daysOverdue: daysOver,
+    triggerAt: ctx.nowMs,
+    title: `Overdue ${daysOver}d · ${ctx.subjPrefix}${task.title}`,
+    meta: `Due ${task.dueDate} (${daysOver}d overdue · gives up after 2d)`,
+    notes: String(task.raw?.notes || ''),
+    estMinutes: Number(task.estMinutes) || 25,
+    subjectName: ctx.subj,
+    badgeText: `OVERDUE ${daysOver}D`
+  });
+}
+
+function deriveExamTomorrowAlarm(task, ctx) {
+  const time = ctx.prefs.ictaEveTime;
+  return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+    muteKey: `icta_eve:${task.kind}:${task.id}`,
+    category: 'icta_eve',
+    time,
+    title: `Exam / ICTA Tomorrow · ${ctx.subjPrefix}${task.title}`,
+    meta: `${ctx.subj ? ctx.subj + ' · ' : ''}Review tonight for tomorrow`,
+    badgeText: 'ICTA TMRW'
+  });
+}
+
+function deriveExamTodayAlarm(task, ctx) {
+  const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+  const lessonStart = lesson?.lessonStart || '';
+  const room = lesson?.room || '';
+  const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.ictaPreMins) : '07:30';
+  return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+    muteKey: `icta_day:${task.kind}:${task.id}`,
+    category: 'icta_day',
+    time,
+    title: `Exam / ICTA Today · ${ctx.subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
+    meta: lessonStart
+      ? `${ctx.prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
+      : 'Exam / ICTA readiness check',
+    room,
+    leadMins: lessonStart ? ctx.prefs.ictaPreMins : 0,
+    badgeText: 'ICTA TODAY'
+  });
+}
+
+function deriveHandinTodayAlarm(task, ctx) {
+  const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+  const lessonStart = lesson?.lessonStart || '';
+  const room = lesson?.room || '';
+  const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
+  let time = ctx.nowHm < '08:00' ? '08:00' : '19:30';
+  let meta = 'Due today · Hand-in check';
+  if (lessonStart) {
+    time = shiftHm(lessonStart, -ctx.prefs.hwLeadMins);
+    meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
+  } else if (explicitDueHm) {
+    time = shiftHm(explicitDueHm, -ctx.prefs.hwLeadMins);
+    meta = `Hand in in ${ctx.prefs.hwLeadMins}m before ${explicitDueHm}`;
+  }
+  return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+    muteKey: `handin:${task.kind}:${task.id}`,
+    category: 'handin',
+    time,
+    title: `Hand in in ${ctx.prefs.hwLeadMins}m · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+    meta,
+    room,
+    leadMins: ctx.prefs.hwLeadMins,
+    badgeText: room ? `RM ${room}` : `${ctx.prefs.hwLeadMins}M PRE`
+  });
+}
+
+function deriveHighPriorityTaskAlarm(task, ctx) {
+  const muteKey = `high:${task.kind}:${task.id}`;
+  if (task.dueDate === ctx.tomorrowKey) {
+    return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+      muteKey,
+      category: 'high',
+      time: ctx.prefs.ictaEveTime,
+      title: `Important Tomorrow · ${ctx.subjPrefix}${task.title}`,
+      meta: 'High-priority check for tomorrow',
+      badgeText: 'IMPORTANT'
+    });
+  }
+  const lesson = ctx.lessonBySubject.get(task.subjectId) || null;
+  const lessonStart = lesson?.lessonStart || '';
+  const room = lesson?.room || '';
+  const time = lessonStart ? shiftHm(lessonStart, -ctx.prefs.hwLeadMins) : (ctx.nowHm < '08:00' ? '08:00' : '19:30');
+  return makeSyncedAlarm(ctx.prefs, ctx.todayKey, task, {
+    muteKey,
+    category: 'high',
+    time,
+    title: `Important · ${ctx.subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
+    meta: lessonStart ? `${ctx.prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
+    room,
+    leadMins: lessonStart ? ctx.prefs.hwLeadMins : 0,
+    badgeText: 'PRIORITY'
+  });
+}
+
+function deriveTaskSyncedAlarm(task, baseCtx) {
+  if (!task || task.done) return null;
+  const due = task.dueDate || '';
+  const subj = task.subjectId
+    ? (baseCtx.store.subjectName?.(task.subjectId) || baseCtx.store.subjectById?.(task.subjectId)?.name || '').trim()
+    : '';
+  const ctx = { ...baseCtx, subj, subjPrefix: subj ? `${subj} — ` : '' };
+  if (due && due < ctx.todayKey) return deriveOverdueTaskAlarm(task, ctx);
+  const exam = isExamOrIctaTask(task);
+  if (exam && due === ctx.tomorrowKey) return deriveExamTomorrowAlarm(task, ctx);
+  if (exam && due === ctx.todayKey) return deriveExamTodayAlarm(task, ctx);
+  if (due === ctx.todayKey) return deriveHandinTodayAlarm(task, ctx);
+  if (isHighPriorityTask(task)) return deriveHighPriorityTaskAlarm(task, ctx);
+  return null;
+}
+
 export function computeSyncedAlarms(now = new Date(), deps = {}) {
   const store = deps.store || getStore();
-  const u = deps.u || getU();
   const prefs = getAlarmPrefs({ store });
   if (!store || !prefs.enabled) return [];
 
   const dt = now instanceof Date ? now : new Date(now);
   const todayKey = formatDayKeyLocal(dt);
-  const tomorrowKey = addDaysLocal(todayKey, 1);
-  const nowHm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
   const todayLessons = typeof store.lessonsFor === 'function' ? (store.lessonsFor(todayKey) || []) : [];
-  const tasks = getUnifiedTasks({ includeDone: false }, { store });
-
-  const findSubjectLessonToday = (subjectId) => {
-    if (!subjectId) return null;
-    for (const l of todayLessons) {
-      const lSid = l?.subjectId || l?.entry?.subjectId || '';
-      if (lSid === subjectId && parseHm(l.start || l.period?.start)) return l;
-    }
-    return null;
-  };
-
-  const subjNameOf = (task) => {
-    if (!task?.subjectId) return '';
-    return (store.subjectName?.(task.subjectId) || store.subjectById?.(task.subjectId)?.name || '').trim();
+  const baseCtx = {
+    store,
+    prefs,
+    todayKey,
+    tomorrowKey: addDaysLocal(todayKey, 1),
+    nowHm: `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`,
+    nowMs: dt.getTime(),
+    lessonBySubject: indexTodayLessonsBySubject(todayLessons)
   };
 
   const out = [];
-  for (const task of tasks) {
-    if (!task || task.done) continue;
-    const exam = isExamOrIctaTask(task);
-    const high = isHighPriorityTask(task);
-    const due = task.dueDate || '';
-    const subj = subjNameOf(task);
-    const subjPrefix = subj ? `${subj} — ` : '';
-
-    // 0. Past-due unfinished tasks (all priorities, 1..2 days overdue; stops after 2 days)
-    if (due && due < todayKey) {
-      const daysOver = diffDaysLocal(due, todayKey);
-      if (daysOver >= 1 && daysOver <= 2) {
-        const muteKey = `overdue:${task.kind}:${task.id}`;
-        out.push({
-          id: muteKey,
-          muteKey,
-          category: 'overdue',
-          time: nowHm,
-          dayKey: todayKey,
-          dueDate: due,
-          daysOverdue: daysOver,
-          triggerAt: dt.getTime(),
-          title: `Overdue ${daysOver}d · ${subjPrefix}${task.title}`,
-          shortTitle: task.title,
-          meta: `Due ${due} (${daysOver}d overdue · gives up after 2d)`,
-          notes: String(task.raw?.notes || ''),
-          estMinutes: Number(task.estMinutes) || 25,
-          subjectName: subj,
-          room: '',
-          subjectId: task.subjectId || '',
-          leadMins: 0,
-          badgeText: `OVERDUE ${daysOver}D`,
-          enabled: !prefs.mutedKeys[muteKey],
-          taskRef: task,
-          kind: 'synced'
-        });
-      }
-      continue;
-    }
-
-    // 1. Exam / ICTA / Test due TOMORROW -> Evening alert (default 20:00 tonight)
-    if (exam && due === tomorrowKey) {
-      const muteKey = `icta_eve:${task.kind}:${task.id}`;
-      const time = prefs.ictaEveTime;
-      out.push({
-        id: muteKey,
-        muteKey,
-        category: 'icta_eve',
-        time,
-        dayKey: todayKey,
-        triggerAt: timestampForDayHm(todayKey, time),
-        title: `Exam / ICTA Tomorrow · ${subjPrefix}${task.title}`,
-        shortTitle: task.title,
-        meta: `${subj ? subj + ' · ' : ''}Review tonight for tomorrow`,
-        room: '',
-        subjectId: task.subjectId || '',
-        leadMins: 0,
-        badgeText: 'ICTA TMRW',
-        enabled: !prefs.mutedKeys[muteKey],
-        taskRef: task,
-        kind: 'synced'
-      });
-      continue;
-    }
-
-    // 2. Exam / ICTA / Test due TODAY -> 30m before subject lesson (or 07:30 morning readiness)
-    if (exam && due === todayKey) {
-      const lesson = findSubjectLessonToday(task.subjectId);
-      const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-      const time = lessonStart ? shiftHm(lessonStart, -prefs.ictaPreMins) : '07:30';
-      const room = (lesson?.room || lesson?.entry?.room || '').trim();
-      const muteKey = `icta_day:${task.kind}:${task.id}`;
-      out.push({
-        id: muteKey,
-        muteKey,
-        category: 'icta_day',
-        time,
-        dayKey: todayKey,
-        triggerAt: timestampForDayHm(todayKey, time),
-        title: `Exam / ICTA Today · ${subjPrefix}${task.title}${room ? ` · ${room}` : ''}`,
-        shortTitle: task.title,
-        meta: lessonStart
-          ? `${prefs.ictaPreMins}m before ${lessonStart} class${room ? ' · Rm ' + room : ''}`
-          : 'Exam / ICTA readiness check',
-        room,
-        subjectId: task.subjectId || '',
-        leadMins: lessonStart ? prefs.ictaPreMins : 0,
-        badgeText: 'ICTA TODAY',
-        enabled: !prefs.mutedKeys[muteKey],
-        taskRef: task,
-        kind: 'synced'
-      });
-      continue;
-    }
-
-    // 3. Homework / Todo Hand-In due TODAY -> hwLeadMins (default 20m) before Timetable class
-    if (due === todayKey) {
-      const lesson = findSubjectLessonToday(task.subjectId);
-      const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-      const explicitDueHm = parseHm(task.raw?.dueTime)?.str || '';
-      const room = (lesson?.room || lesson?.entry?.room || '').trim();
-      const muteKey = `handin:${task.kind}:${task.id}`;
-      let time;
-      let meta;
-      if (lessonStart) {
-        time = shiftHm(lessonStart, -prefs.hwLeadMins);
-        meta = `Hand in in ${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}`;
-      } else if (explicitDueHm) {
-        time = shiftHm(explicitDueHm, -prefs.hwLeadMins);
-        meta = `Hand in in ${prefs.hwLeadMins}m before ${explicitDueHm}`;
-      } else {
-        time = nowHm < '08:00' ? '08:00' : '19:30';
-        meta = 'Due today · Hand-in check';
-      }
-      out.push({
-        id: muteKey,
-        muteKey,
-        category: 'handin',
-        time,
-        dayKey: todayKey,
-        triggerAt: timestampForDayHm(todayKey, time),
-        title: `Hand in in ${prefs.hwLeadMins}m · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-        shortTitle: task.title,
-        meta,
-        room,
-        subjectId: task.subjectId || '',
-        leadMins: prefs.hwLeadMins,
-        badgeText: room ? `RM ${room}` : `${prefs.hwLeadMins}M PRE`,
-        enabled: !prefs.mutedKeys[muteKey],
-        taskRef: task,
-        kind: 'synced'
-      });
-      continue;
-    }
-
-    // 4. High-Priority / Important task (`!!` / high / urgent) — zero setup auto-alarm
-    if (high) {
-      const muteKey = `high:${task.kind}:${task.id}`;
-      const lesson = findSubjectLessonToday(task.subjectId);
-      const lessonStart = parseHm(lesson?.start || lesson?.period?.start)?.str || '';
-      if (due === tomorrowKey) {
-        const time = prefs.ictaEveTime;
-        out.push({
-          id: muteKey,
-          muteKey,
-          category: 'high',
-          time,
-          dayKey: todayKey,
-          triggerAt: timestampForDayHm(todayKey, time),
-          title: `Important Tomorrow · ${subjPrefix}${task.title}`,
-          shortTitle: task.title,
-          meta: 'High-priority check for tomorrow',
-          room: '',
-          subjectId: task.subjectId || '',
-          leadMins: 0,
-          badgeText: 'IMPORTANT',
-          enabled: !prefs.mutedKeys[muteKey],
-          taskRef: task,
-          kind: 'synced'
-        });
-      } else {
-        const room = (lesson?.room || lesson?.entry?.room || '').trim();
-        const time = lessonStart ? shiftHm(lessonStart, -prefs.hwLeadMins) : (nowHm < '08:00' ? '08:00' : '19:30');
-        out.push({
-          id: muteKey,
-          muteKey,
-          category: 'high',
-          time,
-          dayKey: todayKey,
-          triggerAt: timestampForDayHm(todayKey, time),
-          title: `Important · ${subjPrefix}${task.title}${room ? ` · Rm ${room}` : ''}`,
-          shortTitle: task.title,
-          meta: lessonStart ? `${prefs.hwLeadMins}m before ${lessonStart}${room ? ' · Rm ' + room : ''}` : 'Auto-armed priority alert',
-          room,
-          subjectId: task.subjectId || '',
-          leadMins: lessonStart ? prefs.hwLeadMins : 0,
-          badgeText: 'PRIORITY',
-          enabled: !prefs.mutedKeys[muteKey],
-          taskRef: task,
-          kind: 'synced'
-        });
-      }
-    }
+  for (const task of getUnifiedTasks({ includeDone: false }, { store })) {
+    const alarm = deriveTaskSyncedAlarm(task, baseCtx);
+    if (alarm) out.push(alarm);
   }
-
   out.sort((a, b) => (a.triggerAt || 0) - (b.triggerAt || 0));
   return out;
 }

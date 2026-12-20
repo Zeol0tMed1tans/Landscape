@@ -434,85 +434,38 @@ function canonicalSkeleton(text) {
  * - Repairs single-char cross-script OCR typos while strictly locking numbers,
  *   course levels (AB/BC/HL/SL), Roman numerals, and CJK elective markers.
  */
-function applyDynamicConsensus(lessons, knownSubjectSet) {
-  if (!lessons.length) return;
-
-  const confirmedRooms = new Set();
-  const confirmedTeachers = new Set();
-  let multiLineCells = 0;
-  let lastLineIsRoom = 0;
-
-  for (const ls of lessons) {
-    if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
-    if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
-    if (ls.blockLines && ls.blockLines.length >= 2) {
-      multiLineCells++;
-      const last = ls.blockLines[ls.blockLines.length - 1];
-      const rm = extractRoom(last);
-      if (rm || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) {
-        lastLineIsRoom++;
-      }
-    }
+function matchConfirmedLeftover(ls, field, vocabSet) {
+  if (ls[field] || !ls.leftovers?.length) return;
+  for (let i = ls.leftovers.length - 1; i >= 0; i--) {
+    const cand = ls.leftovers[i].text;
+    if (!vocabSet.has(cand.toLowerCase())) continue;
+    ls[field] = cand;
+    ls.leftovers.splice(i, 1);
+    return;
   }
+}
 
-  const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
+function promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms) {
+  if (ls.room || !ls.blockLines || ls.blockLines.length < 2) return;
+  const lastIdx = ls.blockLines.length - 1;
+  const lastText = normalizeText(extractWeek(ls.blockLines[lastIdx]).rest);
+  const isLeftover = ls.leftovers?.some((l) => l.origIdx === lastIdx && l.text === lastText);
+  const fallbackOk = !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase());
+  const candidate = isLeftover ? lastText : (fallbackOk ? lastText : '');
+  if (!candidate || candidate.length > 22 || /^[\W_]+$/.test(candidate) || COURSE_CODE_NOISE_RE.test(candidate)) return;
+  if (!isLeftover && !/\d|[-#]/.test(candidate)) return;
+  ls.room = candidate;
+  if (ls.leftovers) ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
+  if (ls.subjectEn === candidate) ls.subjectEn = '';
+  confirmedRooms.add(candidate.toLowerCase());
+}
 
-  for (const ls of lessons) {
-    // 1. Vocabulary propagation for room or teacher recognized elsewhere in the same table
-    if (!ls.room && ls.leftovers?.length) {
-      for (let i = ls.leftovers.length - 1; i >= 0; i--) {
-        const cand = ls.leftovers[i].text;
-        if (confirmedRooms.has(cand.toLowerCase())) {
-          ls.room = cand;
-          ls.leftovers.splice(i, 1);
-          break;
-        }
-      }
-    }
-    if (!ls.teacher && ls.leftovers?.length) {
-      for (let i = ls.leftovers.length - 1; i >= 0; i--) {
-        const cand = ls.leftovers[i].text;
-        if (confirmedTeachers.has(cand.toLowerCase())) {
-          ls.teacher = cand;
-          ls.leftovers.splice(i, 1);
-          break;
-        }
-      }
-    }
-
-    // 2. Positional slot promotion for unconventional room codes ("West-2", "Art Rm", "308")
-    if (!ls.room && roomSlotDominant && ls.blockLines?.length >= 2) {
-      const lastIdx = ls.blockLines.length - 1;
-      const lastText = normalizeText(extractWeek(ls.blockLines[lastIdx]).rest);
-      const isLeftover = ls.leftovers?.some((l) => l.origIdx === lastIdx && l.text === lastText);
-      const candidate = isLeftover
-        ? lastText
-        : (ls.blockLines.length >= 2 && !ls.teacher && ls.subject !== lastText && !knownSubjectSet.has(lastText.toLowerCase()) ? lastText : '');
-
-      if (candidate && candidate.length <= 22 && !/^[\W_]+$/.test(candidate) && !COURSE_CODE_NOISE_RE.test(candidate)) {
-        if (isLeftover || /\d|[-#]/.test(candidate)) {
-          ls.room = candidate;
-          if (ls.leftovers) {
-            ls.leftovers = ls.leftovers.filter((l) => l.origIdx !== lastIdx);
-          }
-          if (ls.subjectEn === candidate) ls.subjectEn = '';
-          confirmedRooms.add(candidate.toLowerCase());
-        }
-      }
-    }
-
-    ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
-    delete ls.leftovers;
-    delete ls.blockLines;
-  }
-
-  // 3. Pair-cell A/B stamp recovery & right-edge PDF clip recovery (locked on immutable tokens)
+function buildUnclippedVocabIndex(lessons) {
   const fullRooms = new Map();
   const fullTeachers = [];
   const fullSubjects = [];
   const teacherToSubjects = new Map();
   const subjectFreq = new Map();
-
   for (const ls of lessons) {
     if (ls.subject && !/[A-Za-z][015][A-Za-z]/.test(ls.subject)) {
       const k = ls.subject.toLowerCase();
@@ -522,96 +475,66 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
     if (ls._clippedCol) continue;
     if (ls.room) {
       const rmLow = ls.room.toLowerCase();
-      if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) {
-        fullRooms.set(rmLow, ls.room);
-      }
+      if (!fullRooms.has(rmLow) || ls.room.length > fullRooms.get(rmLow).length) fullRooms.set(rmLow, ls.room);
     }
-    if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) {
-      fullTeachers.push(ls.teacher);
-    }
-    if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) {
-      fullSubjects.push(ls.subject);
-    }
+    if (ls.teacher && !fullTeachers.some((t) => t.toLowerCase() === ls.teacher.toLowerCase())) fullTeachers.push(ls.teacher);
+    if (ls.subject && !fullSubjects.some((s) => s.toLowerCase() === ls.subject.toLowerCase())) fullSubjects.push(ls.subject);
     if (ls.teacher && ls.subject) {
       const tk = ls.teacher.toLowerCase();
       if (!teacherToSubjects.has(tk)) teacherToSubjects.set(tk, new Set());
       teacherToSubjects.get(tk).add(ls.subject);
     }
   }
-  const fullRoomList = Array.from(fullRooms.values());
+  return { fullRoomList: Array.from(fullRooms.values()), fullTeachers, fullSubjects, teacherToSubjects, subjectFreq };
+}
 
-  for (const ls of lessons) {
-    if (ls._clippedCol) {
-      // Complete clipped campus room (e.g. "zxl 409 Xing B" -> "zxl 409 Zhong Xing Building")
-      if (ls.room) {
-        const rmLock = extractImmutableTokens(ls.room);
-        const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
-        if (prefixM) {
-          const codePrefix = prefixM[1].toLowerCase();
-          const roomHits = fullRoomList.filter(
-            (r) => r.toLowerCase().startsWith(codePrefix) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-          );
-          const uniqRooms = Array.from(new Set(roomHits));
-          if (uniqRooms.length === 1) ls.room = uniqRooms[0];
-        } else {
-          const rmLow = ls.room.toLowerCase();
-          const hits = fullRoomList.filter(
-            (r) => r.toLowerCase().startsWith(rmLow) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
-          );
-          if (hits.length === 1) ls.room = hits[0];
-        }
-      }
-
-      // Complete clipped teacher (e.g. "Mr. Sym" -> "Mr. Symonds", "Ms. Jian" -> "Ms. Jiangye Xu")
-      if (ls.teacher && ls.teacher.length >= 4) {
-        const tcLow = ls.teacher.toLowerCase();
-        const hits = fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
-        if (hits.length === 1) ls.teacher = hits[0];
-      }
-
-      // Complete clipped subject (e.g. "Honors" + "Mr. Hoorn" -> "Honors English")
-      if (ls.subject && ls.subject.length >= 3) {
-        const subLow = ls.subject.toLowerCase();
-        const subLock = extractImmutableTokens(ls.subject);
-        const teacherSubs = ls.teacher ? Array.from(teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
-        const scopedHits = teacherSubs.filter(
-          (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-        );
-        if (scopedHits.length === 1) {
-          ls.subject = scopedHits[0];
-        } else {
-          const globalHits = fullSubjects.filter(
-            (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock)
-          );
-          if (globalHits.length === 1) ls.subject = globalHits[0];
-        }
-      }
-    }
-    delete ls._clippedCol;
-
-    // 4. Cross-script interior glitch repair ("Phys1cs" -> "Physics") without ever touching numbers/levels/限N
-    if (ls.subject && /(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) {
-      const strippedSubj = ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2');
-      const lock = extractImmutableTokens(strippedSubj);
-      const sk1 = glitchSkeleton(ls.subject);
-      const sk2 = glitchSkeletonAlt(ls.subject);
-      const minCount = lessons.length <= 4 ? 1 : 2;
-      const candidates = [];
-      for (const entry of subjectFreq.values()) {
-        if (entry.count < minCount) continue;
-        if (extractImmutableTokens(entry.name) !== lock) continue;
-        const cSk = canonicalSkeleton(entry.name);
-        if (cSk === sk1 || cSk === sk2) candidates.push(entry);
-      }
-      if (candidates.length === 1 && candidates[0].name !== ls.subject) {
-        ls.subject = candidates[0].name;
-        addReviewReason(ls, 'script_repair');
-      }
-    }
+function recoverClippedColumnTokens(ls, idx) {
+  if (!ls._clippedCol) return;
+  if (ls.room) {
+    const rmLock = extractImmutableTokens(ls.room);
+    const prefixM = ls.room.match(/^([a-z]{2,4}\s+\d{2,4})\b/i);
+    const needle = prefixM ? prefixM[1].toLowerCase() : ls.room.toLowerCase();
+    const hits = Array.from(new Set(idx.fullRoomList.filter(
+      (r) => r.toLowerCase().startsWith(needle) && r.length > ls.room.length && extractImmutableTokens(r) === rmLock
+    )));
+    if (hits.length === 1) ls.room = hits[0];
   }
+  if (ls.teacher && ls.teacher.length >= 4) {
+    const tcLow = ls.teacher.toLowerCase();
+    const hits = idx.fullTeachers.filter((t) => t.toLowerCase().startsWith(tcLow) && t.length > ls.teacher.length);
+    if (hits.length === 1) ls.teacher = hits[0];
+  }
+  if (ls.subject && ls.subject.length >= 3) {
+    const subLow = ls.subject.toLowerCase();
+    const subLock = extractImmutableTokens(ls.subject);
+    const matchesSub = (s) => s.toLowerCase().startsWith(subLow) && s.length > ls.subject.length && (!subLock || extractImmutableTokens(s) === subLock);
+    const teacherSubs = ls.teacher ? Array.from(idx.teacherToSubjects.get(ls.teacher.toLowerCase()) || []) : [];
+    const scopedHits = teacherSubs.filter(matchesSub);
+    const chosen = scopedHits.length === 1 ? scopedHits : idx.fullSubjects.filter(matchesSub);
+    if (chosen.length === 1) ls.subject = chosen[0];
+  }
+}
 
-  for (let i = 0; i < lessons.length; i++) {
-    const row = lessons[i];
+function repairSubjectOcrGlitches(ls, subjectFreq, lessonCount) {
+  if (!ls.subject || !/(?:[A-Za-z]{2,}[015][A-Za-z]|[A-Za-z][015][A-Za-z]{2,})/.test(ls.subject)) return;
+  const lock = extractImmutableTokens(ls.subject.replace(/([A-Za-z])[015]([A-Za-z])/g, '$1$2'));
+  const sk1 = glitchSkeleton(ls.subject);
+  const sk2 = glitchSkeletonAlt(ls.subject);
+  const minCount = lessonCount <= 4 ? 1 : 2;
+  const candidates = [];
+  for (const entry of subjectFreq.values()) {
+    if (entry.count < minCount || extractImmutableTokens(entry.name) !== lock) continue;
+    const cSk = canonicalSkeleton(entry.name);
+    if (cSk === sk1 || cSk === sk2) candidates.push(entry);
+  }
+  if (candidates.length === 1 && candidates[0].name !== ls.subject) {
+    ls.subject = candidates[0].name;
+    addReviewReason(ls, 'script_repair');
+  }
+}
+
+function recoverAbWeekPairStamps(lessons) {
+  for (const row of lessons) {
     const pair = lessons.filter((r) => r.day === row.day && r.periodIndex === row.periodIndex);
     if (pair.length !== 2 || pair.some((r) => (r.week || 'all') !== 'all')) continue;
     const wkA = OCR_WEEK_A_STAMP_RE.test(pair[0].source) ? 'A' : (OCR_WEEK_B_STAMP_RE.test(pair[0].source) ? 'B' : '');
@@ -620,6 +543,39 @@ function applyDynamicConsensus(lessons, knownSubjectSet) {
     pair[0].week = wkA || (wkB === 'A' ? 'B' : 'A');
     pair[1].week = wkB || (pair[0].week === 'A' ? 'B' : 'A');
   }
+}
+
+function applyDynamicConsensus(lessons, knownSubjectSet) {
+  if (!lessons.length) return;
+  const confirmedRooms = new Set();
+  const confirmedTeachers = new Set();
+  let multiLineCells = 0;
+  let lastLineIsRoom = 0;
+  for (const ls of lessons) {
+    if (ls.room) confirmedRooms.add(ls.room.toLowerCase());
+    if (ls.teacher) confirmedTeachers.add(ls.teacher.toLowerCase());
+    if (ls.blockLines && ls.blockLines.length >= 2) {
+      multiLineCells++;
+      const last = ls.blockLines[ls.blockLines.length - 1];
+      if (extractRoom(last) || (ls.room && last.toLowerCase().includes(ls.room.toLowerCase()))) lastLineIsRoom++;
+    }
+  }
+  const roomSlotDominant = multiLineCells >= 2 && lastLineIsRoom / multiLineCells >= 0.45;
+  for (const ls of lessons) {
+    matchConfirmedLeftover(ls, 'room', confirmedRooms);
+    matchConfirmedLeftover(ls, 'teacher', confirmedTeachers);
+    if (roomSlotDominant) promotePositionalRoomSlot(ls, knownSubjectSet, confirmedRooms);
+    ls.note = (ls.leftovers || []).map((l) => l.text).join(' · ');
+    delete ls.leftovers;
+    delete ls.blockLines;
+  }
+  const vocabIdx = buildUnclippedVocabIndex(lessons);
+  for (const ls of lessons) {
+    recoverClippedColumnTokens(ls, vocabIdx);
+    delete ls._clippedCol;
+    repairSubjectOcrGlitches(ls, vocabIdx.subjectFreq, lessons.length);
+  }
+  recoverAbWeekPairStamps(lessons);
 }
 
 function mergeSplitLessons(lessons) {
@@ -793,44 +749,9 @@ function attachCellTelemetry(parsed, pageNum, box, cellItems, cards, span = 1) {
   return parsed;
 }
 
-function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
-  const pageNum = Number(page.page) || (pageIdx + 1);
-  const items = (page.items || [])
-    .map((it) => ({
-      ...it,
-      s: normalizeText(it.s),
-      x: Number(it.x) || 0,
-      y: Number(it.y) || 0,
-      w: Number(it.w) || 0,
-      h: Number(it.h) || 10
-    }))
-    .filter((it) => it.s);
-
-  if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const it of items) {
-    if (it.x < minX) minX = it.x;
-    if (it.x + it.w > maxX) maxX = it.x + it.w;
-    if (it.y < minY) minY = it.y;
-    if (it.y > maxY) maxY = it.y;
-  }
-  const spanW = Math.max(maxX - minX, 1);
-  const spanH = Math.max(maxY - minY, 1);
-
-  const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
-  const cards = [
-    ...(Array.isArray(page.filledCells) ? page.filledCells : []),
-    ...(Array.isArray(page.coloredCells) ? page.coloredCells : [])
-  ];
-
-  // Detect standard (horizontal weekday header band anywhere in upper half) vs transposed (days in left column)
-  const dayCandidates = items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0);
+function detectPageWeekdayAxes(items, minX, spanW) {
   const yBands = [];
-  for (const it of dayCandidates) {
+  for (const it of items.filter((it) => it.s.length <= 24 && dayOf(it.s) >= 0)) {
     const band = yBands.find((b) => Math.abs(b.y - it.y) <= 14);
     if (band) band.items.push(it);
     else yBands.push({ y: it.y, items: [it] });
@@ -840,9 +761,7 @@ function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
     const uniq = [];
     for (const it of b.items) {
       const d = dayOf(it.s);
-      if (d >= 0 && !uniq.some((u) => u.day === d)) {
-        uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
-      }
+      if (d >= 0 && !uniq.some((u) => u.day === d)) uniq.push({ day: d, x: it.x + it.w * 0.5, y: it.y, clipped: isClippedDayToken(it.s) });
     }
     if (uniq.length > topDays.length) topDays = uniq;
   }
@@ -850,117 +769,84 @@ function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
 
   const leftDays = [];
   for (const it of items) {
-    if (it.x <= minX + spanW * 0.25 && it.s.length <= 24) {
-      const d = dayOf(it.s);
-      if (d >= 0 && !leftDays.some((x) => x.day === d)) {
-        leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
-      }
-    }
+    if (it.x > minX + spanW * 0.25 || it.s.length > 24) continue;
+    const d = dayOf(it.s);
+    if (d >= 0 && !leftDays.some((x) => x.day === d)) leftDays.push({ day: d, x: it.x + it.w * 0.5, y: it.y });
   }
   leftDays.sort((a, b) => a.y - b.y);
+  return { topDays, leftDays, transposed: leftDays.length >= 3 && topDays.length < 3 };
+}
 
-  const transposed = leftDays.length >= 3 && topDays.length < 3;
-  const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-  const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
-
-  if (transposed) {
-    const periodHeaders = items
-      .filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
-      .sort((a, b) => a.x - b.x)
-      .map((it, idx) => {
-        const tm = parseTimeRange(it.s);
-        const num = it.s.match(/\d{1,2}/)?.[0];
-        return {
-          index: num && !tm ? Number(num) : idx + 1,
-          x: it.x + it.w * 0.5,
-          start: tm?.start || '',
-          end: tm?.end || ''
-        };
-      });
-
-    if (!periodHeaders.length) return { lessons: [], periods: [], defaultRoom: '', transposed: true };
-
-    const colBoxes = periodHeaders.map((ph, i) => {
-      const step = periodHeaders.length > 1 ? (periodHeaders[1].x - periodHeaders[0].x) / 2 : spanW * 0.1;
-      const left = i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2;
-      const right = i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2;
-      return { ...ph, left, right };
+function parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards) {
+  const { minX, maxX, minY, maxY, spanW, spanH } = bounds;
+  const periodHeaders = items
+    .filter((it) => it.y <= minY + spanH * 0.3 && (TIME_RE.test(it.s) || /^(?:Period\s*|P|第)?\d{1,2}节?$/i.test(it.s)))
+    .sort((a, b) => a.x - b.x)
+    .map((it, idx) => {
+      const tm = parseTimeRange(it.s);
+      const num = it.s.match(/\d{1,2}/)?.[0];
+      return { index: num && !tm ? Number(num) : idx + 1, x: it.x + it.w * 0.5, start: tm?.start || '', end: tm?.end || '' };
     });
+  if (!periodHeaders.length) return { lessons: [], periods: [], defaultRoom: '', transposed: true };
 
-    const rowBoxes = leftDays.map((ld, i) => {
-      const step = leftDays.length > 1 ? (leftDays[1].y - leftDays[0].y) / 2 : 40;
-      const top = i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2;
-      const bottom = i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2;
-      return { day: ld.day, top, bottom };
-    });
+  const colBoxes = periodHeaders.map((ph, i) => {
+    const step = periodHeaders.length > 1 ? (periodHeaders[1].x - periodHeaders[0].x) / 2 : spanW * 0.1;
+    return { ...ph, left: i === 0 ? Math.max(minX, ph.x - step) : (periodHeaders[i - 1].x + ph.x) / 2, right: i === periodHeaders.length - 1 ? Math.min(maxX, ph.x + step) : (ph.x + periodHeaders[i + 1].x) / 2 };
+  });
+  const rowBoxes = leftDays.map((ld, i) => {
+    const step = leftDays.length > 1 ? (leftDays[1].y - leftDays[0].y) / 2 : 40;
+    return { day: ld.day, top: i === 0 ? Math.max(minY, ld.y - step) : (leftDays[i - 1].y + ld.y) / 2, bottom: i === leftDays.length - 1 ? maxY + 2 : (ld.y + leftDays[i + 1].y) / 2 };
+  });
 
-    const lessons = [];
-    for (const rb of rowBoxes) {
-      for (const cb of colBoxes) {
-        const cellItems = items.filter((it) => it.x >= cb.left && it.x < cb.right && it.y >= rb.top && it.y < rb.bottom && dayOf(it.s) < 0);
-        if (!cellItems.length) continue;
-        for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
-          const parsed = classifyCellLines(blk, knownSubjectSet);
-          if (!parsed) continue;
-          parsed.day = rb.day;
-          parsed.periodIndex = cb.index;
-          parsed.start = cb.start;
-          parsed.end = cb.end;
-          parsed.parseMethod = 'transposed-grid';
-          attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
-          lessons.push(parsed);
-        }
+  const lessons = [];
+  for (const rb of rowBoxes) {
+    for (const cb of colBoxes) {
+      const cellItems = items.filter((it) => it.x >= cb.left && it.x < cb.right && it.y >= rb.top && it.y < rb.bottom && dayOf(it.s) < 0);
+      if (!cellItems.length) continue;
+      for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
+        const parsed = classifyCellLines(blk, knownSubjectSet);
+        if (!parsed) continue;
+        Object.assign(parsed, { day: rb.day, periodIndex: cb.index, start: cb.start, end: cb.end, parseMethod: 'transposed-grid' });
+        attachCellTelemetry(parsed, pageNum, { x0: cb.left, y0: rb.top, x1: cb.right, y1: rb.bottom }, cellItems, cards, 1);
+        lessons.push(parsed);
       }
     }
-
-    const defaultRoom = detectHeaderRoom(items, leftDays[0].y - 10);
-    return {
-      lessons,
-      periods: colBoxes.map((c) => ({ index: c.index, start: c.start, end: c.end })).filter((p) => p.start),
-      defaultRoom,
-      transposed: true
-    };
   }
+  return {
+    lessons,
+    periods: colBoxes.map((c) => ({ index: c.index, start: c.start, end: c.end })).filter((p) => p.start),
+    defaultRoom: detectHeaderRoom(items, leftDays[0].y - 10),
+    transposed: true
+  };
+}
 
-  // Standard layout: days across top
-  let dayCols = topDays;
-  if (dayCols.length < 3) {
-    dayCols = [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + spanW * ((d + 0.5) / 5), guess: true }));
-  }
-  const headerY = dayCols[0]?.y ?? (minY + spanH * 0.14);
-  const defaultRoom = detectHeaderRoom(items, headerY);
+function nearestPeriodNum(periodNumbers, y) {
+  return periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best), null);
+}
 
-  // Extract left-column period numbers and time ranges
+function buildStandardRowBands(items, bounds, headerY, hLines) {
+  const { minX, maxY, spanW } = bounds;
   const timeAnchors = items
     .filter((it) => it.x < minX + spanW * 0.22 && TIME_RE.test(it.s) && it.y > headerY - 2)
     .map((it) => ({ ...parseTimeRange(it.s), y: it.y, h: it.h }))
     .filter((t) => t.start)
     .sort((a, b) => a.y - b.y);
-
   const pairedTimes = [];
   for (const t of timeAnchors) {
     const prev = pairedTimes[pairedTimes.length - 1];
     const gap = Math.max(17, 2.5 * t.h, prev ? 2.5 * prev.h : 0);
-    if (prev && !prev.end && t.y - prev.y < gap) {
-      prev.end = t.start;
-    } else {
-      pairedTimes.push({ ...t });
-    }
+    if (prev && !prev.end && t.y - prev.y < gap) prev.end = t.start;
+    else pairedTimes.push({ ...t });
   }
-
   const periodNumbers = items
     .filter((it) => it.x < minX + spanW * 0.18 && /^(?:Period\s*|P|第)?([1-9]\d?)节?$/i.test(it.s) && it.y > headerY - 2)
     .map((it) => ({ n: Number(it.s.match(/\d{1,2}/)[0]), y: it.y }))
     .sort((a, b) => a.y - b.y);
 
-  let rowAnchors = pairedTimes.length >= 1
-    ? pairedTimes
-    : periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
-
+  let rowAnchors = pairedTimes.length >= 1 ? pairedTimes : periodNumbers.map((p) => ({ y: p.y, start: '', end: '', index: p.n }));
   if (!rowAnchors.length) {
-    const bodyYs = items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b);
     const clusters = [];
-    for (const y of bodyYs) {
+    for (const y of items.filter((it) => it.y > headerY + 8).map((it) => it.y).sort((a, b) => a - b)) {
       if (!clusters.length || y - clusters[clusters.length - 1] > 22) clusters.push(y);
     }
     rowAnchors = clusters.slice(0, 12).map((y, idx) => ({ y, start: '', end: '', index: idx + 1 }));
@@ -968,53 +854,35 @@ function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
 
   const mergedHLines = [];
   for (const y of hLines) {
-    if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) {
-      mergedHLines.push(y);
-    } else {
-      mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
-    }
+    if (!mergedHLines.length || y - mergedHLines[mergedHLines.length - 1] >= 14) mergedHLines.push(y);
+    else mergedHLines[mergedHLines.length - 1] = (mergedHLines[mergedHLines.length - 1] + y) / 2;
   }
-
-  let rowBands = null;
   if (mergedHLines.length >= rowAnchors.length + 1) {
     const snapped = rowAnchors.map((ra, idx) => {
       for (let i = 0; i < mergedHLines.length - 1; i++) {
-        if (ra.y >= mergedHLines[i] - 2 && ra.y < mergedHLines[i + 1] + 2) {
-          const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-          return {
-            index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-            top: mergedHLines[i],
-            bottom: mergedHLines[i + 1],
-            start: ra.start || '',
-            end: ra.end || ''
-          };
-        }
+        if (ra.y < mergedHLines[i] - 2 || ra.y >= mergedHLines[i + 1] + 2) continue;
+        const mn = nearestPeriodNum(periodNumbers, ra.y);
+        return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: mergedHLines[i], bottom: mergedHLines[i + 1], start: ra.start || '', end: ra.end || '' };
       }
       return null;
     });
-    if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) {
-      rowBands = snapped;
-    }
+    if (snapped.every(Boolean) && snapped.every((b, i) => !i || b.top >= snapped[i - 1].top)) return { rowBands: snapped, vectorMatched: true };
   }
 
-  const vectorMatched = Boolean(rowBands);
-  if (!rowBands) {
-    rowBands = rowAnchors.map((ra, idx) => {
+  const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
+  return {
+    vectorMatched: false,
+    rowBands: rowAnchors.map((ra, idx) => {
       const prevY = rowAnchors[idx - 1]?.y ?? (ra.y - 26);
       const nextY = rowAnchors[idx + 1]?.y ?? maxY;
-      const step = rowAnchors.length > 1 ? rowAnchors[1].y - rowAnchors[0].y : 40;
-      const matchedNum = periodNumbers.reduce((best, p) => (!best || Math.abs(p.y - ra.y) < Math.abs(best.y - ra.y) ? p : best), null);
-      return {
-        index: ra.index || (matchedNum && Math.abs(matchedNum.y - ra.y) < 18 ? matchedNum.n : idx + 1),
-        top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2,
-        bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2,
-        start: ra.start || '',
-        end: ra.end || ''
-      };
-    });
-  }
+      const mn = nearestPeriodNum(periodNumbers, ra.y);
+      return { index: ra.index || (mn && Math.abs(mn.y - ra.y) < 18 ? mn.n : idx + 1), top: idx === 0 ? Math.max(headerY + 4, ra.y - step / 2) : (prevY + ra.y) / 2, bottom: idx === rowAnchors.length - 1 ? maxY + 2 : (ra.y + nextY) / 2, start: ra.start || '', end: ra.end || '' };
+    })
+  };
+}
 
-  let colBands = [];
+function buildStandardColBands(dayCols, bounds, vLines, pageWidth) {
+  const { minX, maxX, spanW } = bounds;
   if (vLines.length >= 2) {
     const bracketed = dayCols.map((dc) => {
       let left = null;
@@ -1023,38 +891,28 @@ function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
         if (vx <= dc.x) left = vx;
         else if (right === null) right = vx;
       }
-      if (left !== null && right === null) {
-        right = Math.max(maxX + 6, page.width || maxX + 6);
-      }
-      return left !== null && right !== null && right - left >= 24
-        ? { day: dc.day, left, right, clipped: Boolean(dc.clipped) }
-        : null;
+      if (left !== null && right === null) right = Math.max(maxX + 6, pageWidth || maxX + 6);
+      return left !== null && right !== null && right - left >= 24 ? { day: dc.day, left, right, clipped: Boolean(dc.clipped) } : null;
     });
-    if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) {
-      colBands = bracketed;
-    }
+    if (bracketed.every(Boolean) && bracketed.every((b, k) => !k || b.left >= bracketed[k - 1].right - 2)) return bracketed;
   }
-  if (!colBands.length) {
-    dayCols.forEach((dc, idx) => {
-      const step = dayCols.length > 1 ? (dayCols[1].x - dayCols[0].x) / 2 : spanW * 0.12;
-      colBands.push({
-        day: dc.day,
-        left: idx === 0 ? Math.max(minX, dc.x - step) : (dayCols[idx - 1].x + dc.x) / 2,
-        right: idx === dayCols.length - 1 ? Math.max(maxX + 6, dc.x + step) : (dc.x + dayCols[idx + 1].x) / 2,
-        clipped: Boolean(dc.clipped)
-      });
-    });
-  }
+  const step = dayCols.length > 1 ? (dayCols[1].x - dayCols[0].x) / 2 : spanW * 0.12;
+  return dayCols.map((dc, idx) => ({
+    day: dc.day,
+    left: idx === 0 ? Math.max(minX, dc.x - step) : (dayCols[idx - 1].x + dc.x) / 2,
+    right: idx === dayCols.length - 1 ? Math.max(maxX + 6, dc.x + step) : (dc.x + dayCols[idx + 1].x) / 2,
+    clipped: Boolean(dc.clipped)
+  }));
+}
 
+function extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched) {
   const itemsInBand = (col, row) => items.filter((it) => {
     const cy = it.y - (it.h || 8) * 0.35;
     return it.x + Math.min(it.w * 0.25, 8) >= col.left && it.x < col.right && cy >= row.top && cy < row.bottom;
   });
-
   const lessons = [];
   for (const col of colBands) {
     const consumedRows = new Set();
-
     for (let rIdx = 0; rIdx < rowBands.length; rIdx++) {
       if (consumedRows.has(rIdx)) continue;
       const startRow = rowBands[rIdx];
@@ -1063,58 +921,65 @@ function parseSinglePage(page, knownSubjectSet, isOcr, pageIdx = 0) {
 
       let endIdx = rIdx;
       const cellItems = baseItems.slice();
-
       while (endIdx + 1 < rowBands.length && (endIdx - rIdx + 1) < 4) {
         const curBottom = rowBands[endIdx].bottom;
         const nextRow = rowBands[endIdx + 1];
         const nextItems = itemsInBand(col, nextRow);
-        const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, rowBands[endIdx].bottom);
+        const activeCard = matchColorCard(cards, col.left, startRow.top, col.right, curBottom);
         const cardSpansNext = Boolean(activeCard && activeCard.y1 > curBottom + Math.max(8, (nextRow.bottom - nextRow.top) * 0.25));
-        const missingDivider = hSegments.length > 0 &&
-          hasAnyBoundaryRule(hSegments, curBottom) &&
-          !hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
-
+        const missingDivider = hSegments.length > 0 && hasAnyBoundaryRule(hSegments, curBottom) && !hasHorizontalDividerBetween(hSegments, col.left, col.right, curBottom);
         if (!cardSpansNext && !missingDivider) break;
-
-        if (nextItems.length > 0 && !cardSpansNext) {
-          const nextCls = classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet);
-          if (nextCls && nextCls.subject) break;
-        }
-
+        if (nextItems.length > 0 && !cardSpansNext && classifyCellLines(clusterLinesByY(nextItems), knownSubjectSet)?.subject) break;
         endIdx++;
         consumedRows.add(endIdx);
         if (nextItems.length) cellItems.push(...nextItems);
       }
-
       const endRow = rowBands[endIdx];
       const periodSpan = endIdx - rIdx + 1;
-
       for (const blk of splitCellSegments(clusterLinesByY(cellItems))) {
         const parsed = classifyCellLines(blk, knownSubjectSet);
         if (!parsed) continue;
-        parsed.day = col.day;
-        parsed.periodIndex = startRow.index;
-        parsed.start = startRow.start;
-        parsed.end = endRow.end || startRow.end;
-        parsed.parseMethod = vectorMatched ? 'vector-grid' : 'text-layout';
-        parsed._clippedCol = Boolean(col.clipped);
-        attachCellTelemetry(
-          parsed,
-          pageNum,
-          { x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom },
-          cellItems,
-          cards,
-          periodSpan
-        );
+        Object.assign(parsed, { day: col.day, periodIndex: startRow.index, start: startRow.start, end: endRow.end || startRow.end, parseMethod: vectorMatched ? 'vector-grid' : 'text-layout', _clippedCol: Boolean(col.clipped) });
+        attachCellTelemetry(parsed, pageNum, { x0: col.left, y0: startRow.top, x1: col.right, y1: endRow.bottom }, cellItems, cards, periodSpan);
         lessons.push(parsed);
       }
     }
   }
+  return lessons;
+}
 
+function parseSinglePage(page, knownSubjectSet, _isOcr, pageIdx = 0) {
+  const pageNum = Number(page.page) || (pageIdx + 1);
+  const items = (page.items || [])
+    .map((it) => ({ ...it, s: normalizeText(it.s), x: Number(it.x) || 0, y: Number(it.y) || 0, w: Number(it.w) || 0, h: Number(it.h) || 10 }))
+    .filter((it) => it.s);
+  if (!items.length) return { lessons: [], periods: [], defaultRoom: '', transposed: false };
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const it of items) {
+    if (it.x < minX) minX = it.x;
+    if (it.x + it.w > maxX) maxX = it.x + it.w;
+    if (it.y < minY) minY = it.y;
+    if (it.y > maxY) maxY = it.y;
+  }
+  const bounds = { minX, maxX, minY, maxY, spanW: Math.max(maxX - minX, 1), spanH: Math.max(maxY - minY, 1) };
+  const hSegments = Array.isArray(page.hSegments) ? page.hSegments : [];
+  const cards = [...(Array.isArray(page.filledCells) ? page.filledCells : []), ...(Array.isArray(page.coloredCells) ? page.coloredCells : [])];
+  const { topDays, leftDays, transposed } = detectPageWeekdayAxes(items, minX, bounds.spanW);
+
+  if (transposed) return parseTransposedTimetableGrid(items, leftDays, bounds, knownSubjectSet, pageNum, cards);
+
+  const dayCols = topDays.length >= 3 ? topDays : [0, 1, 2, 3, 4].map((d) => ({ day: d, x: minX + bounds.spanW * ((d + 0.5) / 5), guess: true }));
+  const headerY = dayCols[0]?.y ?? (minY + bounds.spanH * 0.14);
+  const hLines = (page.hLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+  const vLines = (page.vLines || []).filter(Number.isFinite).sort((a, b) => a - b);
+  const { rowBands, vectorMatched } = buildStandardRowBands(items, bounds, headerY, hLines);
+  const colBands = buildStandardColBands(dayCols, bounds, vLines, page.width);
+  const lessons = extractStandardGridLessons(items, colBands, rowBands, knownSubjectSet, pageNum, cards, hSegments, vectorMatched);
   return {
     lessons,
     periods: rowBands.filter((r) => r.start).map((r) => ({ index: r.index, start: r.start, end: r.end })),
-    defaultRoom,
+    defaultRoom: detectHeaderRoom(items, headerY),
     transposed: false
   };
 }

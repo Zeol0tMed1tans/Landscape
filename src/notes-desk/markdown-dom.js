@@ -110,140 +110,114 @@ function daysRemainingBadge(dateKey) {
   return diff > 0 ? `D-${diff}` : `+${Math.abs(diff)}d`;
 }
 
-function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
-  const store = opts.storeRef || globalThis.Store;
-  const chip = parseAtChipToken(rawTok);
-  if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
+function renderIlluminatePlotNode(elFn, expr) {
+  const wrap = elFn('div', { className: 'note-md__illuminate stack' });
+  const canvas = elFn('canvas', { width: 220, height: 96, className: 'graph-canvas', 'data-testid': 'note-illuminate-plot', 'data-expr': expr });
+  const ctx = canvas.getContext?.('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#0b0c10';
+    ctx.fillRect(0, 0, 220, 96);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 48, 220, 1);
+    ctx.fillRect(110, 0, 1, 96);
+    ctx.fillStyle = '#d4b06a';
+    for (let px = 0; px < 220; px += 2) {
+      const xVal = ((px - 110) / 110) * 6;
+      const substituted = expr.replace(/(\d)(x\b)/gi, '$1*($2)').replace(/\bx\b/gi, `(${xVal.toFixed(3)})`);
+      const yVal = Number(evaluateCasExpression(substituted)?.numeric ?? NaN);
+      if (!Number.isFinite(yVal)) continue;
+      const py = Math.round(48 - (yVal / 6) * 40);
+      if (py >= 0 && py < 95) ctx.fillRect(px, py, 2, 2);
+    }
+  }
+  wrap.appendChild(canvas);
+  wrap.appendChild(elFn('span', { className: 'cmdk__meta mono', text: `f(x) = ${expr}` }));
+  return wrap;
+}
 
-  let label = `@[${chip.kind}: ${chip.title}]`;
-  let isDone = false;
-  let extraBadge = '';
-  let onClick = null;
+function renderIlluminateEchoNode(elFn, store, topic) {
+  const qLow = topic.toLowerCase();
+  const cards = (store?.all?.('flashcards') || []).filter((c) => c && !c._del);
+  const hit = cards.find((c) => `${c.front || ''} ${c.back || ''}`.toLowerCase().includes(qLow)) || cards[0];
+  const echoWrap = elFn('div', { className: 'note-md__illuminate stack', 'data-testid': 'note-illuminate-echo', 'data-topic': topic });
+  echoWrap.appendChild(elFn('strong', { text: hit ? `Echo: ${hit.front || ''}` : `Echo: ${topic}` }));
+  if (!hit) {
+    echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching flashcards logged yet.' }));
+    return echoWrap;
+  }
+  const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
+  echoWrap.appendChild(backEl);
+  echoWrap.appendChild(elFn('button', { type: 'button', className: 'btn btn--xs btn--soft', text: 'Reveal Echo', onClick: () => { backEl.hidden = !backEl.hidden; } }));
+  return echoWrap;
+}
 
+function resolveInteractiveRefChip(chip, store) {
+  const findByIdOrField = (col, field, val) => store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r[field] === val));
   if (chip.kind === 'HW' || chip.kind === 'Task') {
     const col = chip.kind === 'HW' ? 'homework' : 'todos';
-    const rec = store?.all?.(col)?.find((r) => r && !r._del && ((chip.id && r.id === chip.id) || r.title === chip.title));
-    isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
-    label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
-    if (rec && store?.patch) {
-      const recId = rec.id;
-      onClick = (btn) => {
+    const rec = findByIdOrField(col, 'title', chip.title);
+    let isDone = rec ? (chip.kind === 'HW' ? rec.status === 'done' : Boolean(rec.done)) : false;
+    const label = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
+    if (!rec || !store?.patch) return { label, isDone, onClick: () => globalThis.App?.go?.('tasks') };
+    const recId = rec.id;
+    return {
+      label,
+      isDone,
+      onClick: (btn) => {
         const curRec = store.get?.(col, recId) || store.all?.(col)?.find((r) => r && !r._del && r.id === recId);
         if (!curRec) return;
-        if (chip.kind === 'HW') {
-          const nextStatus = curRec.status === 'done' ? 'todo' : 'done';
-          store.patch('homework', curRec.id, { status: nextStatus, completedAt: nextStatus === 'done' ? Date.now() : undefined });
-          isDone = nextStatus === 'done';
-        } else {
-          const nextDone = !curRec.done;
-          store.patch('todos', curRec.id, { done: nextDone });
-          isDone = nextDone;
-        }
+        isDone = chip.kind === 'HW' ? curRec.status !== 'done' : !curRec.done;
+        store.patch(col, curRec.id, chip.kind === 'HW' ? { status: isDone ? 'done' : 'todo', completedAt: isDone ? Date.now() : undefined } : { done: isDone });
         store.flush?.();
         globalThis.SYNC?.now?.();
         btn.textContent = `${isDone ? '[✓]' : '[ ]'} ${chip.kind}: ${chip.title}`;
         btn.classList?.toggle?.('is-done', isDone);
-      };
-    } else {
-      onClick = () => globalThis.App?.go?.('tasks');
-    }
-  } else if (chip.kind === 'Note') {
-    onClick = (_btn, e) => {
-      const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
-      if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
-      else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
+      }
     };
-  } else if (chip.kind === 'Exam') {
-    const cd = store?.all?.('countdowns')?.find((c) => c && !c._del && ((chip.id && c.id === chip.id) || c.title === chip.title));
-    if (cd?.date) extraBadge = daysRemainingBadge(cd.date);
-    label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
-    onClick = () => globalThis.App?.go?.('study', 'utilities');
-  } else if (chip.kind === 'Reading' || chip.kind === 'Book') {
-    const bk = store?.all?.('reading')?.find((b) => b && !b._del && ((chip.id && b.id === chip.id) || b.title === chip.title));
-    if (bk && Number(bk.total) > 0) {
-      const cur = Number(bk.current || 0);
-      const tot = Number(bk.total || 0);
-      extraBadge = `p.${cur}/${tot} (${Math.round((cur / tot) * 100)}%)`;
-    }
-    label = `${chip.title}${extraBadge ? ` · ${extraBadge}` : ''}`;
-    onClick = () => globalThis.App?.go?.('study', 'utilities');
-  } else if (chip.kind === 'Focus') {
+  }
+  if (chip.kind === 'Note') {
+    return {
+      label: `@[${chip.kind}: ${chip.title}]`,
+      isDone: false,
+      onClick: (_btn, e) => {
+        const desk = globalThis.__LANDSCAPE_NOTES_DESK__;
+        if (e?.shiftKey && desk?.openNoteWindow && chip.id) desk.openNoteWindow(chip.id, chip.title);
+        else if (desk?.openOfficialEditor && chip.id) desk.openOfficialEditor({ noteId: chip.id });
+      }
+    };
+  }
+  if (chip.kind === 'Exam') {
+    const cd = findByIdOrField('countdowns', 'title', chip.title);
+    const badge = cd?.date ? daysRemainingBadge(cd.date) : '';
+    return { label: `${chip.title}${badge ? ` · ${badge}` : ''}`, isDone: false, onClick: () => globalThis.App?.go?.('study', 'utilities') };
+  }
+  if (chip.kind === 'Reading' || chip.kind === 'Book') {
+    const bk = findByIdOrField('reading', 'title', chip.title);
+    const badge = bk && Number(bk.total) > 0 ? `p.${Number(bk.current || 0)}/${Number(bk.total)} (${Math.round((Number(bk.current || 0) / Number(bk.total)) * 100)}%)` : '';
+    return { label: `${chip.title}${badge ? ` · ${badge}` : ''}`, isDone: false, onClick: () => globalThis.App?.go?.('study', 'utilities') };
+  }
+  if (chip.kind === 'Focus') {
     const minsM = chip.title.match(/(\d+)\s*m/i);
     const estMinutes = minsM ? Math.max(5, Math.min(180, Number(minsM[1]))) : 25;
-    onClick = () => {
-      globalThis.App?.startFocusTask?.({
-        id: chip.id || `note_focus_${Date.now()}`,
-        kind: 'free',
-        title: chip.title,
-        estMinutes
-      });
-    };
-  } else if (chip.kind === 'Subject') {
-    label = chip.title;
-    onClick = () => globalThis.App?.go?.('tasks');
+    return { label: `@[${chip.kind}: ${chip.title}]`, isDone: false, onClick: () => globalThis.App?.startFocusTask?.({ id: chip.id || `note_focus_${Date.now()}`, kind: 'free', title: chip.title, estMinutes }) };
   }
+  if (chip.kind === 'Subject') {
+    return { label: chip.title, isDone: false, onClick: () => globalThis.App?.go?.('tasks') };
+  }
+  return { label: `@[${chip.kind}: ${chip.title}]`, isDone: false, onClick: null };
+}
 
+function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
+  const store = opts.storeRef || globalThis.Store;
+  const chip = parseAtChipToken(rawTok);
+  if (!chip) return elFn('span', { className: 'note-md__ref', text: rawTok });
   if (chip.kind === 'Illuminate') {
-    if (chip.title === 'plot') {
-      const expr = chip.id || 'x^2';
-      const wrap = elFn('div', { className: 'note-md__illuminate stack' });
-      const canvas = elFn('canvas', {
-        width: 220,
-        height: 96,
-        className: 'graph-canvas',
-        'data-testid': 'note-illuminate-plot',
-        'data-expr': expr
-      });
-      const ctx = canvas.getContext?.('2d');
-      if (ctx) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.fillStyle = '#0b0c10';
-        ctx.fillRect(0, 0, 220, 96);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(0, 48, 220, 1);
-        ctx.fillRect(110, 0, 1, 96);
-        ctx.fillStyle = '#d4b06a';
-        for (let px = 0; px < 220; px += 2) {
-          const xVal = ((px - 110) / 110) * 6;
-          const substituted = expr.replace(/(\d)(x\b)/gi, '$1*($2)').replace(/\bx\b/gi, `(${xVal.toFixed(3)})`);
-          const res = evaluateCasExpression(substituted);
-          const yVal = Number(res?.numeric ?? NaN);
-          if (Number.isFinite(yVal)) {
-            const py = Math.round(48 - (yVal / 6) * 40);
-            if (py >= 0 && py < 95) ctx.fillRect(px, py, 2, 2);
-          }
-        }
-      }
-      wrap.appendChild(canvas);
-      wrap.appendChild(elFn('span', { className: 'cmdk__meta mono', text: `f(x) = ${expr}` }));
-      return wrap;
-    }
-    const topic = chip.id || 'Recall';
-    const qLow = topic.toLowerCase();
-    const cards = (store?.all?.('flashcards') || []).filter((c) => c && !c._del);
-    const hit = cards.find((c) => `${c.front || ''} ${c.back || ''}`.toLowerCase().includes(qLow)) || cards[0];
-    const echoWrap = elFn('div', {
-      className: 'note-md__illuminate stack',
-      'data-testid': 'note-illuminate-echo',
-      'data-topic': topic
-    });
-    echoWrap.appendChild(elFn('strong', { text: hit ? `Echo: ${hit.front || ''}` : `Echo: ${topic}` }));
-    if (hit) {
-      const backEl = elFn('div', { className: 'cmdk__meta', hidden: true, text: hit.back || '' });
-      const revBtn = elFn('button', {
-        type: 'button',
-        className: 'btn btn--xs btn--soft',
-        text: 'Reveal Echo',
-        onClick: () => { backEl.hidden = !backEl.hidden; }
-      });
-      echoWrap.appendChild(backEl);
-      echoWrap.appendChild(revBtn);
-    } else {
-      echoWrap.appendChild(elFn('span', { className: 'cmdk__meta', text: 'No matching flashcards logged yet.' }));
-    }
-    return echoWrap;
+    return chip.title === 'plot'
+      ? renderIlluminatePlotNode(elFn, chip.id || 'x^2')
+      : renderIlluminateEchoNode(elFn, store, chip.id || 'Recall');
   }
-
+  const { label, isDone, onClick } = resolveInteractiveRefChip(chip, store);
   const btn = elFn('button', {
     type: 'button',
     className: `note-md__ref${isDone ? ' is-done' : ''}`,
@@ -252,9 +226,7 @@ function buildInteractiveChipNode(rawTok, elFn, opts = {}) {
     'data-ref-id': chip.id || '',
     text: label
   });
-  if (onClick) {
-    btn.addEventListener?.('click', (e) => onClick(btn, e));
-  }
+  if (onClick) btn.addEventListener?.('click', (e) => onClick(btn, e));
   return btn;
 }
 
