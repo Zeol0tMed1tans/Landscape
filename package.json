@@ -1,9 +1,9 @@
 {
-  "name": "vanir",
+  "name": "bridgewater",
   "private": true,
-  "version": "11.1.0-vanir",
+  "version": "11.2.0-bridgewater",
   "author": "Kairos",
-  "description": "Vanir student planner",
+  "description": "Bridgewater academic workspace",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

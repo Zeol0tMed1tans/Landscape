@@ -782,7 +782,7 @@ export async function packageRelease(opts = {}) {
   // 9. Build Minified Web Release .zip & SHA256SUMS.txt in release-assets/
   let webZipName = '';
   if (!opts.skipZip) {
-    webZipName = `Vanir_${cleanVer}_Web_Release.zip`;
+    webZipName = `Bridgewater_${cleanVer}_Web_Release.zip`;
     const webZipPath = path.join(REL_ASSETS, webZipName);
     fs.rmSync(webZipPath, { force: true });
     const stageTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vanir-webrel-'));

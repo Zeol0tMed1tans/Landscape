@@ -1,7 +1,7 @@
 [package]
-name = "vanir"
-version = "11.1.0"
-description = "Vanir"
+name = "bridgewater"
+version = "11.2.0"
+description = "Bridgewater"
 authors = ["Kairos"]
 edition = "2021"
 

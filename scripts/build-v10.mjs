@@ -11,9 +11,9 @@ const SRC = path.join(ROOT, 'src');
 const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
-export const VERSION = 'V11.1.0-vanir';
-export const BUILD = '2026-12-20.325-vanir';
-export const SW_VERSION = 'vanir-v1110-20261220325';
+export const VERSION = 'V11.2.0-bridgewater';
+export const BUILD = '2026-12-20.326-bridgewater';
+export const SW_VERSION = 'bw-v1120-20261220326';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -618,12 +618,12 @@ function updateAppShell() {
   fs.writeFileSync(path.join(APP, 'version.json'), JSON.stringify({
     build: BUILD,
     version: VERSION,
-    published: '2026-12-19',
+    published: '2026-12-20',
     notes: [
-      'Vanir V11.0.0: adaptive glass UI, schema v2 (25 collections), customizable sidebar and home widgets, permanent server archives.'
+      'Bridgewater V11.2.0: Emmy Bridgwater surrealist emblem, monochrome Notebook Paper mode, customizable glow effects, adaptive glass UI.'
     ],
     notesZh: [
-      'Vanir V11.0.0：自适应毛玻璃界面、Schema v2（25 集合）、可自定义侧边栏与首页小组件、服务端永久归档。'
+      'Bridgewater V11.2.0：Emmy Bridgwater 超现实徽章、黑白纸本手记模式、可定制流光效果与自适应毛玻璃界面。'
     ]
   }, null, 2) + '\n', 'utf8');
 
@@ -671,7 +671,7 @@ function updateAppShell() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Vanir</title>
+<title>Bridgewater</title>
 <meta name="theme-color" content="#dde5f1">
 <link rel="manifest" href="manifest.webmanifest?v=${BUILD}">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${BUILD}">
@@ -707,7 +707,7 @@ try{
 </head>
 <body>
 <div id="boot">
-  <strong>Vanir</strong>
+  <strong>Bridgewater</strong>
 </div>
 <div id="app" class="app">
   <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>

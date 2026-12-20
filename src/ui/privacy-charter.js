@@ -114,8 +114,8 @@ export function renderPrivacyCard() {
       ];
 
   const subtitle = zh
-    ? '关于 Vanir 如何处理你所输入的每一个字的实情说明。'
-    : 'Factual statement of how Vanir handles every word entered.';
+    ? '关于 Bridgewater 如何处理你所输入的每一个字的实情说明。'
+    : 'Factual statement of how Bridgewater handles every word entered.';
 
   return el('div', { className: 'card', 'data-testid': 'settings-privacy-card' },
     el('div', 'card__head',

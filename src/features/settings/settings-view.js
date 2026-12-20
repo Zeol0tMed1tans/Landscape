@@ -1533,7 +1533,7 @@ export function renderSettingsView(onGlobalRefresh, ctx = {}) {
   const vanirAboutCard = el('div', { className: 'card', 'data-testid': 'settings-about-card' },
     el('div', 'card__head', el('div', 'card__title', el('span', { text: isZh() ? '关于' : 'About' }))),
     el('div', 'card__body',
-      el('div', 'kv-row', el('span', { text: 'Vanir' }), el('span', { className: 'mono cmdk__meta', text: String(globalThis.APP_BUILD || 'V11.1.0-vanir') })),
+      el('div', 'kv-row', el('span', { text: 'Bridgewater' }), el('span', { className: 'mono cmdk__meta', text: String(globalThis.APP_BUILD || 'V11.2.0-bridgewater') })),
       el('div', 'kv-row', el('span', { text: isZh() ? '作者' : 'Author' }), el('span', { className: 'cmdk__meta', text: '© 2026 Kairos' }))
     )
   );

@@ -22,6 +22,22 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "BridgewaterSerif";
+  src: url("../fonts/paper/Serif-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "BridgewaterSerif";
+  src: url("../fonts/paper/Serif-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer tokens {
   :root {
     --font-sans: "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;

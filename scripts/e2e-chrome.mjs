@@ -172,7 +172,7 @@ try {
   await waitFor(() => cdp.evalJs('Boolean(window.__spBooted && document.getElementById("view-root")?.children.length > 0)'));
 
   const title = await cdp.evalJs('document.title');
-  assert.equal(title, 'Vanir', `Expected <title>Vanir</title>, got ${title}`);
+  assert.equal(title, 'Bridgewater', `Expected <title>Bridgewater</title>, got ${title}`);
   const glassTier = await cdp.evalJs('document.documentElement.getAttribute("data-glass-tier") || ""');
   assert.ok(['full', 'lite', 'solid'].includes(glassTier), `Unexpected data-glass-tier: ${glassTier}`);
 
@@ -435,7 +435,7 @@ try {
   assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join(' | ')}`);
   assert.equal(httpErrors.length, 0, `HTTP errors: ${httpErrors.join(' | ')}`);
 
-  console.log(`PASS: Chrome CDP E2E verified Vanir V11.1.0 (${expectedBuild}, release=${isReleaseRun}) across 10 viewports (1440x900..344x882).`);
+  console.log(`PASS: Chrome CDP E2E verified Bridgewater V11.2.0 (${expectedBuild}, release=${isReleaseRun}) across 10 viewports (1440x900..344x882).`);
 } finally {
   try { cdp?.close(); } catch (_) {}
   const waitExit = (proc) => new Promise((resolve) => {

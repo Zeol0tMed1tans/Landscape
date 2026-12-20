@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-20.325-vanir';
+  const BUILD = '2026-12-20.326-bridgewater';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -1297,7 +1297,7 @@ test('Vanir brand mark uses geometric prism SVG with ZERO pixel clutter', () => 
 await asyncTest('Gate A: 3D Andromeda Study Galaxy (galaxy.html + cursor-lock) & folio-bundle.js Liquid Glass bridge', async () => {
   const vmMod = await import('node:vm');
   const gHtml = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy.html'), 'utf8');
-  assert.ok(gHtml.includes('<title>Vanir · Study Galaxy</title>'), 'galaxy.html missing Vanir · Study Galaxy title');
+  assert.ok(gHtml.includes('<title>Bridgewater · Study Galaxy</title>'), 'galaxy.html missing Bridgewater · Study Galaxy title');
   assert.ok(gHtml.includes('id="andro-canvas"') && gHtml.includes('./galaxy-engine.js') && gHtml.includes('./andromeda-m31.bin'), 'galaxy.html missing 3D WebGL2 Andromeda M31 engine');
   assert.ok(gHtml.includes('requestPointerLock') && gHtml.includes('exitPointerLock') && gHtml.includes('movementX'), 'galaxy.html missing Cursor-Lock pointer-lock steering');
   assert.ok(gHtml.includes('window.StudyGalaxy'), 'galaxy.html missing StudyGalaxy API');
@@ -1699,10 +1699,10 @@ test('Gate K: Web Audio resumes & plays cleanly, plain Vanir branding & Privacy 
   const audioSrc = fs.readFileSync(path.join(ROOT, 'src/core/audio.js'), 'utf8');
   assert.ok(audioSrc.includes('ctx.resume()') && audioSrc.includes('createBuffer(1, 1,'), 'audio.js must unlock Web Audio safely');
 
-  // Brand renamed to Vanir & subtitle removed
-  assert.equal(t('app_name'), 'Vanir');
+  // Brand renamed to Bridgewater & subtitle removed
+  assert.equal(t('app_name'), 'Bridgewater');
   const mf = fs.readFileSync(path.join(ROOT, 'app/manifest.webmanifest'), 'utf8');
-  assert.ok(mf.includes('"Vanir"'), 'manifest must carry Vanir name');
+  assert.ok(mf.includes('"Bridgewater"'), 'manifest must carry Bridgewater name');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
   assert.equal(mainSrc.includes('brand__sub'), false, 'main.js must not render subtitle');
 
@@ -2133,7 +2133,7 @@ await asyncTest('Gate N: All 19 Carbon audit fixes verified (crashes, multi-wind
   assert.equal(mdHost.querySelector('a')?.getAttribute('href'), 'https://example.com/a_(b)', 'Link parser must allow balanced parentheses');
 
   const cargoToml = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/Cargo.toml'), 'utf8');
-  assert.ok(cargoToml.includes('name = "vanir"'), 'Cargo.toml name must be vanir');
+  assert.ok(cargoToml.includes('name = "bridgewater"'), 'Cargo.toml name must be bridgewater');
   const tauriMain = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/src/main.rs'), 'utf8');
   assert.ok(tauriMain.includes('async fn open_note_window') && tauriMain.includes('WindowEvent::Destroyed') && tauriMain.includes('url_encode_component') && tauriMain.includes('fnv1a_32'), 'Tauri main.rs missing async/Destroyed/encode/FNV1a fixes');
 
@@ -3871,13 +3871,13 @@ test('Gate AM: macOS & Windows x64 Release + Dev Parity, Hotkey Guard, SQLite Ha
   for (const wf of [winWf, relWf]) {
     assert.ok(wf.includes('macos-latest') && wf.includes('windows-latest'), 'Workflow must run macos-latest and windows-latest jobs');
     assert.ok(wf.includes('--config release-out/tauri-release.config.json'), 'Windows workflow must pass --config path directly');
-    assert.ok(wf.includes('Vanir.app') && wf.includes('vanir.exe'), 'Workflow must package Vanir.app and vanir.exe');
+    assert.ok(wf.includes('Bridgewater.app') && wf.includes('bridgewater.exe'), 'Workflow must package Bridgewater.app and bridgewater.exe');
     assert.equal(wf.includes('Landscape.app') || wf.includes('landscape.exe'), false, 'Workflow must not reference stale Landscape.app or landscape.exe');
     for (const art of [
-      'Vanir-User-Release-AppleSilicon',
-      'Vanir-Dev-Unrestricted-AppleSilicon',
-      'Vanir-User-Release-Windows-x64',
-      'Vanir-Dev-Unrestricted-Windows-x64'
+      'Bridgewater-User-Release-AppleSilicon',
+      'Bridgewater-Dev-Unrestricted-AppleSilicon',
+      'Bridgewater-User-Release-Windows-x64',
+      'Bridgewater-Dev-Unrestricted-Windows-x64'
     ]) {
       assert.ok(wf.includes(art), `Workflow must upload ${art}`);
     }
@@ -3892,7 +3892,7 @@ test('Gate AM: macOS & Windows x64 Release + Dev Parity, Hotkey Guard, SQLite Ha
   // Purple V web & desktop icon parity checks
   for (const svgRel of ['app/icons/favicon.svg', 'app/icons/icon.svg']) {
     const svgTxt = fs.readFileSync(path.join(ROOT, svgRel), 'utf8');
-    assert.ok(svgTxt.includes('#5850ec') && svgTxt.includes('M9.5 11.2L16 22.4L22.5 11.2'), `${svgRel} must use the Vanir Purple V mark`);
+    assert.ok(svgTxt.includes('#faf9f5') && svgTxt.includes('M13 48.5H51'), `${svgRel} must use the Bridgewater Emmy surrealist mark`);
   }
   for (const pngRel of ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.png']) {
     const buf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/icons', pngRel));
@@ -3993,7 +3993,7 @@ await asyncTest('Gate AN: 10 MB attachment blob vault, Reset All Data hygiene, b
   // 5. Branding, CSS headroom (< 50,000 B), .mts warning-free check & Store immutability
   const htmlStr = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
   assert.equal(htmlStr.includes('Noema Pixel Edition'), false, 'app/index.html must not contain stale Noema Pixel Edition splash');
-  assert.ok(htmlStr.includes('<strong>Vanir</strong>'), 'app/index.html must show plain Vanir splash');
+  assert.ok(htmlStr.includes('<strong>Bridgewater</strong>'), 'app/index.html must show plain Bridgewater splash');
   const geStr = fs.readFileSync(path.join(ROOT, 'app/folio/galaxy-engine.js'), 'utf8');
   assert.equal(/s-planner|sams-planner/i.test(geStr), false, 'galaxy-engine.js must not reference S-Planner');
   const v10CssBytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
@@ -5262,7 +5262,7 @@ await asyncTest('Gate V2: Server adapters, permanent archives, dev telemetry scr
     const base = `http://127.0.0.1:${port}`;
     const h = await (await fetch(`${base}/api/health`)).json();
     assert.equal(h.ok, true);
-    assert.equal(h.app, 'Vanir relay');
+    assert.equal(h.app, 'Bridgewater relay');
     assert.equal(h.permanentBackups, true);
 
     const tel = await fetch(`${base}/api/telemetry/parser`, {
@@ -5312,10 +5312,10 @@ test('Gate V3: Adaptive Glass Tier, CSS < 51200B, 0 pixel fonts, 0 poetic lexico
   for (const [k, v] of Object.entries(DICT.en)) {
     assert.equal(/\b(Threshold|Burdens|The Hollow|Atelier|Leave As Is)\b/.test(String(v)), false, `Banned poetic term in DICT.en.${k}: ${v}`);
   }
-  assert.equal(DICT.en.app_name, 'Vanir');
-  assert.equal(DICT.zh.app_name, 'Vanir');
+  assert.equal(DICT.en.app_name, 'Bridgewater');
+  assert.equal(DICT.zh.app_name, 'Bridgewater');
   const idxHtml = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
-  assert.ok(idxHtml.includes('<title>Vanir</title>'));
+  assert.ok(idxHtml.includes('<title>Bridgewater</title>'));
 });
 
 test('Gate V4: Widget registry, customizer modal & #valley -> #home redirect', () => {
@@ -6397,6 +6397,20 @@ await asyncTest('Gate AX: Monochrome Claude/Anthropic Notebook Paper GUI Mode, 6
   Store.wipe();
 });
 
-console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);
+test('Gate AY: Bridgewater rebrand, romantic surrealist Emmy emblem & organized Bridge/horizon/water editorial serif wordmark', () => {
+  const mark = createPixelLandscapeMark(34);
+  assert.ok(mark && String(mark.tagName || '').toLowerCase() === 'svg', 'Bridgewater mark must render an SVG element');
+  const svgPaths = mark.querySelectorAll('path');
+  const svgCircles = mark.querySelectorAll('circle');
+  assert.ok(svgPaths.length >= 6 && svgCircles.length >= 2, 'Emmy surrealist emblem must include calligraphic profile, flowing ribbons, horizon & moon orb');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  assert.ok(mainSrc.includes('brand__bridge') && mainSrc.includes('brand__horizon') && mainSrc.includes('brand__water'), 'main.js must render organized Bridge / horizon / water wordmark');
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(v10Css.includes('BridgewaterSerif') && v10Css.includes('.brand__bridge') && v10Css.includes('.brand__horizon') && v10Css.includes('.brand__water'), 'v10.css must style BridgewaterSerif organized wordmark');
+  const tauriConf = fs.readFileSync(path.join(ROOT, 'desktop-tauri/src-tauri/tauri.conf.json'), 'utf8');
+  assert.ok(tauriConf.includes('"productName": "Bridgewater"') && tauriConf.includes('"title": "Bridgewater"'), 'tauri.conf.json must carry Bridgewater productName & title');
+});
+
+console.log(`\nALL ${passed} BRIDGEWATER V11.2.0 VERIFICATION GATES PASSED.`);
 resetAlarmRuntime();
 process.exit(0);

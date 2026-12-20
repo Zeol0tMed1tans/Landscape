@@ -311,9 +311,9 @@ async fn open_note_window(app: tauri::AppHandle, note_id: String, title: String)
     }
     let url = format!("index.html?window=note&noteId={}", url_encode_component(&note_id));
     let win_title = if title.trim().is_empty() {
-        "Vanir Note".to_string()
+        "Bridgewater Note".to_string()
     } else {
-        format!("{} — Vanir", title.trim())
+        format!("{} — Bridgewater", title.trim())
     };
     WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(win_title)

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vanir",
-  "version": "11.1.0",
-  "identifier": "com.vanir.workspace",
+  "productName": "Bridgewater",
+  "version": "11.2.0",
+  "identifier": "com.bridgewater.workspace",
   "build": {
     "beforeBuildCommand": "node ../scripts/build-v10.mjs",
     "frontendDist": "../../app"
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Vanir",
+        "title": "Bridgewater",
         "width": 1160,
         "height": 760,
         "minWidth": 740,

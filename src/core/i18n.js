@@ -5,7 +5,7 @@ import { getStore } from './env.js';
 
 export const DICT = {
   en: {
-    app_name: 'Vanir',
+    app_name: 'Bridgewater',
     app_tag: '',
     nav_home: 'Home',
     nav_today: 'Today',
@@ -130,12 +130,12 @@ export const DICT = {
     omni_disambig_later: 'Later ({time})',
     note_popout: 'Pop Out',
     instant_btn_tip: 'Quick Note (Auto-saved)',
-    sw_update_ready: 'A new Vanir update is ready.',
+    sw_update_ready: 'A new Bridgewater update is ready.',
     sw_reload_now: 'Reload Now'
   },
 
   zh: {
-    app_name: 'Vanir',
+    app_name: 'Bridgewater',
     app_tag: '',
     nav_home: '首页',
     nav_today: '今日',
@@ -255,7 +255,7 @@ export const DICT = {
     omni_disambig_later: '{time} 提醒',
     note_popout: '新窗口打开',
     instant_btn_tip: '随手记（自动保存）',
-    sw_update_ready: 'Vanir 有新版本可用。',
+    sw_update_ready: 'Bridgewater 有新版本可用。',
     sw_reload_now: '立即更新'
   }
 };

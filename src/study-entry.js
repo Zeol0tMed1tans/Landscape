@@ -21,6 +21,7 @@ import { getDurabilityStatus, linkLocalVaultFile, syncOpfsMirror, writeLinkedVau
 import { BUILTIN_PRESETS, listPresets, resolvePresetManifest } from './core/preset-manifest.js';
 import { enqueueParserSample, flushParserTelemetry, getTelemetryNotice, scrubHomeworkPaste } from './core/parser-telemetry.js';
 import { openWidgetCustomizer } from './ui/widget-customizer.js';
+import { flyCapsuleToTarget, mountModularTagShelf } from './ui/tag-drag.js';
 import {
   AUTOPHAGY_HIGH_WATER, AUTOPHAGY_LOW_WATER, HOLLOW_IDLE_HIBERNATE_MS, LS_FLUX_PREF,
   WORKER_IDLE_TERMINATE_MS, initRuntimeAutophagy, isFluxMode, measureLocalStorageBytes,
@@ -94,6 +95,8 @@ registerChunk('study', {
   renderLiveHomeWidgets,
   computeHomeContextStats,
   openWidgetCustomizer,
+  flyCapsuleToTarget,
+  mountModularTagShelf,
   openUserProfileModal,
   drawGenderFigureCanvas,
   renderTimetable: renderTimetableView,

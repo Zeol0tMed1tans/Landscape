@@ -34,7 +34,7 @@ export const STUDY_DICT = {
     set_import_merge: 'Merge With Existing Data',
     set_import_replace: 'Replace All Data',
     set_reset_data: 'Reset All Local Data',
-    set_reset_confirm: 'Create a local snapshot and clear all Vanir data on this device? Paired sync rooms stay untouched.',
+    set_reset_confirm: 'Create a local snapshot and clear all Bridgewater data on this device? Paired sync rooms stay untouched.',
     set_sync_now: 'Sync now',
     set_unpair: 'Disconnect',
     set_export: 'Export JSON',

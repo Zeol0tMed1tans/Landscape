@@ -9,12 +9,11 @@ import { isZh, t } from '../core/i18n.js';
 import { getStore, getSync, getU } from '../core/env.js';
 import { getStorageDriver } from '../engines/storage-driver.js';
 import { getChunk } from '../core/chunks.js';
-import { ensureNlpLoaded, ensureNotesDeskLoaded } from '../core/loader.js';
+import { ensureNlpLoaded, ensureNotesDeskLoaded, withStudy } from '../core/loader.js';
 import { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } from '../core/parser.js';
 import { showToast } from './toast.js';
 import { openAlarmPanelLazy } from './alarm-stub.js';
 import { startFocusTask } from './focus-dock.js';
-import { flyCapsuleToTarget, mountModularTagShelf } from './tag-drag.js';
 import { playSuccessChime, playUiTick } from '../core/audio-stub.js';
 import {
   OMNIBAR_TARGETS,
@@ -171,13 +170,33 @@ export function renderOmnibarWidget(opts = {}) {
 
   let lastGhost = { full: '', suffix: '' };
   let syncBar = () => {};
-  const tagShelf = mountModularTagShelf({
-    store,
-    zh,
-    input: inp,
-    onChange: () => syncBar(),
-    testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
-  });
+  const tagShelfSlot = el('div');
+  let tagShelfBuilt = null;
+  let lastTagVal = '';
+  const mountTagShelfFrom = (s) => {
+    if (!s?.mountModularTagShelf) return false;
+    clear(tagShelfSlot);
+    tagShelfBuilt = s.mountModularTagShelf({
+      store,
+      zh,
+      input: inp,
+      onChange: () => syncBar(),
+      testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
+    });
+    if (tagShelfBuilt?.el) tagShelfSlot.appendChild(tagShelfBuilt.el);
+    tagShelfBuilt?.syncActive?.(lastTagVal);
+    return true;
+  };
+  if (!isCapture && !mountTagShelfFrom(getChunk('study'))) {
+    withStudy((s) => mountTagShelfFrom(s));
+  }
+  const tagShelf = {
+    el: tagShelfSlot,
+    syncActive(v) {
+      lastTagVal = v;
+      tagShelfBuilt?.syncActive?.(v);
+    }
+  };
 
   let layoutObs = null;
   const syncPin = () => {
@@ -218,7 +237,7 @@ export function renderOmnibarWidget(opts = {}) {
     const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
       .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
     const destEl = alarmBtn || navMatch || null;
-    if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
+    if (destEl && srcRect) getChunk('study')?.flyCapsuleToTarget?.(srcRect, destEl, res.title);
     showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && opts.navigate ? {
       label: zh ? '查看' : 'Open',
       onClick: () => opts.navigate(res.navigateTo)

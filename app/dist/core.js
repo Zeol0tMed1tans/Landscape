@@ -107,8 +107,8 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-20.325-vanir';
-const APP_VERSION = 'V11.1.0-vanir';
+const APP_BUILD = '2026-12-20.326-bridgewater';
+const APP_VERSION = 'V11.2.0-bridgewater';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
 globalThis.APP_VERSION = APP_VERSION;
@@ -219,194 +219,70 @@ Object.defineProperty(__exp, "patchKeyedList", { enumerable: true, get: () => pa
 });
 __def("ui/icons.js", function(__req, __exp) {
 const NS = 'http://www.w3.org/2000/svg';
+const P = (d, o) => ['path', o ? { d, ...o } : { d }];
+const C = (cx, cy, r, o) => ['circle', o ? { cx, cy, r, ...o } : { cx, cy, r }];
+const R = (x, y, width, height, rx, o) => ['rect', { x, y, width, height, ...(rx ? { rx } : {}), ...(o || {}) }];
+const G = (points, o) => ['polygon', o ? { points, ...o } : { points }];
+const F = { fill: 'currentColor', stroke: 'none' };
 const ICON_DEFS = {
-home: [
-['path', { d: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z' }]
-],
-valley: [
-['path', { d: 'M3 19h18M4 19l5-8 4 5 3-4 4 7' }]
-],
-today: [
-['circle', { cx: 12, cy: 12, r: 4.5 }],
-['path', { d: 'M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]
-],
-tasks: [
-['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }],
-['path', { d: 'M8 9.5l1.5 1.5L12 8.5M14 9.5h3M8 14.5h9' }]
-],
-timetable: [
-['rect', { x: 3, y: 4, width: 18, height: 16, rx: 3 }],
-['path', { d: 'M3 10h18M9 4v16M15 4v16' }]
-],
-notes: [
-['path', { d: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z' }],
-['path', { d: 'M14 3v5h5M8.5 13h7M8.5 16.5h5' }]
-],
-study: [
-['rect', { x: 4, y: 4, width: 7, height: 7, rx: 2 }],
-['rect', { x: 13, y: 4, width: 7, height: 7, rx: 2 }],
-['rect', { x: 4, y: 13, width: 7, height: 7, rx: 2 }],
-['rect', { x: 13, y: 13, width: 7, height: 7, rx: 2 }]
-],
-calendar: [
-['rect', { x: 3, y: 5, width: 18, height: 16, rx: 3 }],
-['path', { d: 'M8 3v4M16 3v4M3 10h18' }]
-],
-clock: [
-['circle', { cx: 12, cy: 12, r: 8.5 }],
-['path', { d: 'M12 7.5V12l3 2' }]
-],
-play: [['polygon', { points: '7,5 19,12 7,19', fill: 'currentColor', stroke: 'none' }]],
-pause: [
-['rect', { x: 7, y: 5, width: 3.5, height: 14, fill: 'currentColor', stroke: 'none' }],
-['rect', { x: 13.5, y: 5, width: 3.5, height: 14, fill: 'currentColor', stroke: 'none' }]
-],
-check: [['path', { d: 'M5 12.5l4.5 4.5L19 7' }]],
-plus: [['path', { d: 'M12 5v14M5 12h14' }]],
-search: [
-['circle', { cx: 11, cy: 11, r: 6.5 }],
-['path', { d: 'M20 20l-4.2-4.2' }]
-],
-settings: [
-['circle', { cx: 12, cy: 12, r: 3 }],
-['path', { d: 'M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]
-],
-star: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z' }]],
-starFilled: [['path', { d: 'M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z', fill: 'currentColor' }]],
-edit: [
-['path', { d: 'M4 20h4l10-10-4-4L4 16z' }],
-['path', { d: 'M14 6l4 4' }]
-],
-chevronLeft: [['path', { d: 'M15 5l-7 7 7 7' }]],
-chevronRight: [['path', { d: 'M9 5l7 7-7 7' }]],
-calc: [
-['rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }],
-['path', { d: 'M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01' }]
-],
-cards: [
-['rect', { x: 3, y: 7, width: 14, height: 12, rx: 2.5 }],
-['path', { d: 'M7 7V3h13v12h-3' }]
-],
-book: [
-['path', { d: 'M4 4h15v16H4z' }],
-['path', { d: 'M8 4v16M11 9h5' }]
-],
-pen: [['path', { d: 'M12 20h9M16 4l4 4L8 20H4v-4z' }]],
-chart: [['path', { d: 'M4 20V9M10 20V4M16 20v-7M22 20H2' }]],
-cloud: [['path', { d: 'M6 18h12V11h-3V7H9v4H6z' }]],
-menu: [['path', { d: 'M4 7h16M4 12h16M4 17h16' }]],
-close: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
-grid: [
-['rect', { x: 3, y: 3, width: 8, height: 8, rx: 2 }],
-['rect', { x: 13, y: 3, width: 8, height: 8, rx: 2 }],
-['rect', { x: 3, y: 13, width: 8, height: 8, rx: 2 }],
-['rect', { x: 13, y: 13, width: 8, height: 8, rx: 2 }]
-],
-command: [
-['rect', { x: 4, y: 4, width: 5, height: 5, rx: 1.5 }],
-['rect', { x: 15, y: 4, width: 5, height: 5, rx: 1.5 }],
-['rect', { x: 4, y: 15, width: 5, height: 5, rx: 1.5 }],
-['rect', { x: 15, y: 15, width: 5, height: 5, rx: 1.5 }],
-['rect', { x: 9, y: 9, width: 6, height: 6 }]
-],
-upload: [['path', { d: 'M12 16V4M7 9l5-5 5 5M4 20h16' }]],
-download: [['path', { d: 'M12 4v11M7 10l5 5 5-5M4 20h16' }]],
-eye: [
-['path', { d: 'M2 12l5-6h10l5 6-5 6H7z' }],
-['rect', { x: 10, y: 10, width: 4, height: 4 }]
-],
-snow: [
-['path', { d: 'M12 2v20M4 7l16 10M20 7L4 17' }],
-['path', { d: 'M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M5 10l2.5-1.5L6.5 6M19 14l-2.5 1.5 1 2.5M19 10l-2.5-1.5 1-2.5M5 14l2.5 1.5L6.5 18' }]
-],
-preserve: [
-['rect', { x: 5, y: 4, width: 14, height: 16 }],
-['path', { d: 'M9 12l2 2 4-4' }]
-],
-forgotten: [
-['path', { d: 'M4 8h10M7 12h13M5 16h8M17 6l3 3M20 6l-3 3' }]
-],
-decision: [
-['path', { d: 'M12 20v-7l-6-6M12 13l6-6M6 10V7h3M18 10V7h-3' }]
-],
-silence: [
-['path', { d: 'M4 12h16M7 7l10 10M17 7L7 17' }]
-],
-bell: [
-['path', { d: 'M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8' }],
-['path', { d: 'M10 19a2 2 0 0 0 4 0' }]
-],
-user: [
-['circle', { cx: 12, cy: 8, r: 4 }],
-['path', { d: 'M5 20a7 7 0 0 1 14 0' }]
-],
-sticky: [
-['path', { d: 'M5 4h14v11l-5 5H5z' }],
-['path', { d: 'M14 15v5M14 15h5' }]
-],
-popout: [
-['path', { d: 'M14 4h6v6M10 14L20 4' }],
-['path', { d: 'M18 13v6H5V6h6' }]
-],
-tag: [
-['path', { d: 'M4 12V4h8l8 8-8 8-8-8z' }],
-['circle', { cx: 8.5, cy: 8.5, r: 1.3, fill: 'currentColor', stroke: 'none' }]
-],
-sparkle: [
-['path', { d: 'M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z' }]
-],
-bolt: [
-['polygon', { points: '13,2 4,14 11,14 10,22 20,10 13,10' }]
-],
-hourglass: [
-['path', { d: 'M6 3h12M6 21h12' }],
-['path', { d: 'M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4' }]
-],
-flame: [
-['path', { d: 'M12 3c3 3.5 6 6.5 6 10.5a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.5.2 1.8 1.2 2.8 2 3.2-.5-2.6.2-5 1-7.2z' }]
-],
-orbit: [
-['circle', { cx: 12, cy: 12, r: 3.2 }],
-['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]
-],
-progressRing: [
-['circle', { cx: 12, cy: 12, r: 8.5, 'stroke-opacity': '0.24' }],
-['path', { d: 'M12 3.5a8.5 8.5 0 0 1 8.5 8.5' }]
-],
-correction: [
-['path', { d: 'M21 12a9 9 0 1 1-3-6.7' }],
-['path', { d: 'M21 3v5h-5' }],
-['path', { d: 'M9 12l2 2 4-4' }]
-],
-checkCircle: [
-['circle', { cx: 12, cy: 12, r: 9 }],
-['path', { d: 'M8.5 12.5l2.3 2.3 4.7-4.8' }]
-],
-circle: [
-['circle', { cx: 12, cy: 12, r: 8.5 }]
-],
-alert: [
-['circle', { cx: 12, cy: 12, r: 9 }],
-['path', { d: 'M12 8v4.5M12 16h.01' }]
-],
-rotateCcw: [
-['path', { d: 'M3 12a9 9 0 1 0 2.6-6.4L3 8' }],
-['path', { d: 'M3 3v5h5' }]
-],
-sliders: [
-['path', { d: 'M4 7h16M4 17h16M9 4v6M15 14v6' }]
-],
-more: [
-['path', { d: 'M5 12h.01M12 12h.01M19 12h.01', 'stroke-width': 3 }]
-],
-sidebar: [
-['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }],
-['path', { d: 'M9 4v16' }]
-],
-compass: [
-['circle', { cx: 12, cy: 12, r: 9 }],
-['polygon', { points: '16,8 14,14 8,16 10,10' }]
-]
+home: [P('M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z')],
+valley: [P('M3 19h18M4 19l5-8 4 5 3-4 4 7')],
+today: [C(12, 12, 4.5), P('M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4')],
+tasks: [R(4, 4, 16, 16, 3), P('M8 9.5l1.5 1.5L12 8.5M14 9.5h3M8 14.5h9')],
+timetable: [R(3, 4, 18, 16, 3), P('M3 10h18M9 4v16M15 4v16')],
+notes: [P('M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8.5 13h7M8.5 16.5h5')],
+study: [R(4, 4, 7, 7, 2), R(13, 4, 7, 7, 2), R(4, 13, 7, 7, 2), R(13, 13, 7, 7, 2)],
+calendar: [R(3, 5, 18, 16, 3), P('M8 3v4M16 3v4M3 10h18')],
+clock: [C(12, 12, 8.5), P('M12 7.5V12l3 2')],
+play: [G('7,5 19,12 7,19', F)],
+pause: [R(7, 5, 3.5, 14, 0, F), R(13.5, 5, 3.5, 14, 0, F)],
+check: [P('M5 12.5l4.5 4.5L19 7')],
+plus: [P('M12 5v14M5 12h14')],
+search: [C(11, 11, 6.5), P('M20 20l-4.2-4.2')],
+settings: [C(12, 12, 3), P('M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4')],
+star: [P('M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z')],
+starFilled: [P('M12 4l2.5 5.2 5.5.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.8z', { fill: 'currentColor' })],
+edit: [P('M4 20h4l10-10-4-4L4 16zM14 6l4 4')],
+chevronLeft: [P('M15 5l-7 7 7 7')],
+chevronRight: [P('M9 5l7 7-7 7')],
+calc: [R(5, 3, 14, 18, 2.5), P('M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01')],
+cards: [R(3, 7, 14, 12, 2.5), P('M7 7V3h13v12h-3')],
+book: [P('M4 4h15v16H4zM8 4v16M11 9h5')],
+pen: [P('M12 20h9M16 4l4 4L8 20H4v-4z')],
+chart: [P('M4 20V9M10 20V4M16 20v-7M22 20H2')],
+cloud: [P('M6 18h12V11h-3V7H9v4H6z')],
+menu: [P('M4 7h16M4 12h16M4 17h16')],
+close: [P('M6 6l12 12M18 6L6 18')],
+grid: [R(3, 3, 8, 8, 2), R(13, 3, 8, 8, 2), R(3, 13, 8, 8, 2), R(13, 13, 8, 8, 2)],
+command: [R(4, 4, 5, 5, 1.5), R(15, 4, 5, 5, 1.5), R(4, 15, 5, 5, 1.5), R(15, 15, 5, 5, 1.5), R(9, 9, 6, 6)],
+upload: [P('M12 16V4M7 9l5-5 5 5M4 20h16')],
+download: [P('M12 4v11M7 10l5 5 5-5M4 20h16')],
+eye: [P('M2 12l5-6h10l5 6-5 6H7z'), R(10, 10, 4, 4)],
+snow: [P('M12 2v20M4 7l16 10M20 7L4 17M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M5 10l2.5-1.5L6.5 6M19 14l-2.5 1.5 1 2.5M19 10l-2.5-1.5 1-2.5M5 14l2.5 1.5L6.5 18')],
+preserve: [R(5, 4, 14, 16), P('M9 12l2 2 4-4')],
+forgotten: [P('M4 8h10M7 12h13M5 16h8M17 6l3 3M20 6l-3 3')],
+decision: [P('M12 20v-7l-6-6M12 13l6-6M6 10V7h3M18 10V7h-3')],
+silence: [P('M4 12h16M7 7l10 10M17 7L7 17')],
+bell: [P('M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10 19a2 2 0 0 0 4 0')],
+user: [C(12, 8, 4), P('M5 20a7 7 0 0 1 14 0')],
+sticky: [P('M5 4h14v11l-5 5H5zM14 15v5M14 15h5')],
+popout: [P('M14 4h6v6M10 14L20 4M18 13v6H5V6h6')],
+tag: [P('M4 12V4h8l8 8-8 8-8-8z'), C(8.5, 8.5, 1.3, F)],
+sparkle: [P('M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z')],
+bolt: [G('13,2 4,14 11,14 10,22 20,10 13,10')],
+hourglass: [P('M6 3h12M6 21h12M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4')],
+flame: [P('M12 3c3 3.5 6 6.5 6 10.5a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.5.2 1.8 1.2 2.8 2 3.2-.5-2.6.2-5 1-7.2z')],
+orbit: [C(12, 12, 3.2), ['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]],
+progressRing: [C(12, 12, 8.5, { 'stroke-opacity': '0.24' }), P('M12 3.5a8.5 8.5 0 0 1 8.5 8.5')],
+correction: [P('M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M9 12l2 2 4-4')],
+checkCircle: [C(12, 12, 9), P('M8.5 12.5l2.3 2.3 4.7-4.8')],
+circle: [C(12, 12, 8.5)],
+alert: [C(12, 12, 9), P('M12 8v4.5M12 16h.01')],
+rotateCcw: [P('M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5')],
+sliders: [P('M4 7h16M4 17h16M9 4v6M15 14v6')],
+more: [P('M5 12h.01M12 12h.01M19 12h.01', { 'stroke-width': 3 })],
+sidebar: [R(3, 4, 18, 16, 2.5), P('M9 4v16')],
+compass: [C(12, 12, 9), G('16,8 14,14 8,16 10,10')]
 };
 function icon(name, size = 18) {
 const svg = document.createElementNS(NS, 'svg');
@@ -3682,7 +3558,7 @@ return loadSealsSafe();
 }
 function formatDiagnosticSeal() {
 return JSON.stringify({
-app: 'Vanir',
+app: 'Bridgewater',
 build: APP_BUILD,
 entries: loadSealsSafe().slice(-5)
 }, null, 2);
@@ -4896,7 +4772,7 @@ __def("core/i18n.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const DICT = {
 en: {
-app_name: 'Vanir',
+app_name: 'Bridgewater',
 app_tag: '',
 nav_home: 'Home',
 nav_today: 'Today',
@@ -5011,11 +4887,11 @@ omni_disambig_dur: '{mins}m duration',
 omni_disambig_later: 'Later ({time})',
 note_popout: 'Pop Out',
 instant_btn_tip: 'Quick Note (Auto-saved)',
-sw_update_ready: 'A new Vanir update is ready.',
+sw_update_ready: 'A new Bridgewater update is ready.',
 sw_reload_now: 'Reload Now'
 },
 zh: {
-app_name: 'Vanir',
+app_name: 'Bridgewater',
 app_tag: '',
 nav_home: '首页',
 nav_today: '今日',
@@ -5130,7 +5006,7 @@ omni_disambig_dur: '耗时 {mins} 分钟',
 omni_disambig_later: '{time} 提醒',
 note_popout: '新窗口打开',
 instant_btn_tip: '随手记（自动保存）',
-sw_update_ready: 'Vanir 有新版本可用。',
+sw_update_ready: 'Bridgewater 有新版本可用。',
 sw_reload_now: '立即更新'
 }
 };
@@ -5831,48 +5707,55 @@ const NAME_MAP = Object.fromEntries(
 .split(' ').map((p) => p.split(':'))
 );
 const PIXEL_ICON_NAMES = Object.keys(NAME_MAP);
-function createVanirMark(sizePx = 28) {
+function createBridgewaterMark(sizePx = 30) {
 const svg = svgEl('svg', {
 width: sizePx,
 height: sizePx,
-viewBox: '0 0 32 32',
+viewBox: '0 0 64 64',
 fill: 'none',
 'aria-hidden': 'true',
-class: 'vanir-mark'
+class: 'bw-mark vanir-mark'
 });
-const defs = svgEl('defs');
-const grad = svgEl('linearGradient', { id: 'vanirPrismG', x1: '0', y1: '0', x2: '32', y2: '32', gradientUnits: 'userSpaceOnUse' });
-grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': 'var(--accent, #5850ec)' }));
-grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': 'var(--accent-2, #7c5cff)' }));
-defs.appendChild(grad);
-svg.appendChild(defs);
-svg.appendChild(svgEl('rect', { x: 2, y: 2, width: 28, height: 28, rx: 9, fill: 'url(#vanirPrismG)' }));
+const bg = 'var(--bw-mark-bg, #141413)';
+const ink = 'var(--bw-mark-ink, #faf9f5)';
+svg.appendChild(svgEl('rect', { x: 2, y: 2, width: 60, height: 60, rx: 15, fill: bg }));
+svg.appendChild(svgEl('rect', { x: 5, y: 5, width: 54, height: 54, rx: 12, stroke: ink, 'stroke-opacity': '0.2', 'stroke-width': '0.9' }));
+svg.appendChild(svgEl('circle', { cx: '17.8', cy: '18.2', r: '2.1', fill: ink, 'fill-opacity': '0.9' }));
+svg.appendChild(svgEl('circle', { cx: '17.8', cy: '18.2', r: '4.6', stroke: ink, 'stroke-opacity': '0.22', 'stroke-width': '0.75' }));
+const strokes = [
+['M31.5 13.6C27.2 14.3 24.4 17.4 23.1 21.4C22.4 23.5 20.5 25.1 19.3 26.2C18.7 26.8 18.9 27.6 19.8 27.9L21.5 28.4C20.9 29.8 21.1 30.8 21.8 31.4C21.3 32.8 22.2 34.4 24.2 35C27.6 36 30.2 38.4 31 42.4C31.4 44.6 31.4 46.8 31.1 48.5', 2.1, 1],
+['M31.5 13.6C29.1 18.8 28.9 24.8 31.1 30.4C33.4 36.1 36.8 41.2 35.6 48.5', 1.85, 0.96],
+['M36.8 14.6C33.4 21.4 35.1 28.1 39.2 34.1C42.6 39.1 43.3 44 41.4 48.5', 1.65, 0.84],
+['M42.3 16.8C39.2 22.8 40.9 28.6 44.5 33.9C47.2 37.9 47.9 42.2 46.4 46.4', 1.35, 0.56],
+['M47.3 20.2C45.3 24.8 46.5 29.2 49 32.8', 1.1, 0.34],
+['M13 48.5H51', 1.75, 1],
+['M21.5 52.3H42.5', 1.15, 0.44],
+['M28 55.2H36', 0.95, 0.24]
+];
+for (const [d, sw, op] of strokes) {
 svg.appendChild(svgEl('path', {
-d: 'M9.5 11.2L16 22.4L22.5 11.2',
-stroke: '#ffffff',
-'stroke-width': '2.6',
+d,
+stroke: ink,
+'stroke-width': String(sw),
+'stroke-opacity': String(op),
 'stroke-linecap': 'round',
 'stroke-linejoin': 'round'
 }));
-svg.appendChild(svgEl('path', {
-d: 'M12.8 11.2L16 16.8L19.2 11.2',
-stroke: 'rgba(255,255,255,0.55)',
-'stroke-width': '1.6',
-'stroke-linecap': 'round',
-'stroke-linejoin': 'round'
-}));
+}
 return svg;
 }
-const createPixelLandscapeMark = createVanirMark;
+const createVanirMark = createBridgewaterMark;
+const createPixelLandscapeMark = createBridgewaterMark;
 function createPixelIcon(name, size = 14) {
 const mapped = NAME_MAP[String(name || '').toLowerCase()] || 'check';
 const node = icon(mapped, Math.max(12, Number(size) || 14));
 if (node) return node;
 return el('span', { className: 'vanir-ico-fallback', 'aria-hidden': 'true' });
 }
-Object.defineProperty(__exp, "createVanirMark", { enumerable: true, get: () => createVanirMark });
+Object.defineProperty(__exp, "createBridgewaterMark", { enumerable: true, get: () => createBridgewaterMark });
 Object.defineProperty(__exp, "createPixelIcon", { enumerable: true, get: () => createPixelIcon });
 Object.defineProperty(__exp, "PIXEL_ICON_NAMES", { enumerable: true, get: () => PIXEL_ICON_NAMES });
+Object.defineProperty(__exp, "createVanirMark", { enumerable: true, get: () => createVanirMark });
 Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
 });
 __def("ui/onboarding-shell.js", function(__req, __exp) {
@@ -7501,348 +7384,6 @@ Object.defineProperty(__exp, "completeFocusSession", { enumerable: true, get: ()
 Object.defineProperty(__exp, "startFocusTask", { enumerable: true, get: () => startFocusTask });
 Object.defineProperty(__exp, "getFocusState", { enumerable: true, get: () => getFocusState });
 });
-__def("ui/tag-drag.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const DUE_STRIP_RE = /(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow|wknd|weekend|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday|今天|今日|今晚|明天|明日|后天|下周一|周末)(?=\s|$)/gi;
-const EST_STRIP_RE = /(?:^|\s)(\d+\s*(?:m|h|min|mins|hr|hrs|分钟|小时))(?=\s|$)/gi;
-const PRI_STRIP_RE = /(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low|!)(?=\s|$)/gi;
-const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function' ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
-const caf = (id) => (typeof globalThis.cancelAnimationFrame === 'function' ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
-const prefersReducedMotion = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-function buildModularTagSpecs(store, zh) {
-const activeSubs = (store?.activeSubjects?.() || []).slice(0, 6);
-const subjTokens = activeSubs.length
-? activeSubs.map((s) => {
-const code = String(s.code || '').trim();
-const rawName = String(store?.subjectName?.(s.id) || s.name || '').trim();
-const shortTok = code && code.length <= 10 ? code : (rawName.split(/\s+/)[0] || rawName).slice(0, 12);
-return { token: shortTok, group: 'subj', icon: 'book' };
-})
-: (zh ? ['物理', '数学', '生物', '化学', '英语', '历史'] : ['Phy', 'Math', 'Bio', 'Chem', 'Eng', 'Hist']).map(
-(token) => ({ token, group: 'subj', icon: 'book' })
-);
-const dueTokens = (zh ? ['今天', '明天', '后天', '下周一', '周末'] : ['today', 'tmw', 'fri', 'mon', 'wknd']).map(
-(token) => ({ token, group: 'due', icon: 'calendar' })
-);
-const estTokens = (zh ? ['15分钟', '30分钟', '45分钟', '1小时', '2小时'] : ['15m', '30m', '45m', '1h', '2h']).map(
-(token) => ({ token, group: 'est', icon: 'hourglass' })
-);
-const priTokens = ['!', '!!'].map((token) => ({ token, group: 'priority', icon: 'flame' }));
-const kindTokens = (zh ? ['#考试', '#测验', '#订正', '#实验', '#论文', '#阅读'] : ['#exam', '#quiz', '#correction', '#lab', '#essay', '#reading']).map(
-(token) => ({ token, group: 'tag', icon: 'tag' })
-);
-return [...subjTokens, ...dueTokens, ...estTokens, ...priTokens, ...kindTokens];
-}
-function splitWords(text) {
-return String(text || '').trim().split(/\s+/).filter(Boolean);
-}
-function insertModularToken(currentText, tok, group, dropFraction = null) {
-let text = String(currentText || '').trim();
-const hasExact = splitWords(text).some((w) => w.toLowerCase() === tok.toLowerCase());
-if (typeof dropFraction === 'number' && Number.isFinite(dropFraction)) {
-if (group === 'due') text = text.replace(DUE_STRIP_RE, ' ');
-else if (group === 'est') text = text.replace(EST_STRIP_RE, ' ');
-else if (group === 'priority') text = text.replace(PRI_STRIP_RE, ' ');
-const words = splitWords(text).filter((w) => w.toLowerCase() !== tok.toLowerCase());
-const clamped = Math.max(0, Math.min(1, dropFraction));
-const idx = Math.max(0, Math.min(words.length, Math.round(clamped * words.length)));
-words.splice(idx, 0, tok);
-return words.join(' ');
-}
-if (group === 'priority') {
-text = text.replace(PRI_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-if (!hasExact) text = text ? `${text} ${tok}` : tok;
-return text;
-}
-if (group === 'due') {
-text = text.replace(DUE_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-return hasExact ? text : (text ? `${text} ${tok}` : tok);
-}
-if (group === 'est') {
-text = text.replace(EST_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
-return hasExact ? text : (text ? `${text} ${tok}` : tok);
-}
-if (group === 'tag') {
-const words = splitWords(text);
-return hasExact
-? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
-: (text ? `${text} ${tok}` : tok);
-}
-const words = splitWords(text);
-return hasExact
-? words.filter((w) => w.toLowerCase() !== tok.toLowerCase()).join(' ')
-: (text ? `${tok} ${text}` : tok);
-}
-function isRectHit(rect, x, y, padY = 16, padX = 8) {
-if (!rect || (!rect.width && !rect.height)) return false;
-return x >= rect.left - padX && x <= rect.right + padX && y >= rect.top - padY && y <= rect.bottom + padY;
-}
-function removeNodeSafe(node) {
-try {
-if (node && node.parentNode) node.parentNode.removeChild(node);
-} catch (_) {}
-}
-function finishGhostSpring(ghost, toRect, absorb = false) {
-const reduced = prefersReducedMotion();
-if (!ghost || reduced || typeof ghost.animate !== 'function' || !toRect) {
-removeNodeSafe(ghost);
-return;
-}
-const cur = ghost.style.transform || 'translate3d(0px, 0px, 0px)';
-const tx = absorb ? `${Math.round(toRect.x)}px` : `${Math.round(toRect.left)}px`;
-const ty = absorb ? `${Math.round(toRect.y)}px` : `${Math.round(toRect.top)}px`;
-const endTf = `translate3d(${tx}, ${ty}, 0) scale(${absorb ? 0.86 : 1})`;
-const anim = ghost.animate(
-absorb
-? [{ transform: cur, opacity: 1 }, { transform: endTf, opacity: 0 }]
-: [{ transform: cur, opacity: 0.95 }, { transform: endTf, opacity: 0.7 }],
-{
-duration: absorb ? 140 : 180,
-easing: absorb ? 'cubic-bezier(0.2, 0.9, 0.3, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)',
-fill: 'forwards'
-}
-);
-const done = () => removeNodeSafe(ghost);
-if (anim && anim.finished && typeof anim.finished.then === 'function') {
-anim.finished.then(done, done);
-} else {
-setTimeout(done, absorb ? 150 : 190);
-}
-}
-function mountModularTagShelf(opts) {
-const { store, zh, input, onChange, testId = 'quickcap-tokens' } = opts || {};
-const specs = buildModularTagSpecs(store, Boolean(zh));
-const tokensEl = el('div', { className: 'quickcap__tokens', 'data-testid': testId });
-const entries = [];
-for (const spec of specs) {
-let suppressClick = false;
-const btn = el('button', {
-type: 'button',
-className: 'chip quickcap__tok',
-'data-tok': spec.token,
-'data-group': spec.group,
-'aria-pressed': 'false',
-onClick: () => {
-if (suppressClick) {
-suppressClick = false;
-return;
-}
-input.value = insertModularToken(input.value, spec.token, spec.group, null);
-input.focus?.();
-onChange?.();
-}
-}, createPixelIcon(spec.icon, 10), el('span', { text: spec.token }));
-btn.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-let lastX = startX;
-let lastY = startY;
-let dragging = false;
-let rafId = 0;
-let ghost = null;
-const originRect = btn.getBoundingClientRect?.();
-const applyFrame = () => {
-rafId = 0;
-if (!ghost) return;
-const gx = Math.round(lastX - (originRect?.width || 44) * 0.5);
-const gy = Math.round(lastY - 14);
-ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(1.06)`;
-const over = isRectHit(input.getBoundingClientRect?.(), lastX, lastY, 16, 8);
-input.classList?.toggle?.('is-drop-target', over);
-};
-const onMove = (ev) => {
-lastX = Number(ev.clientX) || 0;
-lastY = Number(ev.clientY) || 0;
-if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
-dragging = true;
-btn.classList?.add('is-dragging');
-ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-createPixelIcon(spec.icon, 10),
-el('span', { text: spec.token })
-);
-document.body?.appendChild?.(ghost);
-applyFrame();
-}
-if (dragging && !rafId) rafId = raf(applyFrame);
-};
-const cleanup = () => {
-if (rafId) caf(rafId);
-rafId = 0;
-document.removeEventListener('pointermove', onMove);
-document.removeEventListener('pointerup', onUp);
-document.removeEventListener('pointercancel', onCancel);
-btn.classList?.remove('is-dragging');
-input.classList?.remove?.('is-drop-target');
-};
-const onUp = (ev) => {
-const upX = Number(ev.clientX) || lastX;
-const upY = Number(ev.clientY) || lastY;
-const wasDragging = dragging;
-const activeGhost = ghost;
-ghost = null;
-cleanup();
-if (!wasDragging) return;
-suppressClick = true;
-setTimeout(() => { suppressClick = false; }, 0);
-const rect = input.getBoundingClientRect?.();
-if (isRectHit(rect, upX, upY, 16, 8)) {
-const frac = Math.max(0, Math.min(1, (upX - rect.left) / Math.max(1, rect.width)));
-input.value = insertModularToken(input.value, spec.token, spec.group, frac);
-input.focus?.();
-onChange?.();
-finishGhostSpring(activeGhost, { x: upX - 18, y: upY - 12 }, true);
-} else {
-finishGhostSpring(activeGhost, originRect, false);
-}
-};
-const onCancel = () => {
-const activeGhost = ghost;
-ghost = null;
-cleanup();
-removeNodeSafe(activeGhost);
-};
-document.addEventListener('pointermove', onMove);
-document.addEventListener('pointerup', onUp);
-document.addEventListener('pointercancel', onCancel);
-});
-entries.push({ token: spec.token, btn });
-tokensEl.appendChild(btn);
-}
-const syncActive = (val) => {
-const wordSet = new Set(splitWords(val).map((w) => w.toLowerCase()));
-for (const item of entries) {
-const hit = wordSet.has(item.token.toLowerCase());
-item.btn.classList.toggle('is-active', hit);
-item.btn.setAttribute('aria-pressed', String(hit));
-}
-};
-return { el: tokensEl, syncActive };
-}
-function bindPreviewDragToList(previewEl, opts = {}) {
-const { getSummary, getDropZone, onCommit } = opts;
-if (!previewEl) return;
-previewEl.addEventListener('pointerdown', (e) => {
-if (e.button && e.button !== 0) return;
-const summary = String(getSummary?.() || '').trim();
-if (!summary) return;
-const startX = Number(e.clientX) || 0;
-const startY = Number(e.clientY) || 0;
-let lastX = startX;
-let lastY = startY;
-let dragging = false;
-let rafId = 0;
-let ghost = null;
-const originRect = previewEl.getBoundingClientRect?.();
-const frame = () => {
-rafId = 0;
-if (!ghost) return;
-ghost.style.transform = `translate3d(${Math.round(lastX - 60)}px, ${Math.round(lastY - 14)}px, 0) scale(1.04)`;
-const dz = getDropZone?.();
-dz?.classList?.toggle?.('is-drop-target', isRectHit(dz?.getBoundingClientRect?.(), lastX, lastY, 18, 12));
-};
-const stopListeners = () => {
-if (rafId) caf(rafId);
-rafId = 0;
-document.removeEventListener('pointermove', onMove);
-document.removeEventListener('pointerup', onUp);
-document.removeEventListener('pointercancel', onCancel);
-getDropZone?.()?.classList?.remove?.('is-drop-target');
-};
-const onMove = (ev) => {
-lastX = Number(ev.clientX) || 0;
-lastY = Number(ev.clientY) || 0;
-if (!dragging && Math.hypot(lastX - startX, lastY - startY) >= 6) {
-dragging = true;
-ghost = el('div', { className: 'tag-drag-ghost', 'aria-hidden': 'true' },
-el('span', { text: summary.slice(0, 44) })
-);
-document.body?.appendChild?.(ghost);
-frame();
-}
-if (dragging && !rafId) rafId = raf(frame);
-};
-const onUp = (ev) => {
-const upX = Number(ev.clientX) || lastX;
-const upY = Number(ev.clientY) || lastY;
-const dz = getDropZone?.();
-const dropRect = dz?.getBoundingClientRect?.();
-const srcRect = ghost?.getBoundingClientRect?.() || originRect;
-const activeGhost = ghost;
-const didDrag = dragging;
-ghost = null;
-stopListeners();
-if (!didDrag) return;
-removeNodeSafe(activeGhost);
-if (isRectHit(dropRect, upX, upY, 18, 12)) {
-onCommit?.({ srcRect });
-}
-};
-const onCancel = () => {
-const activeGhost = ghost;
-ghost = null;
-stopListeners();
-removeNodeSafe(activeGhost);
-};
-document.addEventListener('pointermove', onMove);
-document.addEventListener('pointerup', onUp);
-document.addEventListener('pointercancel', onCancel);
-});
-}
-function pulseNavLanding(destEl) {
-if (!destEl?.classList) return;
-destEl.classList.add('is-fly-landed');
-setTimeout(() => destEl.classList?.remove?.('is-fly-landed'), 420);
-}
-function flyCapsuleToTarget(srcRect, destEl, label) {
-if (!srcRect || !destEl || prefersReducedMotion()) return;
-const destRect = destEl.getBoundingClientRect?.();
-if (!destRect || (!destRect.width && !destRect.height)) return;
-pulseNavLanding(destEl);
-if (typeof destEl.animate === 'function') {
-destEl.animate(
-[
-{ opacity: 0, transform: 'translate3d(0, -10px, 0)' },
-{ opacity: 1, transform: 'translate3d(0, 0, 0)' }
-],
-{ duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-);
-}
-if (!document.body?.appendChild) return;
-const pill = el('div', { className: 'tag-fly-pill', 'aria-hidden': 'true' },
-el('span', { text: String(label || '').slice(0, 48) })
-);
-document.body.appendChild(pill);
-if (typeof pill.animate !== 'function') {
-removeNodeSafe(pill);
-return;
-}
-const fromX = Math.round(srcRect.left);
-const fromY = Math.round(srcRect.top);
-const toX = Math.round(destRect.left + Math.min(24, destRect.width * 0.25));
-const toY = Math.round(destRect.top + Math.max(4, (destRect.height - 24) * 0.5));
-const anim = pill.animate(
-[
-{ transform: `translate3d(${fromX}px, ${fromY}px, 0) scale(1)`, opacity: 0.96 },
-{ transform: `translate3d(${toX}px, ${toY}px, 0) scale(0.92)`, opacity: 0 }
-],
-{ duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
-);
-const cleanup = () => removeNodeSafe(pill);
-if (anim && anim.finished && typeof anim.finished.then === 'function') {
-anim.finished.then(cleanup, cleanup);
-} else {
-setTimeout(cleanup, 320);
-}
-}
-Object.defineProperty(__exp, "buildModularTagSpecs", { enumerable: true, get: () => buildModularTagSpecs });
-Object.defineProperty(__exp, "insertModularToken", { enumerable: true, get: () => insertModularToken });
-Object.defineProperty(__exp, "mountModularTagShelf", { enumerable: true, get: () => mountModularTagShelf });
-Object.defineProperty(__exp, "bindPreviewDragToList", { enumerable: true, get: () => bindPreviewDragToList });
-Object.defineProperty(__exp, "pulseNavLanding", { enumerable: true, get: () => pulseNavLanding });
-Object.defineProperty(__exp, "flyCapsuleToTarget", { enumerable: true, get: () => flyCapsuleToTarget });
-});
 __def("core/omnibar.js", function(__req, __exp) {
 const { getStore, getU, safeStorage } = __req("core/env.js");
 const { getChunk } = __req("core/chunks.js");
@@ -8139,12 +7680,11 @@ const { isZh, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
 const { getStorageDriver } = __req("engines/storage-driver.js");
 const { getChunk } = __req("core/chunks.js");
-const { ensureNlpLoaded, ensureNotesDeskLoaded } = __req("core/loader.js");
+const { ensureNlpLoaded, ensureNotesDeskLoaded, withStudy } = __req("core/loader.js");
 const { CATEGORIES, HW_PRIORITIES, TODO_PRIORITIES, catLabel, normalizePriority } = __req("core/parser.js");
 const { showToast } = __req("ui/toast.js");
 const { openAlarmPanelLazy } = __req("ui/alarm-stub.js");
 const { startFocusTask } = __req("ui/focus-dock.js");
-const { flyCapsuleToTarget, mountModularTagShelf } = __req("ui/tag-drag.js");
 const { playSuccessChime, playUiTick } = __req("core/audio-stub.js");
 const { OMNIBAR_TARGETS, classifyOmnibarInput, commitOmnibarEntry, commitStructuredOmnibarEntry, computeOmnibarGhost } = __req("core/omnibar.js");
 function renderOmnibarWidget(opts = {}) {
@@ -8270,13 +7810,33 @@ const afterCommitEl = el('div', { className: 'row row--between row--wrap omni-st
 afterCommitEl.hidden = true;
 let lastGhost = { full: '', suffix: '' };
 let syncBar = () => {};
-const tagShelf = mountModularTagShelf({
+const tagShelfSlot = el('div');
+let tagShelfBuilt = null;
+let lastTagVal = '';
+const mountTagShelfFrom = (s) => {
+if (!s?.mountModularTagShelf) return false;
+clear(tagShelfSlot);
+tagShelfBuilt = s.mountModularTagShelf({
 store,
 zh,
 input: inp,
 onChange: () => syncBar(),
 testId: isCapture ? 'capture-omni-tokens' : 'home-omni-tokens'
 });
+if (tagShelfBuilt?.el) tagShelfSlot.appendChild(tagShelfBuilt.el);
+tagShelfBuilt?.syncActive?.(lastTagVal);
+return true;
+};
+if (!isCapture && !mountTagShelfFrom(getChunk('study'))) {
+withStudy((s) => mountTagShelfFrom(s));
+}
+const tagShelf = {
+el: tagShelfSlot,
+syncActive(v) {
+lastTagVal = v;
+tagShelfBuilt?.syncActive?.(v);
+}
+};
 let layoutObs = null;
 const syncPin = () => {
 if (!isCapture || !opts.onPinChange) return;
@@ -8315,7 +7875,7 @@ const alarmBtn = res.target === 'alarm' ? document.getElementById('alarm-btn') :
 const navMatch = Array.from(document.querySelectorAll(`#sidebar [data-view="${destView}"], #tabbar [data-view="${destView}"]`))
 .find((n) => (n.getBoundingClientRect?.()?.width || 0) > 0);
 const destEl = alarmBtn || navMatch || null;
-if (destEl && srcRect) flyCapsuleToTarget(srcRect, destEl, res.title);
+if (destEl && srcRect) getChunk('study')?.flyCapsuleToTarget?.(srcRect, destEl, res.title);
 showToast(`${t(`omni_${res.target}`)}: ${res.title}`, 'ok', res.navigateTo && opts.navigate ? {
 label: zh ? '查看' : 'Open',
 onClick: () => opts.navigate(res.navigateTo)
@@ -8900,13 +8460,17 @@ if (document.documentElement.getAttribute('data-tauri') === '1') {
 sb.appendChild(el('div', { className: 'sidebar__drag', 'data-tauri-drag-region': '' }));
 }
 const brandMark = el('span', { className: 'brand__mark' },
-createPixelLandscapeMark(28)
+createPixelLandscapeMark(34)
 );
 sb.appendChild(el('div', 'row row--between',
 el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
 brandMark,
 el('div', 'brand__text',
-el('span', { className: 'brand__name', text: t('app_name') })
+el('span', { className: 'brand__name', 'aria-label': t('app_name') },
+el('span', { className: 'brand__bridge', text: 'BRIDGE' }),
+el('span', { className: 'brand__horizon', 'aria-hidden': 'true' }),
+el('span', { className: 'brand__water', text: 'water' })
+)
 )
 ),
 el('button', {

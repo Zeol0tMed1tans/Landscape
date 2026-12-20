@@ -176,14 +176,18 @@ function renderSidebar() {
   }
 
   const brandMark = el('span', { className: 'brand__mark' },
-    createPixelLandscapeMark(28)
+    createPixelLandscapeMark(34)
   );
 
   sb.appendChild(el('div', 'row row--between',
     el('button', { type: 'button', className: 'brand', onClick: () => onNavTabClick('home') },
       brandMark,
       el('div', 'brand__text',
-        el('span', { className: 'brand__name', text: t('app_name') })
+        el('span', { className: 'brand__name', 'aria-label': t('app_name') },
+          el('span', { className: 'brand__bridge', text: 'BRIDGE' }),
+          el('span', { className: 'brand__horizon', 'aria-hidden': 'true' }),
+          el('span', { className: 'brand__water', text: 'water' })
+        )
       )
     ),
     el('button', {

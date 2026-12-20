@@ -1,8 +1,8 @@
 {
-  "id": "vanir",
-  "name": "Vanir",
-  "short_name": "Vanir",
-  "description": "Vanir student planner",
+  "id": "bridgewater",
+  "name": "Bridgewater",
+  "short_name": "Bridgewater",
+  "description": "Bridgewater academic workspace",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./index.html",

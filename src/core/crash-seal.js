@@ -80,7 +80,7 @@ export function getCrashSeals() {
 
 export function formatDiagnosticSeal() {
   return JSON.stringify({
-    app: 'Vanir',
+    app: 'Bridgewater',
     build: APP_BUILD,
     entries: loadSealsSafe().slice(-5)
   }, null, 2);

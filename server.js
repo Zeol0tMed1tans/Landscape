@@ -1563,7 +1563,7 @@ function handleApi(req, res, parsed, CORS) {
     rooms.forEach(function (r) { residentRows += r.log.length; });
     return sendJson(res, 200, {
       ok: true,
-      app: 'Vanir relay',
+      app: 'Bridgewater relay',
       publicOrigin: PUBLIC_ORIGIN || null,
       tls: !!tlsActive,
       permanentBackups: true,
@@ -1607,7 +1607,7 @@ function handleApi(req, res, parsed, CORS) {
       deviceLimit: MAX_DEVICES,
       count: liveRows(roomR).length,
       created: reg.created,
-      server: 'Vanir relay'
+      server: 'Bridgewater relay'
     }, CORS);
   }
 
@@ -1868,7 +1868,7 @@ function handleApi(req, res, parsed, CORS) {
         deviceLimit: MAX_DEVICES,
         deviceId: dev.device.id,
         created: dev.reg.created,
-        server: 'Vanir relay'
+        server: 'Bridgewater relay'
       }, CORS);
     }).catch(function (e) { sendJson(res, e.syncStatus || 400, { ok: false, error: e.message }, CORS); });
   }
@@ -2036,7 +2036,7 @@ server.listen(PORT, HOST, function () {
   bootReady = true;
   while (pendingSignals.length) shutdown(pendingSignals.shift());
   var boundPort = (server.address() && server.address().port) || PORT;
-  console.log('[Vanir] relay + app listening on ' + (tlsActive ? 'https' : 'http') + '://' + HOST + ':' + boundPort);
+  console.log('[Bridgewater] relay + app listening on ' + (tlsActive ? 'https' : 'http') + '://' + HOST + ':' + boundPort);
   if (tlsActive && HTTP_REDIRECT_PORT > 0) {
     redirectServer = http.createServer(function (req, res) {
       var hostHdr = String(req.headers.host || HOST).replace(/:\d+$/, '');
@@ -2046,9 +2046,9 @@ server.listen(PORT, HOST, function () {
     });
     redirectServer.listen(HTTP_REDIRECT_PORT, HOST);
   }
-  console.log('[Vanir] serving static files from ' + APP_DIR);
-  console.log('[Vanir] room data directory ' + ROOM_DIR);
-  console.log('[Vanir] capacity: ' + MAX_ROOMS + ' rooms, ' +
+  console.log('[Bridgewater] serving static files from ' + APP_DIR);
+  console.log('[Bridgewater] room data directory ' + ROOM_DIR);
+  console.log('[Bridgewater] capacity: ' + MAX_ROOMS + ' rooms, ' +
     MAX_LIVE_ROWS + ' rows/room, ' + MAX_INFLIGHT + ' in flight, ' +
     MAX_DEVICES + ' devices/code');
   /* Pre-warm BOTH Brotli & Gzip compression caches for the critical shell and

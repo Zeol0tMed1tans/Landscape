@@ -207,13 +207,38 @@
 
   /* All 5 presets are full optical Liquid Glass (zero GNOME, zero flat paper) */
 
-  /* Navigation capsule highlight */
+  /* Bridgewater Surrealist Editorial Wordmark (Organized Bridge / Horizon / water lockup) */
   .brand__name {
-    font-family: var(--font-display);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    font-size: 1.05rem;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-family: "BridgewaterSerif", Georgia, Cambria, "Songti SC", serif;
+    line-height: 1;
     color: var(--foreground);
+  }
+
+  .brand__bridge {
+    font-weight: 700;
+    font-size: 0.72rem;
+    letter-spacing: 0.22em;
+    color: var(--foreground);
+  }
+
+  .brand__horizon {
+    display: block;
+    width: 100%;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.34;
+  }
+
+  .brand__water {
+    font-weight: 400;
+    font-size: 0.94rem;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    margin-top: -1px;
   }
 
   /* Tactile spring capsules (hover drift, press squash, glass active pill) */
@@ -771,112 +796,6 @@
 
   .kpi-tile--ok .kpi-tile__val {
     color: var(--success);
-  }
-
-  /* Home Live Widget Compact List */
-  .home-widgets__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .home-widgets-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .home-widget-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 12px;
-    padding: 12px 14px;
-    min-width: 0;
-    max-width: 100%;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .home-widget-card__head {
-    grid-column: 1;
-    grid-row: 1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .home-widget-card__ico {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    flex: 0 0 auto;
-  }
-
-  .home-widget-card__title {
-    font-weight: 620;
-    font-size: var(--fs-sm);
-    color: var(--foreground);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .home-widget-card__metric {
-    grid-column: 2;
-    grid-row: 1;
-    font-family: var(--font-display);
-    font-size: var(--fs-md);
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    line-height: 1.15;
-    color: var(--foreground);
-  }
-
-  .home-widget-card__meta {
-    grid-column: 1 / -1;
-    font-size: var(--fs-xs);
-    color: var(--text-dim);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* Vanir individual quiet task card */
-  .taskrow {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--r-card);
-    padding: 14px 16px 14px 22px;
-    min-height: 74px;
-    background-color: var(--lg-card-bg);
-    background-image: none;
-    border: 1px solid var(--border);
-    box-shadow: none;
-    margin-bottom: 10px;
-  }
-
-  .taskrow:last-child {
-    margin-bottom: 0;
-  }
-
-  .taskrow__rail {
-    position: absolute;
-    left: 8px;
-    top: 10px;
-    bottom: 10px;
-    width: 4px;
-    border-radius: var(--r-pill);
-    background: var(--accent);
-    box-shadow: 0 0 10px var(--rail-glow, rgba(88, 80, 236, 0.45));
   }
 
   /* Forgiving Dialog Nudge & Loading Skeleton */

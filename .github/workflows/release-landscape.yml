@@ -1,4 +1,4 @@
-name: Release Vanir (Hardened User Release + Unrestricted Dev — macOS & Windows x64)
+name: Release Bridgewater (Hardened User Release + Unrestricted Dev — macOS & Windows x64)
 
 on:
   workflow_dispatch:
@@ -71,11 +71,11 @@ jobs:
         run: |
           rm -rf dmg-stage
           mkdir -p dmg-stage release-assets
-          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Vanir.app" dmg-stage/
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Bridgewater.app" dmg-stage/
           ln -s /Applications dmg-stage/Applications
           VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
-          hdiutil create -volname "Vanir" -srcfolder dmg-stage -ov -format UDZO "release-assets/Vanir_${VER}_AppleSilicon.dmg"
-          (cd release-assets && rm -f SHA256SUMS.txt && shasum -a 256 Vanir_* > SHA256SUMS.txt)
+          hdiutil create -volname "Bridgewater" -srcfolder dmg-stage -ov -format UDZO "release-assets/Bridgewater_${VER}_AppleSilicon.dmg"
+          (cd release-assets && rm -f SHA256SUMS.txt && shasum -a 256 Bridgewater_* > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Pack Private Maintainer Symbols (Never Published Publicly)
@@ -96,25 +96,25 @@ jobs:
           npm --prefix desktop-tauri run build:mac:dev
           rm -rf dmg-stage-dev dev-assets
           mkdir -p dmg-stage-dev dev-assets
-          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Vanir.app" dmg-stage-dev/
+          cp -R "desktop-tauri/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Bridgewater.app" dmg-stage-dev/
           ln -s /Applications dmg-stage-dev/Applications
           VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))")
-          hdiutil create -volname "Vanir Dev" -srcfolder dmg-stage-dev -ov -format UDZO "dev-assets/Vanir_${VER}_Dev_AppleSilicon.dmg"
-          zip -rq "dev-assets/Vanir_${VER}_Dev_Web.zip" server.js package.json app src scripts
-          (cd dev-assets && shasum -a 256 Vanir_* > SHA256SUMS_DEV.txt)
+          hdiutil create -volname "Bridgewater Dev" -srcfolder dmg-stage-dev -ov -format UDZO "dev-assets/Bridgewater_${VER}_Dev_AppleSilicon.dmg"
+          zip -rq "dev-assets/Bridgewater_${VER}_Dev_Web.zip" server.js package.json app src scripts
+          (cd dev-assets && shasum -a 256 Bridgewater_* > SHA256SUMS_DEV.txt)
           ls -lh dev-assets
 
       - name: Stage 5a-dev — Upload Unrestricted Dev Apple Silicon Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Vanir-Dev-Unrestricted-AppleSilicon
+          name: Bridgewater-Dev-Unrestricted-AppleSilicon
           path: dev-assets/*
           retention-days: 30
 
       - name: Stage 5a-user — Upload User Release Artifact (Hardened DMG + Web Zip + SHA256SUMS)
         uses: actions/upload-artifact@v4
         with:
-          name: Vanir-User-Release-AppleSilicon
+          name: Bridgewater-User-Release-AppleSilicon
           path: release-assets/*
           retention-days: 90
 
@@ -171,15 +171,15 @@ jobs:
           $ver = node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))"
           $setupExe = Get-ChildItem "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if (-not $setupExe) { throw "Missing hardened NSIS setup.exe" }
-          Copy-Item $setupExe.FullName "win-release-assets/Vanir_${ver}_Windows_x64-setup.exe" -Force
-          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe" "win-release-assets/Vanir_${ver}_Windows_Portable_x64.exe" -Force
+          Copy-Item $setupExe.FullName "win-release-assets/Bridgewater_${ver}_Windows_x64-setup.exe" -Force
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bridgewater.exe" "win-release-assets/Bridgewater_${ver}_Windows_Portable_x64.exe" -Force
           Copy-Item "release-assets/*_Web_Release.zip" "win-release-assets/" -Force
           @(
-            "Vanir Windows x64 User Release ($ver)",
+            "Bridgewater Windows x64 User Release ($ver)",
             "",
             "Includes:",
-            "- NSIS Installer (Vanir_${ver}_Windows_x64-setup.exe) for Start Menu installation + uninstall",
-            "- Standalone Portable Binary (Vanir_${ver}_Windows_Portable_x64.exe)",
+            "- NSIS Installer (Bridgewater_${ver}_Windows_x64-setup.exe) for Start Menu installation + uninstall",
+            "- Standalone Portable Binary (Bridgewater_${ver}_Windows_Portable_x64.exe)",
             "",
             "SmartScreen Note:",
             "Unsigned binaries trigger Windows SmartScreen on first launch.",
@@ -195,7 +195,7 @@ jobs:
       - name: Upload Windows x64 User Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Vanir-User-Release-Windows-x64
+          name: Bridgewater-User-Release-Windows-x64
           path: win-release-assets/*
           retention-days: 90
 
@@ -203,7 +203,7 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
-          Remove-Item -Force -ErrorAction SilentlyContinue "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe"
+          Remove-Item -Force -ErrorAction SilentlyContinue "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bridgewater.exe"
           npm --prefix desktop-tauri run build:win:dev
 
       - name: Package Windows x64 Unrestricted Dev (NSIS + Portable + Dev Web Zip + SHA256SUMS_WIN_DEV)
@@ -214,16 +214,16 @@ jobs:
           $ver = node -e "console.log(JSON.parse(require('fs').readFileSync('app/version.json','utf8')).version.replace(/[^A-Za-z0-9._-]/g,'_'))"
           $devSetupExe = Get-ChildItem "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if (-not $devSetupExe) { throw "Missing dev NSIS setup.exe" }
-          Copy-Item $devSetupExe.FullName "win-dev-assets/Vanir_${ver}_Dev_Windows_x64-setup.exe" -Force
-          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/vanir.exe" "win-dev-assets/Vanir_${ver}_Dev_Windows_Portable_x64.exe" -Force
-          Compress-Archive -Path server.js, package.json, app, src, scripts -DestinationPath "win-dev-assets/Vanir_${ver}_Dev_Windows_Web.zip" -Force
+          Copy-Item $devSetupExe.FullName "win-dev-assets/Bridgewater_${ver}_Dev_Windows_x64-setup.exe" -Force
+          Copy-Item "desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bridgewater.exe" "win-dev-assets/Bridgewater_${ver}_Dev_Windows_Portable_x64.exe" -Force
+          Compress-Archive -Path server.js, package.json, app, src, scripts -DestinationPath "win-dev-assets/Bridgewater_${ver}_Dev_Windows_Web.zip" -Force
           @(
-            "Vanir Windows x64 Unrestricted Dev Build ($ver)",
+            "Bridgewater Windows x64 Unrestricted Dev Build ($ver)",
             "",
             "Includes:",
-            "- NSIS Installer (Vanir_${ver}_Dev_Windows_x64-setup.exe)",
-            "- Standalone Portable Binary (Vanir_${ver}_Dev_Windows_Portable_x64.exe)",
-            "- Dev Web Source Bundle (Vanir_${ver}_Dev_Windows_Web.zip)",
+            "- NSIS Installer (Bridgewater_${ver}_Dev_Windows_x64-setup.exe)",
+            "- Standalone Portable Binary (Bridgewater_${ver}_Dev_Windows_Portable_x64.exe)",
+            "- Dev Web Source Bundle (Bridgewater_${ver}_Dev_Windows_Web.zip)",
             "",
             "DevTools are enabled and the readable app/ bundle is included.",
             "",
@@ -241,7 +241,7 @@ jobs:
       - name: Upload Windows x64 Unrestricted Dev Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Vanir-Dev-Unrestricted-Windows-x64
+          name: Bridgewater-Dev-Unrestricted-Windows-x64
           path: win-dev-assets/*
           retention-days: 30
 
@@ -253,25 +253,25 @@ jobs:
       - name: Download macOS Apple Silicon User Release
         uses: actions/download-artifact@v4
         with:
-          name: Vanir-User-Release-AppleSilicon
+          name: Bridgewater-User-Release-AppleSilicon
           path: stage-mac-rel
 
       - name: Download macOS Apple Silicon Unrestricted Dev
         uses: actions/download-artifact@v4
         with:
-          name: Vanir-Dev-Unrestricted-AppleSilicon
+          name: Bridgewater-Dev-Unrestricted-AppleSilicon
           path: stage-mac-dev
 
       - name: Download Windows x64 User Release
         uses: actions/download-artifact@v4
         with:
-          name: Vanir-User-Release-Windows-x64
+          name: Bridgewater-User-Release-Windows-x64
           path: stage-win-rel
 
       - name: Download Windows x64 Unrestricted Dev
         uses: actions/download-artifact@v4
         with:
-          name: Vanir-Dev-Unrestricted-Windows-x64
+          name: Bridgewater-Dev-Unrestricted-Windows-x64
           path: stage-win-dev
 
       - name: Assemble Public Release Folder

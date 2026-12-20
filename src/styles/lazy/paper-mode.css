@@ -57,6 +57,8 @@ html[data-gui="paper"] {
 }
 
 html[data-gui="paper"][data-theme="dark"] {
+  --bw-mark-bg: #faf9f5;
+  --bw-mark-ink: #141413;
   background-color: #1b1a18;
   color-scheme: dark;
 }
@@ -132,6 +134,8 @@ html[data-gui="paper"] body {
   --gl-base: #141413;
   --gl-peak: #66645e;
 
+  --bw-mark-bg: #141413;
+  --bw-mark-ink: #faf9f5;
   --r-card: 12px;
   --radius: 10px;
   --r-sm: 8px;
@@ -213,6 +217,8 @@ html[data-gui="paper"][data-theme="dark"] body {
   --gl-base: #faf9f5;
   --gl-peak: #949087;
 
+  --bw-mark-bg: #faf9f5;
+  --bw-mark-ink: #141413;
   background-color: #1b1a18;
   background-image:
     repeating-linear-gradient(
@@ -242,14 +248,10 @@ html[data-gui="paper"] :is(
 
 /* Force all decorative color accents (brand V, subject dots, timetable colors, custom picker) strictly grayscale */
 html[data-gui="paper"] :is(
-  .vanir-mark, .taskrow__dot, .subj-color-dot, .subj-mgr-rail,
+  .taskrow__dot, .subj-color-dot, .subj-mgr-rail,
   .subj-swatch-dot, .subj-custom-dot, .tt-block, .tt-dot, .hw-subj-dot
 ) {
   filter: grayscale(1) contrast(1.22);
-}
-
-html[data-gui="paper"][data-theme="dark"] .vanir-mark path {
-  stroke: #141413;
 }
 
 /* Editorial Chrome: Claude.ai Flush Book-Spine Sidebar & Archival Topbar */
@@ -332,8 +334,11 @@ html[data-gui="paper"] .topbar__title {
 }
 
 html[data-gui="paper"] .brand__name {
-  font-size: 1.15rem;
-  letter-spacing: -0.03em;
+  font-family: var(--font-display);
+}
+
+html[data-gui="paper"] .brand__horizon {
+  opacity: 0.55;
 }
 
 html[data-gui="paper"] :is(

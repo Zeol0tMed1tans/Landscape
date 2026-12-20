@@ -216,7 +216,7 @@ function buildStep1Body(store, zh, rerender) {
 
   return el('div', 'stack ob-pane',
     el('div', 'ob-intro',
-      el('h3', { className: 'ob-pane__title', text: zh ? '配置 Vanir' : 'Configure Vanir' }),
+      el('h3', { className: 'ob-pane__title', text: zh ? '配置 Bridgewater' : 'Configure Bridgewater' }),
       el('p', {
         className: 'ob-pane__desc',
         text: zh
@@ -273,7 +273,7 @@ function buildStep2Body(store, u, zh, rerender) {
         className: 'ob-pane__desc',
         text: zh
           ? '在首页输入框单行键入任务，系统会自动解析科目、截止日期、预计时长与优先级。'
-          : 'Enter a single line on Home. Vanir parses subject, due date, duration, and priority automatically.'
+          : 'Enter a single line on Home. Bridgewater parses subject, due date, duration, and priority automatically.'
       })
     ),
     el('div', 'ob-example-box',
@@ -436,7 +436,7 @@ function renderOnboardingModal() {
   const head = el('div', 'dlg__head ob-modal__head',
     el('div', 'row',
       icon('sidebar', 17),
-      el('h2', { className: 'dlg__title', text: zh ? 'Vanir 设置向导' : 'Vanir Setup Guide' }),
+      el('h2', { className: 'dlg__title', text: zh ? 'Bridgewater 设置向导' : 'Bridgewater Setup Guide' }),
       el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
     ),
     el('button', {
@@ -498,7 +498,7 @@ function renderOnboardingModal() {
     'data-testid': 'onboarding-guide',
     role: 'dialog',
     'aria-modal': 'true',
-    'aria-label': zh ? 'Vanir 设置向导' : 'Vanir Setup Guide'
+    'aria-label': zh ? 'Bridgewater 设置向导' : 'Bridgewater Setup Guide'
   }, head, stepTrack, el('div', 'dlg__body ob-modal__body', bodyEl), foot);
 
   obState.backdropEl.appendChild(modal);
