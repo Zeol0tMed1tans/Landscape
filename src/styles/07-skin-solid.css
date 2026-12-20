@@ -1,0 +1,64 @@
+@layer surfaces {
+  :root[data-glass-tier="solid"] body {
+    background-image: none;
+  }
+
+  :root[data-glass-tier="solid"] :is(.sidebar, .topbar, .tabbar, .focusdock, .dlg, .toast, .editorial-cover, .nc-panel, .notif-pop, .px-menu, .px-picker) {
+    background: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 24px -12px rgba(0,0,0,.24);
+  }
+
+  :root[data-glass-tier="solid"] :is(.sidebar, .topbar, .tabbar, .focusdock, .dlg, .editorial-cover)::before {
+    content: none;
+  }
+
+  :root[data-glass-tier="solid"] :is(.card, .home-widget-card, .kpi-tile, .stat-tile, .studio-card, .note-card, .budget-card, .taskrow) {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(0,0,0,.06);
+  }
+
+  :root[data-glass-tier="solid"] .btn--primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-glass-tier="solid"] .seg {
+    background: var(--muted);
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+
+  :root[data-glass-tier="solid"] .seg[data-seg-ready="1"]::before {
+    background: var(--card);
+    border-color: var(--border);
+    box-shadow: 0 1px 2px rgba(0,0,0,.12);
+  }
+
+  :root[data-glass-tier="solid"] .seg__btn.is-active {
+    color: var(--foreground);
+  }
+
+  :root[data-glass-tier="solid"] :is(.input, .select, .textarea) {
+    background: var(--background);
+    border: 1px solid var(--input);
+    box-shadow: none;
+  }
+
+  :root[data-glass-tier="solid"] .navitem.is-active {
+    background: var(--hover);
+    border-color: var(--border);
+    color: var(--foreground);
+    box-shadow: none;
+  }
+
+  :root[data-glass-tier="solid"] .modal-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -1,4 +1,12 @@
 @font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("../fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Atkinson Hyperlegible Next";
   src: url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2");
   font-weight: 200 800;
@@ -16,9 +24,9 @@
 
 @layer tokens {
   :root {
-    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
-    --font-display: var(--font-sans);
-    --font-pixel: var(--font-sans);
+    --font-sans: "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-display: "Bricolage Grotesque", var(--font-sans);
+    --font-pixel: var(--font-display);
     --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
     --font-note: "Atkinson Hyperlegible Next", var(--font-sans);
     --font-note-mono: var(--font-mono);
@@ -43,24 +51,55 @@
     --r-xs: 8px;
     --r-sm: 12px;
     --r-md: 16px;
+    --r-card: 18px;
     --r-lg: 22px;
     --r-xl: 26px;
     --r-pill: 999px;
+    --radius: var(--r-sm);
     --lg-radius: 24px;
 
     color-scheme: dark;
-    --bg: #0c101d;
+    /* Semantic theme tokens (dark default) */
+    --background: #0c101d;
+    --foreground: #f3f6ff;
+    --card: #171b29;
+    --card-foreground: var(--foreground);
+    --popover: #161a26;
+    --popover-foreground: var(--foreground);
+    --muted: rgba(39, 44, 68, 0.42);
+    --muted-foreground: #8a95b3;
+    --secondary: rgba(54, 61, 92, 0.56);
+    --secondary-foreground: #c3cce2;
+    --hover: rgba(54, 61, 92, 0.40);
+    --primary: var(--accent);
+    --primary-foreground: var(--on-accent);
+    --destructive: #fb7185;
+    --destructive-soft: rgba(244, 63, 94, 0.16);
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.16);
+    --warning: #f5c451;
+    --warning-soft: rgba(54, 48, 34, 0.74);
+    --info: #8cc8ff;
+    --info-soft: rgba(36, 56, 98, 0.78);
+    --border: rgba(206, 218, 255, 0.13);
+    --border-strong: rgba(214, 224, 255, 0.24);
+    --input: rgba(206, 218, 255, 0.17);
+    --ring: var(--accent-border);
+    --overlay: rgba(8, 12, 24, 0.44);
+
+    /* Legacy token aliases (preserved for compatibility) */
+    --bg: var(--background);
     --bg-room: radial-gradient(980px 600px at 14% -6%, rgba(88, 80, 236, 0.22), transparent 64%),
       radial-gradient(920px 580px at 88% 8%, rgba(124, 92, 255, 0.16), transparent 62%),
       radial-gradient(760px 460px at 52% 96%, rgba(88, 80, 236, 0.10), transparent 66%),
       linear-gradient(180deg, #111524 0%, #0d101c 55%, #090c15 100%);
     --bg-canvas: var(--bg-room);
-    --paper-bg: #161a26;
-    --paper-ink: #f3f6ff;
+    --paper-bg: var(--popover);
+    --paper-ink: var(--popover-foreground);
 
-    --surface: #171b29;
-    --surface-2: rgba(39, 44, 68, 0.42);
-    --surface-3: rgba(54, 61, 92, 0.56);
+    --surface: var(--card);
+    --surface-2: var(--muted);
+    --surface-3: var(--secondary);
 
     --lg-chrome-bg: rgba(18, 22, 36, 0.38);
     --lg-card-bg: rgba(24, 28, 42, 0.52);
@@ -73,11 +112,9 @@
     --lg-pill-border: 1px solid rgba(206, 218, 255, 0.15);
     --lg-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.30);
 
-    --text: #f3f6ff;
-    --text-dim: #c3cce2;
-    --text-faint: #8a95b3;
-    --border: rgba(206, 218, 255, 0.13);
-    --border-strong: rgba(214, 224, 255, 0.24);
+    --text: var(--foreground);
+    --text-dim: var(--secondary-foreground);
+    --text-faint: var(--muted-foreground);
 
     --accent: #5850ec;
     --accent-2: #7c5cff;
@@ -93,12 +130,12 @@
     --lg-drop-ring: rgba(124, 118, 240, 0.78);
     --seg-moat: rgba(16, 19, 30, 0.94);
 
-    --ok: #34d399;
-    --ok-soft: rgba(52, 211, 153, 0.16);
-    --warn: #f5c451;
-    --warn-soft: rgba(54, 48, 34, 0.74);
-    --danger: #fb7185;
-    --danger-soft: rgba(244, 63, 94, 0.16);
+    --ok: var(--success);
+    --ok-soft: var(--success-soft);
+    --warn: var(--warning);
+    --warn-soft: var(--warning-soft);
+    --danger: var(--destructive);
+    --danger-soft: var(--destructive-soft);
 
     /* Minimal compatibility aliases for shared components */
     --px-panel: var(--lg-card-bg);
@@ -115,12 +152,33 @@
 
   html[data-theme="light"] {
     color-scheme: light;
-    --bg: #dde5f1;
+    /* Semantic theme tokens (light) */
+    --background: #dde5f1;
+    --foreground: #12141a;
+    --card: #ffffff;
+    --popover: rgba(255, 255, 255, 0.96);
+    --muted: rgba(15, 23, 42, 0.045);
+    --secondary: rgba(15, 23, 42, 0.085);
+    --hover: rgba(15, 23, 42, 0.06);
+    --muted-foreground: #555f70;
+    --secondary-foreground: #4c5565;
+    --border: rgba(18, 20, 26, 0.09);
+    --border-strong: rgba(18, 20, 26, 0.18);
+    --input: rgba(18, 20, 26, 0.14);
+    --overlay: rgba(8, 12, 24, 0.34);
+    --success: #17794a;
+    --success-soft: rgba(23, 121, 74, 0.13);
+    --warning: #9a4306;
+    --warning-soft: rgba(180, 83, 9, 0.13);
+    --destructive: #b42318;
+    --destructive-soft: rgba(180, 35, 24, 0.12);
+    --info: #1d4ed8;
+    --info-soft: rgba(59, 130, 246, 0.14);
+
+    /* Light room & droplet defaults */
     --bg-room: radial-gradient(960px 680px at 8% -4%, rgba(180, 182, 253, 0.28), transparent 60%),
       radial-gradient(880px 640px at 94% 6%, rgba(208, 172, 255, 0.22), transparent 58%),
       linear-gradient(148deg, #dce5f2 0%, #eaedf7 50%, #e0e8f3 100%);
-    --paper-bg: rgba(255, 255, 255, 0.96);
-    --paper-ink: #12141a;
     --lg-chrome-bg: rgba(255, 255, 255, 0.56);
     --lg-card-bg: rgba(255, 255, 255, 0.54);
     --lg-pill-bg: rgba(255, 255, 255, 0.62);
@@ -137,21 +195,7 @@
     --lg-float-edge: rgba(255, 255, 255, 0.74);
     --accent-soft: rgba(180, 182, 253, 0.22);
     --accent-border: rgba(154, 157, 246, 0.48);
-    --surface: #ffffff;
-    --surface-2: rgba(15, 23, 42, 0.045);
-    --surface-3: rgba(15, 23, 42, 0.085);
-    --text: #12141a;
-    --text-dim: #4c5565;
-    --text-faint: #6c7686;
-    --border: rgba(18, 20, 26, 0.09);
-    --border-strong: rgba(18, 20, 26, 0.18);
     --seg-moat: rgba(226, 232, 246, 0.96);
-    --ok: #17794a;
-    --ok-soft: rgba(23, 121, 74, 0.13);
-    --warn: #b45309;
-    --warn-soft: rgba(180, 83, 9, 0.13);
-    --danger: #b42318;
-    --danger-soft: rgba(180, 35, 24, 0.12);
   }
 
   html[data-density="compact"] {
@@ -171,12 +215,12 @@
   }
 
   html[data-midnight="1"] {
-    --bg: #050812;
+    --background: #050812;
     --seg-moat: rgba(9, 12, 23, 0.96);
   }
 
   html[data-oled="1"] {
-    --bg: #010206;
+    --background: #010206;
     --seg-moat: rgba(4, 6, 12, 0.98);
   }
 

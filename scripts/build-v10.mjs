@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V11.1.0-vanir';
-export const BUILD = '2026-12-19.318-vanir';
-export const SW_VERSION = 'vanir-v1110-20261219318';
+export const BUILD = '2026-12-19.319-vanir';
+export const SW_VERSION = 'vanir-v1110-20261219319';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -638,6 +638,7 @@ function updateAppShell() {
   'folio/folio-bundle.js',
   'folio/galaxy.html',
   'folio/galaxy-engine.js',
+  'fonts/bricolage-grotesque.woff2',
   'fonts/atkinson-hyperlegible-next.woff2',
   'fonts/atkinson-hyperlegible-mono.woff2',
   'js/vendor/pdf.min.js',
@@ -663,7 +664,7 @@ function updateAppShell() {
 <link rel="preload" href="dist/core.js?v=${BUILD}" as="script">
 <link rel="stylesheet" href="dist/v10.css?v=${BUILD}">
 <style>
-  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",system-ui,-apple-system,sans-serif;transition:opacity .12s ease}
+  #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",sans-serif;transition:opacity .12s ease}
   html[data-theme="dark"] #boot{background:#090b10;color:#e6ecf8}
   html[data-oled="1"] #boot{background:#000;color:#f4f6fb}
   #boot.is-gone{opacity:0;pointer-events:none}

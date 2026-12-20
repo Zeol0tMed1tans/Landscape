@@ -422,6 +422,7 @@ function renderCurrentView(keepScroll) {
 
   root.className = 'main';
   const inner = el('div', 'main__inner');
+  if (!keepScroll) inner.classList.add('is-entering');
   const ctx = {
     sub: route.sub,
     scope: activeScope,

@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'vanir-v1110-20261219318';
-var BUILD = '2026-12-19.318-vanir';
+var VERSION = 'vanir-v1110-20261219319';
+var BUILD = '2026-12-19.319-vanir';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -161,6 +161,7 @@ var SHELL = [
   'folio/folio-bundle.js',
   'folio/galaxy.html',
   'folio/galaxy-engine.js',
+  'fonts/bricolage-grotesque.woff2',
   'fonts/atkinson-hyperlegible-next.woff2',
   'fonts/atkinson-hyperlegible-mono.woff2',
   'js/vendor/pdf.min.js',

@@ -144,6 +144,7 @@
   }
 
   .brand__name {
+    font-family: var(--font-display);
     font-weight: 700;
     font-size: var(--fs-md);
     letter-spacing: -0.02em;
@@ -231,8 +232,9 @@
   }
 
   .topbar__title {
+    font-family: var(--font-display);
     font-size: var(--fs-lg);
-    font-weight: 700;
+    font-weight: 680;
     letter-spacing: -0.02em;
     white-space: nowrap;
     overflow: hidden;
@@ -240,8 +242,8 @@
   }
 
   .topbar__sub {
-    font-size: var(--fs-xs);
-    color: var(--text-faint);
+    font-size: var(--fs-sm);
+    color: var(--muted-foreground);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -250,15 +252,21 @@
   .topbar__actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     flex: 0 0 auto;
   }
 
   /* Non-maximized MacBook window tuning (900px-1120px) */
   @media (min-width: 900px) and (max-width: 1120px) {
     :root:not([data-nav-style="rail"]) {
-      --sidebar-w: 202px;
+      --sidebar-w: 206px;
       --pad-page: 14px;
+    }
+
+    .sidebar__customize {
+      gap: 6px;
+      padding: 9px 8px;
+      font-size: var(--fs-xs);
     }
   }
 
@@ -301,13 +309,18 @@
       width: min(284px, 84vw);
       z-index: 95;
       pointer-events: none;
-      transform: translateX(-112%);
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      visibility: hidden;
+      opacity: 0;
+      transform: translateX(calc(-100% - 24px));
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, visibility 0s linear 0.24s;
     }
 
     .sidebar.is-open {
       transform: translateX(0);
       pointer-events: auto;
+      visibility: visible;
+      opacity: 1;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, visibility 0s linear 0s;
     }
 
     .sidebar__close {
@@ -319,7 +332,7 @@
       position: fixed;
       inset: 0;
       z-index: 85;
-      background: rgba(8, 12, 24, 0.44);
+      background: var(--overlay);
       pointer-events: none;
     }
 

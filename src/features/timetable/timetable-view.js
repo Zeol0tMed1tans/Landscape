@@ -326,8 +326,8 @@ export function renderTimetableView() {
         type: 'button',
         role: 'tab',
         'data-testid': 'tt-week-next',
-        'aria-selected': String(weekView === nextWeekOf),
-        className: `seg__btn${weekView === nextWeekOf && actualWeek !== weekView ? ' is-active' : ''}`,
+        'aria-selected': 'false',
+        className: 'seg__btn',
         text: isZh() ? '下周' : 'Next Week',
         onClick: () => { weekView = nextWeekOf; rerender(); }
       })

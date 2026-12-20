@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.318-vanir';
+  const BUILD = '2026-12-19.319-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -6125,6 +6125,54 @@ await asyncTest('Gate V15: Contextual Tips, Holiday DDL + Auto-Shift, 4-State Ta
     try { fs.rmSync(tmpArchDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
   }
   Store.wipe();
+});
+
+test('Gate AT: Semantic tokens, Solid neutral skin, Bricolage/Atkinson pairing & zero AI-look labels', () => {
+  const norm = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+  const tok = norm('src/styles/01-tokens.css');
+  const lightStart = tok.indexOf('html[data-theme="light"]');
+  assert.ok(lightStart > 0, '01-tokens.css missing light theme block');
+  const darkBlock = tok.slice(0, lightStart);
+  const lightBlock = tok.slice(lightStart);
+  for (const name of ['--background', '--foreground', '--card', '--popover', '--muted', '--muted-foreground', '--secondary', '--destructive', '--border', '--input', '--info', '--overlay']) {
+    assert.ok(darkBlock.includes(`${name}:`), `01-tokens.css dark missing ${name}`);
+    assert.ok(lightBlock.includes(`${name}:`), `01-tokens.css light missing ${name}`);
+  }
+  for (const name of ['--primary', '--ring', '--radius']) {
+    assert.ok(darkBlock.includes(`${name}:`), `01-tokens.css :root missing ${name}`);
+  }
+  const fontSansLine = (tok.match(/--font-sans:[^;]+;/) || [''])[0];
+  for (const banned of ['Inter', 'Roboto', 'Arial', 'system-ui', '-apple-system', 'Segoe UI']) {
+    assert.equal(fontSansLine.includes(banned), false, `--font-sans must not include ${banned}`);
+  }
+  assert.ok(/--font-display:\s*"Bricolage Grotesque"/.test(tok), '--font-display must start with "Bricolage Grotesque"');
+  assert.ok(fs.existsSync(path.join(ROOT, 'app/fonts/bricolage-grotesque.woff2')), 'app/fonts/bricolage-grotesque.woff2 missing');
+  assert.ok(norm('scripts/build-v10.mjs').includes('fonts/bricolage-grotesque.woff2'), 'SW precache list missing bricolage-grotesque.woff2');
+
+  const solid = norm('src/styles/07-skin-solid.css');
+  assert.ok(/backdrop-filter:\s*none/.test(solid), '07-skin-solid.css must set backdrop-filter: none');
+  assert.equal(/blur\(/i.test(solid), false, '07-skin-solid.css must contain zero blur(');
+
+  for (const rel of ['src/styles/02-layout.css', 'src/styles/03-components.css', 'src/styles/04-views.css']) {
+    for (const line of norm(rel).split('\n')) {
+      if (line.includes('box-shadow')) continue;
+      assert.equal(/#[0-9a-f]{3,8}\b/i.test(line), false, `${rel} has hardcoded hex: ${line.trim()}`);
+      assert.equal(/rgba?\(/i.test(line), false, `${rel} has hardcoded rgb/rgba: ${line.trim()}`);
+    }
+  }
+
+  const glass = norm('src/styles/06-liquid-glass.css');
+  assert.equal(/--muted\b/.test(glass), false, '06-liquid-glass.css must not contain --muted');
+  assert.equal(glass.includes('lgSettle'), false, '06-liquid-glass.css must remove lgSettle');
+  assert.ok(norm('src/main.js').includes('is-entering'), 'src/main.js must toggle is-entering on navigation');
+  for (const f of fs.readdirSync(path.join(ROOT, 'src/styles')).filter((x) => x.endsWith('.css'))) {
+    const css = norm(`src/styles/${f}`);
+    assert.equal(css.includes('.eyebrow::before'), false, `${f} must not contain .eyebrow::before`);
+    assert.equal(/text-transform:\s*uppercase/i.test(css), false, `${f} must not contain text-transform: uppercase`);
+  }
+
+  const v10Bytes = fs.statSync(path.join(ROOT, 'app/dist/v10.css')).size;
+  assert.ok(v10Bytes < 49000, `app/dist/v10.css must stay < 49000 B, got ${v10Bytes}`);
 });
 
 console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);
