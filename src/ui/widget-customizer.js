@@ -90,9 +90,10 @@ export function openWidgetCustomizer(store, onChange, initialTab = 'sidebar') {
         'data-testid': `wmod-toggle-${m.id}`,
         'aria-pressed': String(enabled),
         disabled: !!m.pinned,
-        text: m.pinned ? (zh ? '固定' : 'Pinned') : (enabled ? (zh ? '显示' : 'Shown') : (zh ? '添加' : 'Add')),
         onClick: () => { toggleSidebarModule(store, m.id); notify(); }
-      }));
+      },
+      m.pinned ? null : icon(enabled ? 'check' : 'plus', 12),
+      el('span', { text: m.pinned ? (zh ? '固定' : 'Pinned') : (enabled ? (zh ? '显示' : 'Shown') : (zh ? '添加' : 'Add')) })));
       row.appendChild(actions);
       listWrap.appendChild(row);
     });
@@ -112,9 +113,10 @@ export function openWidgetCustomizer(store, onChange, initialTab = 'sidebar') {
         className: `btn btn--xs${enabled ? ' btn--soft' : ''}`,
         'data-testid': `hwmod-toggle-${m.id}`,
         'aria-pressed': String(enabled),
-        text: enabled ? (zh ? '已显示' : 'Shown') : (zh ? '添加' : 'Add'),
         onClick: () => { toggleHomeWidget(store, m.id); notify(); }
-      }));
+      },
+      icon(enabled ? 'check' : 'plus', 12),
+      el('span', { text: enabled ? (zh ? '已显示' : 'Shown') : (zh ? '添加' : 'Add') })));
       listWrap.appendChild(row);
     });
   }

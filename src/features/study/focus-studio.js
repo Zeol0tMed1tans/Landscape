@@ -182,22 +182,20 @@ export function renderFocusStudio(ctx) {
       const openTasks = getUnifiedTasks({ includeDone: false }, { store });
 
       if (snap.task) {
-        slot.appendChild(el('div', 'card card--pad focus-hero',
-          el('span', { className: 'chip chip--accent', text: snap.task.title }),
+        slot.appendChild(el('div', { className: 'card card--pad focus-hero', 'data-running': snap.running ? '1' : '0' },
+          el('span', { className: 'chip chip--accent' }, snap.running ? icon('progressRing', 15) : null, el('span', { text: snap.task.title })),
           el('div', { className: 'focus-clock', text: snap.breathingSec > 0 ? `${snap.breathingSec}s` : fmtTimer(snap.remainSec) }),
           el('div', 'row',
             el('button', {
               type: 'button',
               className: 'btn btn--sm',
-              text: snap.breathingSec > 0 ? t('breath_skip') : (snap.running ? t('focus_pause') : t('focus_resume')),
               onClick: () => { toggleFocusRunning(); draw(); }
-            }),
+            }, snap.breathingSec > 0 ? null : icon(snap.running ? 'pause' : 'play', 15), el('span', { text: snap.breathingSec > 0 ? t('breath_skip') : (snap.running ? t('focus_pause') : t('focus_resume')) })),
             el('button', {
               type: 'button',
               className: 'btn btn--sm btn--primary',
-              text: t('focus_done'),
               onClick: () => { completeFocusSession(); draw(); }
-            })
+            }, icon('check', 15), el('span', { text: t('focus_done') }))
           )
         ));
         slot.appendChild(buildCopilotDrawer(snap.task, store, u, ctx));
@@ -264,7 +262,8 @@ export function renderFocusStudio(ctx) {
       };
       tickSw();
 
-      slot.appendChild(el('div', 'card card--pad focus-hero',
+      slot.appendChild(el('div', { className: 'card card--pad focus-hero', 'data-running': swRun ? '1' : '0' },
+        swRun ? el('span', { className: 'chip chip--inprogress' }, icon('progressRing', 13), el('span', { text: isZh() ? '计时中' : 'Running' })) : null,
         disp,
         el('div', 'row row--wrap',
           el('button', {

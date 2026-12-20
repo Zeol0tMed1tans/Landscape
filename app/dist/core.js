@@ -107,7 +107,7 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-19.320-vanir';
+const APP_BUILD = '2026-12-19.321-vanir';
 const APP_VERSION = 'V11.1.0-vanir';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -368,6 +368,44 @@ flame: [
 orbit: [
 ['circle', { cx: 12, cy: 12, r: 3.2 }],
 ['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]
+],
+progressRing: [
+['circle', { cx: 12, cy: 12, r: 8.5, 'stroke-opacity': '0.24' }],
+['path', { d: 'M12 3.5a8.5 8.5 0 0 1 8.5 8.5' }]
+],
+correction: [
+['path', { d: 'M21 12a9 9 0 1 1-3-6.7' }],
+['path', { d: 'M21 3v5h-5' }],
+['path', { d: 'M9 12l2 2 4-4' }]
+],
+checkCircle: [
+['circle', { cx: 12, cy: 12, r: 9 }],
+['path', { d: 'M8.5 12.5l2.3 2.3 4.7-4.8' }]
+],
+circle: [
+['circle', { cx: 12, cy: 12, r: 8.5 }]
+],
+alert: [
+['circle', { cx: 12, cy: 12, r: 9 }],
+['path', { d: 'M12 8v4.5M12 16h.01' }]
+],
+rotateCcw: [
+['path', { d: 'M3 12a9 9 0 1 0 2.6-6.4L3 8' }],
+['path', { d: 'M3 3v5h5' }]
+],
+sliders: [
+['path', { d: 'M4 7h16M4 17h16M9 4v6M15 14v6' }]
+],
+more: [
+['path', { d: 'M5 12h.01M12 12h.01M19 12h.01', 'stroke-width': 3 }]
+],
+sidebar: [
+['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }],
+['path', { d: 'M9 4v16' }]
+],
+compass: [
+['circle', { cx: 12, cy: 12, r: 9 }],
+['polygon', { points: '16,8 14,14 8,16 10,10' }]
 ]
 };
 function icon(name, size = 18) {
@@ -381,6 +419,7 @@ svg.setAttribute('stroke-width', '1.9');
 svg.setAttribute('stroke-linecap', 'round');
 svg.setAttribute('stroke-linejoin', 'round');
 svg.setAttribute('aria-hidden', 'true');
+if (name === 'progressRing') svg.setAttribute('class', 'ico-spin-ring');
 const specs = ICON_DEFS[name] || ICON_DEFS.grid;
 for (const [tag, attrs] of specs) {
 const child = document.createElementNS(NS, tag);
@@ -4887,7 +4926,7 @@ cmd_hint: 'Type to search or press Esc to close',
 quick_ph: 'Quick add: e.g. Phy ws3 tmw 40m !! #exam',
 quick_todo: 'To-Do',
 quick_hw: 'Homework',
-task_empty: 'All clear. Nothing due here.',
+task_empty: 'No open items in this view.',
 task_defer: 'Tomorrow',
 task_new: 'New task',
 task_title_req: 'Please enter a title.',
@@ -4919,7 +4958,7 @@ breath_exhale: 'Exhale & begin',
 breath_skip: 'Skip',
 notes_to_galaxy: '3D Galaxy',
 notes_to_list: 'Fast List',
-study_hub_sub: 'Study tools organized in one place.',
+study_hub_sub: 'Utilities for grades, math, focus, flashcards, and reference.',
 set_theme: 'Theme',
 set_glass: 'Glass Effect',
 glass_auto: 'Auto',
@@ -4950,7 +4989,7 @@ dev_default_computer: 'Computer',
 dev_default_device: 'Device',
 alarm_title: 'Alarms',
 alarm_time_label: 'Time',
-home_sub: 'Quick capture for homework, tasks, notes, alarms, or events',
+home_sub: 'Capture homework, tasks, notes, alarms, or events from one input.',
 home_ph: 'Add anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
 home_widgets_title: 'Widgets',
 home_customize: 'Customize',
@@ -5006,7 +5045,7 @@ cmd_hint: '输入关键词搜索，或按 Esc 关闭',
 quick_ph: '快速添加：例如 物理 卷3 明天 40m !! #考试',
 quick_todo: '待办',
 quick_hw: '作业',
-task_empty: '当前没有待处理事项。',
+task_empty: '当前视图无待处理项。',
 task_defer: '明天',
 task_new: '新建任务',
 task_title_req: '请输入标题。',
@@ -5486,20 +5525,20 @@ const WIDGET_MANIFESTS = [
 { id: 'timetable', kind: 'core', view: 'timetable', sub: '', icon: 'timetable', labelEn: 'Timetable', labelZh: '课表', pinned: false, homeWidget: true },
 { id: 'notes', kind: 'core', view: 'notes', sub: '', icon: 'notes', labelEn: 'Notes', labelZh: '笔记', pinned: false, homeWidget: true },
 { id: 'study', kind: 'core', view: 'study', sub: '', icon: 'study', labelEn: 'Tools', labelZh: '工具', pinned: false, homeWidget: false },
-{ id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
+{ id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
 { id: 'tool_focus', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Focus Timer', labelZh: '专注计时', pinned: false, homeWidget: true },
-{ id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'study', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
-{ id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'notes', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
-{ id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'notes', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
-{ id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'study', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
+{ id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'calc', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
+{ id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'cards', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
+{ id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'pen', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
+{ id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'grid', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
 { id: 'tool_formulas', kind: 'tool', view: 'study', sub: 'utilities:formulas', icon: 'notes', labelEn: 'Formulas', labelZh: '公式表', pinned: false, homeWidget: true },
 { id: 'tool_countdown', kind: 'tool', view: 'study', sub: 'utilities:countdown', icon: 'calendar', labelEn: 'Countdowns', labelZh: '倒计时', pinned: false, homeWidget: true },
-{ id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'tasks', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
+{ id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'notes', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
 { id: 'calendar', kind: 'core', view: 'today', sub: 'calendar', icon: 'calendar', labelEn: 'Calendar', labelZh: '日历', pinned: false, homeWidget: true },
-{ id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'tasks', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
+{ id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'checkCircle', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
 { id: 'tool_studylog', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Study Log', labelZh: '学习记录', pinned: false, homeWidget: true },
-{ id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'notes', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
-{ id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
+{ id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'correction', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
+{ id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
 ];
 const BY_ID = new Map(WIDGET_MANIFESTS.map((m) => [m.id, m]));
 const DEFAULT_SIDEBAR_IDS = ['home', 'today', 'tasks', 'timetable', 'notes', 'study'];
@@ -7103,7 +7142,8 @@ Object.defineProperty(__exp, "syncSnowLazy", { enumerable: true, get: () => sync
 Object.defineProperty(__exp, "hydrateAmbientStudy", { enumerable: true, get: () => hydrateAmbientStudy });
 });
 __def("ui/focus-dock.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
 const { t } = __req("core/i18n.js");
 const { getStore, getU } = __req("core/env.js");
 const { showToast } = __req("ui/toast.js");
@@ -7111,6 +7151,7 @@ const { setTaskDone } = __req("core/tasks.js");
 const { mountNpcPerchLazy } = __req("ui/ambient-bridge.js");
 const { playSuccessChime } = __req("core/audio-stub.js");
 const SS_KEY = 'sp.v10.focus';
+const FOCUS_BOOST_MS = 5000;
 const state = {
 task: null,
 totalSec: 1500,
@@ -7120,11 +7161,14 @@ breathingSec: 0,
 endAt: 0,
 breathEndAt: 0,
 timerId: null,
+boostTimerId: null,
+boostEl: null,
 dockEl: null,
 timeEl: null,
 toggleBtn: null,
 titleEl: null,
-dotEl: null
+dotEl: null,
+spinEl: null
 };
 let legacyUnsub = null;
 const subs = new Set();
@@ -7245,8 +7289,20 @@ clearInterval(state.timerId);
 state.timerId = null;
 }
 }
+function setFocusBoost(on) {
+if (state.boostTimerId) { clearTimeout(state.boostTimerId); state.boostTimerId = null; }
+const doc = globalThis.document;
+doc?.documentElement?.[on ? 'setAttribute' : 'removeAttribute']?.('data-focus-boost', '1');
+if (state.boostEl?.parentNode) state.boostEl.parentNode.removeChild(state.boostEl);
+state.boostEl = null;
+if (!on || !doc?.body) return;
+state.boostEl = el('div', { id: 'focus-boost-fx', className: 'focus-boost-fx', 'data-testid': 'focus-boost-fx', 'aria-hidden': 'true' });
+doc.body.appendChild(state.boostEl);
+state.boostTimerId = setTimeout(() => setFocusBoost(false), FOCUS_BOOST_MS);
+}
 function stopFocusSession(notifyKind = 'stop') {
 stopInterval();
+setFocusBoost(false);
 state.task = null;
 state.running = false;
 state.breathingSec = 0;
@@ -7255,6 +7311,7 @@ state.breathEndAt = 0;
 persistSession();
 if (state.dockEl?.parentNode) state.dockEl.parentNode.removeChild(state.dockEl);
 state.dockEl = null;
+state.spinEl = null;
 document.body?.removeAttribute('data-focus-open');
 if (notifyKind) notifyFocus(notifyKind);
 }
@@ -7325,50 +7382,60 @@ function updateDockDom() {
 if (!state.dockEl || !state.task) return;
 const store = getStore();
 state.dockEl.setAttribute('data-breathing', state.breathingSec > 0 ? '1' : '0');
+state.dockEl.setAttribute('data-running', state.running ? '1' : '0');
 state.dotEl.style.background = state.task.subjectId && store?.subjectColor
 ? store.subjectColor(state.task.subjectId)
 : 'var(--accent)';
+clear(state.toggleBtn);
 if (state.breathingSec > 0) {
 state.titleEl.textContent = breathLabel(state.breathingSec);
 state.timeEl.textContent = `${state.breathingSec}s`;
 state.toggleBtn.textContent = t('breath_skip');
+state.toggleBtn.setAttribute('aria-label', t('breath_skip'));
+state.toggleBtn.setAttribute('title', t('breath_skip'));
 } else {
 state.titleEl.textContent = state.task.title || t('focus_btn');
 state.timeEl.textContent = fmtTimer(state.remainSec);
-state.toggleBtn.textContent = state.running ? t('focus_pause') : t('focus_resume');
+const lbl = state.running ? t('focus_pause') : t('focus_resume');
+state.toggleBtn.appendChild(icon(state.running ? 'pause' : 'play', 15));
+state.toggleBtn.setAttribute('aria-label', lbl);
+state.toggleBtn.setAttribute('title', lbl);
 }
 }
 function renderDock() {
 if (!state.task) return;
 if (!state.dockEl) {
 state.dotEl = el('span', 'focusdock__dot');
+state.spinEl = icon('progressRing', 18);
+state.spinEl.setAttribute('data-testid', 'focus-dock-spinner');
 state.titleEl = el('span', 'focusdock__title');
 state.timeEl = el('span', 'focusdock__time');
 state.toggleBtn = el('button', {
 type: 'button',
-className: 'btn btn--xs',
+className: 'btn btn--sm',
 onClick: () => toggleFocusRunning()
 });
 const doneBtn = el('button', {
 type: 'button',
-className: 'btn btn--xs btn--primary',
-text: t('focus_done'),
+className: 'btn btn--sm btn--primary',
+'aria-label': t('focus_done'),
+title: t('focus_done'),
 onClick: () => completeFocusSession()
-});
+}, icon('check', 15));
 const closeBtn = el('button', {
 type: 'button',
-className: 'btn btn--xs btn--ghost',
+className: 'btn btn--sm btn--ghost',
 'aria-label': t('close'),
-text: '✕',
+title: t('close'),
 onClick: () => stopFocusSession()
-});
+}, icon('close', 15));
 state.dockEl = el('div', {
 id: 'focus-dock',
 className: 'focusdock',
 role: 'region',
 'aria-label': t('focus_btn')
 },
-el('div', 'focusdock__info', state.dotEl, state.titleEl, state.timeEl),
+el('div', 'focusdock__info', state.dotEl, state.spinEl, state.titleEl, state.timeEl),
 el('div', 'focusdock__actions', state.toggleBtn, doneBtn, closeBtn));
 mountNpcPerchLazy(state.dockEl, { character: 'milo', slot: 'focus' });
 document.body.appendChild(state.dockEl);
@@ -7396,12 +7463,14 @@ state.running = true;
 persistSession();
 renderDock();
 ensureTicking();
+setFocusBoost(true);
 notifyFocus('start');
 }
 function getFocusState() {
 return {
 active: Boolean(state.task),
 running: Boolean(state.running),
+boostActive: Boolean(state.boostTimerId),
 title: state.task?.title || '',
 totalSec: state.totalSec,
 remainSec: state.remainSec,
@@ -8052,6 +8121,7 @@ Object.defineProperty(__exp, "CHRISTMAS_GREETINGS", { enumerable: true, get: () 
 });
 __def("ui/omnibar-widget.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
 const { createPixelIcon } = __req("ui/pixel-icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
@@ -8122,8 +8192,9 @@ const submitBtn = el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
 'data-testid': 'omnibar-submit',
-text: t('add')
-});
+'aria-label': t('add'),
+title: t('add')
+}, icon('plus', 15), el('span', { text: t('add') }));
 const captureInstantNote = async () => {
 const body = inp.value.trim();
 if (isCapture) {
@@ -8586,8 +8657,20 @@ chipsEl
 const widgetsHead = el('div', 'home-widgets__head',
 el('span', { className: 'home-widgets__title', text: t('home_widgets_title') }),
 el('div', 'row row--wrap',
-el('button', { type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'home-progress-reset-btn', text: zh ? '重置进度' : 'Reset', onClick: () => { store?.setSettings?.({ progressResetAt: u?.today?.() || '' }); refreshAll(); } }),
-el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'home-customize-widgets-btn', text: t('home_customize'), onClick: () => withStudy((s) => s.openWidgetCustomizer?.(store, refreshAll, 'home')) })
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'home-progress-reset-btn',
+'aria-label': zh ? '重置进度' : 'Reset progress',
+title: zh ? '重置进度' : 'Reset',
+onClick: () => { store?.setSettings?.({ progressResetAt: u?.today?.() || '' }); refreshAll(); }
+}, icon('rotateCcw', 13)),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--soft',
+'data-testid': 'home-customize-widgets-btn',
+onClick: () => withStudy((s) => s.openWidgetCustomizer?.(store, refreshAll, 'home'))
+}, icon('sliders', 13), el('span', { text: t('home_customize') }))
 )
 );
 const nextCard = el('div', { className: 'card', style: { padding: '14px 16px' } },

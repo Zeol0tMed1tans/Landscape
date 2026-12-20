@@ -9,7 +9,7 @@ import { isZh } from '../../core/i18n.js';
 import { getHomeWidgets, getManifestLabel } from '../../core/widget-registry.js';
 import { computeEffortBudget, setTaskDone } from '../../core/tasks.js';
 import { getTaskWorkflowStatus } from '../tasks/task-workflow.js';
-import { startFocusTask } from '../../ui/focus-dock.js';
+import { getFocusSnapshot, startFocusTask } from '../../ui/focus-dock.js';
 import { showToast } from '../../ui/toast.js';
 import { getShsidGpa } from '../../core/env.js';
 import { renderContextualTipBanner } from '../../ui/contextual-tips.js';
@@ -177,16 +177,20 @@ export function renderLiveHomeWidgets(gridEl, ctx = {}) {
       const mins = (store.all('studySessions') || [])
         .filter((s) => s && !s._del && String(s.date || s.day || '').slice(0, 10) === todayKey)
         .reduce((sum, s) => sum + Number(s.minutes || s.durationMin || 0), 0);
+      const focusRunning = Boolean(getFocusSnapshot?.()?.running);
       card.appendChild(el('div', 'row row--between',
-        el('span', { className: 'home-widget-card__metric', text: `${mins}m` }),
+        el('div', 'row',
+          focusRunning ? icon('progressRing', 15) : null,
+          el('span', { className: 'home-widget-card__metric', text: `${mins}m` })
+        ),
         el('button', {
           type: 'button',
           className: 'btn btn--xs btn--primary',
-          text: zh ? '25分钟' : '25m',
-          onClick: () => startFocusTask({ id: `quick_${Date.now()}`, title: zh ? '自由专注' : 'Focus session', minutes: 25 })
-        })
+          'aria-label': zh ? '启动 25 分钟专注' : 'Start 25m focus',
+          onClick: () => startFocusTask({ id: `quick_${Date.now()}`, title: zh ? '自由专注' : 'Focus session', estMinutes: 25 })
+        }, icon('play', 12), el('span', { text: '25m' }))
       ));
-      card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '今日专注时长' : 'Logged today' }));
+      card.appendChild(el('span', { className: 'home-widget-card__meta', text: focusRunning ? (zh ? '专注进行中' : 'Session running') : (zh ? '今日已记录' : 'Logged today') }));
     } else if (m.id === 'tool_countdown') {
       const todayKey = u?.today ? u.today() : '';
       const items = (store.all('countdowns') || []).filter((c) => c && !c._del && c.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date));
@@ -238,46 +242,46 @@ export function renderHomeRail(slots = {}, ctx = {}) {
       type: 'button',
       className: 'cover-chip',
       'data-testid': 'cover-chip-today',
-      text: zh ? `${s.dueToday} 项今日截止` : `${s.dueToday} due today`,
       onClick: () => (s.dueToday > 0 ? ctx.navigate?.('tasks') : ctx.focusOmni?.())
-    }));
+    }, icon('today', 13), el('span', { text: zh ? `${s.dueToday} 项今日截止` : `${s.dueToday} due today` })));
     slots.chipsEl.appendChild(el('button', {
       type: 'button',
       className: 'cover-chip',
       'data-testid': 'cover-chip-inprogress',
-      text: zh ? `${s.inProgress} 项进行中` : `${s.inProgress} in progress`,
       onClick: () => ctx.navigate?.('tasks', 'board')
-    }));
+    }, icon('progressRing', 13), el('span', { text: zh ? `${s.inProgress} 项进行中` : `${s.inProgress} in progress` })));
     slots.chipsEl.appendChild(el('button', {
       type: 'button',
       className: 'cover-chip',
       'data-testid': 'cover-chip-correction',
-      text: zh ? `${s.correction} 项待订正` : `${s.correction} in correction`,
       onClick: () => ctx.navigate?.('tasks', 'correction')
-    }));
+    }, icon('correction', 13), el('span', { text: zh ? `${s.correction} 项待订正` : `${s.correction} in correction` })));
     slots.chipsEl.appendChild(el('button', {
       type: 'button',
       className: 'cover-chip',
       'data-testid': 'cover-chip-next',
+      onClick: () => ctx.navigate?.('timetable')
+    },
+    icon(s.nextLesson?.live ? 'progressRing' : 'timetable', 13),
+    el('span', {
       text: s.nextLesson
         ? (zh ? `下节 · ${s.nextLesson.subject} ${s.nextLesson.start}` : `Next · ${s.nextLesson.subject} ${s.nextLesson.start}`)
-        : (zh ? '今日无更多课程' : 'No more classes today'),
-      onClick: () => ctx.navigate?.('timetable')
-    }));
+        : (zh ? '今日无更多课程' : 'No more classes today')
+    })));
   }
 
   if (slots.kpiEl) {
     clear(slots.kpiEl);
     const items = [
-      [String(s.open), zh ? '待办' : 'Open', '', () => ctx.navigate?.('tasks')],
-      [String(s.dueToday), zh ? '今日' : 'Due Today', '', () => ctx.navigate?.('today')],
-      [String(s.overdue), zh ? '逾期' : 'Overdue', s.overdue > 0 ? 'kpi-tile--warn' : '', () => ctx.navigate?.('tasks')],
-      [String(s.done), zh ? '已完成' : 'Done', s.done > 0 ? 'kpi-tile--ok' : '', () => ctx.navigate?.('tasks', 'done')]
+      ['circle', String(s.open), zh ? '待办' : 'Open', '', () => ctx.navigate?.('tasks')],
+      ['today', String(s.dueToday), zh ? '今日' : 'Due Today', '', () => ctx.navigate?.('today')],
+      ['alert', String(s.overdue), zh ? '逾期' : 'Overdue', s.overdue > 0 ? 'kpi-tile--warn' : '', () => ctx.navigate?.('tasks')],
+      ['checkCircle', String(s.done), zh ? '已完成' : 'Done', s.done > 0 ? 'kpi-tile--ok' : '', () => ctx.navigate?.('tasks', 'done')]
     ];
-    for (const [val, lbl, cls, fn] of items) {
+    for (const [ic, val, lbl, cls, fn] of items) {
       slots.kpiEl.appendChild(el('button', { type: 'button', className: `kpi-tile ${cls}`.trim(), onClick: fn },
         el('span', { className: 'kpi-tile__val', text: val }),
-        el('span', { className: 'kpi-tile__lbl', text: lbl })));
+        el('span', { className: 'kpi-tile__lbl row', style: { gap: '5px' } }, icon(ic, 12), el('span', { text: lbl }))));
     }
   }
 

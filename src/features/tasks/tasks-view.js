@@ -148,7 +148,12 @@ export function renderTasksView(ctx = {}) {
   const tabBar = el('div', { className: 'seg seg--fill tasks-tabbar', role: 'tablist', 'data-testid': 'tasks-tabbar' });
   const bridgeBar = el('div', { className: 'menu__list', 'data-testid': 'tasks-bridges' });
   const moreMenu = el('details', { className: 'menu tasks-more' },
-    el('summary', { className: 'btn btn--sm btn--ghost', 'data-testid': 'tasks-more-btn', text: zh ? '更多 ▾' : 'More ▾' }),
+    el('summary', {
+      className: 'btn btn--sm btn--ghost',
+      'data-testid': 'tasks-more-btn',
+      'aria-label': zh ? '更多视图' : 'More views',
+      title: zh ? '更多' : 'More'
+    }, icon('more', 16)),
     bridgeBar
   );
   moreMenu.addEventListener('keydown', (e) => {
@@ -240,14 +245,14 @@ export function renderTasksView(ctx = {}) {
 
     clear(kpiRow);
     const kpiDefs = [
-      ['open', zh ? '待办' : 'Open', openCnt],
-      ['today', zh ? '今日' : 'Today', todayCnt],
-      ['in_progress', zh ? '进行中' : 'In progress', inProgCnt],
-      ['correction', zh ? '订正' : 'Correction', corrCnt],
-      ['priority', zh ? '重要' : 'Priority', priCnt],
-      ['done', zh ? '已完成' : 'Done', doneCnt]
+      ['open', 'circle', zh ? '待办' : 'Open', openCnt],
+      ['today', 'today', zh ? '今日' : 'Today', todayCnt],
+      ['in_progress', 'progressRing', zh ? '进行中' : 'In progress', inProgCnt],
+      ['correction', 'correction', zh ? '订正' : 'Correction', corrCnt],
+      ['priority', 'alert', zh ? '重要' : 'Priority', priCnt],
+      ['done', 'checkCircle', zh ? '已完成' : 'Done', doneCnt]
     ];
-    for (const [targetFilter, lbl, val] of kpiDefs) {
+    for (const [targetFilter, ic, lbl, val] of kpiDefs) {
       const active = viewState.filter === targetFilter;
       kpiRow.appendChild(el('button', {
         type: 'button',
@@ -263,7 +268,10 @@ export function renderTasksView(ctx = {}) {
           drawAll();
         }
       },
-      el('span', { className: 'tasks-kpi-tile__lbl', text: lbl }),
+      el('span', 'tasks-kpi-tile__head',
+        icon(ic, 13),
+        el('span', { className: 'tasks-kpi-tile__lbl', text: lbl })
+      ),
       el('span', { className: 'tasks-kpi-tile__val', text: String(val) })));
     }
 
@@ -277,12 +285,13 @@ export function renderTasksView(ctx = {}) {
         type: 'button',
         className: 'btn btn--xs btn--ghost tasks-reset-btn',
         'data-testid': 'tasks-reset-progress-btn',
-        text: zh ? '重置' : 'Reset',
+        'aria-label': zh ? '重置进度' : 'Reset progress',
+        title: zh ? '重置进度' : 'Reset progress',
         onClick: () => {
           store.setSettings({ progressResetAt: u.today() });
           showToast(zh ? '已重置进度统计起点。' : 'Progress ring reset to today.', 'ok');
         }
-      })
+      }, icon('rotateCcw', 13))
     ));
     ringCard.appendChild(el('div', 'tasks-ring-card__body',
       el('div', 'tasks-ring__wrap',
@@ -358,15 +367,19 @@ export function renderTasksView(ctx = {}) {
       type: 'button',
       className: 'btn btn--primary tasks-comp__add',
       'data-testid': 'tasks-composer-submit',
+      'aria-label': isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
+      title: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
       onClick: submit
-    }, icon('plus', 15), el('span', { text: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework') }));
+    }, icon('plus', 16));
 
     const detailsBtn = el('button', {
       type: 'button',
       className: 'btn tasks-comp__details',
       'data-testid': 'tasks-composer-details',
+      'aria-label': zh ? '详情' : 'Details',
+      title: zh ? '详情' : 'Details',
       onClick: () => openTaskEditor(null, drawAll)
-    }, icon('edit', 15), el('span', { text: zh ? '详情' : 'Details' }));
+    }, icon('edit', 15));
 
     const dateLabels = { today: zh ? '今日' : 'Today', tomorrow: zh ? '明天' : 'Tomorrow', none: zh ? '无日期' : 'No date' };
     const priLabels = { low: zh ? '低' : 'Low', normal: zh ? '普通' : 'Normal', high: zh ? '高' : 'High' };
@@ -445,23 +458,23 @@ export function renderTasksView(ctx = {}) {
     });
     searchInp.addEventListener('input', () => { viewState.search = searchInp.value; drawDataSlot(); });
 
-    // Relocated directly onto Homework tab: List | Board | Correction | Notion Table
+    // Relocated directly onto Homework tab: List | Board | Correction | Table
     const vmOptions = viewState.tab === 'homework'
       ? [
           ['list', zh ? '列表' : 'List'],
-          ['board', zh ? '四阶看板' : 'Board'],
-          ['correction', zh ? '订正台' : 'Correction'],
-          ['table', zh ? '表格' : 'Notion Table']
+          ['board', zh ? '看板' : 'Board'],
+          ['correction', zh ? '订正' : 'Correction'],
+          ['table', zh ? '表格' : 'Table']
         ]
       : [
           ['list', zh ? '列表' : 'List'],
-          ['table', zh ? '表格' : 'Notion Table'],
+          ['table', zh ? '表格' : 'Table'],
           ['board', zh ? '看板' : 'Board']
         ];
     if (viewState.tab !== 'homework' && viewState.viewMode === 'correction') {
       viewState.viewMode = 'list';
     }
-    const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg', style: { flexWrap: 'wrap' } },
+    const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg' },
       ...vmOptions.map(([id, label]) => el('button', {
         type: 'button',
         role: 'tab',
@@ -486,12 +499,12 @@ export function renderTasksView(ctx = {}) {
       className: `tasks-inc-hw${viewState.includeHw ? ' is-active' : ''}`,
       'data-testid': 'tasks-include-hw-btn',
       'aria-pressed': String(viewState.includeHw),
-      text: `${viewState.includeHw ? '✓ ' : ''}${zh ? '包含作业' : 'Include Homework'}`,
+      title: zh ? '包含作业项' : 'Include homework items',
       onClick: () => {
         viewState.includeHw = !viewState.includeHw;
         drawAll();
       }
-    });
+    }, icon(viewState.includeHw ? 'check' : 'circle', 13), el('span', { text: zh ? '作业' : 'Homework' }));
 
     const infoStrip = el('span', {
       className: 'cmdk__meta mono',

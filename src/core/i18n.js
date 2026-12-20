@@ -37,7 +37,7 @@ export const DICT = {
     quick_ph: 'Quick add: e.g. Phy ws3 tmw 40m !! #exam',
     quick_todo: 'To-Do',
     quick_hw: 'Homework',
-    task_empty: 'All clear. Nothing due here.',
+    task_empty: 'No open items in this view.',
     task_defer: 'Tomorrow',
     task_new: 'New task',
     task_title_req: 'Please enter a title.',
@@ -75,7 +75,7 @@ export const DICT = {
     notes_to_list: 'Fast List',
 
     /* Study Hub */
-    study_hub_sub: 'Study tools organized in one place.',
+    study_hub_sub: 'Utilities for grades, math, focus, flashcards, and reference.',
 
     /* Settings */
     set_theme: 'Theme',
@@ -108,7 +108,7 @@ export const DICT = {
     dev_default_device: 'Device',
     alarm_title: 'Alarms',
     alarm_time_label: 'Time',
-    home_sub: 'Quick capture for homework, tasks, notes, alarms, or events',
+    home_sub: 'Capture homework, tasks, notes, alarms, or events from one input.',
     home_ph: 'Add anything… (e.g. Phy ws3 tmw 30m, note: Lab notes, alarm 07:30)',
     home_widgets_title: 'Widgets',
     home_customize: 'Customize',
@@ -166,7 +166,7 @@ export const DICT = {
     quick_ph: '快速添加：例如 物理 卷3 明天 40m !! #考试',
     quick_todo: '待办',
     quick_hw: '作业',
-    task_empty: '当前没有待处理事项。',
+    task_empty: '当前视图无待处理项。',
     task_defer: '明天',
     task_new: '新建任务',
     task_title_req: '请输入标题。',

@@ -74,13 +74,73 @@
 
   .focusdock {
     position: fixed;
-    right: 18px;
-    bottom: 18px;
+    right: 20px;
+    bottom: 20px;
     z-index: 65;
     border-radius: var(--r-pill);
-    padding: 8px 14px;
-    max-width: min(440px, calc(100vw - 24px));
+    padding: 12px 18px;
+    min-height: 58px;
+    max-width: min(560px, calc(100vw - 24px));
     overflow: hidden;
+  }
+
+  @media (max-width: 899px) {
+    .focusdock {
+      left: 12px;
+      right: 12px;
+      bottom: calc(var(--tabbar-h) + 12px);
+      max-width: none;
+    }
+  }
+
+  @keyframes focusGoldAura {
+    0% { opacity: 0; transform: scale(1.03); }
+    9% { opacity: 1; transform: scale(1); }
+    58% { opacity: 0.78; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+
+  @keyframes focusGoldSweep {
+    0% { opacity: 0; transform: translateX(-115%) skewX(-18deg); }
+    16% { opacity: 0.9; }
+    100% { opacity: 0; transform: translateX(125%) skewX(-18deg); }
+  }
+
+  .focus-boost-fx {
+    position: fixed;
+    inset: 0;
+    z-index: 880;
+    pointer-events: none;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(250, 204, 21, 0.14) 76%, rgba(245, 158, 11, 0.34) 100%);
+    box-shadow: inset 0 0 64px rgba(250, 204, 21, 0.34), inset 0 0 0 2px rgba(253, 224, 71, 0.5);
+    animation: focusGoldAura 5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .focus-boost-fx::after {
+    content: "";
+    position: absolute;
+    inset: -12% -24%;
+    background: linear-gradient(105deg, transparent 22%, rgba(254, 240, 138, 0.28) 48%, rgba(245, 158, 11, 0.18) 54%, transparent 76%);
+    animation: focusGoldSweep 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  html[data-focus-boost="1"] :is(.sidebar, .topbar, .focusdock, .card, .home-widget-card, .editorial-cover) {
+    border-color: rgba(245, 158, 11, 0.54);
+    box-shadow: 0 0 26px rgba(245, 158, 11, 0.18), var(--lg-card-shadow);
+    transition: border-color 0.45s ease, box-shadow 0.45s ease;
+  }
+
+  html[data-focus-boost="1"] .focusdock .focusdock__time {
+    color: #fde047;
+  }
+
+  html[data-theme="light"][data-focus-boost="1"] .focusdock .focusdock__time {
+    color: #b45309;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .focus-boost-fx::after { animation: none; opacity: 0; }
   }
 
   .dlg {

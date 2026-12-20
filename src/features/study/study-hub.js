@@ -29,10 +29,10 @@ const TOOL_CATALOG = [
   { studioId: 'recall', sub: 'recall', modId: 'tool_recall', cat: 'learn', icon: 'cards', titleKey: 'studio_recall', descKey: 'studio_recall_desc', canHome: true },
   { studioId: 'writing', sub: 'writing', modId: 'tool_writing', cat: 'learn', icon: 'pen', titleKey: 'studio_writing', descKey: 'studio_writing_desc', canHome: true },
   { studioId: 'utilities', sub: 'utilities', modId: 'tool_elements', cat: 'ref', icon: 'grid', titleKey: 'studio_utils', descKey: 'studio_utils_desc', canHome: true },
-  { studioId: 'formulas', sub: 'utilities:formulas', modId: 'tool_formulas', cat: 'ref', icon: 'notes', en: 'Formula Sheet', zh: '公式速查表', descEn: 'Physics, chemistry & custom LaTeX/math formulas.', descZh: '数理化核心公式与自定义公式库。', canHome: true },
-  { studioId: 'mistakes', sub: 'utilities:mistakes', modId: 'tool_mistakes', cat: 'learn', icon: 'edit', en: 'Mistake Log', zh: '错题本', descEn: 'Review homework corrections & recurring mistake takeaways.', descZh: '沉淀作业订正错因与考前复习要点。', canHome: true },
-  { studioId: 'countdown', sub: 'utilities:countdown', modId: 'tool_countdown', cat: 'grades', icon: 'calendar', en: 'Exam Countdowns', zh: '考试倒计时', descEn: 'Track upcoming midterms, finals, and AP/IB milestones.', descZh: '追踪期中、期末与重要大考倒计时。', canHome: true },
-  { studioId: 'printhub', sub: 'utilities:printhub', modId: 'tool_printhub', cat: 'ref', icon: 'tasks', en: 'Print Hub', zh: '打印中心', descEn: 'Clean printable weekly planner, timetable & formula sheets.', descZh: '生成高清晰可打印周计划、课表与公式单。', canHome: false }
+  { studioId: 'formulas', sub: 'utilities:formulas', modId: 'tool_formulas', cat: 'ref', icon: 'notes', en: 'Formula Sheet', zh: '公式速查表', descEn: 'Store and browse physics, chemistry, and custom math formulas.', descZh: '查阅与管理物理、化学及自定义数学公式。', canHome: true },
+  { studioId: 'mistakes', sub: 'utilities:mistakes', modId: 'tool_mistakes', cat: 'learn', icon: 'correction', en: 'Mistake Log', zh: '错题本', descEn: 'Inspect correction entries and review recurring error notes.', descZh: '查看订正记录与高频错题分析。', canHome: true },
+  { studioId: 'countdown', sub: 'utilities:countdown', modId: 'tool_countdown', cat: 'grades', icon: 'calendar', en: 'Exam Countdowns', zh: '考试倒计时', descEn: 'Track remaining days until exams and major deadlines.', descZh: '追踪考试与重要截止日期的剩余天数。', canHome: true },
+  { studioId: 'printhub', sub: 'utilities:printhub', modId: 'tool_printhub', cat: 'ref', icon: 'notes', en: 'Print Hub', zh: '打印中心', descEn: 'Generate print-ready weekly schedules, timetables, and formula sheets.', descZh: '生成可打印的周计划、课程表与公式单。', canHome: false }
 ];
 
 export function renderStudyFeature(ctx) {
@@ -121,7 +121,6 @@ export function renderStudyFeature(ctx) {
           className: `chip chip--toggle${inSidebar ? ' is-active' : ''}`,
           'data-testid': `tool-pin-sidebar-${item.modId}`,
           'aria-pressed': String(inSidebar),
-          text: zh ? '侧边栏' : 'Sidebar',
           onClick: (e) => {
             e.stopPropagation();
             recordFeatureInteraction('tool_sidebar_pin');
@@ -135,7 +134,7 @@ export function renderStudyFeature(ctx) {
               'ok'
             );
           }
-        });
+        }, icon('sidebar', 12), el('span', { text: zh ? '侧边栏' : 'Sidebar' }));
 
         const pinHomeBtn = item.canHome
           ? el('button', {
@@ -143,14 +142,13 @@ export function renderStudyFeature(ctx) {
               className: `chip chip--toggle${inHome ? ' is-active' : ''}`,
               'data-testid': `tool-pin-home-${item.modId}`,
               'aria-pressed': String(inHome),
-              text: zh ? '首页' : 'Home',
               onClick: (e) => {
                 e.stopPropagation();
                 recordFeatureInteraction('widget_customize');
                 toggleHomeWidget(store, item.modId);
                 drawCards();
               }
-            })
+            }, icon('home', 12), el('span', { text: zh ? '首页' : 'Home' }))
           : null;
 
         gridSlot.appendChild(el('div', {

@@ -87,8 +87,8 @@ const TIP_CATALOG = [
     id: 'tip_home_widgets',
     page: 'home',
     featureId: 'widget_customize',
-    en: 'Pin or reorder tools like GPA Calculator, Math Lab, or Flashcards directly on your Sidebar and Home.',
-    zh: '可将 GPA 计算器、数学实验室、闪卡等工具一键固定或排序到侧边栏与首页。',
+    en: 'Pin or reorder tools in the sidebar and Home dashboard from Customize.',
+    zh: '在「自定义」中可将工具固定或排序至侧边栏与首页。',
     ctaEn: 'Customize',
     ctaZh: '自定义'
   },
@@ -96,54 +96,54 @@ const TIP_CATALOG = [
     id: 'tip_tasks_workflow',
     page: 'tasks',
     featureId: 'tasks_4state_or_correction',
-    en: 'Homework now supports a 4-stage flow (To Do → In Progress → Correction → Done) and a dedicated Correction view right inside Homework.',
-    zh: '作业现已支持四阶段流转（待办 → 进行中 → 订正 → 已完成），并可在「作业」标签直接切换看板与订正视图。',
-    ctaEn: 'Open Correction View',
-    ctaZh: '切换订正视图'
+    en: 'Track homework across four states (To Do, In Progress, Correction, Done) and switch to Correction view directly.',
+    zh: '作业支持四阶段状态流转（待办、进行中、订正、已完成），可直接切换订正视图。',
+    ctaEn: 'Correction view',
+    ctaZh: '订正视图'
   },
   {
     id: 'tip_tasks_holidays',
     page: 'tasks',
     featureId: 'holiday_register',
-    en: 'Register upcoming school holidays so task deadlines automatically shift off break days and balance post-holiday workload.',
-    zh: '登记学校假期后，落入假期的截止日期会自动顺延并均衡节后每日负荷。',
-    ctaEn: 'Manage Holidays',
+    en: 'Register holiday ranges to shift task due dates automatically off non-school days.',
+    zh: '配置假期区间后，落入假期的截止日期会自动顺延至工作日。',
+    ctaEn: 'Holidays',
     ctaZh: '管理假期'
   },
   {
     id: 'tip_today_holidays',
     page: 'today',
     featureId: 'holiday_register',
-    en: 'Going on break? Log your Holiday dates and Vanir will automatically shift & spread deadlines across school days.',
-    zh: '即将放假？添加假期区间后，系统将自动顺延假期截止任务并防止节后堆积。',
-    ctaEn: '+ Holiday',
-    ctaZh: '+ 登记假期'
+    en: 'Add holiday date ranges to reschedule deadlines and balance post-break workload.',
+    zh: '添加假期区间后，系统将自动顺延截止日期并均衡节后负荷。',
+    ctaEn: 'Holidays',
+    ctaZh: '登记假期'
   },
   {
     id: 'tip_notes_galaxy_fly',
     page: 'notes',
     featureId: 'galaxy_fly_or_at',
-    en: 'Launch 3D Study Galaxy and press Fly (or F) to steer through 292,000 Andromeda stars, or type @ in any note for symbolic math.',
-    zh: '开启 3D 星系并点击「飞行 (F)」穿梭仙女座星海，或在笔记中输入 @ 调用符号计算。',
-    ctaEn: 'Open 3D Galaxy',
-    ctaZh: '打开 3D 星系'
+    en: 'Open 3D Galaxy to browse notes spatially (press F to fly), or type @ in any note for inline commands.',
+    zh: '打开 3D 星系按空间浏览笔记（按 F 飞行），或在笔记中输入 @ 调用行内命令。',
+    ctaEn: '3D Galaxy',
+    ctaZh: '3D 星系'
   },
   {
     id: 'tip_timetable_colors',
     page: 'timetable',
     featureId: 'subject_color_customize',
-    en: 'Customize each subject’s glowing color dot & rail stripe, or import your timetable from a PDF or screenshot.',
-    zh: '点击科目圆点即可自定义专属色条，也支持从 PDF 或截图自动识别导入课表。',
-    ctaEn: 'Subject Colors',
+    en: 'Edit subject accent colors from the color dot or import a timetable from PDF or screenshot.',
+    zh: '点击科目圆点可修改配色，或从 PDF 与截图导入课程表。',
+    ctaEn: 'Subjects',
     ctaZh: '科目配色'
   },
   {
     id: 'tip_study_pin',
     page: 'study',
     featureId: 'tool_sidebar_pin',
-    en: 'Click "Sidebar" on any tool below to dock it into your main navigation bar.',
-    zh: '点击任意工具上的「侧边栏」，即可将其常驻在左侧导航栏。',
-    ctaEn: 'Got it',
+    en: 'Toggle Sidebar on any tool row to add it to the main navigation bar.',
+    zh: '点击任意工具行的「侧边栏」按钮可将其固定到主导航栏。',
+    ctaEn: 'Dismiss',
     ctaZh: '知道了'
   }
 ];

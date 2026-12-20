@@ -159,6 +159,44 @@ export const ICON_DEFS = {
   orbit: [
     ['circle', { cx: 12, cy: 12, r: 3.2 }],
     ['ellipse', { cx: 12, cy: 12, rx: 10, ry: 4.2, transform: 'rotate(-24 12 12)' }]
+  ],
+  progressRing: [
+    ['circle', { cx: 12, cy: 12, r: 8.5, 'stroke-opacity': '0.24' }],
+    ['path', { d: 'M12 3.5a8.5 8.5 0 0 1 8.5 8.5' }]
+  ],
+  correction: [
+    ['path', { d: 'M21 12a9 9 0 1 1-3-6.7' }],
+    ['path', { d: 'M21 3v5h-5' }],
+    ['path', { d: 'M9 12l2 2 4-4' }]
+  ],
+  checkCircle: [
+    ['circle', { cx: 12, cy: 12, r: 9 }],
+    ['path', { d: 'M8.5 12.5l2.3 2.3 4.7-4.8' }]
+  ],
+  circle: [
+    ['circle', { cx: 12, cy: 12, r: 8.5 }]
+  ],
+  alert: [
+    ['circle', { cx: 12, cy: 12, r: 9 }],
+    ['path', { d: 'M12 8v4.5M12 16h.01' }]
+  ],
+  rotateCcw: [
+    ['path', { d: 'M3 12a9 9 0 1 0 2.6-6.4L3 8' }],
+    ['path', { d: 'M3 3v5h5' }]
+  ],
+  sliders: [
+    ['path', { d: 'M4 7h16M4 17h16M9 4v6M15 14v6' }]
+  ],
+  more: [
+    ['path', { d: 'M5 12h.01M12 12h.01M19 12h.01', 'stroke-width': 3 }]
+  ],
+  sidebar: [
+    ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }],
+    ['path', { d: 'M9 4v16' }]
+  ],
+  compass: [
+    ['circle', { cx: 12, cy: 12, r: 9 }],
+    ['polygon', { points: '16,8 14,14 8,16 10,10' }]
   ]
 };
 
@@ -179,6 +217,7 @@ export function icon(name, size = 18) {
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
+  if (name === 'progressRing') svg.setAttribute('class', 'ico-spin-ring');
 
   const specs = ICON_DEFS[name] || ICON_DEFS.grid;
   for (const [tag, attrs] of specs) {

@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.320-vanir';
+  const BUILD = '2026-12-19.321-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -1374,43 +1374,64 @@ test('Gate B: Quick-Capture Coach renders tokens, visual formula, Try Example & 
   assert.equal(/\.quickcap__tok[^{]*\sfilter:\s*none/i.test(pxCss), false, 'No filter:none icon flash on quickcap__tok');
 });
 
-// 13. Gate C: Starter Quest Strict New-User Gate & Stardew x Mario Finale
-test('Gate C: Starter Quest strictly gates new users, runs 4 steps, Mario finale & clean teardown', () => {
+// 13. Gate C: Centered 4-Step Vanir Setup Guide (No Legacy Language/Identity Gateways)
+test('Gate C: Centered Setup Guide strictly gates new users, runs 4 steps incl. Sidebar Customizer & clean teardown', () => {
   Store.wipe();
+  resetWidgetLayout();
   localStorage.removeItem('sp.v10.onboarded');
-  assert.equal(shouldAutoLaunchOnboarding(Store), true, 'Fresh empty workspace must auto-launch Starter Quest');
+  assert.equal(shouldAutoLaunchOnboarding(Store), true, 'Fresh empty workspace must auto-launch Setup Guide');
 
   // Existing data present -> silently marks onboarded and skips auto-launch
   Store.add('todos', { id: 'td_exist', title: 'Existing item', done: false });
   assert.equal(shouldAutoLaunchOnboarding(Store), false, 'Workspace with existing data must NOT interrupt');
   assert.equal(localStorage.getItem('sp.v10.onboarded'), '1', 'Existing user should be silently marked onboarded');
 
-  // Manual Replay + 4-step walkthrough + Mario finale
+  // Manual Replay + centered 4-step walkthrough (zero legacy lang/identity gateways)
   const routes = [];
-  startOnboarding({ force: true, skipIdentity: true, skipLang: true, navigate: (v) => routes.push(v), refresh: () => {} });
+  startOnboarding({ force: true, navigate: (v) => routes.push(v), refresh: () => {} });
   assert.equal(getOnboardingState().active, true);
-  const act0 = mockDoc.querySelector('[data-testid="onboarding-action"]');
-  const bonusBtn = mockDoc.querySelector('[data-testid="onboarding-claim-bonus"]');
-  assert.ok(act0 && bonusBtn, 'Onboarding step 0 missing action or claim-bonus button');
-  act0.click();
-  assert.equal(bonusBtn.hidden, false, 'Claim Bonus button must reveal after step action');
-  bonusBtn.click();
-  assert.equal(bonusBtn.disabled, true, 'Claim Bonus button must lock after claiming');
+  assert.ok(mockDoc.querySelector('[data-testid="onboarding-backdrop"]'), 'Setup Guide must mount inside centered backdrop');
+  assert.ok(mockDoc.querySelector('[data-testid="onboarding-guide"]'), 'Setup Guide modal missing');
+  assert.equal(Boolean(mockDoc.querySelector('[data-testid="lang-gateway"]')), false, 'Legacy lang-gateway must not launch');
+  assert.equal(Boolean(mockDoc.querySelector('[data-testid="identity-gateway"]')), false, 'Legacy identity-gateway must not launch');
 
-  for (let i = 0; i < 3; i++) {
-    const nxt = mockDoc.querySelector('[data-testid="onboarding-next"]');
-    assert.ok(nxt, `Missing Next Step button on step ${i}`);
-    nxt.click();
-  }
+  // Step 1: Display name + live language toggle
+  const nameIn = mockDoc.querySelector('[data-testid="onboarding-name-input"]');
+  assert.ok(nameIn, 'Step 1 missing display name input');
+  nameIn.value = 'Linus';
+  nameIn.dispatchEvent({ type: 'input', target: nameIn });
+  assert.equal(Store.settings().displayName, 'Linus', 'Step 1 name input must persist displayName');
+  mockDoc.querySelector('[data-testid="onboarding-lang-zh"]')?.click();
+  assert.equal(isZh(), true, 'Step 1 Chinese toggle must switch language live');
+  mockDoc.querySelector('[data-testid="onboarding-lang-en"]')?.click();
+  assert.equal(isZh(), false, 'Step 1 English toggle must switch language back live');
+
+  // Step 2: Sample class & task seeding
+  mockDoc.querySelector('[data-testid="onboarding-next"]')?.click();
+  const actBtn = mockDoc.querySelector('[data-testid="onboarding-action"]');
+  assert.ok(actBtn, 'Step 2 missing sample action button');
+  actBtn.click();
+  assert.equal(getOnboardingState().sampleAdded, true, 'Step 2 sample action must seed sample workspace');
+
+  // Step 3: Customize Sidebar explanation + interactive pin toggle
+  mockDoc.querySelector('[data-testid="onboarding-next"]')?.click();
+  assert.ok(mockDoc.querySelector('[data-testid="onboarding-sidebar-step"]'), 'Step 3 must render interactive Sidebar pin step');
+  const pinMath = mockDoc.querySelector('[data-testid="onboarding-pin-tool_math"]');
+  assert.ok(pinMath, 'Step 3 missing tool_math pin toggle');
+  pinMath.click();
+  assert.ok(getSidebarModuleIds(Store).includes('tool_math'), 'Toggling tool_math in Step 3 must pin it into sidebar');
+
+  // Step 4: Overview & Finish -> navigates to home & tears down cleanly
+  mockDoc.querySelector('[data-testid="onboarding-next"]')?.click();
   const fin = mockDoc.querySelector('[data-testid="onboarding-finish"]');
-  assert.ok(fin, 'Step 4 missing Finish Quest button');
+  assert.ok(fin, 'Step 4 missing Finish button');
   fin.click();
 
-  const st = getOnboardingState();
-  assert.equal(st.finaleOpen, true, 'Finale modal did not open');
-  assert.equal(st.finaleRunning, true, 'Finale 170ms loop not started');
+  assert.equal(getOnboardingState().active, false, 'Finish must close Setup Guide');
+  assert.equal(Boolean(mockDoc.querySelector('[data-testid="onboarding-backdrop"]')), false, 'Finish must remove centered backdrop');
+  assert.equal(routes[routes.length - 1], 'home', 'Finish must navigate to home');
+  resetWidgetLayout();
   destroyOnboarding();
-  assert.equal(getOnboardingState().finaleRunning, false, 'destroyOnboarding must clear finale timer');
 });
 
   // Zero-emoji & retired Study Valley gates verified in Vanir brand mark gate above
@@ -6214,6 +6235,65 @@ await asyncTest('Gate AU: Minimal Home/Homework/Tools structure (disclosures, me
   const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
   assert.ok(v10Css.includes('.disclosure') && v10Css.includes('.menu__list'), 'v10.css must define .disclosure and .menu__list');
   assert.ok(Buffer.byteLength(v10Css, 'utf8') < 49000, `v10.css must stay < 49000 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
+  Store.wipe();
+});
+
+await asyncTest('Gate AV: Recurring icons, Correction box containment, Linux-style copy, Home hover motion & 5s golden Focus boost', async () => {
+  Store.wipe();
+  const { icon } = await import('../src/ui/icons.js');
+  const { startFocusTask, stopFocusSession, getFocusState } = await import('../src/ui/focus-dock.js');
+  const { openTaskEditor } = await import('../src/features/tasks/task-editor.js');
+  const { getUnifiedTasks } = await import('../src/core/tasks.js');
+
+  // 1) Recurring theme icons & running circle spin class
+  for (const name of ['progressRing', 'correction', 'checkCircle', 'circle', 'alert', 'rotateCcw', 'sliders', 'more', 'sidebar', 'compass']) {
+    assert.ok(ICON_DEFS[name], `ICON_DEFS missing recurring icon "${name}"`);
+  }
+  const spinSvg = icon('progressRing', 16);
+  assert.equal(spinSvg.getAttribute('class'), 'ico-spin-ring', 'progressRing SVG must emit .ico-spin-ring class');
+
+  // 2) Tasks KPI strip & Task Editor Correction containment
+  const hw = Store.add('homework', { id: 'hw_av_1', title: 'Lab Report', dueDate: U.today(), estMinutes: 30, status: 'in_progress', done: false });
+  const tv = renderTasksView({ sub: 'homework', navigate: () => {} });
+  const inProgKpi = tv.querySelector('[data-testid="tasks-kpi-in_progress"]');
+  assert.ok(inProgKpi?.querySelector('.ico-spin-ring'), 'Tasks In Progress KPI tab must display running circle icon');
+  const uni = getUnifiedTasks({ includeDone: true }, { store: Store }).find((x) => x.id === hw.id);
+  closeAllDialogs();
+  openTaskEditor(uni);
+  const statusSeg = mockDoc.querySelector('[data-testid="task-editor-status-seg"]');
+  assert.ok(statusSeg?.classList?.contains('task-status-seg'), 'Task editor status control must use contained .task-status-seg grid');
+  const corrStatusBtn = statusSeg.querySelector('[data-testid="task-status-correction"]');
+  assert.ok(corrStatusBtn && corrStatusBtn.textContent.trim() === 'Correction', `Correction status label must be concise, got "${corrStatusBtn?.textContent}"`);
+  closeAllDialogs();
+
+  // 3) CSS: Correction containment, Home Desk smooth hover transition, and 5s golden Focus boost
+  const studyCss = fs.readFileSync(path.join(ROOT, 'src/styles/lazy/study-tools.css'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(studyCss.includes('.task-status-seg') && studyCss.includes('.ob-modal'), 'study-tools.css must style .task-status-seg and centered .ob-modal');
+  assert.ok(/\.home-desk-row__l2[\s\S]*max-height:\s*0[\s\S]*opacity:\s*0[\s\S]*transform:\s*translateY/.test(studyCss), 'Home desk hover reveal must animate max-height/opacity/transform');
+  assert.equal(/\.home-desk-row__l2\s*\{\s*display:\s*none;/.test(studyCss), false, 'Home desk hover reveal must not use abrupt display:none toggle');
+  const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
+  assert.ok(v10Css.includes('focusGoldAura') && v10Css.includes('data-focus-boost') && v10Css.includes('.ico-spin-ring'), 'v10.css must define golden Focus boost & .ico-spin-ring');
+  assert.ok(Buffer.byteLength(v10Css, 'utf8') < 49000, `v10.css must stay < 49000 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
+
+  // 4) Focus Dock: 5s golden boost activation, running circle spinner & clean stop teardown
+  startFocusTask({ id: hw.id, kind: 'homework', title: hw.title, estMinutes: 25, withBreath: false });
+  assert.equal(mockDoc.documentElement.getAttribute('data-focus-boost'), '1', 'Starting Focus must activate data-focus-boost="1"');
+  assert.ok(mockDoc.querySelector('[data-testid="focus-boost-fx"]'), 'Starting Focus must mount golden boost overlay');
+  assert.ok(mockDoc.querySelector('[data-testid="focus-dock-spinner"]'), 'Focus Dock must render running circle spinner');
+  assert.equal(getFocusState().boostActive, true, 'getFocusState().boostActive must be true during boost');
+  stopFocusSession();
+  assert.equal(mockDoc.documentElement.getAttribute('data-focus-boost'), null, 'Stopping Focus must clear data-focus-boost');
+  assert.equal(Boolean(mockDoc.querySelector('[data-testid="focus-boost-fx"]')), false, 'Stopping Focus must remove golden boost overlay');
+
+  // 5) Linux-official descriptions & zero legacy/poetic copy
+  const i18nStudy = fs.readFileSync(path.join(ROOT, 'src/features/study/study-i18n.js'), 'utf8');
+  const taskEdSrc = fs.readFileSync(path.join(ROOT, 'src/features/tasks/task-editor.js'), 'utf8');
+  for (const banned of ['今夜之重', 'let them be forgotten', 'Apple-simple Pixel Study Bell', '账册署名', '冬至像素装饰']) {
+    assert.equal(i18nStudy.includes(banned), false, `study-i18n.js must not contain legacy copy "${banned}"`);
+  }
+  assert.equal(taskEdSrc.includes('Synced to Valley'), false, 'task-editor.js must not reference legacy Valley');
+  const coreGz = zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'app/dist/core.js')), { level: 9 }).length;
+  assert.ok(coreGz < 98511, `core.js Dev gz must stay < 98511 B, got ${coreGz}`);
   Store.wipe();
 });
 

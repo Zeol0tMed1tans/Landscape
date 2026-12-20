@@ -186,18 +186,18 @@ try {
     assert.equal(rootRes.headers.get('x-robots-tag'), 'noindex, nofollow, noai, noimageai');
   }
 
-  // Walk through onboarding if shown
-  const hasLangGw = await cdp.evalJs('Boolean(document.querySelector("[data-testid=lang-gateway]"))');
-  if (hasLangGw) {
-    await cdp.evalJs('document.querySelector("[data-testid=lang-opt-en]")?.click()');
-    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=identity-gateway]"))'));
+  // Walk through centered Setup Guide if shown
+  const hasGuide = await cdp.evalJs('Boolean(document.querySelector("[data-testid=onboarding-guide]"))');
+  if (hasGuide) {
     await cdp.evalJs(`(() => {
-      const inp = document.querySelector('[data-testid="identity-name-input"]');
-      if (inp) inp.value = 'Alex';
-      document.querySelector('[data-testid="identity-submit-btn"]')?.click();
+      const inp = document.querySelector('[data-testid="onboarding-name-input"]');
+      if (inp) {
+        inp.value = 'Alex';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.querySelector('[data-testid="onboarding-skip"]')?.click();
     })()`);
-    await waitFor(() => cdp.evalJs('Boolean(document.querySelector("[data-testid=onboarding-skip]"))'));
-    await cdp.evalJs('document.querySelector("[data-testid=onboarding-skip]")?.click()');
+    await waitFor(() => cdp.evalJs('!document.querySelector("[data-testid=onboarding-guide]")'));
   }
 
   // 2. Editorial Home, Floating Liquid Glass Chrome, Widget Grid & Sidebar Customizer

@@ -264,10 +264,11 @@ export function createTaskTimeAddControls(task, onMutate) {
     type: 'button',
     className: 'btn btn--xs btn--primary',
     'data-testid': 'task-add-custom-apply',
-    text: '✓',
+    'aria-label': t('done'),
+    title: t('done'),
     style: { minHeight: '24px', height: '24px', padding: '0 6px' },
     onClick: (e) => { e.stopPropagation(); submitCustom(); }
-  }));
+  }, icon('check', 13)));
   const setCustOpen = (open) => {
     custWrap.hidden = !open;
     custWrap.style.display = open ? 'inline-flex' : 'none';
@@ -387,10 +388,16 @@ export function renderTaskRow(task, opts = {}) {
     metaParts.push(el('span', { className: 'chip', text: isZh() ? '待办' : 'To-Do' }));
   }
   if (isInProgress) {
-    metaParts.push(el('span', { className: 'chip chip--inprogress', 'data-testid': 'task-inprogress-pill', text: isZh() ? '进行中' : 'In Progress' }));
+    metaParts.push(el('span', { className: 'chip chip--inprogress', 'data-testid': 'task-inprogress-pill' },
+      icon('progressRing', 12),
+      el('span', { text: isZh() ? '进行中' : 'In Progress' })
+    ));
   }
   if (isCorrection) {
-    metaParts.push(el('span', { className: 'chip chip--correction', 'data-testid': 'task-correction-pill', text: isZh() ? '订正' : 'Correction' }));
+    metaParts.push(el('span', { className: 'chip chip--correction', 'data-testid': 'task-correction-pill' },
+      icon('correction', 12),
+      el('span', { text: isZh() ? '订正' : 'Correction' })
+    ));
   }
   if (task.raw?.holidayShiftedFrom && !task.done) {
     metaParts.push(el('span', {
@@ -439,32 +446,34 @@ export function renderTaskRow(task, opts = {}) {
   const actions = [];
   if (!task.done) {
     const nextStep = wfStatus === 'todo'
-      ? ['in_progress', isZh() ? '开始 →' : 'Start →']
+      ? ['in_progress', 'progressRing', isZh() ? '开始' : 'Start', isZh() ? '移至进行中' : 'Start task']
       : (wfStatus === 'in_progress'
-          ? ['correction', isZh() ? '进入订正 →' : 'Correction →']
-          : ['done', isZh() ? '订正完成 ✓' : 'Done ✓']);
+          ? ['correction', 'correction', isZh() ? '订正' : 'Fix', isZh() ? '移至订正' : 'Move to Correction']
+          : ['done', 'check', '', t('done')]);
     actions.push(el('button', {
       type: 'button',
       className: `btn btn--xs ${wfStatus === 'in_progress' ? 'btn--soft' : 'btn--ghost'}`,
       'data-testid': `task-step-${nextStep[0]}`,
-      text: nextStep[1],
+      'aria-label': nextStep[3],
+      title: nextStep[3],
       onClick: (e) => {
         e.stopPropagation();
         const undo = setTaskWorkflowStatus(task, nextStep[0], { store });
         playUiTick();
         opts.onMutate?.();
-        showToast(`${nextStep[1]} ${task.title}`, 'ok', {
+        showToast(`${nextStep[3]}: ${task.title}`, 'ok', {
           label: t('undo'),
           onClick: () => { undo(); opts.onMutate?.(); }
         });
       }
-    }));
+    }, icon(nextStep[1], nextStep[2] ? 13 : 15), nextStep[2] ? el('span', { text: nextStep[2] }) : null));
     actions.push(createTaskTimeAddControls(task, opts.onMutate));
     actions.push(el('button', {
       type: 'button',
       className: 'btn btn--xs btn--focus',
       'data-testid': 'task-focus-btn',
       'aria-label': `${t('focus_btn')}: ${task.title}`,
+      title: t('focus_btn'),
       onClick: (e) => {
         e.stopPropagation();
         startFocusTask({
@@ -476,13 +485,14 @@ export function renderTaskRow(task, opts = {}) {
           withBreath: true
         });
       }
-    }, icon('play', 16), el('span', { text: t('focus_btn') })));
+    }, icon('play', 15), el('span', { text: t('focus_btn') })));
 
     if (opts.showDefer !== false && task.dueDate !== tomorrow) {
       actions.push(el('button', {
         type: 'button',
         className: 'btn btn--xs btn--ghost',
-        text: t('task_defer'),
+        'aria-label': t('task_defer'),
+        title: t('task_defer'),
         onClick: (e) => {
           e.stopPropagation();
           const undo = deferTask(task, tomorrow, { store });
@@ -495,7 +505,7 @@ export function renderTaskRow(task, opts = {}) {
             }
           });
         }
-      }));
+      }, icon('calendar', 13), el('span', { text: '+1d' })));
     }
   }
 

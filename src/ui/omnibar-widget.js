@@ -3,6 +3,7 @@
  * Reused identically by `#home` Launchpad and `?window=capture` floating Quick-Capture.
  */
 import { clear, el } from './dom.js';
+import { icon } from './icons.js';
 import { createPixelIcon } from './pixel-icons.js';
 import { isZh, t } from '../core/i18n.js';
 import { getStore, getSync, getU } from '../core/env.js';
@@ -99,8 +100,9 @@ export function renderOmnibarWidget(opts = {}) {
     type: 'button',
     className: 'btn btn--sm btn--primary',
     'data-testid': 'omnibar-submit',
-    text: t('add')
-  });
+    'aria-label': t('add'),
+    title: t('add')
+  }, icon('plus', 15), el('span', { text: t('add') }));
 
   const captureInstantNote = async () => {
     const body = inp.value.trim();

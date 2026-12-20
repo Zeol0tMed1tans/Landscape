@@ -60,7 +60,7 @@ function buildNowCard(today) {
     const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
     const endMin = parseHmMin(cur.end || cur.period?.end);
     const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
-    card.appendChild(el('span', { className: 'hero-now__eyebrow', text: st('now_eyebrow') }));
+    card.appendChild(el('span', { className: 'hero-now__eyebrow row', style: { gap: '6px' } }, icon('progressRing', 13), el('span', { text: st('now_eyebrow') })));
     card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
     card.appendChild(el('div', {
       className: 'hero-now__meta',
@@ -140,9 +140,10 @@ function buildBudgetCard(budget, onRefresh, horizon = 'today') {
       type: 'button',
       className: 'btn btn--xs btn--primary',
       'data-testid': 'budget-custom-apply',
-      text: t('done'),
+      'aria-label': t('done'),
+      title: t('done'),
       onClick: submitCustom
-    })
+    }, icon('check', 13))
   );
   customForm.hidden = true;
   customInp.addEventListener('keydown', (e) => {

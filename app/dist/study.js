@@ -5268,8 +5268,8 @@ const TIP_CATALOG = [
 id: 'tip_home_widgets',
 page: 'home',
 featureId: 'widget_customize',
-en: 'Pin or reorder tools like GPA Calculator, Math Lab, or Flashcards directly on your Sidebar and Home.',
-zh: '可将 GPA 计算器、数学实验室、闪卡等工具一键固定或排序到侧边栏与首页。',
+en: 'Pin or reorder tools in the sidebar and Home dashboard from Customize.',
+zh: '在「自定义」中可将工具固定或排序至侧边栏与首页。',
 ctaEn: 'Customize',
 ctaZh: '自定义'
 },
@@ -5277,54 +5277,54 @@ ctaZh: '自定义'
 id: 'tip_tasks_workflow',
 page: 'tasks',
 featureId: 'tasks_4state_or_correction',
-en: 'Homework now supports a 4-stage flow (To Do → In Progress → Correction → Done) and a dedicated Correction view right inside Homework.',
-zh: '作业现已支持四阶段流转（待办 → 进行中 → 订正 → 已完成），并可在「作业」标签直接切换看板与订正视图。',
-ctaEn: 'Open Correction View',
-ctaZh: '切换订正视图'
+en: 'Track homework across four states (To Do, In Progress, Correction, Done) and switch to Correction view directly.',
+zh: '作业支持四阶段状态流转（待办、进行中、订正、已完成），可直接切换订正视图。',
+ctaEn: 'Correction view',
+ctaZh: '订正视图'
 },
 {
 id: 'tip_tasks_holidays',
 page: 'tasks',
 featureId: 'holiday_register',
-en: 'Register upcoming school holidays so task deadlines automatically shift off break days and balance post-holiday workload.',
-zh: '登记学校假期后，落入假期的截止日期会自动顺延并均衡节后每日负荷。',
-ctaEn: 'Manage Holidays',
+en: 'Register holiday ranges to shift task due dates automatically off non-school days.',
+zh: '配置假期区间后，落入假期的截止日期会自动顺延至工作日。',
+ctaEn: 'Holidays',
 ctaZh: '管理假期'
 },
 {
 id: 'tip_today_holidays',
 page: 'today',
 featureId: 'holiday_register',
-en: 'Going on break? Log your Holiday dates and Vanir will automatically shift & spread deadlines across school days.',
-zh: '即将放假？添加假期区间后，系统将自动顺延假期截止任务并防止节后堆积。',
-ctaEn: '+ Holiday',
-ctaZh: '+ 登记假期'
+en: 'Add holiday date ranges to reschedule deadlines and balance post-break workload.',
+zh: '添加假期区间后，系统将自动顺延截止日期并均衡节后负荷。',
+ctaEn: 'Holidays',
+ctaZh: '登记假期'
 },
 {
 id: 'tip_notes_galaxy_fly',
 page: 'notes',
 featureId: 'galaxy_fly_or_at',
-en: 'Launch 3D Study Galaxy and press Fly (or F) to steer through 292,000 Andromeda stars, or type @ in any note for symbolic math.',
-zh: '开启 3D 星系并点击「飞行 (F)」穿梭仙女座星海，或在笔记中输入 @ 调用符号计算。',
-ctaEn: 'Open 3D Galaxy',
-ctaZh: '打开 3D 星系'
+en: 'Open 3D Galaxy to browse notes spatially (press F to fly), or type @ in any note for inline commands.',
+zh: '打开 3D 星系按空间浏览笔记（按 F 飞行），或在笔记中输入 @ 调用行内命令。',
+ctaEn: '3D Galaxy',
+ctaZh: '3D 星系'
 },
 {
 id: 'tip_timetable_colors',
 page: 'timetable',
 featureId: 'subject_color_customize',
-en: 'Customize each subject’s glowing color dot & rail stripe, or import your timetable from a PDF or screenshot.',
-zh: '点击科目圆点即可自定义专属色条，也支持从 PDF 或截图自动识别导入课表。',
-ctaEn: 'Subject Colors',
+en: 'Edit subject accent colors from the color dot or import a timetable from PDF or screenshot.',
+zh: '点击科目圆点可修改配色，或从 PDF 与截图导入课程表。',
+ctaEn: 'Subjects',
 ctaZh: '科目配色'
 },
 {
 id: 'tip_study_pin',
 page: 'study',
 featureId: 'tool_sidebar_pin',
-en: 'Click "Sidebar" on any tool below to dock it into your main navigation bar.',
-zh: '点击任意工具上的「侧边栏」，即可将其常驻在左侧导航栏。',
-ctaEn: 'Got it',
+en: 'Toggle Sidebar on any tool row to add it to the main navigation bar.',
+zh: '点击任意工具行的「侧边栏」按钮可将其固定到主导航栏。',
+ctaEn: 'Dismiss',
 ctaZh: '知道了'
 }
 ];
@@ -5412,7 +5412,7 @@ set_snow: 'Pixel Snow',
 set_valley: 'Board',
 set_sfx: 'Sound Effects',
 set_about: 'About',
-set_replay_guide: 'Onboarding Guide',
+set_replay_guide: 'Setup Guide',
 set_lang: 'Language',
 set_academic: 'Academic Preferences',
 set_daily_cap: 'Evening Effort Cap (min)',
@@ -5460,17 +5460,17 @@ tt_imp_replace: 'Replace occupied slots instead of skipping',
 tt_set_week: 'Set current week',
 tt_subj_req: 'Choose a subject first (or tap Clear slot).',
 studio_focus: 'Focus & Study Log',
-studio_focus_desc: 'Pomodoro timer, stopwatch, study hours log & ambient chime',
+studio_focus_desc: 'Run timed focus sessions, track study hours, and log daily output.',
 studio_records: 'GPA & Grades',
-studio_records_desc: 'Score trend chart, SHSID GPA (Art=1 & custom credits) & gradebook',
+studio_records_desc: 'Calculate weighted GPA, track course scores, and view grade trends.',
 studio_math: 'Math Lab',
-studio_math_desc: '6-col scientific evaluator, equation solver, grapher & units',
+studio_math_desc: 'Evaluate expressions, solve equations, plot functions, and convert units.',
 studio_recall: 'Flashcards & Recall',
-studio_recall_desc: 'FSRS spaced repetition decks, vocabulary & mistake review',
+studio_recall_desc: 'Review spaced-repetition decks, vocabulary lists, and missed items.',
 studio_writing: 'Writing & Citations',
-studio_writing_desc: 'Essay outline, CJK + word counter & MLA/APA citations',
+studio_writing_desc: 'Draft outlines, count words and CJK characters, and format citations.',
 studio_utils: 'Science & Utilities',
-studio_utils_desc: 'Periodic table orbitals, formulas, countdowns, attendance & subjects',
+studio_utils_desc: 'Browse the periodic table, electron orbitals, attendance, and subjects.',
 breath_title: 'Take one calm breath before starting',
 qc_show_hint: 'Show Hint',
 qc_hide_hint: 'Hide Hint',
@@ -5479,7 +5479,7 @@ notes_fast_list: 'Notes · Fast List',
 notes_new: '+ New note',
 notes_search_ph: 'Search note titles, text or tags…',
 notes_starred: 'Starred',
-notes_empty: 'No notes yet. Tap "+ New note" to start writing.',
+notes_empty: 'No notes found. Select New note to create one.',
 notes_body: 'Notes',
 valley_almanac: 'Summary',
 valley_enable_btn: 'Show',
@@ -5493,7 +5493,7 @@ valley_spring: 'Spring Thaw',
 valley_summer: 'Summer Solstice',
 valley_autumn: 'Autumn Ash',
 valley_winter: 'Winter Stillness',
-replay_guide_btn: 'Replay Intro Guide',
+replay_guide_btn: 'Open Setup Guide',
 forecast_due: 'Due date',
 forecast_spread: 'Spread pacing',
 forecast_busiest: 'Busiest day',
@@ -5530,7 +5530,7 @@ alarm_days_label: 'Repeat',
 alarm_link_label: 'Subject (optional)',
 alarm_none_link: 'General',
 alarm_next_bell: 'Next Bell',
-alarm_cmd_meta: 'Apple-simple Pixel Study Bell & ICTA alerts',
+alarm_cmd_meta: 'Synced study bells and exam reminders.',
 back_to_study: '← Tools',
 math_invalid_base: 'Invalid number for selected base.',
 prev_month: 'Previous month',
@@ -5542,7 +5542,7 @@ repeat_daily: 'Daily',
 repeat_weekly: 'Weekly',
 repeat_monthly: 'Monthly',
 after_school_title: 'Classes done for today',
-after_school_sub: 'Pick a manageable evening block and take breaks cleanly.',
+after_school_sub: 'No remaining classes today. Select tasks for the next study block.',
 now_eyebrow: 'Right now',
 up_next_eyebrow: 'Up next',
 no_classes_today: 'No classes scheduled today',
@@ -5550,12 +5550,12 @@ ends_in: 'Ends in {m}m · {room}',
 starts_in: 'Starts in {m}m · {room}',
 budget_title: "Tonight's Workload",
 budget_title_today: "Today's Workload",
-budget_calm: 'Light load. Plenty of breathing room.',
-budget_steady: 'Manageable load. Focus on your top priorities.',
-budget_steady_today: 'Manageable load. Focus on your top priorities.',
-budget_heavy: 'Heavy load. Defer or drop one task if needed.',
-budget_clear: 'Nothing scheduled tonight.',
-budget_clear_today: 'Nothing scheduled today.',
+budget_calm: 'Within capacity.',
+budget_steady: 'Near daily limit. Prioritize top items.',
+budget_steady_today: 'Near daily limit. Prioritize top items.',
+budget_heavy: 'Over daily limit. Defer lower-priority tasks.',
+budget_clear: 'No tasks scheduled.',
+budget_clear_today: 'No tasks scheduled.',
 budget_custom: 'Custom',
 budget_custom_ph: 'e.g. 6h',
 budget_custom_err: 'Enter 15m–12h (e.g. 6h, 1.5h, 45m).',
@@ -5566,7 +5566,7 @@ month_toggle: 'Month view',
 hide_month: 'Hide month',
 add_event: '+ Event',
 digest_title: 'Completed Today',
-digest_val: '{mins}m preserved · {done} resolved',
+digest_val: '{mins}m logged · {done} completed',
 task_open: 'Open',
 task_soon: 'Due Soon',
 task_exams: 'Exams & Tests',
@@ -5576,12 +5576,12 @@ task_tab_list: 'List',
 task_tab_forecast: 'Forecast',
 task_tab_matrix: 'Matrix',
 forgive_title: '{n} Overdue Tasks',
-forgive_sub: 'Make a decision: carry into tonight, defer to tomorrow, or let them be forgotten.',
-forgive_sub_today: 'Make a decision: carry into today, defer to tomorrow, or let them be forgotten.',
-forgive_tonight: 'Carry Into Tonight',
-forgive_today: 'Carry Into Today',
-forgive_tomorrow: 'Defer to Tomorrow',
-forgive_moved: 'Redecided {n} item(s).',
+forgive_sub: 'Reschedule overdue items to tonight, tomorrow, or clear them.',
+forgive_sub_today: 'Reschedule overdue items to today, tomorrow, or clear them.',
+forgive_tonight: 'Move to tonight',
+forgive_today: 'Move to today',
+forgive_tomorrow: 'Move to tomorrow',
+forgive_moved: 'Rescheduled {n} item(s).',
 matrix_q1: 'Q1 · Do First',
 matrix_q2: 'Q2 · Schedule',
 matrix_q3: 'Q3 · Quick / Delegate',
@@ -5592,12 +5592,12 @@ set_appearance: '外观与语言',
 set_accent: '强调色',
 set_pixel: '像素配色',
 set_density: '界面密度',
-set_seasonal: '冬至像素装饰',
+set_seasonal: '环境动效',
 set_snow: '像素飘雪',
 set_valley: '看板',
-set_sfx: '像素音效',
+set_sfx: '界面音效',
 set_about: '关于',
-set_replay_guide: '重播新手引导',
+set_replay_guide: '使用引导',
 set_lang: '语言',
 set_academic: '学习与成绩偏好',
 set_daily_cap: '晚间精力上限 (分钟)',
@@ -5621,7 +5621,7 @@ set_sync_now: '立即同步',
 set_unpair: '断开配对',
 set_export: '导出 JSON',
 set_import: '导入 JSON',
-set_display_name: '账册署名',
+set_display_name: '显示名称',
 tt_week_a: '单周 (A)',
 tt_week_b: '双周 (B)',
 tt_import: '识别导入课表',
@@ -5645,17 +5645,17 @@ tt_imp_replace: '覆盖已有冲突课程（默认跳过）',
 tt_set_week: '设为本周',
 tt_subj_req: '请先选择科目（或点击清除时段）。',
 studio_focus: '专注与学时',
-studio_focus_desc: '番茄钟、正计时秒表、学时统计与专注提示音',
+studio_focus_desc: '运行专注计时器、秒表并记录每日学习时长。',
 studio_records: 'GPA 与成绩',
-studio_records_desc: '成绩趋势图、SHSID GPA (Art=1 与自定义学分) 及成绩册',
+studio_records_desc: '计算加权 GPA，管理课程成绩并查看趋势。',
 studio_math: '数学工具',
-studio_math_desc: '6 列科学计算器、方程求解、函数绘图与单位换算',
+studio_math_desc: '执行科学计算、方程求解、函数绘图与单位换算。',
 studio_recall: '闪卡与记忆',
-studio_recall_desc: 'FSRS 间隔重复闪卡、生词本与错题复习',
+studio_recall_desc: '使用间隔重复算法复习闪卡、词汇与错题。',
 studio_writing: '写作与引用',
-studio_writing_desc: '论文大纲、中英字数统计与 MLA/APA 引用格式',
+studio_writing_desc: '撰写大纲、统计中英字数并生成 MLA/APA 引用。',
 studio_utils: '理科速查与工具',
-studio_utils_desc: '元素周期表电子排布、公式表、考试倒计时与考勤阅读',
+studio_utils_desc: '查阅元素周期表、电子排布、考勤与科目配置。',
 breath_title: '开始前先做一次深呼吸',
 qc_show_hint: '显示提示',
 qc_hide_hint: '隐藏提示',
@@ -5664,7 +5664,7 @@ notes_fast_list: '笔记列表',
 notes_new: '+ 新建笔记',
 notes_search_ph: '搜索标题、正文或标签…',
 notes_starred: '星标',
-notes_empty: '此处尚无笔记。点击“+ 新建笔记”开始记录。',
+notes_empty: '暂无笔记。选择新建笔记开始记录。',
 notes_body: '笔记',
 valley_almanac: '概要',
 valley_enable_btn: '开启',
@@ -5678,7 +5678,7 @@ valley_spring: '初融春雪',
 valley_summer: '夏至夜灯',
 valley_autumn: '秋尽灰烬',
 valley_winter: '冬至寂雪',
-replay_guide_btn: '重播新手引导',
+replay_guide_btn: '打开使用引导',
 forecast_due: '按截止日',
 forecast_spread: '均匀分摊',
 forecast_busiest: '最忙一天',
@@ -5715,7 +5715,7 @@ alarm_days_label: '重复',
 alarm_link_label: '关联科目（可选）',
 alarm_none_link: '通用',
 alarm_next_bell: '下一响铃',
-alarm_cmd_meta: '极简像素学习闹钟与测验同步提醒',
+alarm_cmd_meta: '同步课程铃声与考试提醒。',
 back_to_study: '← 返回工具',
 math_invalid_base: '当前进制下数字格式无效。',
 prev_month: '上个月',
@@ -5727,20 +5727,20 @@ repeat_daily: '每天',
 repeat_weekly: '每周',
 repeat_monthly: '每月',
 after_school_title: '今日课程已结束',
-after_school_sub: '安排可控的晚间专注时段，保持节奏与休息。',
+after_school_sub: '今日课程已结束。选择任务开始下一阶段学习。',
 now_eyebrow: '正在进行',
 up_next_eyebrow: '下一节',
 no_classes_today: '今日暂无排课',
 ends_in: '距下课 {m} 分钟 · {room}',
 starts_in: '{m} 分钟后上课 · {room}',
-budget_title: '今夜之重',
-budget_title_today: '今日之重',
-budget_calm: '任务量轻松。',
-budget_steady: '任务量可控，优先完成这 3 项。',
-budget_steady_today: '任务量可控，优先完成这 3 项。',
-budget_heavy: '任务偏多，建议顺延部分任务。',
-budget_clear: '今夜无事相迫。',
-budget_clear_today: '今日无事相迫。',
+budget_title: '今晚工作量',
+budget_title_today: '今日工作量',
+budget_calm: '负荷充足。',
+budget_steady: '接近上限，优先处理重点项。',
+budget_steady_today: '接近上限，优先处理重点项。',
+budget_heavy: '超出今日上限，建议顺延次要任务。',
+budget_clear: '当前无排期任务。',
+budget_clear_today: '当前无排期任务。',
 budget_custom: '自定义',
 budget_custom_ph: '如 6h',
 budget_custom_err: '请输入 15m–12h（如 6h、1.5h、45m）。',
@@ -5751,7 +5751,7 @@ month_toggle: '月视图',
 hide_month: '收起月视图',
 add_event: '+ 日程',
 digest_title: '今日完成',
-digest_val: '已专注 {mins} 分钟 · 完成 {done} 项',
+digest_val: '已记录 {mins} 分钟 · 完成 {done} 项',
 task_open: '待完成',
 task_soon: '近期截止',
 task_exams: '测验/大考',
@@ -5761,12 +5761,12 @@ task_tab_list: '列表',
 task_tab_forecast: '工作量预测',
 task_tab_matrix: '四象限',
 forgive_title: '{n} 项逾期未完成任务',
-forgive_sub: '选择：安排到今晚、顺延到明天，或删除。',
-forgive_sub_today: '选择：安排到今天、顺延到明天，或删除。',
-forgive_tonight: '纳入今夜',
-forgive_today: '纳入今日',
-forgive_tomorrow: '延至明日',
-forgive_moved: '已重决 {n} 项。',
+forgive_sub: '将逾期任务顺延至今晚、明天或标记清除。',
+forgive_sub_today: '将逾期任务顺延至今日、明天或标记清除。',
+forgive_tonight: '移至今晚',
+forgive_today: '移至今日',
+forgive_tomorrow: '移至明天',
+forgive_moved: '已重新安排 {n} 项。',
 matrix_q1: 'Q1 · 立即完成',
 matrix_q2: 'Q2 · 计划安排',
 matrix_q3: 'Q3 · 快速处理',
@@ -5953,22 +5953,20 @@ if (subTab === 'timer') {
 const snap = getFocusSnapshot();
 const openTasks = getUnifiedTasks({ includeDone: false }, { store });
 if (snap.task) {
-slot.appendChild(el('div', 'card card--pad focus-hero',
-el('span', { className: 'chip chip--accent', text: snap.task.title }),
+slot.appendChild(el('div', { className: 'card card--pad focus-hero', 'data-running': snap.running ? '1' : '0' },
+el('span', { className: 'chip chip--accent' }, snap.running ? icon('progressRing', 15) : null, el('span', { text: snap.task.title })),
 el('div', { className: 'focus-clock', text: snap.breathingSec > 0 ? `${snap.breathingSec}s` : fmtTimer(snap.remainSec) }),
 el('div', 'row',
 el('button', {
 type: 'button',
 className: 'btn btn--sm',
-text: snap.breathingSec > 0 ? t('breath_skip') : (snap.running ? t('focus_pause') : t('focus_resume')),
 onClick: () => { toggleFocusRunning(); draw(); }
-}),
+}, snap.breathingSec > 0 ? null : icon(snap.running ? 'pause' : 'play', 15), el('span', { text: snap.breathingSec > 0 ? t('breath_skip') : (snap.running ? t('focus_pause') : t('focus_resume')) })),
 el('button', {
 type: 'button',
 className: 'btn btn--sm btn--primary',
-text: t('focus_done'),
 onClick: () => { completeFocusSession(); draw(); }
-})
+}, icon('check', 15), el('span', { text: t('focus_done') }))
 )
 ));
 slot.appendChild(buildCopilotDrawer(snap.task, store, u, ctx));
@@ -6030,7 +6028,8 @@ disp.textContent = fmtMs(swMs);
 }, 50);
 };
 tickSw();
-slot.appendChild(el('div', 'card card--pad focus-hero',
+slot.appendChild(el('div', { className: 'card card--pad focus-hero', 'data-running': swRun ? '1' : '0' },
+swRun ? el('span', { className: 'chip chip--inprogress' }, icon('progressRing', 13), el('span', { text: isZh() ? '计时中' : 'Running' })) : null,
 disp,
 el('div', 'row row--wrap',
 el('button', {
@@ -10380,10 +10379,11 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'task-add-custom-apply',
-text: '✓',
+'aria-label': t('done'),
+title: t('done'),
 style: { minHeight: '24px', height: '24px', padding: '0 6px' },
 onClick: (e) => { e.stopPropagation(); submitCustom(); }
-}));
+}, icon('check', 13)));
 const setCustOpen = (open) => {
 custWrap.hidden = !open;
 custWrap.style.display = open ? 'inline-flex' : 'none';
@@ -10491,10 +10491,16 @@ metaParts.push(el('span', { className: 'chip', text: baseLabel }));
 metaParts.push(el('span', { className: 'chip', text: isZh() ? '待办' : 'To-Do' }));
 }
 if (isInProgress) {
-metaParts.push(el('span', { className: 'chip chip--inprogress', 'data-testid': 'task-inprogress-pill', text: isZh() ? '进行中' : 'In Progress' }));
+metaParts.push(el('span', { className: 'chip chip--inprogress', 'data-testid': 'task-inprogress-pill' },
+icon('progressRing', 12),
+el('span', { text: isZh() ? '进行中' : 'In Progress' })
+));
 }
 if (isCorrection) {
-metaParts.push(el('span', { className: 'chip chip--correction', 'data-testid': 'task-correction-pill', text: isZh() ? '订正' : 'Correction' }));
+metaParts.push(el('span', { className: 'chip chip--correction', 'data-testid': 'task-correction-pill' },
+icon('correction', 12),
+el('span', { text: isZh() ? '订正' : 'Correction' })
+));
 }
 if (task.raw?.holidayShiftedFrom && !task.done) {
 metaParts.push(el('span', {
@@ -10542,32 +10548,34 @@ metaParts.push(el('span', { className: 'chip', text: priLabel('ui') }));
 const actions = [];
 if (!task.done) {
 const nextStep = wfStatus === 'todo'
-? ['in_progress', isZh() ? '开始 →' : 'Start →']
+? ['in_progress', 'progressRing', isZh() ? '开始' : 'Start', isZh() ? '移至进行中' : 'Start task']
 : (wfStatus === 'in_progress'
-? ['correction', isZh() ? '进入订正 →' : 'Correction →']
-: ['done', isZh() ? '订正完成 ✓' : 'Done ✓']);
+? ['correction', 'correction', isZh() ? '订正' : 'Fix', isZh() ? '移至订正' : 'Move to Correction']
+: ['done', 'check', '', t('done')]);
 actions.push(el('button', {
 type: 'button',
 className: `btn btn--xs ${wfStatus === 'in_progress' ? 'btn--soft' : 'btn--ghost'}`,
 'data-testid': `task-step-${nextStep[0]}`,
-text: nextStep[1],
+'aria-label': nextStep[3],
+title: nextStep[3],
 onClick: (e) => {
 e.stopPropagation();
 const undo = setTaskWorkflowStatus(task, nextStep[0], { store });
 playUiTick();
 opts.onMutate?.();
-showToast(`${nextStep[1]} ${task.title}`, 'ok', {
+showToast(`${nextStep[3]}: ${task.title}`, 'ok', {
 label: t('undo'),
 onClick: () => { undo(); opts.onMutate?.(); }
 });
 }
-}));
+}, icon(nextStep[1], nextStep[2] ? 13 : 15), nextStep[2] ? el('span', { text: nextStep[2] }) : null));
 actions.push(createTaskTimeAddControls(task, opts.onMutate));
 actions.push(el('button', {
 type: 'button',
 className: 'btn btn--xs btn--focus',
 'data-testid': 'task-focus-btn',
 'aria-label': `${t('focus_btn')}: ${task.title}`,
+title: t('focus_btn'),
 onClick: (e) => {
 e.stopPropagation();
 startFocusTask({
@@ -10579,12 +10587,13 @@ estMinutes: task.estMinutes,
 withBreath: true
 });
 }
-}, icon('play', 16), el('span', { text: t('focus_btn') })));
+}, icon('play', 15), el('span', { text: t('focus_btn') })));
 if (opts.showDefer !== false && task.dueDate !== tomorrow) {
 actions.push(el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
-text: t('task_defer'),
+'aria-label': t('task_defer'),
+title: t('task_defer'),
 onClick: (e) => {
 e.stopPropagation();
 const undo = deferTask(task, tomorrow, { store });
@@ -10597,7 +10606,7 @@ opts.onMutate?.();
 }
 });
 }
-}));
+}, icon('calendar', 13), el('span', { text: '+1d' })));
 }
 }
 const railColor = task.subjectId ? store.subjectColor(task.subjectId) : '';
@@ -10651,6 +10660,7 @@ const { playSuccessChime, playUiTick } = __req("core/audio.js");
 const { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } = __req("core/attachments.js");
 const { createCardShadeControl } = __req("ui/card-shade.js");
 const { createTaskTimeAddControls } = __req("features/tasks/task-ui.js");
+const { getTaskWorkflowStatus } = __req("features/tasks/task-workflow.js");
 const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
 const sessionHiddenKeys = new Set();
 let fallbackDismissState = { counts: {}, never: {} };
@@ -10928,10 +10938,11 @@ type: 'button',
 className: 'btn btn--xs btn--ghost',
 'data-testid': 'home-hw-attach-btn',
 'data-task-id': hw.id,
+'aria-label': zh ? '添加附件' : 'Attach file',
+title: zh ? '添加附件' : 'Attach file',
 style: { maxWidth: '100%', flexShrink: '0' },
-text: zh ? '+ 附件' : '+ Attach',
 onClick: () => attInp.click()
-});
+}, icon('plus', 12), el('span', { text: zh ? '附件' : 'Attach' }));
 const showBtns = atts.map((att) => {
 const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 9)}...` : (att.name || 'File');
 const label = atts.length === 1
@@ -11098,10 +11109,16 @@ for (const hw of hwOpen.slice(0, 6)) {
 const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
 const tp = resolveDeskTitleParts(store, hw, 52);
 const key = deskItemKey(hw);
+const wf = getTaskWorkflowStatus(hw);
 duesBody.appendChild(makeDoubleLineDeskRow(
 [
 makeDoneCheck(hw, store, redraw),
 makeSubjectBadge(store, hw.subjectId, tp.subjectName),
+wf === 'in_progress'
+? el('span', { className: 'chip chip--inprogress', title: zh ? '进行中' : 'In Progress', style: { flexShrink: '0' } }, icon('progressRing', 12))
+: (wf === 'correction'
+? el('span', { className: 'chip chip--correction', title: zh ? '订正' : 'Correction', style: { flexShrink: '0' } }, icon('correction', 12))
+: null),
 hw.raw?.category && hw.raw.category !== 'homework'
 ? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
 : null,
@@ -11135,9 +11152,8 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
 style: { maxWidth: '100%' },
-text: zh ? '决断 →' : 'Decisions →',
 onClick: () => ctx.navigate?.('today')
-}),
+}, el('span', { text: zh ? '今日' : 'Today' }), icon('chevronRight', 13)),
 createCardShadeControl('home-important', null, impBody, zh)
 )
 ),
@@ -14541,10 +14557,10 @@ const TOOL_CATALOG = [
 { studioId: 'recall', sub: 'recall', modId: 'tool_recall', cat: 'learn', icon: 'cards', titleKey: 'studio_recall', descKey: 'studio_recall_desc', canHome: true },
 { studioId: 'writing', sub: 'writing', modId: 'tool_writing', cat: 'learn', icon: 'pen', titleKey: 'studio_writing', descKey: 'studio_writing_desc', canHome: true },
 { studioId: 'utilities', sub: 'utilities', modId: 'tool_elements', cat: 'ref', icon: 'grid', titleKey: 'studio_utils', descKey: 'studio_utils_desc', canHome: true },
-{ studioId: 'formulas', sub: 'utilities:formulas', modId: 'tool_formulas', cat: 'ref', icon: 'notes', en: 'Formula Sheet', zh: '公式速查表', descEn: 'Physics, chemistry & custom LaTeX/math formulas.', descZh: '数理化核心公式与自定义公式库。', canHome: true },
-{ studioId: 'mistakes', sub: 'utilities:mistakes', modId: 'tool_mistakes', cat: 'learn', icon: 'edit', en: 'Mistake Log', zh: '错题本', descEn: 'Review homework corrections & recurring mistake takeaways.', descZh: '沉淀作业订正错因与考前复习要点。', canHome: true },
-{ studioId: 'countdown', sub: 'utilities:countdown', modId: 'tool_countdown', cat: 'grades', icon: 'calendar', en: 'Exam Countdowns', zh: '考试倒计时', descEn: 'Track upcoming midterms, finals, and AP/IB milestones.', descZh: '追踪期中、期末与重要大考倒计时。', canHome: true },
-{ studioId: 'printhub', sub: 'utilities:printhub', modId: 'tool_printhub', cat: 'ref', icon: 'tasks', en: 'Print Hub', zh: '打印中心', descEn: 'Clean printable weekly planner, timetable & formula sheets.', descZh: '生成高清晰可打印周计划、课表与公式单。', canHome: false }
+{ studioId: 'formulas', sub: 'utilities:formulas', modId: 'tool_formulas', cat: 'ref', icon: 'notes', en: 'Formula Sheet', zh: '公式速查表', descEn: 'Store and browse physics, chemistry, and custom math formulas.', descZh: '查阅与管理物理、化学及自定义数学公式。', canHome: true },
+{ studioId: 'mistakes', sub: 'utilities:mistakes', modId: 'tool_mistakes', cat: 'learn', icon: 'correction', en: 'Mistake Log', zh: '错题本', descEn: 'Inspect correction entries and review recurring error notes.', descZh: '查看订正记录与高频错题分析。', canHome: true },
+{ studioId: 'countdown', sub: 'utilities:countdown', modId: 'tool_countdown', cat: 'grades', icon: 'calendar', en: 'Exam Countdowns', zh: '考试倒计时', descEn: 'Track remaining days until exams and major deadlines.', descZh: '追踪考试与重要截止日期的剩余天数。', canHome: true },
+{ studioId: 'printhub', sub: 'utilities:printhub', modId: 'tool_printhub', cat: 'ref', icon: 'notes', en: 'Print Hub', zh: '打印中心', descEn: 'Generate print-ready weekly schedules, timetables, and formula sheets.', descZh: '生成可打印的周计划、课程表与公式单。', canHome: false }
 ];
 function renderStudyFeature(ctx) {
 const parts = String(ctx.sub || '').split(':');
@@ -14620,7 +14636,6 @@ type: 'button',
 className: `chip chip--toggle${inSidebar ? ' is-active' : ''}`,
 'data-testid': `tool-pin-sidebar-${item.modId}`,
 'aria-pressed': String(inSidebar),
-text: zh ? '侧边栏' : 'Sidebar',
 onClick: (e) => {
 e.stopPropagation();
 recordFeatureInteraction('tool_sidebar_pin');
@@ -14634,21 +14649,20 @@ showToast(
 'ok'
 );
 }
-});
+}, icon('sidebar', 12), el('span', { text: zh ? '侧边栏' : 'Sidebar' }));
 const pinHomeBtn = item.canHome
 ? el('button', {
 type: 'button',
 className: `chip chip--toggle${inHome ? ' is-active' : ''}`,
 'data-testid': `tool-pin-home-${item.modId}`,
 'aria-pressed': String(inHome),
-text: zh ? '首页' : 'Home',
 onClick: (e) => {
 e.stopPropagation();
 recordFeatureInteraction('widget_customize');
 toggleHomeWidget(store, item.modId);
 drawCards();
 }
-})
+}, icon('home', 12), el('span', { text: zh ? '首页' : 'Home' }))
 : null;
 gridSlot.appendChild(el('div', {
 className: 'tool-row',
@@ -14747,7 +14761,7 @@ if (cur?.entry) {
 const subj = store.subjectName(cur.subjectId || cur.entry.subjectId) || cur.entry.subjectName || '';
 const endMin = parseHmMin(cur.end || cur.period?.end);
 const rem = Number.isFinite(endMin) ? Math.max(1, endMin - nowM) : 1;
-card.appendChild(el('span', { className: 'hero-now__eyebrow', text: st('now_eyebrow') }));
+card.appendChild(el('span', { className: 'hero-now__eyebrow row', style: { gap: '6px' } }, icon('progressRing', 13), el('span', { text: st('now_eyebrow') })));
 card.appendChild(el('div', { className: 'hero-now__title', text: subj }));
 card.appendChild(el('div', {
 className: 'hero-now__meta',
@@ -14824,9 +14838,10 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
 'data-testid': 'budget-custom-apply',
-text: t('done'),
+'aria-label': t('done'),
+title: t('done'),
 onClick: submitCustom
-})
+}, icon('check', 13))
 );
 customForm.hidden = true;
 customInp.addEventListener('keydown', (e) => {
@@ -15445,10 +15460,10 @@ return u.formatDateShort(dueDate, zh ? 'zh' : 'en');
 }
 }
 function workflowMeta(wf, zh) {
-if (wf === 'done') return { label: zh ? '已完成' : 'Done', cls: 'chip chip--ok', next: 'todo' };
-if (wf === 'correction') return { label: zh ? '订正' : 'Correction', cls: 'chip chip--correction', next: 'done' };
-if (wf === 'in_progress') return { label: zh ? '进行中' : 'In Progress', cls: 'chip chip--inprogress', next: 'correction' };
-return { label: zh ? '待办' : 'To Do', cls: 'chip', next: 'in_progress' };
+if (wf === 'done') return { icon: 'checkCircle', label: zh ? '已完成' : 'Done', cls: 'chip chip--ok', next: 'todo' };
+if (wf === 'correction') return { icon: 'correction', label: zh ? '订正' : 'Correction', cls: 'chip chip--correction', next: 'done' };
+if (wf === 'in_progress') return { icon: 'progressRing', label: zh ? '进行中' : 'In Progress', cls: 'chip chip--inprogress', next: 'correction' };
+return { icon: 'circle', label: zh ? '待办' : 'To Do', cls: 'chip', next: 'in_progress' };
 }
 function makeSubjectPill(tk, store) {
 if (!tk.subjectId) return el('span', { className: 'chip', text: isZh() ? '未分类' : 'Unassigned' });
@@ -15502,7 +15517,6 @@ el('td', null, el('span', { className: 'chip ntable__kind', text: tk.kind === 'h
 el('td', null, el('button', {
 type: 'button',
 className: wm.cls,
-text: wm.label,
 onClick: (e) => {
 e.stopPropagation();
 recordFeatureInteraction('tasks_4state_or_correction');
@@ -15510,7 +15524,7 @@ setTaskWorkflowStatus(tk, wm.next, { store });
 playUiTick();
 onMutate();
 }
-})),
+}, icon(wm.icon, 12), el('span', { text: wm.label }))),
 el('td', { className: 'ntable__muted', text: formatDueShort(tk.dueDate, u, zh) }),
 el('td', null, el('span', { className: `chip${priVal === 'High' || priVal === '高' ? ' chip--danger' : ' ntable__pri'}`, text: priVal })),
 el('td', { className: 'ntable__muted', text: formatEstShort(tk.estMinutes) })
@@ -15542,7 +15556,8 @@ footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act',
 'data-testid': `kanban-start-${tk.id}`,
-text: zh ? '开始 →' : 'Start →',
+'aria-label': zh ? '开始' : 'Start',
+title: zh ? '移至进行中' : 'Start task',
 onClick: (e) => {
 e.stopPropagation();
 recordFeatureInteraction('tasks_4state_or_correction');
@@ -15550,30 +15565,32 @@ setTaskWorkflowStatus(tk, 'in_progress', { store });
 playUiTick();
 onMutate();
 }
-}));
+}, icon('progressRing', 13), el('span', { text: zh ? '开始' : 'Start' })));
 } else if (colId === 'prog') {
 footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--corr',
 'data-testid': `kanban-corr-${tk.id}`,
-text: zh ? '订正 →' : 'Correction →',
+'aria-label': zh ? '移至订正' : 'Move to Correction',
+title: zh ? '移至订正' : 'Move to Correction',
 onClick: (e) => {
 e.stopPropagation();
 recordFeatureInteraction('tasks_4state_or_correction');
 const undo = setTaskWorkflowStatus(tk, 'correction', { store });
 playUiTick();
 onMutate();
-showToast(zh ? `已移入订正并同步错题本：${tk.title}` : `Moved to Correction → Mistake Log: ${tk.title}`, 'ok', {
+showToast(zh ? `已移入订正并同步错题本：${tk.title}` : `Moved to Correction: ${tk.title}`, 'ok', {
 label: t('undo'),
 onClick: () => { undo(); onMutate(); }
 });
 }
-}));
+}, icon('correction', 13), el('span', { text: zh ? '订正' : 'Fix' })));
 footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--done',
 'data-testid': `kanban-done-${tk.id}`,
-text: zh ? '完成 ✓' : 'Done ✓',
+'aria-label': t('done'),
+title: t('done'),
 onClick: (e) => {
 e.stopPropagation();
 const undo = setTaskWorkflowStatus(tk, 'done', { store });
@@ -15581,25 +15598,27 @@ playSuccessChime();
 onMutate();
 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
 }
-}));
+}, icon('check', 15)));
 } else if (colId === 'correction') {
 footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost kanban-act',
 'data-testid': `kanban-back-prog-${tk.id}`,
-text: zh ? '← 进行中' : '← Active',
+'aria-label': zh ? '返回进行中' : 'Return to In Progress',
+title: zh ? '返回进行中' : 'In Progress',
 onClick: (e) => {
 e.stopPropagation();
 setTaskWorkflowStatus(tk, 'in_progress', { store });
 playUiTick();
 onMutate();
 }
-}));
+}, icon('progressRing', 13)));
 footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--done',
 'data-testid': `kanban-done-${tk.id}`,
-text: zh ? '订正完成 ✓' : 'Done ✓',
+'aria-label': t('done'),
+title: t('done'),
 onClick: (e) => {
 e.stopPropagation();
 const undo = setTaskWorkflowStatus(tk, 'done', { store });
@@ -15607,13 +15626,14 @@ playSuccessChime();
 onMutate();
 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
 }
-}));
+}, icon('check', 15)));
 } else {
 footBtns.push(el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act',
 'data-testid': `kanban-reopen-${tk.id}`,
-text: zh ? '重开 ↺' : 'Reopen ↺',
+'aria-label': zh ? '重新打开' : 'Reopen',
+title: zh ? '重新打开' : 'Reopen',
 onClick: (e) => {
 e.stopPropagation();
 const undo = setTaskWorkflowStatus(tk, 'todo', { store });
@@ -15621,7 +15641,7 @@ playUiTick();
 onMutate();
 showToast(t('toast_restored'), 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
 }
-}));
+}, icon('rotateCcw', 13)));
 }
 const dueLabel = formatDueShort(tk.dueDate, u, zh);
 return el('div', {
@@ -15636,17 +15656,17 @@ el('div', 'kanban-card__top', kindBadge, priBadge),
 el('div', { className: 'kanban-card__title', text: tk.title }),
 el('div', 'kanban-card__meta',
 tk.subjectId ? makeSubjectPill(tk, store) : null,
-colId === 'correction' ? el('span', { className: 'chip chip--correction', text: zh ? '错题本已关联' : 'Mistake Log' }) : null,
+colId === 'correction' ? el('span', { className: 'chip chip--correction' }, icon('correction', 12), el('span', { text: zh ? '错题本' : 'Mistake Log' })) : null,
 dueLabel !== '—' ? el('span', { className: 'kanban-card__due', text: dueLabel }) : null
 ),
 el('div', 'kanban-card__foot', ...footBtns));
 };
-const mkCol = (id, label, badgeCls, list) => el('section', {
+const mkCol = (id, ic, label, badgeCls, list) => el('section', {
 className: 'kanban-col',
 'data-testid': `kanban-col-${id}`
 },
 el('header', 'kanban-col__head',
-el('span', { className: `kanban-col__pill ${badgeCls}`, text: label }),
+el('span', { className: `kanban-col__pill ${badgeCls}` }, icon(ic, 13), el('span', { text: label })),
 el('span', { className: 'kanban-col__count', text: String(list.length) })
 ),
 el('div', 'kanban-col__list',
@@ -15655,10 +15675,10 @@ el('div', 'kanban-col__list',
 : [el('div', { className: 'kanban-empty', text: zh ? '暂无任务' : 'No items' })])
 ));
 return el('div', { className: 'kanban-board', 'data-testid': 'tasks-kanban-board' },
-mkCol('todo', zh ? '待办' : 'To Do', 'kanban-col__pill--todo', todoList),
-mkCol('prog', zh ? '进行中' : 'In Progress', 'kanban-col__pill--prog', progList),
-mkCol('correction', zh ? '订正' : 'Correction', 'kanban-col__pill--corr', corrList),
-mkCol('done', zh ? '已完成' : 'Done', 'kanban-col__pill--done', doneItems)
+mkCol('todo', 'circle', zh ? '待办' : 'To Do', 'kanban-col__pill--todo', todoList),
+mkCol('prog', 'progressRing', zh ? '进行中' : 'In Progress', 'kanban-col__pill--prog', progList),
+mkCol('correction', 'correction', zh ? '订正' : 'Correction', 'kanban-col__pill--corr', corrList),
+mkCol('done', 'checkCircle', zh ? '已完成' : 'Done', 'kanban-col__pill--done', doneItems)
 );
 }
 function renderTasksCorrectionDesk(openItems, { onMutate }) {
@@ -15672,14 +15692,14 @@ const root = el('div', { className: 'stack', 'data-testid': 'tasks-correction-vi
 const corrCard = el('div', { className: 'tasks-glass-card stack', 'data-testid': 'correction-stage-card' },
 el('div', 'row row--between row--wrap',
 el('div', 'row',
-el('span', { className: 'chip chip--correction', text: zh ? '阶段 3 · 订正 → 错题本' : 'Stage 3 · Correction → Mistake Log' }),
+el('span', { className: 'chip chip--correction' }, icon('correction', 13), el('span', { text: zh ? '订正 · 错题本' : 'Correction · Mistake Log' })),
 el('span', { className: 'mono cmdk__meta', text: String(corr.length) })
 ),
-el('span', { className: 'cmdk__meta', text: zh ? '进行中完成后进入订正，自动沉淀至错题本' : 'Post-In Progress review synced automatically to your Mistake Log' })
+el('span', { className: 'cmdk__meta', text: zh ? '待订正项会自动同步至错题本。' : 'Items awaiting correction sync automatically to Mistake Log.' })
 )
 );
 if (!corr.length) {
-corrCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无待订正作业。从下方「进行中」点击「进入订正 →」即可转入此处。' : 'No items in Correction yet. Advance an active In Progress assignment below into Correction →.' }));
+corrCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无待订正项。' : 'No items in Correction.' }));
 } else {
 for (const tk of corr) {
 const mRec = syncCorrectionToMistakeLog({ ...tk.raw, id: tk.id, status: 'correction' }, store);
@@ -15688,7 +15708,7 @@ type: 'text',
 className: 'input',
 'data-testid': `correction-fix-input-${tk.id}`,
 value: mRec?.fix || '',
-placeholder: zh ? '记录错因或订正要点（自动同步至错题本）…' : 'Write mistake cause or correction takeaway (synced to Mistake Log)…',
+placeholder: zh ? '记录错因或订正要点…' : 'Record mistake cause or takeaway…',
 style: { flex: '1 1 220px', minHeight: '34px' }
 });
 fixInp.addEventListener('change', () => {
@@ -15705,21 +15725,23 @@ el('div', 'subj-mgr-main',
 el('div', { className: 'row row--wrap', style: { gap: '8px', minWidth: 0 } },
 el('strong', { text: tk.title }),
 tk.subjectId ? makeSubjectPill(tk, store) : null,
-el('span', { className: 'chip chip--correction', text: zh ? '订正中' : 'Correction' }),
+el('span', { className: 'chip chip--correction' }, icon('correction', 12), el('span', { text: zh ? '订正' : 'Correction' })),
 tk.dueDate ? el('span', { className: 'cmdk__meta', text: formatDueShort(tk.dueDate, u, zh) }) : null
 ),
 el('div', 'row',
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost',
-text: zh ? '详情' : 'Edit',
+'aria-label': zh ? '编辑' : 'Edit',
+title: zh ? '编辑' : 'Edit',
 onClick: () => openTaskEditor(tk, onMutate)
-}),
+}, icon('edit', 13)),
 el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--done',
 'data-testid': `correction-complete-${tk.id}`,
-text: zh ? '订正完成 ✓' : 'Mark Corrected ✓',
+'aria-label': zh ? '标记订正完成' : 'Mark corrected',
+title: t('done'),
 onClick: () => {
 if (mRec?.id && fixInp.value.trim()) {
 store.patch('mistakes', mRec.id, { fix: fixInp.value.trim(), reviewed: true });
@@ -15729,7 +15751,7 @@ playSuccessChime();
 onMutate();
 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
 }
-})
+}, icon('check', 15))
 )
 ),
 el('div', 'row row--wrap', fixInp)
@@ -15740,14 +15762,14 @@ root.appendChild(corrCard);
 const progCard = el('div', { className: 'tasks-glass-card stack', 'data-testid': 'inprogress-stage-card' },
 el('div', 'row row--between row--wrap',
 el('div', 'row',
-el('span', { className: 'chip chip--inprogress', text: zh ? '阶段 2 · 进行中（跨截止日汇总）' : 'Stage 2 · In Progress (Unified Active Work)' }),
+el('span', { className: 'chip chip--inprogress' }, icon('progressRing', 13), el('span', { text: zh ? '进行中' : 'In Progress' })),
 el('span', { className: 'mono cmdk__meta', text: String(inProg.length) })
 ),
-el('span', { className: 'cmdk__meta', text: zh ? '跨不同时间段与截止日汇总当前正在推进的任务' : 'Aggregates active assignments across all deadlines & time slots' })
+el('span', { className: 'cmdk__meta', text: zh ? '跨截止日期汇总当前进行中的任务。' : 'Active tasks aggregated across all due dates.' })
 )
 );
 if (!inProg.length) {
-progCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '暂无「进行中」任务。可从下方待办一键开始。' : 'No active In Progress items right now. Start one from To Do below.' }));
+progCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无进行中任务。' : 'No tasks in progress.' }));
 } else {
 for (const tk of inProg) {
 const sCol = tk.subjectId ? store.subjectColor(tk.subjectId) : '#38bdf8';
@@ -15765,25 +15787,27 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--corr',
 'data-testid': `inprogress-to-corr-${tk.id}`,
-text: zh ? '进入订正 →' : 'Move to Correction →',
+'aria-label': zh ? '移至订正' : 'Move to Correction',
+title: zh ? '移至订正' : 'Move to Correction',
 onClick: () => {
 recordFeatureInteraction('tasks_4state_or_correction');
 setTaskWorkflowStatus(tk, 'correction', { store });
 playUiTick();
 onMutate();
 }
-}),
+}, icon('correction', 13), el('span', { text: zh ? '订正' : 'Fix' })),
 el('button', {
 type: 'button',
 className: 'btn btn--xs kanban-act kanban-act--done',
-text: zh ? '直接完成 ✓' : 'Done ✓',
+'aria-label': t('done'),
+title: t('done'),
 onClick: () => {
 const undo = setTaskWorkflowStatus(tk, 'done', { store });
 playSuccessChime();
 onMutate();
 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
 }
-})
+}, icon('check', 15))
 )
 )
 ));
@@ -16218,7 +16242,12 @@ return { all, hwAll, tdAll, scopeAll };
 const tabBar = el('div', { className: 'seg seg--fill tasks-tabbar', role: 'tablist', 'data-testid': 'tasks-tabbar' });
 const bridgeBar = el('div', { className: 'menu__list', 'data-testid': 'tasks-bridges' });
 const moreMenu = el('details', { className: 'menu tasks-more' },
-el('summary', { className: 'btn btn--sm btn--ghost', 'data-testid': 'tasks-more-btn', text: zh ? '更多 ▾' : 'More ▾' }),
+el('summary', {
+className: 'btn btn--sm btn--ghost',
+'data-testid': 'tasks-more-btn',
+'aria-label': zh ? '更多视图' : 'More views',
+title: zh ? '更多' : 'More'
+}, icon('more', 16)),
 bridgeBar
 );
 moreMenu.addEventListener('keydown', (e) => {
@@ -16304,14 +16333,14 @@ const totalCnt = scopeAll.length;
 const pct = totalCnt > 0 ? Math.round((doneCnt / totalCnt) * 100) : 0;
 clear(kpiRow);
 const kpiDefs = [
-['open', zh ? '待办' : 'Open', openCnt],
-['today', zh ? '今日' : 'Today', todayCnt],
-['in_progress', zh ? '进行中' : 'In progress', inProgCnt],
-['correction', zh ? '订正' : 'Correction', corrCnt],
-['priority', zh ? '重要' : 'Priority', priCnt],
-['done', zh ? '已完成' : 'Done', doneCnt]
+['open', 'circle', zh ? '待办' : 'Open', openCnt],
+['today', 'today', zh ? '今日' : 'Today', todayCnt],
+['in_progress', 'progressRing', zh ? '进行中' : 'In progress', inProgCnt],
+['correction', 'correction', zh ? '订正' : 'Correction', corrCnt],
+['priority', 'alert', zh ? '重要' : 'Priority', priCnt],
+['done', 'checkCircle', zh ? '已完成' : 'Done', doneCnt]
 ];
-for (const [targetFilter, lbl, val] of kpiDefs) {
+for (const [targetFilter, ic, lbl, val] of kpiDefs) {
 const active = viewState.filter === targetFilter;
 kpiRow.appendChild(el('button', {
 type: 'button',
@@ -16327,7 +16356,10 @@ if (viewState.tab === 'done' && targetFilter !== 'done') viewState.tab = 'homewo
 drawAll();
 }
 },
-el('span', { className: 'tasks-kpi-tile__lbl', text: lbl }),
+el('span', 'tasks-kpi-tile__head',
+icon(ic, 13),
+el('span', { className: 'tasks-kpi-tile__lbl', text: lbl })
+),
 el('span', { className: 'tasks-kpi-tile__val', text: String(val) })));
 }
 clear(ringCard);
@@ -16339,12 +16371,13 @@ el('button', {
 type: 'button',
 className: 'btn btn--xs btn--ghost tasks-reset-btn',
 'data-testid': 'tasks-reset-progress-btn',
-text: zh ? '重置' : 'Reset',
+'aria-label': zh ? '重置进度' : 'Reset progress',
+title: zh ? '重置进度' : 'Reset progress',
 onClick: () => {
 store.setSettings({ progressResetAt: u.today() });
 showToast(zh ? '已重置进度统计起点。' : 'Progress ring reset to today.', 'ok');
 }
-})
+}, icon('rotateCcw', 13))
 ));
 ringCard.appendChild(el('div', 'tasks-ring-card__body',
 el('div', 'tasks-ring__wrap',
@@ -16416,14 +16449,18 @@ const addBtn = el('button', {
 type: 'button',
 className: 'btn btn--primary tasks-comp__add',
 'data-testid': 'tasks-composer-submit',
+'aria-label': isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
+title: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework'),
 onClick: submit
-}, icon('plus', 15), el('span', { text: isTodo ? (zh ? '添加待办' : 'Add to-do') : (zh ? '添加作业' : 'Add homework') }));
+}, icon('plus', 16));
 const detailsBtn = el('button', {
 type: 'button',
 className: 'btn tasks-comp__details',
 'data-testid': 'tasks-composer-details',
+'aria-label': zh ? '详情' : 'Details',
+title: zh ? '详情' : 'Details',
 onClick: () => openTaskEditor(null, drawAll)
-}, icon('edit', 15), el('span', { text: zh ? '详情' : 'Details' }));
+}, icon('edit', 15));
 const dateLabels = { today: zh ? '今日' : 'Today', tomorrow: zh ? '明天' : 'Tomorrow', none: zh ? '无日期' : 'No date' };
 const priLabels = { low: zh ? '低' : 'Low', normal: zh ? '普通' : 'Normal', high: zh ? '高' : 'High' };
 const subjLabel = viewState.compSubj ? store.subjectName(viewState.compSubj) : (zh ? '未分配' : 'Unassigned');
@@ -16494,19 +16531,19 @@ searchInp.addEventListener('input', () => { viewState.search = searchInp.value; 
 const vmOptions = viewState.tab === 'homework'
 ? [
 ['list', zh ? '列表' : 'List'],
-['board', zh ? '四阶看板' : 'Board'],
-['correction', zh ? '订正台' : 'Correction'],
-['table', zh ? '表格' : 'Notion Table']
+['board', zh ? '看板' : 'Board'],
+['correction', zh ? '订正' : 'Correction'],
+['table', zh ? '表格' : 'Table']
 ]
 : [
 ['list', zh ? '列表' : 'List'],
-['table', zh ? '表格' : 'Notion Table'],
+['table', zh ? '表格' : 'Table'],
 ['board', zh ? '看板' : 'Board']
 ];
 if (viewState.tab !== 'homework' && viewState.viewMode === 'correction') {
 viewState.viewMode = 'list';
 }
-const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg', style: { flexWrap: 'wrap' } },
+const vmSeg = el('div', { className: 'seg tasks-vm-seg', role: 'tablist', 'data-testid': 'tasks-viewmode-seg' },
 ...vmOptions.map(([id, label]) => el('button', {
 type: 'button',
 role: 'tab',
@@ -16530,12 +16567,12 @@ type: 'button',
 className: `tasks-inc-hw${viewState.includeHw ? ' is-active' : ''}`,
 'data-testid': 'tasks-include-hw-btn',
 'aria-pressed': String(viewState.includeHw),
-text: `${viewState.includeHw ? '✓ ' : ''}${zh ? '包含作业' : 'Include Homework'}`,
+title: zh ? '包含作业项' : 'Include homework items',
 onClick: () => {
 viewState.includeHw = !viewState.includeHw;
 drawAll();
 }
-});
+}, icon(viewState.includeHw ? 'check' : 'circle', 13), el('span', { text: zh ? '作业' : 'Homework' }));
 const infoStrip = el('span', {
 className: 'cmdk__meta mono',
 'data-testid': 'tasks-info-strip',
@@ -16742,9 +16779,10 @@ className: `btn btn--xs${enabled ? ' btn--soft' : ''}`,
 'data-testid': `wmod-toggle-${m.id}`,
 'aria-pressed': String(enabled),
 disabled: !!m.pinned,
-text: m.pinned ? (zh ? '固定' : 'Pinned') : (enabled ? (zh ? '显示' : 'Shown') : (zh ? '添加' : 'Add')),
 onClick: () => { toggleSidebarModule(store, m.id); notify(); }
-}));
+},
+m.pinned ? null : icon(enabled ? 'check' : 'plus', 12),
+el('span', { text: m.pinned ? (zh ? '固定' : 'Pinned') : (enabled ? (zh ? '显示' : 'Shown') : (zh ? '添加' : 'Add')) })));
 row.appendChild(actions);
 listWrap.appendChild(row);
 });
@@ -16763,9 +16801,10 @@ type: 'button',
 className: `btn btn--xs${enabled ? ' btn--soft' : ''}`,
 'data-testid': `hwmod-toggle-${m.id}`,
 'aria-pressed': String(enabled),
-text: enabled ? (zh ? '已显示' : 'Shown') : (zh ? '添加' : 'Add'),
 onClick: () => { toggleHomeWidget(store, m.id); notify(); }
-}));
+},
+icon(enabled ? 'check' : 'plus', 12),
+el('span', { text: enabled ? (zh ? '已显示' : 'Shown') : (zh ? '添加' : 'Add') })));
 listWrap.appendChild(row);
 });
 }
@@ -16803,7 +16842,7 @@ const { isZh } = __req("core/i18n.js");
 const { getHomeWidgets, getManifestLabel } = __req("core/widget-registry.js");
 const { computeEffortBudget, setTaskDone } = __req("core/tasks.js");
 const { getTaskWorkflowStatus } = __req("features/tasks/task-workflow.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
+const { getFocusSnapshot, startFocusTask } = __req("ui/focus-dock.js");
 const { showToast } = __req("ui/toast.js");
 const { getShsidGpa } = __req("core/env.js");
 const { renderContextualTipBanner } = __req("ui/contextual-tips.js");
@@ -16965,16 +17004,20 @@ const todayKey = u?.today ? u.today() : '';
 const mins = (store.all('studySessions') || [])
 .filter((s) => s && !s._del && String(s.date || s.day || '').slice(0, 10) === todayKey)
 .reduce((sum, s) => sum + Number(s.minutes || s.durationMin || 0), 0);
+const focusRunning = Boolean(getFocusSnapshot?.()?.running);
 card.appendChild(el('div', 'row row--between',
-el('span', { className: 'home-widget-card__metric', text: `${mins}m` }),
+el('div', 'row',
+focusRunning ? icon('progressRing', 15) : null,
+el('span', { className: 'home-widget-card__metric', text: `${mins}m` })
+),
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--primary',
-text: zh ? '25分钟' : '25m',
-onClick: () => startFocusTask({ id: `quick_${Date.now()}`, title: zh ? '自由专注' : 'Focus session', minutes: 25 })
-})
+'aria-label': zh ? '启动 25 分钟专注' : 'Start 25m focus',
+onClick: () => startFocusTask({ id: `quick_${Date.now()}`, title: zh ? '自由专注' : 'Focus session', estMinutes: 25 })
+}, icon('play', 12), el('span', { text: '25m' }))
 ));
-card.appendChild(el('span', { className: 'home-widget-card__meta', text: zh ? '今日专注时长' : 'Logged today' }));
+card.appendChild(el('span', { className: 'home-widget-card__meta', text: focusRunning ? (zh ? '专注进行中' : 'Session running') : (zh ? '今日已记录' : 'Logged today') }));
 } else if (m.id === 'tool_countdown') {
 const todayKey = u?.today ? u.today() : '';
 const items = (store.all('countdowns') || []).filter((c) => c && !c._del && c.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date));
@@ -17021,45 +17064,45 @@ slots.chipsEl.appendChild(el('button', {
 type: 'button',
 className: 'cover-chip',
 'data-testid': 'cover-chip-today',
-text: zh ? `${s.dueToday} 项今日截止` : `${s.dueToday} due today`,
 onClick: () => (s.dueToday > 0 ? ctx.navigate?.('tasks') : ctx.focusOmni?.())
-}));
+}, icon('today', 13), el('span', { text: zh ? `${s.dueToday} 项今日截止` : `${s.dueToday} due today` })));
 slots.chipsEl.appendChild(el('button', {
 type: 'button',
 className: 'cover-chip',
 'data-testid': 'cover-chip-inprogress',
-text: zh ? `${s.inProgress} 项进行中` : `${s.inProgress} in progress`,
 onClick: () => ctx.navigate?.('tasks', 'board')
-}));
+}, icon('progressRing', 13), el('span', { text: zh ? `${s.inProgress} 项进行中` : `${s.inProgress} in progress` })));
 slots.chipsEl.appendChild(el('button', {
 type: 'button',
 className: 'cover-chip',
 'data-testid': 'cover-chip-correction',
-text: zh ? `${s.correction} 项待订正` : `${s.correction} in correction`,
 onClick: () => ctx.navigate?.('tasks', 'correction')
-}));
+}, icon('correction', 13), el('span', { text: zh ? `${s.correction} 项待订正` : `${s.correction} in correction` })));
 slots.chipsEl.appendChild(el('button', {
 type: 'button',
 className: 'cover-chip',
 'data-testid': 'cover-chip-next',
+onClick: () => ctx.navigate?.('timetable')
+},
+icon(s.nextLesson?.live ? 'progressRing' : 'timetable', 13),
+el('span', {
 text: s.nextLesson
 ? (zh ? `下节 · ${s.nextLesson.subject} ${s.nextLesson.start}` : `Next · ${s.nextLesson.subject} ${s.nextLesson.start}`)
-: (zh ? '今日无更多课程' : 'No more classes today'),
-onClick: () => ctx.navigate?.('timetable')
-}));
+: (zh ? '今日无更多课程' : 'No more classes today')
+})));
 }
 if (slots.kpiEl) {
 clear(slots.kpiEl);
 const items = [
-[String(s.open), zh ? '待办' : 'Open', '', () => ctx.navigate?.('tasks')],
-[String(s.dueToday), zh ? '今日' : 'Due Today', '', () => ctx.navigate?.('today')],
-[String(s.overdue), zh ? '逾期' : 'Overdue', s.overdue > 0 ? 'kpi-tile--warn' : '', () => ctx.navigate?.('tasks')],
-[String(s.done), zh ? '已完成' : 'Done', s.done > 0 ? 'kpi-tile--ok' : '', () => ctx.navigate?.('tasks', 'done')]
+['circle', String(s.open), zh ? '待办' : 'Open', '', () => ctx.navigate?.('tasks')],
+['today', String(s.dueToday), zh ? '今日' : 'Due Today', '', () => ctx.navigate?.('today')],
+['alert', String(s.overdue), zh ? '逾期' : 'Overdue', s.overdue > 0 ? 'kpi-tile--warn' : '', () => ctx.navigate?.('tasks')],
+['checkCircle', String(s.done), zh ? '已完成' : 'Done', s.done > 0 ? 'kpi-tile--ok' : '', () => ctx.navigate?.('tasks', 'done')]
 ];
-for (const [val, lbl, cls, fn] of items) {
+for (const [ic, val, lbl, cls, fn] of items) {
 slots.kpiEl.appendChild(el('button', { type: 'button', className: `kpi-tile ${cls}`.trim(), onClick: fn },
 el('span', { className: 'kpi-tile__val', text: val }),
-el('span', { className: 'kpi-tile__lbl', text: lbl })));
+el('span', { className: 'kpi-tile__lbl row', style: { gap: '5px' } }, icon(ic, 12), el('span', { text: lbl }))));
 }
 }
 if (slots.nextCardBody) {
@@ -18480,448 +18523,485 @@ return root;
 }
 Object.defineProperty(__exp, "renderTimetableView", { enumerable: true, get: () => renderTimetableView });
 });
-__def("ui/lang-gateway.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { setLang } = __req("core/i18n.js");
-const { getStore } = __req("core/env.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const DRAGON_TICK_MS = 150;
-const EN_TICK_MS = 170;
-const gwState = {
-open: false,
-cardEl: null,
-dragonCanvas: null,
-dragonTimerId: 0,
-dragonRunning: false,
-dragonX: -48,
-dragonTick: 0,
-enStageEl: null,
-enCanvas: null,
-enTimerId: 0,
-enPreviewRunning: false,
-choosingEn: false,
-enTick: 0,
-confirmTimerId: 0
+__def("ui/onboarding.js", function(__req, __exp) {
+const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
+const { isZh, setLang } = __req("core/i18n.js");
+const { getStore, getU } = __req("core/env.js");
+const { getThemePref, setTheme } = __req("core/theme.js");
+const { getManifest, getManifestLabel, getSidebarModuleIds, toggleSidebarModule } = __req("core/widget-registry.js");
+const { openWidgetCustomizer } = __req("ui/widget-customizer.js");
+const { playUiTick } = __req("core/audio.js");
+const LS_ONBOARDED = 'sp.v10.onboarded';
+const LS_IDENTITY_DONE = 'sp.v10.identity_done';
+const PIN_CHOICES = ['tool_gpa', 'tool_math', 'tool_focus', 'tool_recall', 'tool_mistakes', 'tool_countdown'];
+const obState = {
+active: false,
+step: 0,
+sampleAdded: false,
+backdropEl: null,
+keyHandler: null,
+opts: {}
 };
-function px(ctx, x, y, w, h, c) {
-ctx.fillStyle = c;
-ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+function shouldAutoLaunchOnboarding(storeOverride) {
+const store = storeOverride || getStore();
+try {
+if (globalThis.localStorage?.getItem(LS_ONBOARDED) === '1') return false;
+} catch (_) {}
+if (store?.settings?.()?.v10Onboarded === true) return false;
+const cols = ['timetable', 'homework', 'todos', 'notes', 'folio_note'];
+let total = 0;
+for (const col of cols) {
+const items = store?.all?.(col) || [];
+total += items.filter((x) => x && !x._del).length;
 }
-function drawXiangyun(ctx, x, y, scale, flip = 1) {
-const s = Math.max(1, scale);
-const c1 = 'rgba(255, 244, 214, 0.52)';
-const c2 = 'rgba(246, 196, 69, 0.42)';
-px(ctx, x - 7 * s * flip, y, 14 * s, 2 * s, c1);
-px(ctx, x - 5 * s * flip, y - 2 * s, 9 * s, 2 * s, c1);
-px(ctx, x - 2 * s * flip, y - 4 * s, 5 * s, 2 * s, c2);
-px(ctx, x + 4 * s * flip, y - 3 * s, 3 * s, 3 * s, c1);
-px(ctx, x - 8 * s * flip, y - 1 * s, 3 * s, 2 * s, c2);
+if (total > 0) {
+markOnboarded(store);
+return false;
 }
-function drawLimb(ctx, sx, sy, front, phase, stride) {
-const swing = Math.round(Math.sin(phase) * (front ? 4 : 3));
-const lift = Math.round(Math.cos(phase) * 2);
-const kx = sx + (front ? 3 : -3) + swing;
-const ky = sy + 6 + lift;
-const fx = kx + (front ? 5 : 2);
-const fy = ky + 5;
-const ink = '#26070d';
-const red = '#b91c1c';
-const hi = '#f25c3b';
-const gold = '#f6c445';
-const ivory = '#fff7d6';
-px(ctx, sx - 2, sy + 1, 5, 5, ink);
-px(ctx, sx - 1, sy + 2, 3, 3, red);
-px(ctx, sx, sy + 2, 2, 2, hi);
-px(ctx, Math.min(sx, kx) - 1, Math.min(sy + 4, ky), Math.abs(kx - sx) + 4, 4, ink);
-px(ctx, Math.min(sx, kx), Math.min(sy + 4, ky) + 1, Math.abs(kx - sx) + 2, 2, red);
-px(ctx, kx - 1, ky, Math.abs(fx - kx) + 3, fy - ky + 2, ink);
-px(ctx, kx, ky + 1, Math.abs(fx - kx) + 1, fy - ky, gold);
-const dir = stride >= 0 ? 1 : -1;
-px(ctx, fx - 1, fy, 5, 2, gold);
-px(ctx, fx + 3 * dir, fy - 1, 2, 1, ivory);
-px(ctx, fx + 4 * dir, fy + 1, 2, 1, ivory);
-px(ctx, fx + 2 * dir, fy + 2, 2, 1, ivory);
-px(ctx, fx - 2 * dir, fy + 2, 2, 1, ivory);
+return true;
 }
-function drawChineseDragonFrame(canvas) {
-const ctx = canvas.getContext?.('2d');
-if (!ctx) return;
-ctx.imageSmoothingEnabled = false;
-const W = canvas.width || 480;
-const H = canvas.height || 220;
-ctx.clearRect(0, 0, W, H);
-const t = gwState.dragonTick;
-const hx = gwState.dragonX;
-const waveY = (phaseOffset) => 108
-+ Math.sin(t * 0.44 - phaseOffset) * 20
-+ Math.sin(t * 0.22 - phaseOffset * 0.5) * 6;
-const headY = Math.round(waveY(0));
-for (let c = 0; c < 5; c++) {
-const cx = Math.round(hx - 18 - c * 38);
-const cy = Math.round(waveY(c * 0.72) + (c % 2 === 0 ? -24 : 24));
-if (cx > -24 && cx < W + 24) drawXiangyun(ctx, cx, cy, c % 2 === 0 ? 2 : 1, c % 2 === 0 ? 1 : -1);
+function markOnboarded(storeOverride) {
+const store = storeOverride || getStore();
+try { globalThis.localStorage?.setItem(LS_ONBOARDED, '1'); } catch (_) {}
+try { store?.setSettings?.({ v10Onboarded: true }); } catch (_) {}
 }
-const segCount = 34;
-for (let i = segCount; i >= 1; i--) {
-const phase = i * 0.24;
-const sx = Math.round(hx - i * 4.4);
-const sy = Math.round(waveY(phase));
-const syPrev = Math.round(waveY(Math.max(0, (i - 1) * 0.24)));
-const slope = syPrev - sy;
-if (sx < -24 || sx > W + 24) continue;
-const rad = i > 28 ? 2 : i > 22 ? 4 : i > 14 ? 6 : i > 4 ? 7 : 6;
-if (i === 8 || i === 20) {
-drawLimb(ctx, sx, sy, i === 8, t * 0.65 + (i === 20 ? Math.PI : 0), 1);
+function markIdentityDone() {
+try { globalThis.localStorage?.setItem(LS_IDENTITY_DONE, '1'); } catch (_) {}
 }
-if (i === segCount) {
-for (let f = 1; f <= 11; f++) {
-const fx = sx - f * 2;
-const fy1 = sy + Math.round(Math.sin(t * 0.8 + f * 0.5) * 3) - 3;
-const fy2 = sy + Math.round(Math.cos(t * 0.7 + f * 0.4) * 3) + 2;
-px(ctx, fx, fy1, 3, 2, f < 5 ? '#d62828' : '#f6c445');
-px(ctx, fx - 1, fy2, 3, 2, f < 6 ? '#f25c3b' : '#fff1a8');
-}
-px(ctx, sx - 25, sy + ((t % 2) ? -4 : 3), 2, 2, '#2dd4bf');
-px(ctx, sx - 29, sy + ((t % 2) ? 2 : -2), 2, 2, '#fff1a8');
-}
-px(ctx, sx - rad - 1, sy - rad - 1, rad * 2 + 2, rad * 2 + 2, '#26070d');
-px(ctx, sx - rad, sy - rad, rad * 2, rad * 2, '#7c111b');
-px(ctx, sx - rad, sy - rad, rad * 2, Math.max(2, rad * 2 - 2), i % 2 === 0 ? '#d62828' : '#b91c1c');
-px(ctx, sx - rad + 1, sy - rad, Math.max(2, rad * 2 - 2), Math.max(1, Math.floor(rad * 0.7)), '#f25c3b');
-const bellyY = sy + Math.max(1, rad - 3);
-px(ctx, sx - rad + 1, bellyY, Math.max(2, rad * 2 - 2), 2, '#f6c445');
-px(ctx, sx - Math.max(1, rad - 2), bellyY + 1, Math.max(2, rad * 2 - 4), 1, '#fff1a8');
-if (i % 3 === 0 && rad >= 4) {
-px(ctx, sx - 1, bellyY, 1, 2, '#b86814');
-px(ctx, sx, sy - 1, 2, 2, '#991b1b');
-}
-if (i % 2 === 1 && i < 31) {
-const spineH = rad >= 6 ? 4 : 3;
-const spineTilt = slope > 1 ? -1 : slope < -1 ? 1 : 0;
-px(ctx, sx - 2, sy - rad - spineH, 3, spineH, '#26070d');
-px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 2, spineH - 1, i <= 7 ? '#2dd4bf' : '#f6c445');
-px(ctx, sx - 1 + spineTilt, sy - rad - spineH + 1, 1, 1, '#fff1a8');
-}
-if (i === 7 || i === 19) {
-px(ctx, sx - 4, sy - rad - 3, 5, 2, '#f25c3b');
-px(ctx, sx - 6, sy - rad - 4, 3, 2, '#f6c445');
-}
-}
-if (hx > -40 && hx < W + 40) {
-const x0 = Math.round(hx - 6);
-const y0 = Math.round(headY - 12);
-px(ctx, x0 + 2, y0 - 9, 3, 10, '#26070d');
-px(ctx, x0 + 3, y0 - 8, 2, 9, '#b86814');
-px(ctx, x0 + 3, y0 - 9, 2, 4, '#f6c445');
-px(ctx, x0 - 3, y0 - 11, 7, 2, '#f6c445');
-px(ctx, x0 - 4, y0 - 13, 3, 3, '#fff1a8');
-px(ctx, x0 - 1, y0 - 7, 4, 2, '#f6c445');
-px(ctx, x0 + 7, y0 - 10, 2, 8, '#f6c445');
-px(ctx, x0 + 5, y0 - 12, 3, 2, '#fff1a8');
-px(ctx, x0 - 4, y0 - 1, 8, 15, '#26070d');
-px(ctx, x0 - 5, y0 + 1, 4, 4, '#2dd4bf');
-px(ctx, x0 - 6, y0 + 2, 3, 2, '#0f766e');
-px(ctx, x0 - 3, y0, 7, 13, '#d62828');
-px(ctx, x0 - 4, y0 + 6, 4, 6, '#f6c445');
-px(ctx, x0 - 6, y0 + 9, 3, 4, '#f25c3b');
-px(ctx, x0 + 2, y0 - 1, 18, 11, '#26070d');
-px(ctx, x0 + 3, y0, 15, 9, '#d62828');
-px(ctx, x0 + 5, y0, 11, 3, '#f25c3b');
-px(ctx, x0 + 8, y0 + 1, 7, 2, '#f6c445');
-px(ctx, x0 + 9, y0 + 1, 3, 1, '#fff1a8');
-px(ctx, x0 + 10, y0 + 3, 4, 3, '#26070d');
-px(ctx, x0 + 11, y0 + 3, 2, 2, '#2dd4bf');
-px(ctx, x0 + 12, y0 + 3, 1, 1, '#fff7d6');
-px(ctx, x0 + 17, y0 + 1, 8, 7, '#26070d');
-px(ctx, x0 + 18, y0 + 2, 6, 5, '#f25c3b');
-px(ctx, x0 + 21, y0, 3, 3, '#f6c445');
-px(ctx, x0 + 22, y0 + 2, 2, 1, '#26070d');
-px(ctx, x0 + 10, y0 + 8, 12, 5, '#26070d');
-px(ctx, x0 + 12, y0 + 9, 7, 3, '#7c111b');
-px(ctx, x0 + 13, y0 + 10, 5, 2, '#ef4444');
-px(ctx, x0 + 16, y0 + 7, 2, 3, '#fff7d6');
-px(ctx, x0 + 21, y0 + 7, 2, 3, '#fff7d6');
-px(ctx, x0 + 17, y0 + 11, 1, 2, '#fff7d6');
-px(ctx, x0 + 9, y0 + 12, 13, 4, '#26070d');
-px(ctx, x0 + 10, y0 + 13, 11, 2, '#b91c1c');
-px(ctx, x0 + 7, y0 + 14, 7, 3, '#f6c445');
-px(ctx, x0 + 4, y0 + 16, 5, 3, '#fff1a8');
-for (let w = 0; w < 14; w++) {
-const wx = x0 + 22 + w;
-const wyTop = y0 + 3 + Math.round(Math.sin(t * 0.7 + w * 0.45) * 2.5 - w * 0.25);
-const wyBot = y0 + 11 + Math.round(Math.cos(t * 0.65 + w * 0.4) * 2 + w * 0.2);
-px(ctx, wx, wyTop, 2, 1, w < 5 ? '#f6c445' : '#fff1a8');
-if (w < 11) px(ctx, x0 + 19 - w * 0.3 + w, wyBot, 2, 1, '#f6c445');
-}
-const px0 = x0 + 40;
-const py0 = y0 + 5 + Math.round(Math.sin(t * 0.55) * 3);
-px(ctx, px0 - 3, py0 - 3, 9, 9, 'rgba(242, 92, 59, 0.35)');
-px(ctx, px0 - 1, py0 - 1, 5, 5, '#26070d');
-px(ctx, px0, py0, 4, 4, '#f97316');
-px(ctx, px0 + 1, py0 + 1, 2, 2, '#fff7d6');
-px(ctx, px0 + 1, py0 - 4 - (t % 2), 2, 2, '#f6c445');
-px(ctx, px0 - 4, py0 + 1, 2, 1, '#f6c445');
-px(ctx, px0 + 6, py0 + 1, 2, 1, '#2dd4bf');
-}
-}
-function drawEnglishStageFrame(canvas) {
-const ctx = canvas.getContext?.('2d');
-if (!ctx) return;
-ctx.imageSmoothingEnabled = false;
-const W = 144;
-const H = 68;
-const t = gwState.enTick;
-ctx.fillStyle = '#18243d';
-ctx.fillRect(0, 0, W, H);
-ctx.fillStyle = '#233559';
-ctx.fillRect(0, 34, W, 34);
-const cx = 14 + ((t * 2) % 40);
-ctx.fillStyle = 'rgba(235, 245, 255, 0.72)';
-ctx.fillRect(cx, 12, 16, 4);
-ctx.fillRect(cx + 3, 9, 9, 3);
-const bx = 36;
-ctx.fillStyle = '#473628';
-ctx.fillRect(bx, 28, 18, 40);
-ctx.fillStyle = '#cbb082';
-ctx.fillRect(bx + 1, 29, 16, 39);
-ctx.fillStyle = '#a88d62';
-for (let sy = 32; sy < 66; sy += 6) {
-ctx.fillRect(bx + 3, sy, 2, 4);
-ctx.fillRect(bx + 8, sy, 2, 4);
-ctx.fillRect(bx + 13, sy, 2, 4);
-}
-ctx.fillStyle = '#785a3c';
-ctx.fillRect(bx - 1, 16, 20, 14);
-ctx.fillStyle = '#d9be8e';
-ctx.fillRect(bx, 17, 18, 12);
-ctx.fillStyle = '#18141c';
-ctx.fillRect(bx + 4, 19, 10, 8);
-ctx.fillStyle = '#fde68a';
-ctx.fillRect(bx + 5, 20, 8, 6);
-ctx.fillStyle = '#18141c';
-ctx.fillRect(bx + 8, 21, 1, 3);
-ctx.fillRect(bx + 9, 23, 2 + (t % 2), 1);
-ctx.fillStyle = '#1e293b';
-for (let i = 0; i < 12; i++) {
-const hw = Math.max(1, 10 - Math.floor(i * 0.85));
-ctx.fillRect(bx + 9 - hw, 15 - i, hw * 2, 1);
-}
-ctx.fillStyle = '#ffd166';
-ctx.fillRect(bx + 8, 2, 2, 3);
-const fx = 78;
-const fy = 20;
-ctx.fillStyle = '#94a3b8';
-ctx.fillRect(fx - 2, fy - 2, 2, 48);
-ctx.fillStyle = '#ffd166';
-ctx.fillRect(fx - 2, fy - 4, 2, 2);
-const fw = 36;
-const fh = 22;
-for (let col = 0; col < fw; col++) {
-const waveY = Math.round(Math.sin(t * 0.65 + col * 0.25) * 1.4);
-const sx = fx + col;
-const sy = fy + waveY;
-ctx.fillStyle = waveY > 0 ? '#dbe5f0' : '#ffffff';
-ctx.fillRect(sx, sy, 1, fh);
-ctx.fillStyle = '#dc2626';
-ctx.fillRect(sx, sy + 9, 1, 4);
-if (col >= 16 && col <= 19) {
-ctx.fillRect(sx, sy, 1, fh);
-}
-}
-for (let y = 0; y < H; y++) {
-for (let x = 0; x < W; x++) {
-const dist = Math.min(x, W - 1 - x, y, H - 1 - y);
-if (dist <= 1) {
-ctx.clearRect(x, y, 1, 1);
-} else if (dist <= 4 && (x + y) % 2 === 0) {
-ctx.clearRect(x, y, 1, 1);
-} else if (dist <= 7 && (x % 2 === 0 && y % 2 === 0)) {
-ctx.clearRect(x, y, 1, 1);
-}
-}
-}
-}
-function triggerDragonFlight() {
-if (gwState.dragonTimerId) {
-clearInterval(gwState.dragonTimerId);
-gwState.dragonTimerId = 0;
-}
-if (!gwState.dragonCanvas || !gwState.dragonCanvas.isConnected) {
-const cv = el('canvas', {
-className: 'lang-dragon-canvas',
-width: 480,
-height: 220,
-'data-testid': 'lang-dragon-canvas',
-'aria-hidden': 'true'
-});
-gwState.dragonCanvas = cv;
-globalThis.document?.body?.appendChild?.(cv);
-}
-gwState.dragonX = -48;
-gwState.dragonTick = 0;
-drawChineseDragonFrame(gwState.dragonCanvas);
-const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-if (reduced) {
-gwState.dragonX = 240;
-drawChineseDragonFrame(gwState.dragonCanvas);
-return;
-}
-gwState.dragonRunning = true;
-gwState.dragonTimerId = setInterval(() => {
-if (!gwState.dragonCanvas?.isConnected) {
-clearInterval(gwState.dragonTimerId);
-gwState.dragonTimerId = 0;
-gwState.dragonRunning = false;
-return;
-}
-gwState.dragonTick++;
-gwState.dragonX += 11;
-drawChineseDragonFrame(gwState.dragonCanvas);
-if (gwState.dragonX > 660) {
-clearInterval(gwState.dragonTimerId);
-gwState.dragonTimerId = 0;
-gwState.dragonRunning = false;
-gwState.dragonCanvas?.remove?.();
-gwState.dragonCanvas = null;
-}
-}, DRAGON_TICK_MS);
-}
-function stopEnglishStage(force = false) {
-if (gwState.choosingEn && !force) return;
-if (gwState.enTimerId) {
-clearInterval(gwState.enTimerId);
-gwState.enTimerId = 0;
-}
-gwState.enPreviewRunning = false;
-if (gwState.enStageEl) gwState.enStageEl.hidden = true;
-}
-function startEnglishStage() {
-if (gwState.enStageEl) gwState.enStageEl.hidden = false;
-if (!gwState.enCanvas) return;
-gwState.enTick = 0;
-drawEnglishStageFrame(gwState.enCanvas);
-if (gwState.enTimerId) return;
-const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-if (reduced) return;
-gwState.enPreviewRunning = true;
-gwState.enTimerId = setInterval(() => {
-if (!gwState.enCanvas?.isConnected) {
-clearInterval(gwState.enTimerId);
-gwState.enTimerId = 0;
-gwState.enPreviewRunning = false;
-return;
-}
-gwState.enTick++;
-drawEnglishStageFrame(gwState.enCanvas);
-}, EN_TICK_MS);
-}
-function destroyLanguageGateway() {
-if (gwState.dragonTimerId) { clearInterval(gwState.dragonTimerId); gwState.dragonTimerId = 0; }
-if (gwState.enTimerId) { clearInterval(gwState.enTimerId); gwState.enTimerId = 0; }
-if (gwState.confirmTimerId) { clearTimeout(gwState.confirmTimerId); gwState.confirmTimerId = 0; }
-gwState.dragonRunning = false;
-gwState.enPreviewRunning = false;
-gwState.choosingEn = false;
-gwState.open = false;
-gwState.dragonCanvas?.remove?.();
-gwState.dragonCanvas = null;
-gwState.cardEl?.remove?.();
-gwState.cardEl = null;
-gwState.enStageEl = null;
-gwState.enCanvas = null;
-}
-function getLanguageGatewayState() {
+function getOnboardingState() {
 return {
-open: gwState.open,
-dragonRunning: gwState.dragonRunning,
-dragonX: gwState.dragonX,
-enPreviewRunning: gwState.enPreviewRunning
+active: obState.active,
+step: obState.step,
+finaleOpen: false,
+finaleRunning: false,
+sampleAdded: obState.sampleAdded
 };
 }
-function openLanguageGateway(opts = {}) {
-destroyLanguageGateway();
-gwState.open = true;
-const enCanvas = el('canvas', {
-className: 'lang-en-stage__canvas',
-width: 144,
-height: 68,
-'data-testid': 'lang-en-canvas',
-'aria-hidden': 'true'
-});
-const enStage = el('div', { className: 'lang-en-stage', 'data-testid': 'lang-en-stage' }, enCanvas);
-enStage.hidden = true;
-gwState.enCanvas = enCanvas;
-gwState.enStageEl = enStage;
-const choose = (code) => {
-const store = getStore();
-try { store?.setSettings?.({ lang: code }); } catch (_) {}
-setLang(code);
-if (code === 'en' && !opts.instant) {
-gwState.choosingEn = true;
-startEnglishStage();
-gwState.confirmTimerId = setTimeout(() => {
-destroyLanguageGateway();
-opts.onSelected?.(code);
-}, 450);
-} else {
-destroyLanguageGateway();
-opts.onSelected?.(code);
+function destroyOnboarding() {
+if (obState.keyHandler) {
+globalThis.removeEventListener?.('keydown', obState.keyHandler);
+obState.keyHandler = null;
 }
-};
-const btnEn = el('button', {
-type: 'button',
-className: 'btn btn--sm lang-opt',
-'data-testid': 'lang-opt-en',
-onMouseenter: startEnglishStage,
-onMouseleave: () => stopEnglishStage(),
-onFocus: startEnglishStage,
-onBlur: () => stopEnglishStage(),
-onClick: () => choose('en')
-}, createPixelIcon('hourglass', 10), el('span', { text: 'English' }));
-const btnZh = el('button', {
-type: 'button',
-className: 'btn btn--sm lang-opt',
-'data-testid': 'lang-opt-zh',
-onMouseenter: () => { stopEnglishStage(); triggerDragonFlight(); },
-onFocus: () => { stopEnglishStage(); triggerDragonFlight(); },
-onClick: () => choose('zh')
-}, createPixelIcon('flame', 10), el('span', { text: '中文' }));
-const hintEl = el('div', {
-className: 'lang-gateway__hint',
-'data-testid': 'lang-gateway-hint',
-text: 'You can always change the language options in Settings · 随时可在设置中更改语言'
+if (obState.backdropEl) {
+obState.backdropEl.remove?.();
+obState.backdropEl = null;
+}
+obState.active = false;
+}
+function openFinaleCelebration(onClose) {
+destroyOnboarding();
+onClose?.();
+return null;
+}
+function seedSampleWorkspace(store, u, zh) {
+const subs = store?.activeSubjects?.() || [];
+let phy = subs.find((s) => /phy|物理/i.test(`${s.name || ''} ${s.code || ''}`));
+if (!phy && store?.addSubject) {
+const res = store.addSubject({ name: zh ? '物理' : 'Physics', code: 'Phy', color: '#38bdf8' });
+phy = res?.subject || null;
+}
+const existingP = (store?.all?.('periods') || []).filter((p) => p && !p._del);
+if (!existingP.length && store?.add) {
+store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
+}
+const existingTt = (store?.all?.('timetable') || []).filter((x) => x && !x._del);
+if (phy && !existingTt.length && store?.add) {
+store.add('timetable', {
+day: 0,
+periodIndex: 1,
+start: '08:00',
+end: '08:45',
+subjectId: phy.id,
+room: 'Lab 302'
 });
-const card = el('div', {
-className: 'card onboarding-card lang-gateway',
-'data-testid': 'lang-gateway',
-role: 'region',
-'aria-label': 'Language Gateway'
-},
-el('div', 'onboarding-card__head',
-el('div', 'row', createPixelIcon('sparkle', 10), el('strong', { text: 'Choose Language / 选择语言' })),
+}
+const existingHw = (store?.all?.('homework') || []).filter((x) => x && !x._del);
+if (!existingHw.length && store?.add) {
+store.add('homework', {
+title: zh ? '物理 练习卷 3' : 'Physics Worksheet 3',
+subjectId: phy?.id || '',
+dueDate: u?.today ? u.today() : '',
+estMinutes: 30,
+category: 'homework',
+status: 'todo',
+done: false
+});
+}
+obState.sampleAdded = true;
+obState.opts.refresh?.();
+}
+function getStepMeta(zh) {
+return [
+{ label: zh ? '基础设置' : 'Setup' },
+{ label: zh ? '录入与流程' : 'Workflow' },
+{ label: zh ? '侧边栏' : 'Sidebar' },
+{ label: zh ? '开始使用' : 'Overview' }
+];
+}
+function buildStep1Body(store, zh, rerender) {
+const curName = store?.settings?.()?.displayName || '';
+const nameInp = el('input', {
+type: 'text',
+className: 'input',
+'data-testid': 'onboarding-name-input',
+value: curName,
+placeholder: zh ? '输入显示名称' : 'Enter display name',
+'aria-label': zh ? '显示名称' : 'Display name'
+});
+nameInp.addEventListener('input', () => {
+const val = nameInp.value.trim();
+store?.setSettings?.({ displayName: val });
+if (val) markIdentityDone();
+});
+const curLang = isZh() ? 'zh' : 'en';
+const langSeg = el('div', { className: 'seg', role: 'tablist', 'aria-label': zh ? '界面语言' : 'Language' },
 el('button', {
 type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'lang-skip',
-text: 'Skip',
+role: 'tab',
+'data-testid': 'onboarding-lang-en',
+'aria-selected': String(curLang === 'en'),
+className: `seg__btn${curLang === 'en' ? ' is-active' : ''}`,
+text: 'English',
 onClick: () => {
-destroyLanguageGateway();
-opts.onSkip?.();
+setLang('en', true);
+playUiTick();
+obState.opts.refresh?.();
+rerender();
+}
+}),
+el('button', {
+type: 'button',
+role: 'tab',
+'data-testid': 'onboarding-lang-zh',
+'aria-selected': String(curLang === 'zh'),
+className: `seg__btn${curLang === 'zh' ? ' is-active' : ''}`,
+text: '中文',
+onClick: () => {
+setLang('zh', true);
+playUiTick();
+obState.opts.refresh?.();
+rerender();
 }
 })
-),
-enStage,
-el('div', 'lang-gateway__grid', btnEn, btnZh),
-hintEl);
-gwState.cardEl = card;
-globalThis.document?.body?.appendChild?.(card);
-return card;
+);
+const curTheme = getThemePref();
+const themeChoices = [
+['light', zh ? '浅色' : 'Light'],
+['dark', zh ? '深色' : 'Dark'],
+['midnight', zh ? '星夜' : 'Midnight']
+];
+const themeSeg = el('div', { className: 'seg', role: 'tablist', 'aria-label': zh ? '主题' : 'Theme' },
+...themeChoices.map(([id, lbl]) => el('button', {
+type: 'button',
+role: 'tab',
+'data-testid': `onboarding-theme-${id}`,
+'aria-selected': String(curTheme === id),
+className: `seg__btn${curTheme === id ? ' is-active' : ''}`,
+text: lbl,
+onClick: () => {
+setTheme(id);
+playUiTick();
+obState.opts.refresh?.();
+rerender();
 }
-Object.defineProperty(__exp, "drawChineseDragonFrame", { enumerable: true, get: () => drawChineseDragonFrame });
-Object.defineProperty(__exp, "triggerDragonFlight", { enumerable: true, get: () => triggerDragonFlight });
-Object.defineProperty(__exp, "destroyLanguageGateway", { enumerable: true, get: () => destroyLanguageGateway });
-Object.defineProperty(__exp, "getLanguageGatewayState", { enumerable: true, get: () => getLanguageGatewayState });
-Object.defineProperty(__exp, "openLanguageGateway", { enumerable: true, get: () => openLanguageGateway });
+}))
+);
+return el('div', 'stack ob-pane',
+el('div', 'ob-intro',
+el('h3', { className: 'ob-pane__title', text: zh ? '配置 Vanir' : 'Configure Vanir' }),
+el('p', {
+className: 'ob-pane__desc',
+text: zh
+? '设置显示名称、界面语言与主题。所有选项均可随时在设置中修改。'
+: 'Set display name, interface language, and theme. All options remain editable in Settings.'
+})
+),
+el('label', 'field',
+el('span', { className: 'field__label', text: zh ? '显示名称' : 'Display name' }),
+nameInp
+),
+el('div', 'ob-field-row',
+el('span', { className: 'field__label', text: zh ? '语言' : 'Language' }),
+langSeg
+),
+el('div', 'ob-field-row',
+el('span', { className: 'field__label', text: zh ? '主题' : 'Theme' }),
+themeSeg
+)
+);
+}
+function buildStep2Body(store, u, zh, rerender) {
+const tokens = zh
+? ['科目', '标题', '截止', '时长', '优先级', '#标签']
+: ['Subject', 'Title', 'Due', 'Duration', 'Priority', '#Tag'];
+const pipeline = [
+['circle', zh ? '待办' : 'To Do', ''],
+['progressRing', zh ? '进行中' : 'In Progress', 'is-prog'],
+['correction', zh ? '订正' : 'Correction', 'is-corr'],
+['checkCircle', zh ? '已完成' : 'Done', 'is-done']
+];
+const sampleBtn = el('button', {
+type: 'button',
+className: `btn btn--sm${obState.sampleAdded ? ' btn--soft' : ' btn--primary'}`,
+'data-testid': 'onboarding-action',
+disabled: obState.sampleAdded,
+onClick: () => {
+if (obState.sampleAdded) return;
+seedSampleWorkspace(store, u, zh);
+playUiTick();
+rerender();
+}
+},
+icon(obState.sampleAdded ? 'check' : 'plus', 15),
+el('span', { text: obState.sampleAdded ? (zh ? '已添加示例课程与任务' : 'Sample added') : (zh ? '添加示例课程与任务' : 'Add sample class & task') }));
+return el('div', 'stack ob-pane',
+el('div', 'ob-intro',
+el('h3', { className: 'ob-pane__title', text: zh ? '快速录入与四阶流程' : 'Capture & task workflow' }),
+el('p', {
+className: 'ob-pane__desc',
+text: zh
+? '在首页输入框单行键入任务，系统会自动解析科目、截止日期、预计时长与优先级。'
+: 'Enter a single line on Home. Vanir parses subject, due date, duration, and priority automatically.'
+})
+),
+el('div', 'ob-example-box',
+el('code', { className: 'mono ob-example-code', text: zh ? '物理 练习卷3 明天 40m !! #考试' : 'Phy ws3 tmw 40m !! #exam' }),
+el('div', 'chips', ...tokens.map((tk) => el('span', { className: 'chip', text: tk })))
+),
+el('div', 'ob-pipeline',
+...pipeline.map(([ic, lbl, mod], i) => el('div', { className: `ob-stage ${mod}`.trim() },
+icon(ic, 15),
+el('span', { text: lbl }),
+i < pipeline.length - 1 ? el('span', { className: 'ob-stage__sep', 'aria-hidden': 'true', text: '›' }) : null
+))
+),
+el('div', 'row row--wrap', sampleBtn)
+);
+}
+function buildStep3Body(store, zh, rerender) {
+const sbIds = getSidebarModuleIds(store);
+const grid = el('div', { className: 'ob-pin-grid', 'data-testid': 'onboarding-sidebar-step' });
+for (const id of PIN_CHOICES) {
+const m = getManifest(id);
+if (!m) continue;
+const pinned = sbIds.includes(id);
+grid.appendChild(el('button', {
+type: 'button',
+className: `ob-pin-tile${pinned ? ' is-active' : ''}`,
+'data-testid': `onboarding-pin-${id}`,
+'aria-pressed': String(pinned),
+onClick: () => {
+toggleSidebarModule(store, id);
+playUiTick();
+obState.opts.refresh?.();
+rerender();
+}
+},
+el('span', 'ob-pin-tile__left',
+icon(m.icon, 16),
+el('span', { className: 'ob-pin-tile__label', text: getManifestLabel(m, zh) })
+),
+icon(pinned ? 'check' : 'plus', 15)));
+}
+return el('div', 'stack ob-pane',
+el('div', 'ob-intro',
+el('h3', { className: 'ob-pane__title', text: zh ? '自定义侧边栏' : 'Customize your sidebar' }),
+el('p', {
+className: 'ob-pane__desc',
+text: zh
+? '可在左侧导航栏与首页小组件中自由添加、移除或排序工具。点击侧边栏底部的「+ 自定义侧边栏」，或在工具页切换「侧边栏 / 首页」。'
+: 'Add, remove, or reorder tools in the left navigation bar and Home dashboard. Use + Customize Sidebar at the bottom of the sidebar, or toggle Sidebar / Home on any tool under Tools.'
+})
+),
+grid,
+el('div', 'row row--wrap',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--soft',
+'data-testid': 'onboarding-open-customizer',
+onClick: () => openWidgetCustomizer(store, () => { obState.opts.refresh?.(); rerender(); }, 'sidebar')
+},
+icon('sliders', 15),
+el('span', { text: zh ? '打开完整侧边栏配置' : 'Open full sidebar customizer' }))
+)
+);
+}
+function buildStep4Body(zh) {
+const rows = [
+[
+'notes',
+zh ? '笔记与 3D 星系' : 'Notes & 3D Galaxy',
+zh ? '编写 Markdown 笔记，支持 @ 数学命令，或在 3D 星系中按学科浏览。' : 'Write Markdown notes with inline @ math commands or browse by subject in 3D Galaxy.'
+],
+[
+'progressRing',
+zh ? '专注计时器' : 'Focus timer',
+zh ? '可从任意任务启动定时专注，计时结束后自动写入学习记录。' : 'Start timed focus sessions from any task; progress logs automatically to Study Log.'
+],
+[
+'cloud',
+zh ? '本地优先存储' : 'Local-first storage',
+zh ? '数据默认保存在本机 IndexedDB / SQLite。如需多端同步，可在设置中配置加密同步。' : 'Data persists locally in IndexedDB/SQLite. Optional encrypted sync is configurable in Settings.'
+]
+];
+return el('div', 'stack ob-pane',
+el('div', 'ob-intro',
+el('h3', { className: 'ob-pane__title', text: zh ? '准备就绪' : 'Ready to start' }),
+el('p', {
+className: 'ob-pane__desc',
+text: zh
+? '核心模块均已就绪，可通过设置中的「使用引导」随时重新打开此向导。'
+: 'All modules are configured. Reopen this guide anytime under Settings → Setup Guide.'
+})
+),
+el('div', 'ob-feature-list',
+...rows.map(([ic, title, desc]) => el('div', 'ob-feature-row',
+el('span', 'ob-feature-row__ico', icon(ic, 17)),
+el('div', 'ob-feature-row__text',
+el('strong', { text: title }),
+el('span', { className: 'ob-feature-row__desc', text: desc })
+)
+))
+)
+);
+}
+function finishOnboarding() {
+markOnboarded();
+markIdentityDone();
+destroyOnboarding();
+obState.opts.navigate?.('home');
+obState.opts.refresh?.();
+}
+function renderOnboardingModal() {
+const store = getStore();
+const u = getU();
+const zh = isZh();
+const steps = getStepMeta(zh);
+const idx = Math.max(0, Math.min(steps.length - 1, obState.step));
+const isLast = idx === steps.length - 1;
+if (!obState.backdropEl) {
+obState.backdropEl = el('div', {
+className: 'modal-backdrop ob-backdrop',
+'data-testid': 'onboarding-backdrop'
+});
+globalThis.document?.body?.appendChild?.(obState.backdropEl);
+}
+clear(obState.backdropEl);
+const rerender = () => renderOnboardingModal();
+const stepTrack = el('div', { className: 'ob-steps', role: 'tablist', 'aria-label': zh ? '引导步骤' : 'Setup steps' },
+...steps.map((s, i) => el('button', {
+type: 'button',
+role: 'tab',
+'aria-selected': String(i === idx),
+className: `ob-step-pill${i === idx ? ' is-active' : (i < idx ? ' is-done' : '')}`,
+onClick: () => {
+obState.step = i;
+rerender();
+}
+},
+el('span', { className: 'ob-step-pill__num mono', text: String(i + 1) }),
+el('span', { className: 'ob-step-pill__lbl', text: s.label })))
+);
+const bodyEl = idx === 0
+? buildStep1Body(store, zh, rerender)
+: (idx === 1
+? buildStep2Body(store, u, zh, rerender)
+: (idx === 2
+? buildStep3Body(store, zh, rerender)
+: buildStep4Body(zh)));
+const head = el('div', 'dlg__head ob-modal__head',
+el('div', 'row',
+icon('sidebar', 17),
+el('h2', { className: 'dlg__title', text: zh ? 'Vanir 设置向导' : 'Vanir Setup Guide' }),
+el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
+),
+el('button', {
+type: 'button',
+className: 'iconbtn',
+'aria-label': zh ? '跳过引导' : 'Skip setup',
+title: zh ? '跳过' : 'Skip',
+onClick: () => {
+markOnboarded();
+destroyOnboarding();
+}
+}, icon('close', 16))
+);
+const primaryBtn = isLast
+? el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'onboarding-finish',
+onClick: finishOnboarding
+}, icon('check', 15), el('span', { text: zh ? '开始使用' : 'Get started' }))
+: el('button', {
+type: 'button',
+className: 'btn btn--sm btn--primary',
+'data-testid': 'onboarding-next',
+onClick: () => {
+obState.step = Math.min(steps.length - 1, obState.step + 1);
+playUiTick();
+rerender();
+}
+}, el('span', { text: zh ? '下一步' : 'Next' }), icon('chevronRight', 15));
+const foot = el('div', 'dlg__foot ob-modal__foot',
+el('button', {
+type: 'button',
+className: 'btn btn--sm btn--ghost dlg__apart',
+'data-testid': 'onboarding-skip',
+onClick: () => {
+markOnboarded();
+destroyOnboarding();
+}
+}, el('span', { text: zh ? '跳过' : 'Skip' })),
+idx > 0
+? el('button', {
+type: 'button',
+className: 'btn btn--sm',
+'data-testid': 'onboarding-back',
+onClick: () => {
+obState.step = Math.max(0, obState.step - 1);
+rerender();
+}
+}, icon('chevronLeft', 15), el('span', { text: zh ? '上一步' : 'Back' }))
+: null,
+primaryBtn
+);
+const modal = el('div', {
+className: 'dlg ob-modal',
+'data-testid': 'onboarding-guide',
+role: 'dialog',
+'aria-modal': 'true',
+'aria-label': zh ? 'Vanir 设置向导' : 'Vanir Setup Guide'
+}, head, stepTrack, el('div', 'dlg__body ob-modal__body', bodyEl), foot);
+obState.backdropEl.appendChild(modal);
+}
+function startOnboarding(opts = {}) {
+destroyOnboarding();
+obState.opts = opts;
+obState.active = true;
+obState.step = 0;
+obState.sampleAdded = false;
+obState.keyHandler = (e) => {
+if (e.key === 'Escape') {
+markOnboarded();
+destroyOnboarding();
+}
+};
+globalThis.addEventListener?.('keydown', obState.keyHandler);
+renderOnboardingModal();
+}
+function maybeLaunchOnboarding(opts = {}) {
+if (!shouldAutoLaunchOnboarding(opts.store)) return false;
+startOnboarding(opts);
+return true;
+}
+Object.defineProperty(__exp, "shouldAutoLaunchOnboarding", { enumerable: true, get: () => shouldAutoLaunchOnboarding });
+Object.defineProperty(__exp, "getOnboardingState", { enumerable: true, get: () => getOnboardingState });
+Object.defineProperty(__exp, "destroyOnboarding", { enumerable: true, get: () => destroyOnboarding });
+Object.defineProperty(__exp, "openFinaleCelebration", { enumerable: true, get: () => openFinaleCelebration });
+Object.defineProperty(__exp, "startOnboarding", { enumerable: true, get: () => startOnboarding });
+Object.defineProperty(__exp, "maybeLaunchOnboarding", { enumerable: true, get: () => maybeLaunchOnboarding });
 });
 __def("ui/user-profile.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
@@ -19281,898 +19361,6 @@ Object.defineProperty(__exp, "drawGenderFigureCanvas", { enumerable: true, get: 
 Object.defineProperty(__exp, "buildPresetAvatarDataUrl", { enumerable: true, get: () => buildPresetAvatarDataUrl });
 Object.defineProperty(__exp, "compressAvatarImageFile", { enumerable: true, get: () => compressAvatarImageFile });
 Object.defineProperty(__exp, "openUserProfileModal", { enumerable: true, get: () => openUserProfileModal });
-});
-__def("ui/identity-gateway.js", function(__req, __exp) {
-const { el } = __req("ui/dom.js");
-const { isZh } = __req("core/i18n.js");
-const { getStore } = __req("core/env.js");
-const { drawGenderFigureCanvas } = __req("ui/user-profile.js");
-const LS_ID_DONE = 'sp.v10.identity_done';
-const MORPH_MS = 450;
-const MYSTERY_THRESHOLD_MS = 7000;
-const PERSONAS = [
-{ skin: '#f8d5c2', hair: '#2c1b12', coat: '#3b82f6', style: 'straight' },
-{ skin: '#8d5524', hair: '#151218', coat: '#f59e0b', style: 'afro' },
-{ skin: '#e5b887', hair: '#4a2b13', coat: '#ef4444', style: 'bun' },
-{ skin: '#5c3317', hair: '#0d0c10', coat: '#10b981', style: 'braids' },
-{ skin: '#c68642', hair: '#2b1e16', coat: '#8b5cf6', style: 'wavy' },
-{ skin: '#ffe0bd', hair: '#c2410c', coat: '#14b8a6', style: 'fade' },
-{ skin: '#a5693d', hair: '#19161b', coat: '#ec4899', style: 'afro' },
-{ skin: '#f1c27d', hair: '#1f2430', coat: '#eab308', style: 'straight' }
-];
-const idState = {
-open: false,
-cardEl: null,
-canvasEl: null,
-maleFigureEl: null,
-femaleFigureEl: null,
-inputEl: null,
-timerId: 0,
-elapsedMs: 0,
-tick: 0,
-mode: 'morphing'
-};
-function hasIdentityCompleted(storeOverride) {
-const store = storeOverride || getStore();
-if (String(store?.settings?.()?.displayName || '').trim()) return true;
-try {
-if (localStorage.getItem(LS_ID_DONE) === '1') return true;
-} catch (_) {}
-return false;
-}
-function getIdentityGatewayState() {
-return {
-open: idState.open,
-elapsedMs: idState.elapsedMs,
-tick: idState.tick,
-mode: idState.mode
-};
-}
-function drawPerchCharacter(canvas) {
-const ctx = canvas?.getContext?.('2d');
-if (!ctx) return;
-ctx.imageSmoothingEnabled = false;
-ctx.clearRect(0, 0, 36, 36);
-const px = (x, y, w, h, c) => {
-ctx.fillStyle = c;
-ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-};
-if (idState.mode === 'mystery') {
-const rim = '#e9d8a6';
-const blk = '#050507';
-const bob = idState.tick % 2 === 0 ? 0 : 1;
-px(16, 1 + bob, 4, 1, rim);
-px(19, 2 + bob, 1, 2, rim);
-px(17, 4 + bob, 2, 1, rim);
-px(17, 6 + bob, 2, 1, rim);
-px(12, 9, 12, 11, rim);
-px(11, 20, 14, 10, rim);
-px(12, 30, 4, 5, rim);
-px(20, 30, 4, 5, rim);
-px(13, 10, 10, 9, blk);
-px(12, 21, 12, 8, blk);
-px(13, 29, 2, 5, blk);
-px(21, 29, 2, 5, blk);
-return;
-}
-const p = PERSONAS[idState.tick % PERSONAS.length];
-const rim = '#18141c';
-if (p.style === 'afro') {
-px(10, 7, 16, 12, rim);
-px(11, 8, 14, 10, p.hair);
-} else if (p.style === 'bun') {
-px(15, 5, 6, 4, p.hair);
-px(12, 9, 12, 9, rim);
-px(13, 10, 10, 7, p.hair);
-} else if (p.style === 'braids') {
-px(12, 9, 12, 12, p.hair);
-px(10, 14, 2, 9, p.hair);
-px(24, 14, 2, 9, p.hair);
-} else {
-px(12, 9, 12, 10, rim);
-px(13, 10, 10, 8, p.hair);
-}
-px(13, 12, 10, 8, p.skin);
-px(14, 10, 8, 3, p.hair);
-px(15, 15, 1, 2, '#18141c');
-px(20, 15, 1, 2, '#18141c');
-px(11, 20, 14, 10, rim);
-px(12, 21, 12, 8, p.coat);
-px(10, 22, 2, 5, p.skin);
-px(24, 22, 2, 5, p.skin);
-const kick = idState.tick % 2;
-px(13, 29, 3, 5 + kick, '#2b3040');
-px(20, 29, 3, 6 - kick, '#2b3040');
-}
-function stepIdentityMorph(deltaMs = MORPH_MS) {
-idState.elapsedMs += Math.max(0, Number(deltaMs) || 0);
-idState.tick += 1;
-idState.mode = idState.elapsedMs >= MYSTERY_THRESHOLD_MS ? 'mystery' : 'morphing';
-if (idState.canvasEl) {
-idState.canvasEl.setAttribute('data-state', idState.mode);
-drawPerchCharacter(idState.canvasEl);
-}
-if (idState.maleFigureEl) drawGenderFigureCanvas(idState.maleFigureEl, 'male', idState.tick);
-if (idState.femaleFigureEl) drawGenderFigureCanvas(idState.femaleFigureEl, 'female', idState.tick);
-return getIdentityGatewayState();
-}
-function destroyIdentityGateway() {
-if (idState.timerId) {
-clearInterval(idState.timerId);
-idState.timerId = 0;
-}
-if (idState.cardEl) {
-idState.cardEl.remove?.();
-idState.cardEl = null;
-}
-idState.canvasEl = null;
-idState.maleFigureEl = null;
-idState.femaleFigureEl = null;
-idState.inputEl = null;
-idState.open = false;
-}
-function openIdentityGateway(opts = {}) {
-const doc = globalThis.document;
-if (!doc?.body) return null;
-destroyIdentityGateway();
-idState.open = true;
-idState.elapsedMs = 0;
-idState.tick = 0;
-idState.mode = 'morphing';
-const perchCanvas = el('canvas', {
-width: 36,
-height: 36,
-className: 'identity-perch',
-'data-testid': 'identity-perch-canvas',
-'data-state': 'morphing',
-'aria-hidden': 'true'
-});
-idState.canvasEl = perchCanvas;
-drawPerchCharacter(perchCanvas);
-const zh = isZh();
-const curStore = getStore();
-let selectedGender = curStore?.settings?.()?.userGender === 'female' || curStore?.settings?.()?.userGender === 'male'
-? curStore.settings().userGender
-: '';
-const nameInp = el('input', {
-type: 'text',
-className: 'input',
-autofocus: true,
-'data-testid': 'identity-name-input',
-placeholder: zh ? '例如：小明…' : 'e.g. Alex…',
-'aria-label': zh ? '账册署名' : 'What should we call you?'
-});
-idState.inputEl = nameInp;
-const maleCvs = el('canvas', { width: 48, height: 64, 'data-testid': 'identity-figure-male', style: { width: '48px', height: '64px', imageRendering: 'pixelated' } });
-const femaleCvs = el('canvas', { width: 48, height: 64, 'data-testid': 'identity-figure-female', style: { width: '48px', height: '64px', imageRendering: 'pixelated' } });
-idState.maleFigureEl = maleCvs;
-idState.femaleFigureEl = femaleCvs;
-drawGenderFigureCanvas(maleCvs, 'male', 0);
-drawGenderFigureCanvas(femaleCvs, 'female', 0);
-const maleBtn = el('button', {
-type: 'button',
-className: `btn btn--sm${selectedGender === 'male' ? ' btn--primary' : ' btn--soft'}`,
-'data-testid': 'identity-gender-male',
-'aria-pressed': String(selectedGender === 'male'),
-style: { flex: '1', height: 'auto', padding: '8px', flexDirection: 'column', gap: '4px' }
-}, maleCvs, el('span', { text: zh ? '男生' : 'Male' }));
-const femaleBtn = el('button', {
-type: 'button',
-className: `btn btn--sm${selectedGender === 'female' ? ' btn--primary' : ' btn--soft'}`,
-'data-testid': 'identity-gender-female',
-'aria-pressed': String(selectedGender === 'female'),
-style: { flex: '1', height: 'auto', padding: '8px', flexDirection: 'column', gap: '4px' }
-}, femaleCvs, el('span', { text: zh ? '女生' : 'Female' }));
-const syncGenderUi = () => {
-maleBtn.className = `btn btn--sm${selectedGender === 'male' ? ' btn--primary' : ' btn--soft'}`;
-femaleBtn.className = `btn btn--sm${selectedGender === 'female' ? ' btn--primary' : ' btn--soft'}`;
-maleBtn.setAttribute('aria-pressed', String(selectedGender === 'male'));
-femaleBtn.setAttribute('aria-pressed', String(selectedGender === 'female'));
-};
-maleBtn.addEventListener('click', () => {
-selectedGender = selectedGender === 'male' ? '' : 'male';
-syncGenderUi();
-});
-femaleBtn.addEventListener('click', () => {
-selectedGender = selectedGender === 'female' ? '' : 'female';
-syncGenderUi();
-});
-const genderPicker = el('div', { className: 'stack', 'data-testid': 'identity-gender-picker', style: { width: '100%' } },
-el('span', { className: 'field__label', text: zh ? '选择性别形象（可选）' : 'Select Figure / Gender (optional)' }),
-el('div', 'row', maleBtn, femaleBtn)
-);
-const commit = () => {
-const clean = nameInp.value.trim().slice(0, 40);
-const store = getStore();
-const patch = {};
-if (clean) {
-patch.displayName = clean;
-patch.anonymousAgency = false;
-}
-if (selectedGender) patch.userGender = selectedGender;
-if (Object.keys(patch).length) store?.setSettings?.(patch);
-try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
-destroyIdentityGateway();
-opts.onDone?.(clean);
-};
-const skip = () => {
-if (selectedGender) getStore()?.setSettings?.({ userGender: selectedGender });
-try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
-destroyIdentityGateway();
-opts.onSkip?.();
-};
-const forgetName = () => {
-const store = getStore();
-idState.mode = 'mystery';
-perchCanvas.setAttribute('data-state', 'mystery');
-drawPerchCharacter(perchCanvas);
-store?.setSettings?.({ displayName: '', anonymousAgency: true, ...(selectedGender ? { userGender: selectedGender } : {}) });
-try { localStorage.setItem(LS_ID_DONE, '1'); } catch (_) {}
-destroyIdentityGateway();
-opts.onSkip?.();
-};
-nameInp.addEventListener('keydown', (e) => {
-if (e.key === 'Enter') {
-e.preventDefault();
-commit();
-}
-});
-const card = el('div', {
-className: 'card card--pad identity-gw',
-role: 'dialog',
-'aria-modal': 'true',
-'data-testid': 'identity-gateway'
-},
-perchCanvas,
-el('div', { className: 'identity-gw__title', text: zh ? '账册将如何署名？' : 'What name shall the ledger keep?' }),
-el('div', { className: 'identity-gw__sub', text: zh ? '你可以随时在设置中修改或清除昵称。' : 'You can change or remove your name anytime in Settings.' }),
-nameInp,
-genderPicker,
-el('div', 'row row--between',
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'identity-skip-btn',
-text: zh ? '暂不作答' : 'Ask Not Now',
-onClick: skip
-}),
-el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'identity-submit-btn',
-text: zh ? '铭记此名 →' : 'Inscribe Name →',
-onClick: commit
-})
-),
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'identity-forget-name-btn',
-style: {
-whiteSpace: 'normal',
-height: 'auto',
-minHeight: '32px',
-lineHeight: '1.35',
-padding: '6px 10px',
-width: '100%'
-},
-text: zh ? '跳过 · 暂不设置昵称' : 'Skip · Continue without a name',
-onClick: forgetName
-}));
-const backdrop = el('div', { className: 'modal-backdrop' }, card);
-doc.body.appendChild(backdrop);
-idState.cardEl = backdrop;
-if (opts.instant) nameInp.focus?.();
-else setTimeout(() => nameInp.focus?.(), 20);
-if (!opts.instant && typeof globalThis.setInterval === 'function') {
-idState.timerId = setInterval(() => {
-if (!backdrop.isConnected) {
-destroyIdentityGateway();
-return;
-}
-stepIdentityMorph(MORPH_MS);
-}, MORPH_MS);
-}
-return backdrop;
-}
-Object.defineProperty(__exp, "hasIdentityCompleted", { enumerable: true, get: () => hasIdentityCompleted });
-Object.defineProperty(__exp, "getIdentityGatewayState", { enumerable: true, get: () => getIdentityGatewayState });
-Object.defineProperty(__exp, "stepIdentityMorph", { enumerable: true, get: () => stepIdentityMorph });
-Object.defineProperty(__exp, "destroyIdentityGateway", { enumerable: true, get: () => destroyIdentityGateway });
-Object.defineProperty(__exp, "openIdentityGateway", { enumerable: true, get: () => openIdentityGateway });
-});
-__def("ui/onboarding.js", function(__req, __exp) {
-const { clear, el } = __req("ui/dom.js");
-const { isZh, t } = __req("core/i18n.js");
-const { getStore, getU } = __req("core/env.js");
-const { createPixelIcon } = __req("ui/pixel-icons.js");
-const { startFocusTask } = __req("ui/focus-dock.js");
-const { destroyLanguageGateway, openLanguageGateway } = __req("ui/lang-gateway.js");
-const { destroyIdentityGateway, hasIdentityCompleted, openIdentityGateway } = __req("ui/identity-gateway.js");
-const { playFanfare, playSuccessChime } = __req("core/audio.js");
-const LS_ONBOARDED = 'sp.v10.onboarded';
-const FINALE_TICK_MS = 170;
-const OB_STR = {
-en: {
-ob_guide_label: 'Skip Setup',
-ob_claim_bonus: 'Ready',
-ob_bonus_claimed: 'Done',
-ob_skip: 'Skip',
-ob_back: 'Back',
-ob_next: 'Next Decision ->',
-ob_finish: 'Finish Setup',
-ob_finale_title: 'Setup Complete',
-ob_finale_sub: 'Your timetable, tasks, and notes are ready whenever you are.',
-ob_finale_cta: 'Make the First Decision'
-},
-zh: {
-ob_guide_label: '跳过引导',
-ob_claim_bonus: '留存（+修筑与松林）',
-ob_bonus_claimed: '已留存 · +修筑与松林',
-ob_skip: '作罢',
-ob_back: '返回',
-ob_next: '下一抉择 ->',
-ob_finish: '封存并忘却过往',
-ob_finale_title: '旧事已忘',
-ob_finale_sub: '昨日已无权索取。只留存值得归你所有之物。',
-ob_finale_cta: '作出第一项抉择'
-}
-};
-const obTxt = (k) => (isZh() ? OB_STR.zh[k] : OB_STR.en[k]) || k;
-const obState = {
-active: false,
-step: 0,
-cardEl: null,
-finaleEl: null,
-finaleRunning: false,
-finaleTick: 0,
-finaleTimerId: 0,
-marioJumpIdx: -1,
-rockets: [],
-sparks: [],
-spotlightEl: null,
-keyHandler: null,
-opts: {}
-};
-const PX_GLYPHS = {
-I: [0b111, 0b010, 0b010, 0b010, 0b111],
-T: [0b111, 0b010, 0b010, 0b010, 0b010],
-S: [0b111, 0b100, 0b111, 0b001, 0b111],
-F: [0b111, 0b100, 0b110, 0b100, 0b100],
-O: [0b111, 0b101, 0b101, 0b101, 0b111],
-R: [0b110, 0b101, 0b110, 0b101, 0b101],
-G: [0b111, 0b100, 0b101, 0b101, 0b111],
-E: [0b111, 0b100, 0b110, 0b100, 0b111],
-N: [0b101, 0b111, 0b111, 0b101, 0b101],
-' ': [0, 0, 0, 0, 0]
-};
-function shouldAutoLaunchOnboarding(storeOverride) {
-const store = storeOverride || getStore();
-try {
-if (localStorage.getItem(LS_ONBOARDED) === '1') return false;
-} catch (_) {}
-if (store?.settings?.()?.v10Onboarded === true) return false;
-const cols = ['timetable', 'homework', 'todos', 'notes', 'folio_note'];
-let total = 0;
-for (const col of cols) {
-const items = store?.all?.(col) || [];
-total += items.filter((x) => x && !x._del).length;
-}
-if (total > 0) {
-markOnboarded(store);
-return false;
-}
-return true;
-}
-function markOnboarded(storeOverride) {
-const store = storeOverride || getStore();
-try { localStorage.setItem(LS_ONBOARDED, '1'); } catch (_) {}
-try { store?.setSettings?.({ v10Onboarded: true }); } catch (_) {}
-}
-function clearSpotlight() {
-if (obState.spotlightEl) {
-obState.spotlightEl.classList?.remove('pixel-spotlight');
-obState.spotlightEl = null;
-}
-}
-function applySpotlight(selector) {
-clearSpotlight();
-if (!selector) return;
-const elFound = globalThis.document?.querySelector?.(selector);
-if (elFound) {
-elFound.classList?.add('pixel-spotlight');
-obState.spotlightEl = elFound;
-}
-}
-function getOnboardingState() {
-return {
-active: obState.active,
-step: obState.step,
-finaleOpen: Boolean(obState.finaleEl),
-finaleRunning: obState.finaleRunning,
-finaleTick: obState.finaleTick,
-marioJumpIdx: obState.marioJumpIdx
-};
-}
-function destroyOnboarding() {
-clearSpotlight();
-destroyIdentityGateway();
-destroyLanguageGateway();
-if (obState.finaleTimerId) {
-clearInterval(obState.finaleTimerId);
-obState.finaleTimerId = 0;
-}
-obState.finaleRunning = false;
-if (obState.keyHandler) {
-globalThis.removeEventListener?.('keydown', obState.keyHandler);
-obState.keyHandler = null;
-}
-if (obState.cardEl) {
-obState.cardEl.remove?.();
-obState.cardEl = null;
-}
-if (obState.finaleEl) {
-obState.finaleEl.remove?.();
-obState.finaleEl = null;
-}
-obState.active = false;
-}
-function spawnSideRocket(side) {
-const palette = ['#e9d8a6', '#d4b06a', '#cbd5e1', '#7d96ad', '#9e2a35'];
-obState.rockets.push({
-x: side === 'left' ? 26 + ((obState.finaleTick * 3) % 9) : 134 - ((obState.finaleTick * 5) % 9),
-y: 88,
-vy: -4,
-targetY: 24 + ((obState.finaleTick * 7) % 20),
-col: palette[(obState.finaleTick + (side === 'left' ? 0 : 2)) % palette.length],
-side
-});
-}
-function stepFinaleWorld() {
-const t = obState.finaleTick++;
-const calmPhase = t >= 35;
-if (obState.marioJumpIdx >= 0) {
-obState.marioJumpIdx++;
-if (obState.marioJumpIdx > 6) obState.marioJumpIdx = -1;
-} else if (!calmPhase && t % 12 === 4) {
-obState.marioJumpIdx = 0;
-}
-if (!calmPhase && t % 5 === 0) spawnSideRocket('left');
-if (!calmPhase && t % 5 === 3) spawnSideRocket('right');
-const nextRockets = [];
-for (const r of obState.rockets) {
-r.y += r.vy;
-if (r.y <= r.targetY) {
-const dirs = [
-[0, -1.8], [1.4, -1.2], [1.8, 0], [1.4, 1.2], [0, 1.8], [-1.4, 1.2], [-1.8, 0], [-1.4, -1.2]
-];
-for (const [dx, dy] of dirs) {
-obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 9 });
-}
-} else {
-nextRockets.push(r);
-}
-}
-obState.rockets = nextRockets;
-const nextSparks = [];
-for (const s of obState.sparks) {
-s.x += s.vx * 0.7;
-s.y += s.vy * 0.7;
-s.vy += 0.18;
-s.life--;
-if (s.life > 0) nextSparks.push(s);
-}
-obState.sparks = nextSparks;
-}
-function drawBannerJiggle(ctx, tick) {
-const msg = 'IT IS FORGOTTEN';
-let x = 22;
-const baseY = 9;
-for (let i = 0; i < msg.length; i++) {
-const glyph = PX_GLYPHS[msg[i]];
-const boilY = ((tick + i) % 5 === 0) ? -1 : 0;
-if (glyph) {
-for (let r = 0; r < 5; r++) {
-for (let c = 0; c < 3; c++) {
-if ((glyph[r] >> (2 - c)) & 1) {
-ctx.fillStyle = '#05070c';
-ctx.fillRect(x + c + 1, baseY + r + boilY + 1, 1, 1);
-ctx.fillStyle = msg[i] === ' ' ? 'transparent' : ((i % 2 === 0) ? '#e9d8a6' : '#cbd5e1');
-ctx.fillRect(x + c, baseY + r + boilY, 1, 1);
-}
-}
-}
-}
-x += msg[i] === ' ' ? 4 : 7;
-}
-}
-function drawStardewMarioCharacter(ctx, tick, jumpIdx) {
-const cx = 80;
-const floor = 88;
-const arcDy = [1, -4, -9, -12, -9, -4, 1];
-const dy = jumpIdx >= 0 ? arcDy[jumpIdx] : 0;
-const isJumping = jumpIdx >= 1 && jumpIdx <= 5;
-const sway = tick % 4;
-const px = (dx, yOff, w, h, col) => {
-ctx.fillStyle = col;
-ctx.fillRect(Math.round(cx + dx), Math.round(floor + dy + yOff), Math.round(w), Math.round(h));
-};
-ctx.fillStyle = 'rgba(2, 6, 14, 0.5)';
-ctx.fillRect(cx - (isJumping ? 5 : 7), floor, isJumping ? 10 : 14, 3);
-px(-4, -4, 3, 4, '#18181f');
-px(1, -4, 3, 4, '#18181f');
-px(-6, -15, 12, 11, '#292e3d');
-px(-5, -14, 10, 9, '#4a1016');
-px(-6, -15, 12, 2, '#cbd5e1');
-const handY = isJumping ? -23 : (sway >= 2 ? -18 : -16);
-px(6, handY, 2, 7, '#d8c2ab');
-px(6, handY - 4, 3, 4, '#d4b06a');
-px(7, handY - 3, 1, 2, '#fef08a');
-px(-8, -14, 2, 5, '#d8c2ab');
-px(-4, -22, 8, 7, '#1e2028');
-px(-3, -20, 6, 5, '#d8c2ab');
-px(-2, -18, 1, 2, '#121318');
-px(1, -18, 1, 2, '#121318');
-px(-5, -24, 10, 3, '#7a1c24');
-px(-4, -25, 8, 2, '#cbd5e1');
-}
-function drawFinaleCanvas(canvas) {
-const ctx = canvas.getContext?.('2d');
-if (!ctx) return;
-ctx.imageSmoothingEnabled = false;
-const W = 160;
-const H = 104;
-const t = obState.finaleTick;
-ctx.fillStyle = '#090d16';
-ctx.fillRect(0, 0, W, H);
-ctx.fillStyle = '#111827';
-ctx.fillRect(0, 56, W, 32);
-ctx.fillStyle = '#cbd5e1';
-[[14, 22], [38, 30], [64, 19], [98, 26], [124, 20], [146, 32]].forEach(([sx, sy], i) => {
-const syDrift = 16 + ((sy + t * (1 + (i % 2))) % 68);
-ctx.fillRect(sx, syDrift, 1, 1);
-});
-ctx.fillStyle = '#e9d8a6';
-[[24, 24], [78, 20], [132, 24]].forEach(([sx, sy], i) => {
-ctx.fillRect(sx + ((t + i) % 2), sy, 2, 2);
-});
-ctx.fillStyle = '#1e293b';
-ctx.fillRect(0, 88, W, 16);
-ctx.fillStyle = '#cbd5e1';
-for (let gx = 2; gx < W; gx += 10) {
-ctx.fillRect(gx, 88, 6, 2);
-}
-[24, 132].forEach((mx) => {
-ctx.fillStyle = '#334155';
-ctx.fillRect(mx - 2, 82, 6, 6);
-ctx.fillStyle = '#d4b06a';
-ctx.fillRect(mx - 1, 81, 4, 2);
-});
-for (const r of obState.rockets) {
-ctx.fillStyle = '#fef08a';
-ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 3);
-ctx.fillStyle = r.col;
-ctx.fillRect(Math.round(r.x), Math.round(r.y + 3), 2, 2);
-}
-for (const s of obState.sparks) {
-ctx.fillStyle = s.col;
-ctx.fillRect(Math.round(s.x), Math.round(s.y), s.life > 4 ? 2 : 1, s.life > 4 ? 2 : 1);
-}
-drawBannerJiggle(ctx, t);
-drawStardewMarioCharacter(ctx, t, obState.marioJumpIdx);
-}
-function openFinaleCelebration(onClose) {
-if (obState.finaleTimerId) clearInterval(obState.finaleTimerId);
-if (obState.finaleEl) { obState.finaleEl.remove(); obState.finaleEl = null; }
-obState.finaleTick = 0;
-obState.marioJumpIdx = 0;
-obState.rockets = [];
-obState.sparks = [];
-spawnSideRocket('left');
-spawnSideRocket('right');
-const canvas = el('canvas', {
-className: 'onboarding-finale__canvas',
-width: 160,
-height: 104,
-'data-testid': 'onboarding-finale-canvas',
-'aria-label': obTxt('ob_finale_title'),
-onClick: () => {
-obState.marioJumpIdx = 0;
-spawnSideRocket(obState.finaleTick % 2 === 0 ? 'left' : 'right');
-drawFinaleCanvas(canvas);
-}
-});
-const closeModal = () => {
-destroyOnboarding();
-onClose?.();
-};
-const modal = el('div', {
-className: 'modal-backdrop onboarding-finale-backdrop',
-'data-testid': 'onboarding-finale-modal',
-role: 'dialog',
-'aria-modal': 'true'
-}, el('div', 'modal modal--sm onboarding-finale',
-el('div', 'modal__head',
-el('div', 'row', createPixelIcon('confetti', 20), el('h2', { className: 'modal__title', text: obTxt('ob_finale_title') }))
-),
-el('div', 'modal__body stack',
-canvas,
-el('p', { className: 'onboarding-finale__copy', text: obTxt('ob_finale_sub') })
-),
-el('div', 'modal__foot',
-el('button', {
-type: 'button',
-className: 'btn btn--primary',
-'data-testid': 'onboarding-finale-close',
-onClick: closeModal
-}, createPixelIcon('play', 10), el('span', { text: obTxt('ob_finale_cta') }))
-)
-));
-obState.finaleEl = modal;
-globalThis.document?.body?.appendChild?.(modal);
-drawFinaleCanvas(canvas);
-const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-if (!reduced) {
-obState.finaleTimerId = setInterval(() => {
-if (!obState.finaleEl?.isConnected) {
-clearInterval(obState.finaleTimerId);
-obState.finaleTimerId = 0;
-obState.finaleRunning = false;
-return;
-}
-stepFinaleWorld();
-drawFinaleCanvas(canvas);
-}, FINALE_TICK_MS);
-obState.finaleRunning = true;
-}
-obState.keyHandler = (e) => { if (e.key === 'Escape') closeModal(); };
-globalThis.addEventListener?.('keydown', obState.keyHandler);
-return modal;
-}
-function getSteps(zh) {
-return [
-{
-view: 'timetable',
-spotlight: '[data-testid="tt-import-btn"], .card',
-icon: 'scroll',
-title: zh ? '第一步 · 添加课程表' : 'Step 1 · Add Your Timetable',
-body: zh
-? '先录入一周课程表。课表就绪后，当前节次、科目识别与 GPA 学分计算将自动联动。'
-: 'Add your weekly timetable first so current periods, subject matching, and GPA credits work automatically.',
-actionLabel: zh ? '写入 1 节示例物理课' : 'Add 1 Sample Class'
-},
-{
-view: 'tasks',
-spotlight: '.quickcap',
-icon: 'decision',
-title: zh ? '第二步 · 一行快速记作业' : 'Step 2 · Quick-Add a Task in One Line',
-body: zh
-? '无需填写复杂表单。输入“物理 练习卷3 明天 40分钟 !! #考试”，科目、截止日期、预计时长与优先级会自动识别。'
-: 'No multi-box forms. Type one line like "Phy ws3 tmw 40m !! #exam" — subject, due date, duration, and priority parse automatically.',
-actionLabel: zh ? '填入一行示范' : 'Insert Sample Task'
-},
-{
-view: 'today',
-spotlight: '.budget-card',
-icon: 'hourglass',
-title: zh ? '第三步 · 规划今日时长与专注' : 'Step 3 · Plan Today & Start Focusing',
-body: zh
-? '预计时长会汇总为今日工作量，逾期任务可随时延期或清理；需要安静专注时点击开始 25 分钟计时。'
-: 'Estimated minutes total up cleanly into Today\'s workload. Defer or clear overdue items anytime, and launch a 25-minute focus timer.',
-actionLabel: zh ? '开启 25 分钟专注' : 'Start 25m Focus'
-},
-{
-view: 'notes',
-spotlight: '#folio-stage, .notes-list, .topbar',
-icon: 'preserve',
-title: zh ? '第四步 · 记录笔记与使用工具' : 'Step 4 · Write Notes & Explore Tools',
-body: zh
-? '在笔记中支持 Markdown、公式与 3D 星系浏览；工具页内置计算器、闪卡复习、GPA 与错题本。'
-: 'Write Markdown notes or browse them in the 3D Galaxy. Inside Tools you\'ll find the Calculator, Flashcards, GPA, and Mistake Log.',
-actionLabel: ''
-}
-];
-}
-function runStepAction(idx, bonusBadge) {
-const store = getStore();
-const u = getU();
-const zh = isZh();
-if (idx === 0) {
-const subs = store?.activeSubjects?.() || [];
-let phy = subs.find((s) => /phy|物理/i.test(`${s.name || ''} ${s.code || ''}`));
-if (!phy && store?.addSubject) {
-const res = store.addSubject({ name: zh ? '物理' : 'Physics', code: 'Phy', color: '#38bdf8' });
-phy = res?.subject || null;
-}
-const existingP = (store?.all?.('periods') || []).filter((p) => !p._del);
-if (!existingP.length && store?.add) {
-store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
-}
-if (phy && store?.add) {
-store.add('timetable', {
-day: 0,
-periodIndex: 1,
-start: '08:00',
-end: '08:45',
-subjectId: phy.id,
-room: 'Lab 302'
-});
-}
-obState.opts.refresh?.();
-bonusBadge.hidden = false;
-} else if (idx === 1) {
-const inp = globalThis.document?.querySelector?.('.quickcap input');
-if (inp) {
-inp.value = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
-inp.dispatchEvent(new Event('input', { bubbles: true }));
-inp.focus();
-} else {
-obState.opts.navigate?.('tasks');
-}
-bonusBadge.hidden = false;
-} else if (idx === 2) {
-startFocusTask({
-id: 'quest-demo',
-kind: 'free',
-title: zh ? '热身专注 25m' : 'Starter Focus Sprint',
-estMinutes: 25,
-withBreath: false
-});
-bonusBadge.hidden = false;
-}
-}
-function renderOnboardingCard() {
-const zh = isZh();
-const steps = getSteps(zh);
-const idx = Math.max(0, Math.min(steps.length - 1, obState.step));
-const cur = steps[idx];
-const isLast = idx === steps.length - 1;
-if (!obState.cardEl) {
-obState.cardEl = el('div', {
-className: 'card onboarding-card',
-'data-testid': 'onboarding-guide',
-role: 'region',
-'aria-label': obTxt('ob_guide_label')
-});
-globalThis.document?.body?.appendChild?.(obState.cardEl);
-}
-clear(obState.cardEl);
-const store = getStore();
-let bonusClaimed = Boolean(store?.settings?.()?.valleyLushTrees);
-const bonusBadge = el('button', {
-type: 'button',
-className: bonusClaimed ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--primary',
-'data-testid': 'onboarding-claim-bonus',
-disabled: bonusClaimed,
-text: bonusClaimed ? obTxt('ob_bonus_claimed') : obTxt('ob_claim_bonus'),
-onClick: () => {
-if (bonusClaimed) return;
-bonusClaimed = true;
-playSuccessChime();
-bonusBadge.disabled = true;
-bonusBadge.className = 'btn btn--xs btn--soft';
-bonusBadge.textContent = obTxt('ob_bonus_claimed');
-globalThis.__notifyStudyValley?.('milestone');
-obState.opts.refresh?.();
-}
-});
-bonusBadge.hidden = !bonusClaimed;
-const actionBtn = cur.actionLabel
-? el('button', {
-type: 'button',
-className: 'btn btn--xs btn--soft',
-'data-testid': 'onboarding-action',
-onClick: () => runStepAction(idx, bonusBadge)
-}, createPixelIcon(cur.icon, 10), el('span', { text: cur.actionLabel }))
-: null;
-const primaryBtn = isLast
-? el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'onboarding-finish',
-onClick: () => {
-markOnboarded();
-playFanfare();
-clearSpotlight();
-if (obState.cardEl) { obState.cardEl.remove(); obState.cardEl = null; }
-obState.active = false;
-openFinaleCelebration(() => obState.opts.refresh?.());
-}
-}, createPixelIcon('preserve', 10), el('span', { text: obTxt('ob_finish') }))
-: el('button', {
-type: 'button',
-className: 'btn btn--sm btn--primary',
-'data-testid': 'onboarding-next',
-onClick: () => {
-obState.step = Math.min(steps.length - 1, obState.step + 1);
-const nxt = steps[obState.step];
-obState.opts.navigate?.(nxt.view);
-renderOnboardingCard();
-}
-}, el('span', { text: obTxt('ob_next') }));
-obState.cardEl.appendChild(el('div', 'onboarding-card__head',
-el('div', 'row', createPixelIcon('quest', 10), el('strong', { text: cur.title })),
-el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
-));
-obState.cardEl.appendChild(el('p', { className: 'onboarding-card__body', text: cur.body }));
-if (actionBtn) {
-obState.cardEl.appendChild(el('div', 'row row--wrap', actionBtn, bonusBadge));
-}
-obState.cardEl.appendChild(el('div', 'onboarding-card__foot',
-el('button', {
-type: 'button',
-className: 'btn btn--xs btn--ghost',
-'data-testid': 'onboarding-skip',
-onClick: () => {
-markOnboarded();
-destroyOnboarding();
-}
-}, el('span', { text: obTxt('ob_skip') })),
-el('div', 'row',
-idx > 0 ? el('button', {
-type: 'button',
-className: 'btn btn--xs',
-onClick: () => {
-obState.step = Math.max(0, obState.step - 1);
-obState.opts.navigate?.(steps[obState.step].view);
-renderOnboardingCard();
-}
-}, el('span', { text: obTxt('ob_back') })) : null,
-primaryBtn
-)
-));
-setTimeout(() => applySpotlight(cur.spotlight), 20);
-}
-function startOnboarding(opts = {}) {
-obState.opts = opts;
-const startQuest = () => {
-obState.active = true;
-obState.step = 0;
-opts.navigate?.('timetable');
-renderOnboardingCard();
-};
-const launchIdentityOrQuest = () => {
-if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
-openIdentityGateway({
-onDone: () => {
-opts.refresh?.();
-startQuest();
-},
-onSkip: () => {
-opts.refresh?.();
-startQuest();
-}
-});
-return;
-}
-startQuest();
-};
-if (!opts.skipLang) {
-openLanguageGateway({
-onSelected: () => {
-opts.refresh?.();
-launchIdentityOrQuest();
-},
-onSkip: () => {
-markOnboarded();
-destroyOnboarding();
-}
-});
-return;
-}
-launchIdentityOrQuest();
-}
-function maybeLaunchOnboarding(opts = {}) {
-if (!shouldAutoLaunchOnboarding(opts.store)) return false;
-startOnboarding(opts);
-return true;
-}
-Object.defineProperty(__exp, "shouldAutoLaunchOnboarding", { enumerable: true, get: () => shouldAutoLaunchOnboarding });
-Object.defineProperty(__exp, "getOnboardingState", { enumerable: true, get: () => getOnboardingState });
-Object.defineProperty(__exp, "destroyOnboarding", { enumerable: true, get: () => destroyOnboarding });
-Object.defineProperty(__exp, "openFinaleCelebration", { enumerable: true, get: () => openFinaleCelebration });
-Object.defineProperty(__exp, "startOnboarding", { enumerable: true, get: () => startOnboarding });
-Object.defineProperty(__exp, "maybeLaunchOnboarding", { enumerable: true, get: () => maybeLaunchOnboarding });
 });
 __def("ui/privacy-charter.js", function(__req, __exp) {
 const { el } = __req("ui/dom.js");
@@ -21925,6 +21113,7 @@ Object.defineProperty(__exp, "openCommandPalette", { enumerable: true, get: () =
 });
 __def("features/tasks/task-editor.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
+const { icon } = __req("ui/icons.js");
 const { isZh, t } = __req("core/i18n.js");
 const { st } = __req("features/study/study-i18n.js");
 const { getStore, getSync, getU } = __req("core/env.js");
@@ -22051,29 +21240,29 @@ drawAttachments();
 }
 });
 const attBox = el('div', { className: 'field field--wide', 'data-testid': 'task-attachments-box' },
-el('span', { className: 'field__label', text: zh ? '任务附件（同步至寂谷与笔记）' : 'Attachments (Synced to Valley & Notes)' }),
+el('span', { className: 'field__label', text: zh ? '附件' : 'Attachments' }),
 el('div', 'row row--wrap',
 attInp,
 el('button', {
 type: 'button',
 className: 'btn btn--xs btn--soft',
 'data-testid': 'task-attach-btn',
-text: zh ? '+ 添加文件' : '+ Attach File',
+'aria-label': zh ? '添加文件' : 'Attach file',
 onClick: () => attInp.click()
-}),
+}, icon('plus', 13), el('span', { text: zh ? '文件' : 'File' })),
 attListEl
 )
 );
 const statusOpts = [
-['todo', zh ? '待办' : 'To do'],
-['in_progress', zh ? '进行中' : 'In Progress'],
-['correction', zh ? '订正 → 错题本' : 'Correction → Mistake Log'],
-['done', zh ? '已完成' : 'Completed']
+['todo', 'circle', zh ? '待办' : 'To do'],
+['in_progress', 'progressRing', zh ? '进行中' : 'In Progress'],
+['correction', 'correction', zh ? '订正' : 'Correction'],
+['done', 'checkCircle', zh ? '已完成' : 'Done']
 ];
 let statusVal = existingTask ? getTaskWorkflowStatus(existingTask) : 'todo';
 const statusBtns = new Map();
-const statusSeg = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'task-editor-status-seg', style: { flexWrap: 'wrap' } });
-for (const [sid, slabel] of statusOpts) {
+const statusSeg = el('div', { className: 'task-status-seg', role: 'tablist', 'data-testid': 'task-editor-status-seg' });
+for (const [sid, sIcon, slabel] of statusOpts) {
 const act = statusVal === sid;
 const btn = el('button', {
 type: 'button',
@@ -22081,7 +21270,6 @@ role: 'tab',
 'data-testid': `task-status-${sid}`,
 'aria-selected': String(act),
 className: `seg__btn${act ? ' is-active' : ''}`,
-text: slabel,
 onClick: () => {
 if (statusVal === sid) return;
 statusVal = sid;
@@ -22093,13 +21281,17 @@ b.classList.toggle('is-active', k === statusVal);
 b.setAttribute('aria-selected', String(k === statusVal));
 }
 }
-});
+}, icon(sIcon, 15), el('span', { text: slabel }));
 statusBtns.set(sid, btn);
 statusSeg.appendChild(btn);
 }
 const statusField = el('div', 'field field--wide',
-el('span', { className: 'field__label', text: zh ? '状态流程' : 'Status' }),
-statusSeg
+el('span', { className: 'field__label', text: zh ? '状态' : 'Status' }),
+statusSeg,
+el('span', {
+className: 'cmdk__meta',
+text: zh ? '标记为「订正」的任务会自动同步至错题本。' : 'Items set to Correction sync automatically to Mistake Log.'
+})
 );
 const grid = el('div', 'formgrid',
 el('label', 'field field--wide', el('span', { className: 'field__label', text: t('title_label') }), titleInp),

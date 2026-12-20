@@ -14,20 +14,20 @@ export const WIDGET_MANIFESTS = [
   { id: 'notes', kind: 'core', view: 'notes', sub: '', icon: 'notes', labelEn: 'Notes', labelZh: '笔记', pinned: false, homeWidget: true },
   { id: 'study', kind: 'core', view: 'study', sub: '', icon: 'study', labelEn: 'Tools', labelZh: '工具', pinned: false, homeWidget: false },
   // Widgetizable tool modules
-  { id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
+  { id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
   { id: 'tool_focus', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Focus Timer', labelZh: '专注计时', pinned: false, homeWidget: true },
-  { id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'study', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
-  { id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'notes', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
-  { id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'notes', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
-  { id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'study', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
+  { id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'calc', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
+  { id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'cards', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
+  { id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'pen', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
+  { id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'grid', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
   { id: 'tool_formulas', kind: 'tool', view: 'study', sub: 'utilities:formulas', icon: 'notes', labelEn: 'Formulas', labelZh: '公式表', pinned: false, homeWidget: true },
   { id: 'tool_countdown', kind: 'tool', view: 'study', sub: 'utilities:countdown', icon: 'calendar', labelEn: 'Countdowns', labelZh: '倒计时', pinned: false, homeWidget: true },
-  { id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'tasks', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
+  { id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'notes', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
   { id: 'calendar', kind: 'core', view: 'today', sub: 'calendar', icon: 'calendar', labelEn: 'Calendar', labelZh: '日历', pinned: false, homeWidget: true },
-  { id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'tasks', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
+  { id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'checkCircle', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
   { id: 'tool_studylog', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Study Log', labelZh: '学习记录', pinned: false, homeWidget: true },
-  { id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'notes', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
-  { id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'tasks', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
+  { id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'correction', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
+  { id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
 ];
 
 const BY_ID = new Map(WIDGET_MANIFESTS.map((m) => [m.id, m]));

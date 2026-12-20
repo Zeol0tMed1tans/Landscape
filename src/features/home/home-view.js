@@ -70,8 +70,20 @@ export function renderHomeView(ctx = {}) {
   const widgetsHead = el('div', 'home-widgets__head',
     el('span', { className: 'home-widgets__title', text: t('home_widgets_title') }),
     el('div', 'row row--wrap',
-      el('button', { type: 'button', className: 'btn btn--xs btn--ghost', 'data-testid': 'home-progress-reset-btn', text: zh ? '重置进度' : 'Reset', onClick: () => { store?.setSettings?.({ progressResetAt: u?.today?.() || '' }); refreshAll(); } }),
-      el('button', { type: 'button', className: 'btn btn--xs btn--soft', 'data-testid': 'home-customize-widgets-btn', text: t('home_customize'), onClick: () => withStudy((s) => s.openWidgetCustomizer?.(store, refreshAll, 'home')) })
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--ghost',
+        'data-testid': 'home-progress-reset-btn',
+        'aria-label': zh ? '重置进度' : 'Reset progress',
+        title: zh ? '重置进度' : 'Reset',
+        onClick: () => { store?.setSettings?.({ progressResetAt: u?.today?.() || '' }); refreshAll(); }
+      }, icon('rotateCcw', 13)),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--xs btn--soft',
+        'data-testid': 'home-customize-widgets-btn',
+        onClick: () => withStudy((s) => s.openWidgetCustomizer?.(store, refreshAll, 'home'))
+      }, icon('sliders', 13), el('span', { text: t('home_customize') }))
     )
   );
   const nextCard = el('div', { className: 'card', style: { padding: '14px 16px' } },

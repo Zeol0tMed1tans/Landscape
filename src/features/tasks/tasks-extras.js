@@ -51,10 +51,10 @@ function formatDueShort(dueDate, u, zh) {
 }
 
 function workflowMeta(wf, zh) {
-  if (wf === 'done') return { label: zh ? '已完成' : 'Done', cls: 'chip chip--ok', next: 'todo' };
-  if (wf === 'correction') return { label: zh ? '订正' : 'Correction', cls: 'chip chip--correction', next: 'done' };
-  if (wf === 'in_progress') return { label: zh ? '进行中' : 'In Progress', cls: 'chip chip--inprogress', next: 'correction' };
-  return { label: zh ? '待办' : 'To Do', cls: 'chip', next: 'in_progress' };
+  if (wf === 'done') return { icon: 'checkCircle', label: zh ? '已完成' : 'Done', cls: 'chip chip--ok', next: 'todo' };
+  if (wf === 'correction') return { icon: 'correction', label: zh ? '订正' : 'Correction', cls: 'chip chip--correction', next: 'done' };
+  if (wf === 'in_progress') return { icon: 'progressRing', label: zh ? '进行中' : 'In Progress', cls: 'chip chip--inprogress', next: 'correction' };
+  return { icon: 'circle', label: zh ? '待办' : 'To Do', cls: 'chip', next: 'in_progress' };
 }
 
 function makeSubjectPill(tk, store) {
@@ -120,7 +120,6 @@ export function renderTasksNotionTable(items, { onMutate }) {
     el('td', null, el('button', {
       type: 'button',
       className: wm.cls,
-      text: wm.label,
       onClick: (e) => {
         e.stopPropagation();
         recordFeatureInteraction('tasks_4state_or_correction');
@@ -128,7 +127,7 @@ export function renderTasksNotionTable(items, { onMutate }) {
         playUiTick();
         onMutate();
       }
-    })),
+    }, icon(wm.icon, 12), el('span', { text: wm.label }))),
     el('td', { className: 'ntable__muted', text: formatDueShort(tk.dueDate, u, zh) }),
     el('td', null, el('span', { className: `chip${priVal === 'High' || priVal === '高' ? ' chip--danger' : ' ntable__pri'}`, text: priVal })),
     el('td', { className: 'ntable__muted', text: formatEstShort(tk.estMinutes) })
@@ -173,7 +172,8 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
         type: 'button',
         className: 'btn btn--xs kanban-act',
         'data-testid': `kanban-start-${tk.id}`,
-        text: zh ? '开始 →' : 'Start →',
+        'aria-label': zh ? '开始' : 'Start',
+        title: zh ? '移至进行中' : 'Start task',
         onClick: (e) => {
           e.stopPropagation();
           recordFeatureInteraction('tasks_4state_or_correction');
@@ -181,30 +181,32 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
           playUiTick();
           onMutate();
         }
-      }));
+      }, icon('progressRing', 13), el('span', { text: zh ? '开始' : 'Start' })));
     } else if (colId === 'prog') {
       footBtns.push(el('button', {
         type: 'button',
         className: 'btn btn--xs kanban-act kanban-act--corr',
         'data-testid': `kanban-corr-${tk.id}`,
-        text: zh ? '订正 →' : 'Correction →',
+        'aria-label': zh ? '移至订正' : 'Move to Correction',
+        title: zh ? '移至订正' : 'Move to Correction',
         onClick: (e) => {
           e.stopPropagation();
           recordFeatureInteraction('tasks_4state_or_correction');
           const undo = setTaskWorkflowStatus(tk, 'correction', { store });
           playUiTick();
           onMutate();
-          showToast(zh ? `已移入订正并同步错题本：${tk.title}` : `Moved to Correction → Mistake Log: ${tk.title}`, 'ok', {
+          showToast(zh ? `已移入订正并同步错题本：${tk.title}` : `Moved to Correction: ${tk.title}`, 'ok', {
             label: t('undo'),
             onClick: () => { undo(); onMutate(); }
           });
         }
-      }));
+      }, icon('correction', 13), el('span', { text: zh ? '订正' : 'Fix' })));
       footBtns.push(el('button', {
         type: 'button',
         className: 'btn btn--xs kanban-act kanban-act--done',
         'data-testid': `kanban-done-${tk.id}`,
-        text: zh ? '完成 ✓' : 'Done ✓',
+        'aria-label': t('done'),
+        title: t('done'),
         onClick: (e) => {
           e.stopPropagation();
           const undo = setTaskWorkflowStatus(tk, 'done', { store });
@@ -212,25 +214,27 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
           onMutate();
           showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
         }
-      }));
+      }, icon('check', 15)));
     } else if (colId === 'correction') {
       footBtns.push(el('button', {
         type: 'button',
         className: 'btn btn--xs btn--ghost kanban-act',
         'data-testid': `kanban-back-prog-${tk.id}`,
-        text: zh ? '← 进行中' : '← Active',
+        'aria-label': zh ? '返回进行中' : 'Return to In Progress',
+        title: zh ? '返回进行中' : 'In Progress',
         onClick: (e) => {
           e.stopPropagation();
           setTaskWorkflowStatus(tk, 'in_progress', { store });
           playUiTick();
           onMutate();
         }
-      }));
+      }, icon('progressRing', 13)));
       footBtns.push(el('button', {
         type: 'button',
         className: 'btn btn--xs kanban-act kanban-act--done',
         'data-testid': `kanban-done-${tk.id}`,
-        text: zh ? '订正完成 ✓' : 'Done ✓',
+        'aria-label': t('done'),
+        title: t('done'),
         onClick: (e) => {
           e.stopPropagation();
           const undo = setTaskWorkflowStatus(tk, 'done', { store });
@@ -238,13 +242,14 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
           onMutate();
           showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
         }
-      }));
+      }, icon('check', 15)));
     } else {
       footBtns.push(el('button', {
         type: 'button',
         className: 'btn btn--xs kanban-act',
         'data-testid': `kanban-reopen-${tk.id}`,
-        text: zh ? '重开 ↺' : 'Reopen ↺',
+        'aria-label': zh ? '重新打开' : 'Reopen',
+        title: zh ? '重新打开' : 'Reopen',
         onClick: (e) => {
           e.stopPropagation();
           const undo = setTaskWorkflowStatus(tk, 'todo', { store });
@@ -252,7 +257,7 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
           onMutate();
           showToast(t('toast_restored'), 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
         }
-      }));
+      }, icon('rotateCcw', 13)));
     }
 
     const dueLabel = formatDueShort(tk.dueDate, u, zh);
@@ -268,18 +273,18 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
     el('div', { className: 'kanban-card__title', text: tk.title }),
     el('div', 'kanban-card__meta',
       tk.subjectId ? makeSubjectPill(tk, store) : null,
-      colId === 'correction' ? el('span', { className: 'chip chip--correction', text: zh ? '错题本已关联' : 'Mistake Log' }) : null,
+      colId === 'correction' ? el('span', { className: 'chip chip--correction' }, icon('correction', 12), el('span', { text: zh ? '错题本' : 'Mistake Log' })) : null,
       dueLabel !== '—' ? el('span', { className: 'kanban-card__due', text: dueLabel }) : null
     ),
     el('div', 'kanban-card__foot', ...footBtns));
   };
 
-  const mkCol = (id, label, badgeCls, list) => el('section', {
+  const mkCol = (id, ic, label, badgeCls, list) => el('section', {
     className: 'kanban-col',
     'data-testid': `kanban-col-${id}`
   },
   el('header', 'kanban-col__head',
-    el('span', { className: `kanban-col__pill ${badgeCls}`, text: label }),
+    el('span', { className: `kanban-col__pill ${badgeCls}` }, icon(ic, 13), el('span', { text: label })),
     el('span', { className: 'kanban-col__count', text: String(list.length) })
   ),
   el('div', 'kanban-col__list',
@@ -289,10 +294,10 @@ export function renderTasksKanbanBoard(openItems, doneItems, { onMutate }) {
   ));
 
   return el('div', { className: 'kanban-board', 'data-testid': 'tasks-kanban-board' },
-    mkCol('todo', zh ? '待办' : 'To Do', 'kanban-col__pill--todo', todoList),
-    mkCol('prog', zh ? '进行中' : 'In Progress', 'kanban-col__pill--prog', progList),
-    mkCol('correction', zh ? '订正' : 'Correction', 'kanban-col__pill--corr', corrList),
-    mkCol('done', zh ? '已完成' : 'Done', 'kanban-col__pill--done', doneItems)
+    mkCol('todo', 'circle', zh ? '待办' : 'To Do', 'kanban-col__pill--todo', todoList),
+    mkCol('prog', 'progressRing', zh ? '进行中' : 'In Progress', 'kanban-col__pill--prog', progList),
+    mkCol('correction', 'correction', zh ? '订正' : 'Correction', 'kanban-col__pill--corr', corrList),
+    mkCol('done', 'checkCircle', zh ? '已完成' : 'Done', 'kanban-col__pill--done', doneItems)
   );
 }
 
@@ -317,15 +322,15 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
   const corrCard = el('div', { className: 'tasks-glass-card stack', 'data-testid': 'correction-stage-card' },
     el('div', 'row row--between row--wrap',
       el('div', 'row',
-        el('span', { className: 'chip chip--correction', text: zh ? '阶段 3 · 订正 → 错题本' : 'Stage 3 · Correction → Mistake Log' }),
+        el('span', { className: 'chip chip--correction' }, icon('correction', 13), el('span', { text: zh ? '订正 · 错题本' : 'Correction · Mistake Log' })),
         el('span', { className: 'mono cmdk__meta', text: String(corr.length) })
       ),
-      el('span', { className: 'cmdk__meta', text: zh ? '进行中完成后进入订正，自动沉淀至错题本' : 'Post-In Progress review synced automatically to your Mistake Log' })
+      el('span', { className: 'cmdk__meta', text: zh ? '待订正项会自动同步至错题本。' : 'Items awaiting correction sync automatically to Mistake Log.' })
     )
   );
 
   if (!corr.length) {
-    corrCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无待订正作业。从下方「进行中」点击「进入订正 →」即可转入此处。' : 'No items in Correction yet. Advance an active In Progress assignment below into Correction →.' }));
+    corrCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无待订正项。' : 'No items in Correction.' }));
   } else {
     for (const tk of corr) {
       const mRec = syncCorrectionToMistakeLog({ ...tk.raw, id: tk.id, status: 'correction' }, store);
@@ -334,7 +339,7 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
         className: 'input',
         'data-testid': `correction-fix-input-${tk.id}`,
         value: mRec?.fix || '',
-        placeholder: zh ? '记录错因或订正要点（自动同步至错题本）…' : 'Write mistake cause or correction takeaway (synced to Mistake Log)…',
+        placeholder: zh ? '记录错因或订正要点…' : 'Record mistake cause or takeaway…',
         style: { flex: '1 1 220px', minHeight: '34px' }
       });
       fixInp.addEventListener('change', () => {
@@ -351,21 +356,23 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
           el('div', { className: 'row row--wrap', style: { gap: '8px', minWidth: 0 } },
             el('strong', { text: tk.title }),
             tk.subjectId ? makeSubjectPill(tk, store) : null,
-            el('span', { className: 'chip chip--correction', text: zh ? '订正中' : 'Correction' }),
+            el('span', { className: 'chip chip--correction' }, icon('correction', 12), el('span', { text: zh ? '订正' : 'Correction' })),
             tk.dueDate ? el('span', { className: 'cmdk__meta', text: formatDueShort(tk.dueDate, u, zh) }) : null
           ),
           el('div', 'row',
             el('button', {
               type: 'button',
               className: 'btn btn--xs btn--ghost',
-              text: zh ? '详情' : 'Edit',
+              'aria-label': zh ? '编辑' : 'Edit',
+              title: zh ? '编辑' : 'Edit',
               onClick: () => openTaskEditor(tk, onMutate)
-            }),
+            }, icon('edit', 13)),
             el('button', {
               type: 'button',
               className: 'btn btn--xs kanban-act kanban-act--done',
               'data-testid': `correction-complete-${tk.id}`,
-              text: zh ? '订正完成 ✓' : 'Mark Corrected ✓',
+              'aria-label': zh ? '标记订正完成' : 'Mark corrected',
+              title: t('done'),
               onClick: () => {
                 if (mRec?.id && fixInp.value.trim()) {
                   store.patch('mistakes', mRec.id, { fix: fixInp.value.trim(), reviewed: true });
@@ -375,7 +382,7 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
                 onMutate();
                 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
               }
-            })
+            }, icon('check', 15))
           )
         ),
         el('div', 'row row--wrap', fixInp)
@@ -388,14 +395,14 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
   const progCard = el('div', { className: 'tasks-glass-card stack', 'data-testid': 'inprogress-stage-card' },
     el('div', 'row row--between row--wrap',
       el('div', 'row',
-        el('span', { className: 'chip chip--inprogress', text: zh ? '阶段 2 · 进行中（跨截止日汇总）' : 'Stage 2 · In Progress (Unified Active Work)' }),
+        el('span', { className: 'chip chip--inprogress' }, icon('progressRing', 13), el('span', { text: zh ? '进行中' : 'In Progress' })),
         el('span', { className: 'mono cmdk__meta', text: String(inProg.length) })
       ),
-      el('span', { className: 'cmdk__meta', text: zh ? '跨不同时间段与截止日汇总当前正在推进的任务' : 'Aggregates active assignments across all deadlines & time slots' })
+      el('span', { className: 'cmdk__meta', text: zh ? '跨截止日期汇总当前进行中的任务。' : 'Active tasks aggregated across all due dates.' })
     )
   );
   if (!inProg.length) {
-    progCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '暂无「进行中」任务。可从下方待办一键开始。' : 'No active In Progress items right now. Start one from To Do below.' }));
+    progCard.appendChild(el('div', { className: 'kanban-empty', text: zh ? '当前无进行中任务。' : 'No tasks in progress.' }));
   } else {
     for (const tk of inProg) {
       const sCol = tk.subjectId ? store.subjectColor(tk.subjectId) : '#38bdf8';
@@ -413,25 +420,27 @@ export function renderTasksCorrectionDesk(openItems, { onMutate }) {
               type: 'button',
               className: 'btn btn--xs kanban-act kanban-act--corr',
               'data-testid': `inprogress-to-corr-${tk.id}`,
-              text: zh ? '进入订正 →' : 'Move to Correction →',
+              'aria-label': zh ? '移至订正' : 'Move to Correction',
+              title: zh ? '移至订正' : 'Move to Correction',
               onClick: () => {
                 recordFeatureInteraction('tasks_4state_or_correction');
                 setTaskWorkflowStatus(tk, 'correction', { store });
                 playUiTick();
                 onMutate();
               }
-            }),
+            }, icon('correction', 13), el('span', { text: zh ? '订正' : 'Fix' })),
             el('button', {
               type: 'button',
               className: 'btn btn--xs kanban-act kanban-act--done',
-              text: zh ? '直接完成 ✓' : 'Done ✓',
+              'aria-label': t('done'),
+              title: t('done'),
               onClick: () => {
                 const undo = setTaskWorkflowStatus(tk, 'done', { store });
                 playSuccessChime();
                 onMutate();
                 showToast(`${t('done')}: ${tk.title}`, 'ok', { label: t('undo'), onClick: () => { undo(); onMutate(); } });
               }
-            })
+            }, icon('check', 15))
           )
         )
       ));

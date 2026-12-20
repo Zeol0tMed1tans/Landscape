@@ -1,88 +1,44 @@
 /**
- * @fileoverview Funny, Interactive New-User Starter Quest + Stardew × Mario
- * Low-FPS (~5.8 FPS / 170ms) Jiggling Firework Finale Celebration.
- * Strict New-User Gate + pure DOM node composition + Zero Unicode emojis.
+ * @fileoverview Vanir Centered 4-Step Welcome & Setup Guide (`src/ui/onboarding.js`).
+ * Replaces the legacy Language Gateway, Identity Gateway, corner RPG card, and pixel finale.
+ * Pure DOM node composition, bilingual EN/ZH Linux-official copy, zero Unicode emojis.
  */
 import { clear, el } from './dom.js';
-import { isZh, t } from '../core/i18n.js';
+import { icon } from './icons.js';
+import { isZh, setLang } from '../core/i18n.js';
 import { getStore, getU } from '../core/env.js';
-import { createPixelIcon } from './pixel-icons.js';
-import { startFocusTask } from './focus-dock.js';
-import { destroyLanguageGateway, openLanguageGateway } from './lang-gateway.js';
-import { destroyIdentityGateway, hasIdentityCompleted, openIdentityGateway } from './identity-gateway.js';
-import { playFanfare, playSuccessChime } from '../core/audio.js';
+import { getThemePref, setTheme } from '../core/theme.js';
+import {
+  getManifest,
+  getManifestLabel,
+  getSidebarModuleIds,
+  toggleSidebarModule
+} from '../core/widget-registry.js';
+import { openWidgetCustomizer } from './widget-customizer.js';
+import { playUiTick } from '../core/audio.js';
 
 const LS_ONBOARDED = 'sp.v10.onboarded';
-const FINALE_TICK_MS = 170; // ~5.8 FPS stepped jiggle boil (zero smooth 60fps tweening!)
-
-const OB_STR = {
-  en: {
-    ob_guide_label: 'Skip Setup',
-    ob_claim_bonus: 'Ready',
-    ob_bonus_claimed: 'Done',
-    ob_skip: 'Skip',
-    ob_back: 'Back',
-    ob_next: 'Next Decision ->',
-    ob_finish: 'Finish Setup',
-    ob_finale_title: 'Setup Complete',
-    ob_finale_sub: 'Your timetable, tasks, and notes are ready whenever you are.',
-    ob_finale_cta: 'Make the First Decision'
-  },
-  zh: {
-    ob_guide_label: '跳过引导',
-    ob_claim_bonus: '留存（+修筑与松林）',
-    ob_bonus_claimed: '已留存 · +修筑与松林',
-    ob_skip: '作罢',
-    ob_back: '返回',
-    ob_next: '下一抉择 ->',
-    ob_finish: '封存并忘却过往',
-    ob_finale_title: '旧事已忘',
-    ob_finale_sub: '昨日已无权索取。只留存值得归你所有之物。',
-    ob_finale_cta: '作出第一项抉择'
-  }
-};
-const obTxt = (k) => (isZh() ? OB_STR.zh[k] : OB_STR.en[k]) || k;
+const LS_IDENTITY_DONE = 'sp.v10.identity_done';
+const PIN_CHOICES = ['tool_gpa', 'tool_math', 'tool_focus', 'tool_recall', 'tool_mistakes', 'tool_countdown'];
 
 const obState = {
   active: false,
   step: 0,
-  cardEl: null,
-  finaleEl: null,
-  finaleRunning: false,
-  finaleTick: 0,
-  finaleTimerId: 0,
-  marioJumpIdx: -1, // -1 idle jig; 0..6 crouch -> Mario bounce arc -> squash
-  rockets: [],
-  sparks: [],
-  spotlightEl: null,
+  sampleAdded: false,
+  backdropEl: null,
   keyHandler: null,
   opts: {}
 };
 
-// Micro 3x5 pixel bitmap font for crisp winter-solstice "IT IS FORGOTTEN" banner
-const PX_GLYPHS = {
-  I: [0b111, 0b010, 0b010, 0b010, 0b111],
-  T: [0b111, 0b010, 0b010, 0b010, 0b010],
-  S: [0b111, 0b100, 0b111, 0b001, 0b111],
-  F: [0b111, 0b100, 0b110, 0b100, 0b100],
-  O: [0b111, 0b101, 0b101, 0b101, 0b111],
-  R: [0b110, 0b101, 0b110, 0b101, 0b101],
-  G: [0b111, 0b100, 0b101, 0b101, 0b111],
-  E: [0b111, 0b100, 0b110, 0b100, 0b111],
-  N: [0b101, 0b111, 0b111, 0b101, 0b101],
-  ' ': [0, 0, 0, 0, 0]
-};
-
 /**
  * Strict New-User Check:
- * Returns true ONLY if not yet onboarded AND all 5 core user data collections are empty.
- * Silently marks onboarded=1 when upgrading users already have data.
+ * Returns true only if not yet onboarded and all 5 core user data collections are empty.
  * @param {any} [storeOverride]
  */
 export function shouldAutoLaunchOnboarding(storeOverride) {
   const store = storeOverride || getStore();
   try {
-    if (localStorage.getItem(LS_ONBOARDED) === '1') return false;
+    if (globalThis.localStorage?.getItem(LS_ONBOARDED) === '1') return false;
   } catch (_) {}
   if (store?.settings?.()?.v10Onboarded === true) return false;
 
@@ -101,573 +57,471 @@ export function shouldAutoLaunchOnboarding(storeOverride) {
 
 function markOnboarded(storeOverride) {
   const store = storeOverride || getStore();
-  try { localStorage.setItem(LS_ONBOARDED, '1'); } catch (_) {}
+  try { globalThis.localStorage?.setItem(LS_ONBOARDED, '1'); } catch (_) {}
   try { store?.setSettings?.({ v10Onboarded: true }); } catch (_) {}
 }
 
-function clearSpotlight() {
-  if (obState.spotlightEl) {
-    obState.spotlightEl.classList?.remove('pixel-spotlight');
-    obState.spotlightEl = null;
-  }
-}
-
-function applySpotlight(selector) {
-  clearSpotlight();
-  if (!selector) return;
-  const elFound = globalThis.document?.querySelector?.(selector);
-  if (elFound) {
-    elFound.classList?.add('pixel-spotlight');
-    obState.spotlightEl = elFound;
-  }
+function markIdentityDone() {
+  try { globalThis.localStorage?.setItem(LS_IDENTITY_DONE, '1'); } catch (_) {}
 }
 
 export function getOnboardingState() {
   return {
     active: obState.active,
     step: obState.step,
-    finaleOpen: Boolean(obState.finaleEl),
-    finaleRunning: obState.finaleRunning,
-    finaleTick: obState.finaleTick,
-    marioJumpIdx: obState.marioJumpIdx
+    finaleOpen: false,
+    finaleRunning: false,
+    sampleAdded: obState.sampleAdded
   };
 }
 
 export function destroyOnboarding() {
-  clearSpotlight();
-  destroyIdentityGateway();
-  destroyLanguageGateway();
-  if (obState.finaleTimerId) {
-    clearInterval(obState.finaleTimerId);
-    obState.finaleTimerId = 0;
-  }
-  obState.finaleRunning = false;
   if (obState.keyHandler) {
     globalThis.removeEventListener?.('keydown', obState.keyHandler);
     obState.keyHandler = null;
   }
-  if (obState.cardEl) {
-    obState.cardEl.remove?.();
-    obState.cardEl = null;
-  }
-  if (obState.finaleEl) {
-    obState.finaleEl.remove?.();
-    obState.finaleEl = null;
+  if (obState.backdropEl) {
+    obState.backdropEl.remove?.();
+    obState.backdropEl = null;
   }
   obState.active = false;
 }
 
-// ============================================================================
-// Stardew × Mario Low-FPS Jiggling Pixel Firework Finale Engine
-// ============================================================================
-
-function spawnSideRocket(side) {
-  const palette = ['#e9d8a6', '#d4b06a', '#cbd5e1', '#7d96ad', '#9e2a35'];
-  obState.rockets.push({
-    x: side === 'left' ? 26 + ((obState.finaleTick * 3) % 9) : 134 - ((obState.finaleTick * 5) % 9),
-    y: 88,
-    vy: -4,
-    targetY: 24 + ((obState.finaleTick * 7) % 20),
-    col: palette[(obState.finaleTick + (side === 'left' ? 0 : 2)) % palette.length],
-    side
-  });
-}
-
-function stepFinaleWorld() {
-  const t = obState.finaleTick++;
-  const calmPhase = t >= 35;
-
-  if (obState.marioJumpIdx >= 0) {
-    obState.marioJumpIdx++;
-    if (obState.marioJumpIdx > 6) obState.marioJumpIdx = -1;
-  } else if (!calmPhase && t % 12 === 4) {
-    obState.marioJumpIdx = 0;
-  }
-
-  // Gentle rising pale-gold & frost embers
-  if (!calmPhase && t % 5 === 0) spawnSideRocket('left');
-  if (!calmPhase && t % 5 === 3) spawnSideRocket('right');
-
-  const nextRockets = [];
-  for (const r of obState.rockets) {
-    r.y += r.vy;
-    if (r.y <= r.targetY) {
-      const dirs = [
-        [0, -1.8], [1.4, -1.2], [1.8, 0], [1.4, 1.2], [0, 1.8], [-1.4, 1.2], [-1.8, 0], [-1.4, -1.2]
-      ];
-      for (const [dx, dy] of dirs) {
-        obState.sparks.push({ x: r.x, y: r.y, vx: dx, vy: dy, col: r.col, life: 9 });
-      }
-    } else {
-      nextRockets.push(r);
-    }
-  }
-  obState.rockets = nextRockets;
-
-  const nextSparks = [];
-  for (const s of obState.sparks) {
-    s.x += s.vx * 0.7;
-    s.y += s.vy * 0.7;
-    s.vy += 0.18;
-    s.life--;
-    if (s.life > 0) nextSparks.push(s);
-  }
-  obState.sparks = nextSparks;
-}
-
-function drawBannerJiggle(ctx, tick) {
-  const msg = 'IT IS FORGOTTEN';
-  let x = 22;
-  const baseY = 9;
-  for (let i = 0; i < msg.length; i++) {
-    const glyph = PX_GLYPHS[msg[i]];
-    const boilY = ((tick + i) % 5 === 0) ? -1 : 0;
-    if (glyph) {
-      for (let r = 0; r < 5; r++) {
-        for (let c = 0; c < 3; c++) {
-          if ((glyph[r] >> (2 - c)) & 1) {
-            ctx.fillStyle = '#05070c';
-            ctx.fillRect(x + c + 1, baseY + r + boilY + 1, 1, 1);
-            ctx.fillStyle = msg[i] === ' ' ? 'transparent' : ((i % 2 === 0) ? '#e9d8a6' : '#cbd5e1');
-            ctx.fillRect(x + c, baseY + r + boilY, 1, 1);
-          }
-        }
-      }
-    }
-    x += msg[i] === ' ' ? 4 : 7;
-  }
-}
-
-function drawStardewMarioCharacter(ctx, tick, jumpIdx) {
-  const cx = 80;
-  const floor = 88;
-  const arcDy = [1, -4, -9, -12, -9, -4, 1];
-  const dy = jumpIdx >= 0 ? arcDy[jumpIdx] : 0;
-  const isJumping = jumpIdx >= 1 && jumpIdx <= 5;
-  const sway = tick % 4;
-  const px = (dx, yOff, w, h, col) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(Math.round(cx + dx), Math.round(floor + dy + yOff), Math.round(w), Math.round(h));
-  };
-
-  // Ground shadow on snow ridge
-  ctx.fillStyle = 'rgba(2, 6, 14, 0.5)';
-  ctx.fillRect(cx - (isJumping ? 5 : 7), floor, isJumping ? 10 : 14, 3);
-
-  // Dark weathered boots
-  px(-4, -4, 3, 4, '#18181f');
-  px(1, -4, 3, 4, '#18181f');
-
-  // Deep slate-claret winter cloak releasing embers skyward
-  px(-6, -15, 12, 11, '#292e3d');
-  px(-5, -14, 10, 9, '#4a1016');
-  px(-6, -15, 12, 2, '#cbd5e1'); // frost collar
-
-  // Lantern / lifted hand releasing pale-gold ember
-  const handY = isJumping ? -23 : (sway >= 2 ? -18 : -16);
-  px(6, handY, 2, 7, '#d8c2ab');
-  px(6, handY - 4, 3, 4, '#d4b06a');
-  px(7, handY - 3, 1, 2, '#fef08a');
-  px(-8, -14, 2, 5, '#d8c2ab');
-
-  // Hooded head & winter eyes
-  px(-4, -22, 8, 7, '#1e2028');
-  px(-3, -20, 6, 5, '#d8c2ab');
-  px(-2, -18, 1, 2, '#121318');
-  px(1, -18, 1, 2, '#121318');
-  px(-5, -24, 10, 3, '#7a1c24');
-  px(-4, -25, 8, 2, '#cbd5e1');
-}
-
-function drawFinaleCanvas(canvas) {
-  const ctx = canvas.getContext?.('2d');
-  if (!ctx) return;
-  ctx.imageSmoothingEnabled = false;
-  const W = 160;
-  const H = 104;
-  const t = obState.finaleTick;
-
-  // Deep winter midnight sky
-  ctx.fillStyle = '#090d16';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(0, 56, W, 32);
-
-  // Falling pale snow grains & winter stars
-  ctx.fillStyle = '#cbd5e1';
-  [[14, 22], [38, 30], [64, 19], [98, 26], [124, 20], [146, 32]].forEach(([sx, sy], i) => {
-    const syDrift = 16 + ((sy + t * (1 + (i % 2))) % 68);
-    ctx.fillRect(sx, syDrift, 1, 1);
-  });
-  ctx.fillStyle = '#e9d8a6';
-  [[24, 24], [78, 20], [132, 24]].forEach(([sx, sy], i) => {
-    ctx.fillRect(sx + ((t + i) % 2), sy, 2, 2);
-  });
-
-  // Snow-covered midnight ridge
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 88, W, 16);
-  ctx.fillStyle = '#cbd5e1';
-  for (let gx = 2; gx < W; gx += 10) {
-    ctx.fillRect(gx, 88, 6, 2);
-  }
-
-  // Dual winter stone braziers
-  [24, 132].forEach((mx) => {
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(mx - 2, 82, 6, 6);
-    ctx.fillStyle = '#d4b06a';
-    ctx.fillRect(mx - 1, 81, 4, 2);
-  });
-
-  // Ascending embers
-  for (const r of obState.rockets) {
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 3);
-    ctx.fillStyle = r.col;
-    ctx.fillRect(Math.round(r.x), Math.round(r.y + 3), 2, 2);
-  }
-
-  // Pale-gold & frost drifting embers
-  for (const s of obState.sparks) {
-    ctx.fillStyle = s.col;
-    ctx.fillRect(Math.round(s.x), Math.round(s.y), s.life > 4 ? 2 : 1, s.life > 4 ? 2 : 1);
-  }
-
-  drawBannerJiggle(ctx, t);
-  drawStardewMarioCharacter(ctx, t, obState.marioJumpIdx);
-}
-
 /**
- * Open the Pop-Out Stardew × Mario Firework Finale Celebration Window.
+ * Compatibility shim retained for legacy callers; no pixel finale modal is rendered.
  */
 export function openFinaleCelebration(onClose) {
-  if (obState.finaleTimerId) clearInterval(obState.finaleTimerId);
-  if (obState.finaleEl) { obState.finaleEl.remove(); obState.finaleEl = null; }
-
-  obState.finaleTick = 0;
-  obState.marioJumpIdx = 0;
-  obState.rockets = [];
-  obState.sparks = [];
-  spawnSideRocket('left');
-  spawnSideRocket('right');
-
-  const canvas = el('canvas', {
-    className: 'onboarding-finale__canvas',
-    width: 160,
-    height: 104,
-    'data-testid': 'onboarding-finale-canvas',
-    'aria-label': obTxt('ob_finale_title'),
-    onClick: () => {
-      obState.marioJumpIdx = 0; // trigger instant Mario bounce on click!
-      spawnSideRocket(obState.finaleTick % 2 === 0 ? 'left' : 'right');
-      drawFinaleCanvas(canvas);
-    }
-  });
-
-  const closeModal = () => {
-    destroyOnboarding();
-    onClose?.();
-  };
-
-  const modal = el('div', {
-    className: 'modal-backdrop onboarding-finale-backdrop',
-    'data-testid': 'onboarding-finale-modal',
-    role: 'dialog',
-    'aria-modal': 'true'
-  }, el('div', 'modal modal--sm onboarding-finale',
-    el('div', 'modal__head',
-      el('div', 'row', createPixelIcon('confetti', 20), el('h2', { className: 'modal__title', text: obTxt('ob_finale_title') }))
-    ),
-    el('div', 'modal__body stack',
-      canvas,
-      el('p', { className: 'onboarding-finale__copy', text: obTxt('ob_finale_sub') })
-    ),
-    el('div', 'modal__foot',
-      el('button', {
-        type: 'button',
-        className: 'btn btn--primary',
-        'data-testid': 'onboarding-finale-close',
-        onClick: closeModal
-      }, createPixelIcon('play', 10), el('span', { text: obTxt('ob_finale_cta') }))
-    )
-  ));
-
-  obState.finaleEl = modal;
-  globalThis.document?.body?.appendChild?.(modal);
-
-  drawFinaleCanvas(canvas);
-  const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-  if (!reduced) {
-    obState.finaleTimerId = setInterval(() => {
-      if (!obState.finaleEl?.isConnected) {
-        clearInterval(obState.finaleTimerId);
-        obState.finaleTimerId = 0;
-        obState.finaleRunning = false;
-        return;
-      }
-      stepFinaleWorld();
-      drawFinaleCanvas(canvas);
-    }, FINALE_TICK_MS);
-    obState.finaleRunning = true;
-  }
-
-  obState.keyHandler = (e) => { if (e.key === 'Escape') closeModal(); };
-  globalThis.addEventListener?.('keydown', obState.keyHandler);
-  return modal;
+  destroyOnboarding();
+  onClose?.();
+  return null;
 }
 
-// ============================================================================
-// Interactive 4-Step Non-Blocking RPG Mentor Guide
-// ============================================================================
+function seedSampleWorkspace(store, u, zh) {
+  const subs = store?.activeSubjects?.() || [];
+  let phy = subs.find((s) => /phy|物理/i.test(`${s.name || ''} ${s.code || ''}`));
+  if (!phy && store?.addSubject) {
+    const res = store.addSubject({ name: zh ? '物理' : 'Physics', code: 'Phy', color: '#38bdf8' });
+    phy = res?.subject || null;
+  }
+  const existingP = (store?.all?.('periods') || []).filter((p) => p && !p._del);
+  if (!existingP.length && store?.add) {
+    store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
+  }
+  const existingTt = (store?.all?.('timetable') || []).filter((x) => x && !x._del);
+  if (phy && !existingTt.length && store?.add) {
+    store.add('timetable', {
+      day: 0,
+      periodIndex: 1,
+      start: '08:00',
+      end: '08:45',
+      subjectId: phy.id,
+      room: 'Lab 302'
+    });
+  }
+  const existingHw = (store?.all?.('homework') || []).filter((x) => x && !x._del);
+  if (!existingHw.length && store?.add) {
+    store.add('homework', {
+      title: zh ? '物理 练习卷 3' : 'Physics Worksheet 3',
+      subjectId: phy?.id || '',
+      dueDate: u?.today ? u.today() : '',
+      estMinutes: 30,
+      category: 'homework',
+      status: 'todo',
+      done: false
+    });
+  }
+  obState.sampleAdded = true;
+  obState.opts.refresh?.();
+}
 
-function getSteps(zh) {
+function getStepMeta(zh) {
   return [
-    {
-      view: 'timetable',
-      spotlight: '[data-testid="tt-import-btn"], .card',
-      icon: 'scroll',
-      title: zh ? '第一步 · 添加课程表' : 'Step 1 · Add Your Timetable',
-      body: zh
-        ? '先录入一周课程表。课表就绪后，当前节次、科目识别与 GPA 学分计算将自动联动。'
-        : 'Add your weekly timetable first so current periods, subject matching, and GPA credits work automatically.',
-      actionLabel: zh ? '写入 1 节示例物理课' : 'Add 1 Sample Class'
-    },
-    {
-      view: 'tasks',
-      spotlight: '.quickcap',
-      icon: 'decision',
-      title: zh ? '第二步 · 一行快速记作业' : 'Step 2 · Quick-Add a Task in One Line',
-      body: zh
-        ? '无需填写复杂表单。输入“物理 练习卷3 明天 40分钟 !! #考试”，科目、截止日期、预计时长与优先级会自动识别。'
-        : 'No multi-box forms. Type one line like "Phy ws3 tmw 40m !! #exam" — subject, due date, duration, and priority parse automatically.',
-      actionLabel: zh ? '填入一行示范' : 'Insert Sample Task'
-    },
-    {
-      view: 'today',
-      spotlight: '.budget-card',
-      icon: 'hourglass',
-      title: zh ? '第三步 · 规划今日时长与专注' : 'Step 3 · Plan Today & Start Focusing',
-      body: zh
-        ? '预计时长会汇总为今日工作量，逾期任务可随时延期或清理；需要安静专注时点击开始 25 分钟计时。'
-        : 'Estimated minutes total up cleanly into Today\'s workload. Defer or clear overdue items anytime, and launch a 25-minute focus timer.',
-      actionLabel: zh ? '开启 25 分钟专注' : 'Start 25m Focus'
-    },
-    {
-      view: 'notes',
-      spotlight: '#folio-stage, .notes-list, .topbar',
-      icon: 'preserve',
-      title: zh ? '第四步 · 记录笔记与使用工具' : 'Step 4 · Write Notes & Explore Tools',
-      body: zh
-        ? '在笔记中支持 Markdown、公式与 3D 星系浏览；工具页内置计算器、闪卡复习、GPA 与错题本。'
-        : 'Write Markdown notes or browse them in the 3D Galaxy. Inside Tools you\'ll find the Calculator, Flashcards, GPA, and Mistake Log.',
-      actionLabel: ''
-    }
+    { label: zh ? '基础设置' : 'Setup' },
+    { label: zh ? '录入与流程' : 'Workflow' },
+    { label: zh ? '侧边栏' : 'Sidebar' },
+    { label: zh ? '开始使用' : 'Overview' }
   ];
 }
 
-function runStepAction(idx, bonusBadge) {
+function buildStep1Body(store, zh, rerender) {
+  const curName = store?.settings?.()?.displayName || '';
+  const nameInp = el('input', {
+    type: 'text',
+    className: 'input',
+    'data-testid': 'onboarding-name-input',
+    value: curName,
+    placeholder: zh ? '输入显示名称' : 'Enter display name',
+    'aria-label': zh ? '显示名称' : 'Display name'
+  });
+  nameInp.addEventListener('input', () => {
+    const val = nameInp.value.trim();
+    store?.setSettings?.({ displayName: val });
+    if (val) markIdentityDone();
+  });
+
+  const curLang = isZh() ? 'zh' : 'en';
+  const langSeg = el('div', { className: 'seg', role: 'tablist', 'aria-label': zh ? '界面语言' : 'Language' },
+    el('button', {
+      type: 'button',
+      role: 'tab',
+      'data-testid': 'onboarding-lang-en',
+      'aria-selected': String(curLang === 'en'),
+      className: `seg__btn${curLang === 'en' ? ' is-active' : ''}`,
+      text: 'English',
+      onClick: () => {
+        setLang('en', true);
+        playUiTick();
+        obState.opts.refresh?.();
+        rerender();
+      }
+    }),
+    el('button', {
+      type: 'button',
+      role: 'tab',
+      'data-testid': 'onboarding-lang-zh',
+      'aria-selected': String(curLang === 'zh'),
+      className: `seg__btn${curLang === 'zh' ? ' is-active' : ''}`,
+      text: '中文',
+      onClick: () => {
+        setLang('zh', true);
+        playUiTick();
+        obState.opts.refresh?.();
+        rerender();
+      }
+    })
+  );
+
+  const curTheme = getThemePref();
+  const themeChoices = [
+    ['light', zh ? '浅色' : 'Light'],
+    ['dark', zh ? '深色' : 'Dark'],
+    ['midnight', zh ? '星夜' : 'Midnight']
+  ];
+  const themeSeg = el('div', { className: 'seg', role: 'tablist', 'aria-label': zh ? '主题' : 'Theme' },
+    ...themeChoices.map(([id, lbl]) => el('button', {
+      type: 'button',
+      role: 'tab',
+      'data-testid': `onboarding-theme-${id}`,
+      'aria-selected': String(curTheme === id),
+      className: `seg__btn${curTheme === id ? ' is-active' : ''}`,
+      text: lbl,
+      onClick: () => {
+        setTheme(id);
+        playUiTick();
+        obState.opts.refresh?.();
+        rerender();
+      }
+    }))
+  );
+
+  return el('div', 'stack ob-pane',
+    el('div', 'ob-intro',
+      el('h3', { className: 'ob-pane__title', text: zh ? '配置 Vanir' : 'Configure Vanir' }),
+      el('p', {
+        className: 'ob-pane__desc',
+        text: zh
+          ? '设置显示名称、界面语言与主题。所有选项均可随时在设置中修改。'
+          : 'Set display name, interface language, and theme. All options remain editable in Settings.'
+      })
+    ),
+    el('label', 'field',
+      el('span', { className: 'field__label', text: zh ? '显示名称' : 'Display name' }),
+      nameInp
+    ),
+    el('div', 'ob-field-row',
+      el('span', { className: 'field__label', text: zh ? '语言' : 'Language' }),
+      langSeg
+    ),
+    el('div', 'ob-field-row',
+      el('span', { className: 'field__label', text: zh ? '主题' : 'Theme' }),
+      themeSeg
+    )
+  );
+}
+
+function buildStep2Body(store, u, zh, rerender) {
+  const tokens = zh
+    ? ['科目', '标题', '截止', '时长', '优先级', '#标签']
+    : ['Subject', 'Title', 'Due', 'Duration', 'Priority', '#Tag'];
+
+  const pipeline = [
+    ['circle', zh ? '待办' : 'To Do', ''],
+    ['progressRing', zh ? '进行中' : 'In Progress', 'is-prog'],
+    ['correction', zh ? '订正' : 'Correction', 'is-corr'],
+    ['checkCircle', zh ? '已完成' : 'Done', 'is-done']
+  ];
+
+  const sampleBtn = el('button', {
+    type: 'button',
+    className: `btn btn--sm${obState.sampleAdded ? ' btn--soft' : ' btn--primary'}`,
+    'data-testid': 'onboarding-action',
+    disabled: obState.sampleAdded,
+    onClick: () => {
+      if (obState.sampleAdded) return;
+      seedSampleWorkspace(store, u, zh);
+      playUiTick();
+      rerender();
+    }
+  },
+  icon(obState.sampleAdded ? 'check' : 'plus', 15),
+  el('span', { text: obState.sampleAdded ? (zh ? '已添加示例课程与任务' : 'Sample added') : (zh ? '添加示例课程与任务' : 'Add sample class & task') }));
+
+  return el('div', 'stack ob-pane',
+    el('div', 'ob-intro',
+      el('h3', { className: 'ob-pane__title', text: zh ? '快速录入与四阶流程' : 'Capture & task workflow' }),
+      el('p', {
+        className: 'ob-pane__desc',
+        text: zh
+          ? '在首页输入框单行键入任务，系统会自动解析科目、截止日期、预计时长与优先级。'
+          : 'Enter a single line on Home. Vanir parses subject, due date, duration, and priority automatically.'
+      })
+    ),
+    el('div', 'ob-example-box',
+      el('code', { className: 'mono ob-example-code', text: zh ? '物理 练习卷3 明天 40m !! #考试' : 'Phy ws3 tmw 40m !! #exam' }),
+      el('div', 'chips', ...tokens.map((tk) => el('span', { className: 'chip', text: tk })))
+    ),
+    el('div', 'ob-pipeline',
+      ...pipeline.map(([ic, lbl, mod], i) => el('div', { className: `ob-stage ${mod}`.trim() },
+        icon(ic, 15),
+        el('span', { text: lbl }),
+        i < pipeline.length - 1 ? el('span', { className: 'ob-stage__sep', 'aria-hidden': 'true', text: '›' }) : null
+      ))
+    ),
+    el('div', 'row row--wrap', sampleBtn)
+  );
+}
+
+function buildStep3Body(store, zh, rerender) {
+  const sbIds = getSidebarModuleIds(store);
+  const grid = el('div', { className: 'ob-pin-grid', 'data-testid': 'onboarding-sidebar-step' });
+
+  for (const id of PIN_CHOICES) {
+    const m = getManifest(id);
+    if (!m) continue;
+    const pinned = sbIds.includes(id);
+    grid.appendChild(el('button', {
+      type: 'button',
+      className: `ob-pin-tile${pinned ? ' is-active' : ''}`,
+      'data-testid': `onboarding-pin-${id}`,
+      'aria-pressed': String(pinned),
+      onClick: () => {
+        toggleSidebarModule(store, id);
+        playUiTick();
+        obState.opts.refresh?.();
+        rerender();
+      }
+    },
+    el('span', 'ob-pin-tile__left',
+      icon(m.icon, 16),
+      el('span', { className: 'ob-pin-tile__label', text: getManifestLabel(m, zh) })
+    ),
+    icon(pinned ? 'check' : 'plus', 15)));
+  }
+
+  return el('div', 'stack ob-pane',
+    el('div', 'ob-intro',
+      el('h3', { className: 'ob-pane__title', text: zh ? '自定义侧边栏' : 'Customize your sidebar' }),
+      el('p', {
+        className: 'ob-pane__desc',
+        text: zh
+          ? '可在左侧导航栏与首页小组件中自由添加、移除或排序工具。点击侧边栏底部的「+ 自定义侧边栏」，或在工具页切换「侧边栏 / 首页」。'
+          : 'Add, remove, or reorder tools in the left navigation bar and Home dashboard. Use + Customize Sidebar at the bottom of the sidebar, or toggle Sidebar / Home on any tool under Tools.'
+      })
+    ),
+    grid,
+    el('div', 'row row--wrap',
+      el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--soft',
+        'data-testid': 'onboarding-open-customizer',
+        onClick: () => openWidgetCustomizer(store, () => { obState.opts.refresh?.(); rerender(); }, 'sidebar')
+      },
+      icon('sliders', 15),
+      el('span', { text: zh ? '打开完整侧边栏配置' : 'Open full sidebar customizer' }))
+    )
+  );
+}
+
+function buildStep4Body(zh) {
+  const rows = [
+    [
+      'notes',
+      zh ? '笔记与 3D 星系' : 'Notes & 3D Galaxy',
+      zh ? '编写 Markdown 笔记，支持 @ 数学命令，或在 3D 星系中按学科浏览。' : 'Write Markdown notes with inline @ math commands or browse by subject in 3D Galaxy.'
+    ],
+    [
+      'progressRing',
+      zh ? '专注计时器' : 'Focus timer',
+      zh ? '可从任意任务启动定时专注，计时结束后自动写入学习记录。' : 'Start timed focus sessions from any task; progress logs automatically to Study Log.'
+    ],
+    [
+      'cloud',
+      zh ? '本地优先存储' : 'Local-first storage',
+      zh ? '数据默认保存在本机 IndexedDB / SQLite。如需多端同步，可在设置中配置加密同步。' : 'Data persists locally in IndexedDB/SQLite. Optional encrypted sync is configurable in Settings.'
+    ]
+  ];
+
+  return el('div', 'stack ob-pane',
+    el('div', 'ob-intro',
+      el('h3', { className: 'ob-pane__title', text: zh ? '准备就绪' : 'Ready to start' }),
+      el('p', {
+        className: 'ob-pane__desc',
+        text: zh
+          ? '核心模块均已就绪，可通过设置中的「使用引导」随时重新打开此向导。'
+          : 'All modules are configured. Reopen this guide anytime under Settings → Setup Guide.'
+      })
+    ),
+    el('div', 'ob-feature-list',
+      ...rows.map(([ic, title, desc]) => el('div', 'ob-feature-row',
+        el('span', 'ob-feature-row__ico', icon(ic, 17)),
+        el('div', 'ob-feature-row__text',
+          el('strong', { text: title }),
+          el('span', { className: 'ob-feature-row__desc', text: desc })
+        )
+      ))
+    )
+  );
+}
+
+function finishOnboarding() {
+  markOnboarded();
+  markIdentityDone();
+  destroyOnboarding();
+  obState.opts.navigate?.('home');
+  obState.opts.refresh?.();
+}
+
+function renderOnboardingModal() {
   const store = getStore();
   const u = getU();
   const zh = isZh();
-
-  if (idx === 0) {
-    // Fill 1 demo Physics class cleanly if absent
-    const subs = store?.activeSubjects?.() || [];
-    let phy = subs.find((s) => /phy|物理/i.test(`${s.name || ''} ${s.code || ''}`));
-    if (!phy && store?.addSubject) {
-      const res = store.addSubject({ name: zh ? '物理' : 'Physics', code: 'Phy', color: '#38bdf8' });
-      phy = res?.subject || null;
-    }
-    const existingP = (store?.all?.('periods') || []).filter((p) => !p._del);
-    if (!existingP.length && store?.add) {
-      store.add('periods', { index: 1, label: 'P1', start: '08:00', end: '08:45' });
-    }
-    if (phy && store?.add) {
-      store.add('timetable', {
-        day: 0,
-        periodIndex: 1,
-        start: '08:00',
-        end: '08:45',
-        subjectId: phy.id,
-        room: 'Lab 302'
-      });
-    }
-    obState.opts.refresh?.();
-    bonusBadge.hidden = false;
-  } else if (idx === 1) {
-    const inp = globalThis.document?.querySelector?.('.quickcap input');
-    if (inp) {
-      inp.value = zh ? '物理 练习卷3 明天 40分钟 !! #考试' : 'Phy Worksheet 3 tmw 40m !! #exam';
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-      inp.focus();
-    } else {
-      obState.opts.navigate?.('tasks');
-    }
-    bonusBadge.hidden = false;
-  } else if (idx === 2) {
-    startFocusTask({
-      id: 'quest-demo',
-      kind: 'free',
-      title: zh ? '热身专注 25m' : 'Starter Focus Sprint',
-      estMinutes: 25,
-      withBreath: false
-    });
-    bonusBadge.hidden = false;
-  }
-}
-
-function renderOnboardingCard() {
-  const zh = isZh();
-  const steps = getSteps(zh);
+  const steps = getStepMeta(zh);
   const idx = Math.max(0, Math.min(steps.length - 1, obState.step));
-  const cur = steps[idx];
   const isLast = idx === steps.length - 1;
 
-  if (!obState.cardEl) {
-    obState.cardEl = el('div', {
-      className: 'card onboarding-card',
-      'data-testid': 'onboarding-guide',
-      role: 'region',
-      'aria-label': obTxt('ob_guide_label')
+  if (!obState.backdropEl) {
+    obState.backdropEl = el('div', {
+      className: 'modal-backdrop ob-backdrop',
+      'data-testid': 'onboarding-backdrop'
     });
-    globalThis.document?.body?.appendChild?.(obState.cardEl);
+    globalThis.document?.body?.appendChild?.(obState.backdropEl);
   }
-  clear(obState.cardEl);
+  clear(obState.backdropEl);
 
-  const store = getStore();
-  let bonusClaimed = Boolean(store?.settings?.()?.valleyLushTrees);
-  const bonusBadge = el('button', {
-    type: 'button',
-    className: bonusClaimed ? 'btn btn--xs btn--soft' : 'btn btn--xs btn--primary',
-    'data-testid': 'onboarding-claim-bonus',
-    disabled: bonusClaimed,
-    text: bonusClaimed ? obTxt('ob_bonus_claimed') : obTxt('ob_claim_bonus'),
-    onClick: () => {
-      if (bonusClaimed) return;
-      bonusClaimed = true;
-      playSuccessChime();
-      bonusBadge.disabled = true;
-      bonusBadge.className = 'btn btn--xs btn--soft';
-      bonusBadge.textContent = obTxt('ob_bonus_claimed');
-      globalThis.__notifyStudyValley?.('milestone');
-      obState.opts.refresh?.();
-    }
-  });
-  bonusBadge.hidden = !bonusClaimed;
+  const rerender = () => renderOnboardingModal();
 
-  const actionBtn = cur.actionLabel
-    ? el('button', {
+  const stepTrack = el('div', { className: 'ob-steps', role: 'tablist', 'aria-label': zh ? '引导步骤' : 'Setup steps' },
+    ...steps.map((s, i) => el('button', {
       type: 'button',
-      className: 'btn btn--xs btn--soft',
-      'data-testid': 'onboarding-action',
-      onClick: () => runStepAction(idx, bonusBadge)
-    }, createPixelIcon(cur.icon, 10), el('span', { text: cur.actionLabel }))
-    : null;
+      role: 'tab',
+      'aria-selected': String(i === idx),
+      className: `ob-step-pill${i === idx ? ' is-active' : (i < idx ? ' is-done' : '')}`,
+      onClick: () => {
+        obState.step = i;
+        rerender();
+      }
+    },
+    el('span', { className: 'ob-step-pill__num mono', text: String(i + 1) }),
+    el('span', { className: 'ob-step-pill__lbl', text: s.label })))
+  );
+
+  const bodyEl = idx === 0
+    ? buildStep1Body(store, zh, rerender)
+    : (idx === 1
+        ? buildStep2Body(store, u, zh, rerender)
+        : (idx === 2
+            ? buildStep3Body(store, zh, rerender)
+            : buildStep4Body(zh)));
+
+  const head = el('div', 'dlg__head ob-modal__head',
+    el('div', 'row',
+      icon('sidebar', 17),
+      el('h2', { className: 'dlg__title', text: zh ? 'Vanir 设置向导' : 'Vanir Setup Guide' }),
+      el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
+    ),
+    el('button', {
+      type: 'button',
+      className: 'iconbtn',
+      'aria-label': zh ? '跳过引导' : 'Skip setup',
+      title: zh ? '跳过' : 'Skip',
+      onClick: () => {
+        markOnboarded();
+        destroyOnboarding();
+      }
+    }, icon('close', 16))
+  );
 
   const primaryBtn = isLast
     ? el('button', {
-      type: 'button',
-      className: 'btn btn--sm btn--primary',
-      'data-testid': 'onboarding-finish',
-      onClick: () => {
-        markOnboarded();
-        playFanfare();
-        clearSpotlight();
-        if (obState.cardEl) { obState.cardEl.remove(); obState.cardEl = null; }
-        obState.active = false;
-        openFinaleCelebration(() => obState.opts.refresh?.());
-      }
-    }, createPixelIcon('preserve', 10), el('span', { text: obTxt('ob_finish') }))
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        'data-testid': 'onboarding-finish',
+        onClick: finishOnboarding
+      }, icon('check', 15), el('span', { text: zh ? '开始使用' : 'Get started' }))
     : el('button', {
-      type: 'button',
-      className: 'btn btn--sm btn--primary',
-      'data-testid': 'onboarding-next',
-      onClick: () => {
-        obState.step = Math.min(steps.length - 1, obState.step + 1);
-        const nxt = steps[obState.step];
-        obState.opts.navigate?.(nxt.view);
-        renderOnboardingCard();
-      }
-    }, el('span', { text: obTxt('ob_next') }));
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        'data-testid': 'onboarding-next',
+        onClick: () => {
+          obState.step = Math.min(steps.length - 1, obState.step + 1);
+          playUiTick();
+          rerender();
+        }
+      }, el('span', { text: zh ? '下一步' : 'Next' }), icon('chevronRight', 15));
 
-  obState.cardEl.appendChild(el('div', 'onboarding-card__head',
-    el('div', 'row', createPixelIcon('quest', 10), el('strong', { text: cur.title })),
-    el('span', { className: 'chip mono', text: `${idx + 1} / ${steps.length}` })
-  ));
-  obState.cardEl.appendChild(el('p', { className: 'onboarding-card__body', text: cur.body }));
-  if (actionBtn) {
-    obState.cardEl.appendChild(el('div', 'row row--wrap', actionBtn, bonusBadge));
-  }
-  obState.cardEl.appendChild(el('div', 'onboarding-card__foot',
+  const foot = el('div', 'dlg__foot ob-modal__foot',
     el('button', {
       type: 'button',
-      className: 'btn btn--xs btn--ghost',
+      className: 'btn btn--sm btn--ghost dlg__apart',
       'data-testid': 'onboarding-skip',
       onClick: () => {
         markOnboarded();
         destroyOnboarding();
       }
-    }, el('span', { text: obTxt('ob_skip') })),
-    el('div', 'row',
-      idx > 0 ? el('button', {
-        type: 'button',
-        className: 'btn btn--xs',
-        onClick: () => {
-          obState.step = Math.max(0, obState.step - 1);
-          obState.opts.navigate?.(steps[obState.step].view);
-          renderOnboardingCard();
-        }
-      }, el('span', { text: obTxt('ob_back') })) : null,
-      primaryBtn
-    )
-  ));
+    }, el('span', { text: zh ? '跳过' : 'Skip' })),
+    idx > 0
+      ? el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          'data-testid': 'onboarding-back',
+          onClick: () => {
+            obState.step = Math.max(0, obState.step - 1);
+            rerender();
+          }
+        }, icon('chevronLeft', 15), el('span', { text: zh ? '上一步' : 'Back' }))
+      : null,
+    primaryBtn
+  );
 
-  setTimeout(() => applySpotlight(cur.spotlight), 20);
+  const modal = el('div', {
+    className: 'dlg ob-modal',
+    'data-testid': 'onboarding-guide',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': zh ? 'Vanir 设置向导' : 'Vanir Setup Guide'
+  }, head, stepTrack, el('div', 'dlg__body ob-modal__body', bodyEl), foot);
+
+  obState.backdropEl.appendChild(modal);
 }
 
 /**
- * Start the interactive Starter Quest (runs Step 0 Language Gateway first unless skipLang:true).
- * @param {{ force?: boolean, skipLang?: boolean, navigate?: (v: string) => void, refresh?: () => void }} [opts]
+ * Open the centered 4-step Vanir Setup Guide.
+ * @param {{ force?: boolean, navigate?: (v: string) => void, refresh?: () => void }} [opts]
  */
 export function startOnboarding(opts = {}) {
+  destroyOnboarding();
   obState.opts = opts;
-  const startQuest = () => {
-    obState.active = true;
-    obState.step = 0;
-    opts.navigate?.('timetable');
-    renderOnboardingCard();
-  };
-  const launchIdentityOrQuest = () => {
-    if (!opts.skipIdentity && (!hasIdentityCompleted() || opts.force)) {
-      openIdentityGateway({
-        onDone: () => {
-          opts.refresh?.();
-          startQuest();
-        },
-        onSkip: () => {
-          opts.refresh?.();
-          startQuest();
-        }
-      });
-      return;
+  obState.active = true;
+  obState.step = 0;
+  obState.sampleAdded = false;
+  obState.keyHandler = (e) => {
+    if (e.key === 'Escape') {
+      markOnboarded();
+      destroyOnboarding();
     }
-    startQuest();
   };
-  if (!opts.skipLang) {
-    openLanguageGateway({
-      onSelected: () => {
-        opts.refresh?.();
-        launchIdentityOrQuest();
-      },
-      onSkip: () => {
-        markOnboarded();
-        destroyOnboarding();
-      }
-    });
-    return;
-  }
-  launchIdentityOrQuest();
+  globalThis.addEventListener?.('keydown', obState.keyHandler);
+  renderOnboardingModal();
 }
 
 /**

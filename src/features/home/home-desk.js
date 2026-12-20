@@ -19,6 +19,7 @@ import { playSuccessChime, playUiTick } from '../../core/audio.js';
 import { attachFileToTask, formatFileSize, openAttachment, readFileAsAttachment } from '../../core/attachments.js';
 import { createCardShadeControl } from '../../ui/card-shade.js';
 import { createTaskTimeAddControls } from '../tasks/task-ui.js';
+import { getTaskWorkflowStatus } from '../tasks/task-workflow.js';
 
 const LS_DESK_DISMISS = 'landscape.home_desk_dismiss.v1';
 const sessionHiddenKeys = new Set();
@@ -333,10 +334,11 @@ function makeHomeAttachmentControls(hw, store, zh, redraw) {
     className: 'btn btn--xs btn--ghost',
     'data-testid': 'home-hw-attach-btn',
     'data-task-id': hw.id,
+    'aria-label': zh ? '添加附件' : 'Attach file',
+    title: zh ? '添加附件' : 'Attach file',
     style: { maxWidth: '100%', flexShrink: '0' },
-    text: zh ? '+ 附件' : '+ Attach',
     onClick: () => attInp.click()
-  });
+  }, icon('plus', 12), el('span', { text: zh ? '附件' : 'Attach' }));
 
   const showBtns = atts.map((att) => {
     const shortName = att.name && att.name.length > 12 ? `${att.name.slice(0, 9)}...` : (att.name || 'File');
@@ -522,10 +524,16 @@ export function renderHomeDesk(container, ctx = {}) {
       const diff = hw.dueDate ? u.diffDays(today, hw.dueDate) : 99;
       const tp = resolveDeskTitleParts(store, hw, 52);
       const key = deskItemKey(hw);
+      const wf = getTaskWorkflowStatus(hw);
       duesBody.appendChild(makeDoubleLineDeskRow(
         [
           makeDoneCheck(hw, store, redraw),
           makeSubjectBadge(store, hw.subjectId, tp.subjectName),
+          wf === 'in_progress'
+            ? el('span', { className: 'chip chip--inprogress', title: zh ? '进行中' : 'In Progress', style: { flexShrink: '0' } }, icon('progressRing', 12))
+            : (wf === 'correction'
+                ? el('span', { className: 'chip chip--correction', title: zh ? '订正' : 'Correction', style: { flexShrink: '0' } }, icon('correction', 12))
+                : null),
           hw.raw?.category && hw.raw.category !== 'homework'
             ? el('span', { className: 'chip', style: chipTruncStyle, text: catLabel(hw.raw.category, zh) })
             : null,
@@ -561,9 +569,8 @@ export function renderHomeDesk(container, ctx = {}) {
           type: 'button',
           className: 'btn btn--xs btn--ghost',
           style: { maxWidth: '100%' },
-          text: zh ? '决断 →' : 'Decisions →',
           onClick: () => ctx.navigate?.('today')
-        }),
+        }, el('span', { text: zh ? '今日' : 'Today' }), icon('chevronRight', 13)),
         createCardShadeControl('home-important', null, impBody, zh)
       )
     ),

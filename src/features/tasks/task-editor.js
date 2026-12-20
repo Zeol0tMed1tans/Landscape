@@ -3,6 +3,7 @@
  * Bundled in `dist/study.js` so `dist/core.js` stays ultra-lean.
  */
 import { clear, el } from '../../ui/dom.js';
+import { icon } from '../../ui/icons.js';
 import { isZh, t } from '../../core/i18n.js';
 import { st } from '../study/study-i18n.js';
 import { getStore, getSync, getU } from '../../core/env.js';
@@ -153,30 +154,30 @@ export function openTaskEditor(existingTask, onSaved) {
   });
 
   const attBox = el('div', { className: 'field field--wide', 'data-testid': 'task-attachments-box' },
-    el('span', { className: 'field__label', text: zh ? '任务附件（同步至寂谷与笔记）' : 'Attachments (Synced to Valley & Notes)' }),
+    el('span', { className: 'field__label', text: zh ? '附件' : 'Attachments' }),
     el('div', 'row row--wrap',
       attInp,
       el('button', {
         type: 'button',
         className: 'btn btn--xs btn--soft',
         'data-testid': 'task-attach-btn',
-        text: zh ? '+ 添加文件' : '+ Attach File',
+        'aria-label': zh ? '添加文件' : 'Attach file',
         onClick: () => attInp.click()
-      }),
+      }, icon('plus', 13), el('span', { text: zh ? '文件' : 'File' })),
       attListEl
     )
   );
 
   const statusOpts = [
-    ['todo', zh ? '待办' : 'To do'],
-    ['in_progress', zh ? '进行中' : 'In Progress'],
-    ['correction', zh ? '订正 → 错题本' : 'Correction → Mistake Log'],
-    ['done', zh ? '已完成' : 'Completed']
+    ['todo', 'circle', zh ? '待办' : 'To do'],
+    ['in_progress', 'progressRing', zh ? '进行中' : 'In Progress'],
+    ['correction', 'correction', zh ? '订正' : 'Correction'],
+    ['done', 'checkCircle', zh ? '已完成' : 'Done']
   ];
   let statusVal = existingTask ? getTaskWorkflowStatus(existingTask) : 'todo';
   const statusBtns = new Map();
-  const statusSeg = el('div', { className: 'seg seg--fill', role: 'tablist', 'data-testid': 'task-editor-status-seg', style: { flexWrap: 'wrap' } });
-  for (const [sid, slabel] of statusOpts) {
+  const statusSeg = el('div', { className: 'task-status-seg', role: 'tablist', 'data-testid': 'task-editor-status-seg' });
+  for (const [sid, sIcon, slabel] of statusOpts) {
     const act = statusVal === sid;
     const btn = el('button', {
       type: 'button',
@@ -184,7 +185,6 @@ export function openTaskEditor(existingTask, onSaved) {
       'data-testid': `task-status-${sid}`,
       'aria-selected': String(act),
       className: `seg__btn${act ? ' is-active' : ''}`,
-      text: slabel,
       onClick: () => {
         if (statusVal === sid) return;
         statusVal = sid;
@@ -196,13 +196,17 @@ export function openTaskEditor(existingTask, onSaved) {
           b.setAttribute('aria-selected', String(k === statusVal));
         }
       }
-    });
+    }, icon(sIcon, 15), el('span', { text: slabel }));
     statusBtns.set(sid, btn);
     statusSeg.appendChild(btn);
   }
   const statusField = el('div', 'field field--wide',
-    el('span', { className: 'field__label', text: zh ? '状态流程' : 'Status' }),
-    statusSeg
+    el('span', { className: 'field__label', text: zh ? '状态' : 'Status' }),
+    statusSeg,
+    el('span', {
+      className: 'cmdk__meta',
+      text: zh ? '标记为「订正」的任务会自动同步至错题本。' : 'Items set to Correction sync automatically to Mistake Log.'
+    })
   );
 
   const grid = el('div', 'formgrid',
