@@ -12329,7 +12329,7 @@ __def("features/settings/settings-view.js", function(__req, __exp) {
 const { clear, el } = __req("ui/dom.js");
 const { isZh, setLang, t } = __req("core/i18n.js");
 const { getStore, getSync, getU, withRelayUrl } = __req("core/env.js");
-const { ACCENTS, AMBIENT_GLOW_MODES, NAV_STYLES, STARFIELD_MODES, THEMES, getAccentPref, getAmbientGlowPref, getCustomAccentHex, getDensityPref, getGlassPref, getNavStylePref, getScoreVeilPref, getStarfieldPref, getThemePref, setAccent, setAmbientGlowPref, setCustomAccent, setDensity, setGlassPref, setNavStyle, setScoreVeilPref, setStarfieldPref, setTheme } = __req("core/theme.js");
+const { ACCENTS, AMBIENT_GLOW_MODES, GUI_MODES, NAV_STYLES, STARFIELD_MODES, THEMES, getAccentPref, getAmbientGlowPref, getCustomAccentHex, getDensityPref, getGlassPref, getGlowPrefs, getGuiModePref, getNavStylePref, getScoreVeilPref, getStarfieldPref, getThemePref, setAccent, setAmbientGlowPref, setCustomAccent, setDensity, setGlassPref, setGlowPrefs, setGuiModePref, setNavStyle, setScoreVeilPref, setStarfieldPref, setTheme } = __req("core/theme.js");
 const { GLASS_TIERS } = __req("core/glass-tier.js");
 const { listPresets, resolvePresetManifest } = __req("core/preset-manifest.js");
 const { getServerCapabilities } = __req("engines/server-adapters.js");
@@ -12634,6 +12634,20 @@ root.appendChild(panelGrading);
 root.appendChild(panelSync);
 root.appendChild(panelData);
 root.appendChild(panelAbout);
+const guiModeSeg = makeInPlaceSeg({
+testId: 'settings-gui-mode-seg',
+options: GUI_MODES.map((m) => [
+m,
+m === 'paper' ? (isZh() ? '纸本手记（黑白）' : 'Notebook Paper') : (isZh() ? '液态玻璃' : 'Liquid Glass'),
+`settings-gui-${m}`
+]),
+value: getGuiModePref(),
+onSelect: (m) => {
+setGuiModePref(m);
+playUiTick();
+syncChromeOnly();
+}
+}).el;
 const themeSeg = makeInPlaceSeg({
 testId: 'settings-theme-seg',
 options: THEMES.map((th) => [th, t(`theme_${th}`) || th, `settings-theme-${th}`]),
@@ -12681,6 +12695,109 @@ onSelect: (m) => {
 setAmbientGlowPref(m);
 playUiTick();
 }
+}).el;
+const GLOW_LIST = [
+['sidebar', 'Sidebar', '侧栏'],
+['progress', 'Progress & Ring', '进度条与圆环'],
+['flux', 'Flux Button', 'Flux 按钮'],
+['tabs', 'Tabs & Controls', '标签与控件'],
+['columns', 'Status & Columns', '状态与看板列'],
+['headings', 'Headings & Focus', '标题与专注'],
+['hover', 'Hover Glow', '悬停流光']
+];
+const glowFxWrap = el('div', { className: 'stack', style: { gap: '8px', alignItems: 'flex-end' } });
+const glowFxChips = el('div', { className: 'chips', 'data-testid': 'settings-glow-effects', style: { justifyContent: 'flex-end' } });
+const glowFxBtns = new Map();
+const syncGlowFxBtns = () => {
+const cur = getGlowPrefs().fx;
+for (const [id, b] of glowFxBtns.entries()) {
+const on = Boolean(cur[id]);
+b.classList.toggle('is-active', on);
+b.setAttribute('aria-pressed', String(on));
+}
+};
+const initGlow = getGlowPrefs();
+for (const [id, enLbl, zhLbl] of GLOW_LIST) {
+const on = Boolean(initGlow.fx[id]);
+const b = el('button', {
+type: 'button',
+className: `chip${on ? ' is-active' : ''}`,
+'aria-pressed': String(on),
+'data-testid': `settings-glow-fx-${id}`,
+onClick: () => {
+setGlowPrefs({ fx: { [id]: !getGlowPrefs().fx[id] } });
+playUiTick();
+syncGlowFxBtns();
+}
+}, el('span', { text: isZh() ? zhLbl : enLbl }));
+glowFxBtns.set(id, b);
+glowFxChips.appendChild(b);
+}
+glowFxWrap.appendChild(glowFxChips);
+glowFxWrap.appendChild(el('div', { className: 'row row--wrap', style: { gap: '6px' } },
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'settings-glow-fx-default',
+text: isZh() ? '默认（侧栏与进度）' : 'Default',
+onClick: () => {
+setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, k === 'sidebar' || k === 'progress'])) });
+playUiTick();
+syncGlowFxBtns();
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'settings-glow-fx-all',
+text: isZh() ? '全部开启' : 'All On',
+onClick: () => {
+setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, true])) });
+playUiTick();
+syncGlowFxBtns();
+}
+}),
+el('button', {
+type: 'button',
+className: 'btn btn--xs btn--ghost',
+'data-testid': 'settings-glow-fx-off',
+text: isZh() ? '全部关闭' : 'All Off',
+onClick: () => {
+setGlowPrefs({ fx: Object.fromEntries(GLOW_LIST.map(([k]) => [k, false])) });
+playUiTick();
+syncGlowFxBtns();
+}
+})
+));
+const glowIntSeg = makeInPlaceSeg({
+testId: 'settings-glow-intensity-seg',
+options: [
+['subtle', isZh() ? '柔和' : 'Subtle', 'settings-glow-int-subtle'],
+['normal', isZh() ? '标准' : 'Normal', 'settings-glow-int-normal'],
+['vivid', isZh() ? '强烈' : 'Vivid', 'settings-glow-int-vivid']
+],
+value: initGlow.intensity,
+onSelect: (intensity) => { setGlowPrefs({ intensity }); playUiTick(); }
+}).el;
+const glowSpdSeg = makeInPlaceSeg({
+testId: 'settings-glow-speed-seg',
+options: [
+['slow', isZh() ? '缓慢' : 'Slow', 'settings-glow-spd-slow'],
+['normal', isZh() ? '适中' : 'Normal', 'settings-glow-spd-normal'],
+['fast', isZh() ? '快速' : 'Fast', 'settings-glow-spd-fast']
+],
+value: initGlow.speed,
+onSelect: (speed) => { setGlowPrefs({ speed }); playUiTick(); }
+}).el;
+const glowDirSeg = makeInPlaceSeg({
+testId: 'settings-glow-dir-seg',
+options: [
+['ltr', isZh() ? '从左到右 →' : 'Left → Right', 'settings-glow-dir-ltr'],
+['rtl', isZh() ? '从右到左 ←' : 'Right → Left', 'settings-glow-dir-rtl'],
+['alternate', isZh() ? '往复 ↔' : 'Ping-Pong ↔', 'settings-glow-dir-alternate']
+],
+value: initGlow.dir,
+onSelect: (dir) => { setGlowPrefs({ dir }); playUiTick(); }
 }).el;
 const navSeg = makeInPlaceSeg({
 testId: 'settings-nav-style',
@@ -12863,10 +12980,15 @@ syncChromeOnly();
 })
 )
 ),
+el('div', 'kv-row', el('span', { text: isZh() ? '界面风格' : 'Interface Mode' }), guiModeSeg),
 el('div', 'kv-row', el('span', { text: t('set_theme') }), themeSeg),
 el('div', 'kv-row', el('span', { text: stTr('set_accent') }), accWrap),
 el('div', 'kv-row', el('span', { text: isZh() ? '星空背景密度' : 'Starfield Backdrop' }), starfieldSeg),
 el('div', 'kv-row', el('span', { text: isZh() ? '星云环境光晕' : 'Ambient Nebula Glow' }), glowSeg),
+el('div', 'kv-row', el('span', { text: isZh() ? '流光文字与光效' : 'Glowing Text & Effects' }), glowFxWrap),
+el('div', 'kv-row', el('span', { text: isZh() ? '流光强度' : 'Glow Intensity' }), glowIntSeg),
+el('div', 'kv-row', el('span', { text: isZh() ? '流光速度' : 'Glow Speed' }), glowSpdSeg),
+el('div', 'kv-row', el('span', { text: isZh() ? '流光方向' : 'Glow Direction' }), glowDirSeg),
 el('div', 'kv-row', el('span', { text: t('set_glass') }), glassSeg),
 el('div', 'kv-row', el('span', { text: isZh() ? '导航形态' : 'Navigation Style' }), navSeg),
 el('div', 'kv-row', el('span', { text: stTr('set_density') }), denCtrl.el),

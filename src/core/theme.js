@@ -4,6 +4,7 @@
  */
 import { getStore } from './env.js';
 import { applyGlassTier, initGlassTierWatcher } from './glass-tier-core.js';
+import { ensurePaperCssLoaded } from './loader.js';
 
 export const GLASS_PRESET_IDS = ['clear', 'frosted', 'deep', 'prism', 'liquid'];
 export const GLASS_PRESETS = Object.fromEntries(
@@ -16,6 +17,8 @@ export const THEMES = THEME_MODES;
 export const NAV_STYLES = ['float', 'rail'];
 export const STARFIELD_MODES = ['dense', 'subtle', 'off'];
 export const AMBIENT_GLOW_MODES = ['rich', 'balanced', 'minimal'];
+export const GUI_MODES = ['glass', 'paper'];
+const GLOW_IDS = ['sidebar', 'progress', 'flux', 'tabs', 'columns', 'headings', 'hover'];
 
 export const ACCENT_PRESETS = (
   'indigo:#5850ec:#7c5cff:Indigo:靛紫|cobalt:#2447f0:#6f4ff2:Cobalt:钴蓝|ocean:#0284c7:#2563eb:Ocean:海蓝|'
@@ -30,7 +33,7 @@ export const ACCENTS = ACCENT_PRESETS;
 const kLs = (k) => `vanir.${k}.v1`;
 const LS_THEME = kLs('theme'), LS_ACCENT = kLs('accent'), LS_CUSTOM_ACCENT = kLs('custom_accent'),
   LS_STARFIELD = kLs('starfield'), LS_GLOW = kLs('ambient_glow'), LS_GLASS = kLs('glass_tier'),
-  LS_PRESET = kLs('glass_preset'), LS_NAV_STYLE = kLs('nav_style'), LS_DENSITY = kLs('density'), LS_VEIL = kLs('score_veil');
+  LS_PRESET = kLs('glass_preset'), LS_NAV_STYLE = kLs('nav_style'), LS_DENSITY = kLs('density'), LS_VEIL = kLs('score_veil'), LS_GLOW_CFG = kLs('glow'), LS_GUI = kLs('gui');
 let watcherBound = false;
 
 function safeLs() {
@@ -82,6 +85,26 @@ export function getAmbientGlowPref() { return readEnumPref('ambientGlow', LS_GLO
 export function getGlassPref() { return readEnumPref('glassTier', LS_GLASS, ['auto', 'full', 'lite', 'solid'], 'auto'); }
 export function getGlassPresetPref() { return readEnumPref('glassPreset', LS_PRESET, GLASS_PRESET_IDS, 'clear'); }
 export function getNavStylePref() { return readEnumPref('navStyle', LS_NAV_STYLE, NAV_STYLES, 'float'); }
+export function getGuiModePref() { return readEnumPref('guiMode', LS_GUI, GUI_MODES, 'glass'); }
+
+const normGlow = (r) => {
+  const s = r && typeof r === 'object' ? r : {};
+  const fx = {};
+  for (const k of GLOW_IDS) fx[k] = typeof s.fx?.[k] === 'boolean' ? s.fx[k] : (k === 'sidebar' || k === 'progress');
+  return {
+    fx,
+    intensity: ['subtle', 'normal', 'vivid'].includes(s.intensity) ? s.intensity : 'normal',
+    speed: ['slow', 'normal', 'fast'].includes(s.speed) ? s.speed : 'normal',
+    dir: ['ltr', 'rtl', 'alternate'].includes(s.dir) ? s.dir : 'ltr'
+  };
+};
+
+export function getGlowPrefs() {
+  const st = getStore()?.settings?.()?.glow;
+  if (st && typeof st === 'object') return normGlow(st);
+  try { const raw = safeLs()?.getItem(LS_GLOW_CFG); if (raw) return normGlow(JSON.parse(raw)); } catch (_) {}
+  return normGlow(null);
+}
 
 export function resolveEffectiveTheme(pref = getThemePref()) {
   if (pref === 'light' || pref === 'dark' || pref === 'midnight' || pref === 'oled') return pref;
@@ -100,6 +123,8 @@ export function applyThemeAttributes(overrides = {}) {
   const navStyle = overrides.navStyle || getNavStylePref();
   const starfield = overrides.starfield || getStarfieldPref();
   const ambientGlow = overrides.ambientGlow || getAmbientGlowPref();
+  const guiMode = overrides.guiMode || getGuiModePref();
+  const glow = overrides.glow ? normGlow(overrides.glow) : getGlowPrefs();
   const customHex = normHex6(overrides.customHex || getCustomAccentHex());
   const accent = accentId === 'custom'
     ? { id: 'custom', hex: customHex, hex2: shiftHex(customHex) }
@@ -115,6 +140,12 @@ export function applyThemeAttributes(overrides = {}) {
   root.setAttribute('data-glass-preset', presetId);
   root.setAttribute('data-starfield', starfield);
   root.setAttribute('data-ambient-glow', ambientGlow);
+  root.setAttribute('data-gui', guiMode);
+  if (guiMode === 'paper') ensurePaperCssLoaded();
+  root.setAttribute('data-glow-intensity', glow.intensity);
+  root.setAttribute('data-glow-speed', glow.speed);
+  root.setAttribute('data-glow-dir', glow.dir);
+  for (const k of GLOW_IDS) root.setAttribute(`data-glow-${k}`, glow.fx[k] ? '1' : '0');
   root.style?.setProperty?.('--accent', accent.hex);
   root.style?.setProperty?.('--accent-2', accent.hex2);
 
@@ -132,7 +163,9 @@ export function applyThemeAttributes(overrides = {}) {
 
   const metaTheme = globalThis.document?.querySelector?.('meta[name="theme-color"]');
   if (metaTheme?.setAttribute) {
-    metaTheme.setAttribute('content', mode === 'oled' ? '#000000' : mode === 'midnight' ? '#060913' : mode === 'dark' ? '#101421' : '#dde5f1');
+    metaTheme.setAttribute('content', guiMode === 'paper'
+      ? (mode === 'light' ? '#faf9f5' : '#1b1a18')
+      : (mode === 'oled' ? '#000000' : mode === 'midnight' ? '#060913' : mode === 'dark' ? '#101421' : '#dde5f1'));
   }
   const ls = safeLs();
   if (ls) {
@@ -145,9 +178,11 @@ export function applyThemeAttributes(overrides = {}) {
       ls.setItem(LS_GLASS, glassPref);
       ls.setItem(LS_PRESET, presetId);
       ls.setItem(LS_NAV_STYLE, navStyle);
+      ls.setItem(LS_GUI, guiMode);
+      ls.setItem(LS_GLOW_CFG, JSON.stringify(glow));
     } catch (_) {}
   }
-  return { mode, pref, accent: accent.id, glassTier: tier, glassPreset: presetId, navStyle, starfield, ambientGlow };
+  return { mode, pref, accent: accent.id, glassTier: tier, glassPreset: presetId, navStyle, starfield, ambientGlow, guiMode, glow };
 }
 
 function writeEnumPref(storeKey, ovKey, list, val, fb) {
@@ -181,6 +216,14 @@ export function setAmbientGlowPref(m) { return writeEnumPref('ambientGlow', 'amb
 export function setGlassPref(p) { return writeEnumPref('glassTier', 'glassTier', ['auto', 'full', 'lite', 'solid'], p, 'auto'); }
 export function setGlassPreset(p) { return writeEnumPref('glassPreset', 'glassPreset', GLASS_PRESET_IDS, p, 'clear'); }
 export function setNavStyle(s) { return writeEnumPref('navStyle', 'navStyle', NAV_STYLES, s, 'float'); }
+export function setGuiModePref(m) { return writeEnumPref('guiMode', 'guiMode', GUI_MODES, m, 'glass'); }
+export function setGlowPrefs(patch) {
+  const cur = getGlowPrefs();
+  const next = normGlow({ ...cur, ...(patch || {}), fx: { ...cur.fx, ...(patch?.fx || {}) } });
+  try { safeLs()?.setItem(LS_GLOW_CFG, JSON.stringify(next)); } catch (_) {}
+  try { getStore()?.setSettings?.({ glow: next }); } catch (_) {}
+  return applyThemeAttributes({ glow: next });
+}
 
 export function getDensityPref() {
   const cached = safeLs()?.getItem(LS_DENSITY);

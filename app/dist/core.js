@@ -107,7 +107,7 @@ Object.defineProperty(__exp, "getServerCapabilities", { enumerable: true, get: (
 Object.defineProperty(__exp, "VANIR_ADAPTERS", { enumerable: true, get: () => VANIR_ADAPTERS });
 });
 __def("engines/build.js", function(__req, __exp) {
-const APP_BUILD = '2026-12-19.323-vanir';
+const APP_BUILD = '2026-12-20.325-vanir';
 const APP_VERSION = 'V11.1.0-vanir';
 const IS_RELEASE_BUILD = false;
 globalThis.APP_BUILD = APP_BUILD;
@@ -5269,9 +5269,141 @@ Object.defineProperty(__exp, "applyGlassTier", { enumerable: true, get: () => ap
 Object.defineProperty(__exp, "initGlassTierWatcher", { enumerable: true, get: () => initGlassTierWatcher });
 Object.defineProperty(__exp, "GLASS_TIERS", { enumerable: true, get: () => GLASS_TIERS });
 });
+__def("core/loader.js", function(__req, __exp) {
+const { getFolioHost, withRelayUrl } = __req("core/env.js");
+const { getChunk } = __req("core/chunks.js");
+const { clear, el } = __req("ui/dom.js");
+const states = new Map();
+function loadScriptOnce(key, relPath, isReady) {
+if (isReady()) return Promise.resolve(true);
+if (states.has(key)) return states.get(key);
+const p = new Promise((resolve) => {
+try {
+const ver = globalThis.APP_BUILD ? `?v=${encodeURIComponent(globalThis.APP_BUILD)}` : '';
+const sc = document.createElement('script');
+sc.src = withRelayUrl(relPath + ver);
+sc.async = true;
+sc.onload = () => resolve(true);
+sc.onerror = () => {
+states.delete(key);
+resolve(false);
+};
+document.head.appendChild(sc);
+} catch (_) {
+states.delete(key);
+resolve(false);
+}
+});
+states.set(key, p);
+return p;
+}
+function loadStylesheetOnce(key, relPath) {
+if (states.has(key)) return states.get(key);
+const p = new Promise((resolve) => {
+try {
+const doc = globalThis.document;
+if (!doc?.head) { resolve(true); return; }
+const existing = Array.from(doc.querySelectorAll?.('link[rel="stylesheet"]') || [])
+.find((ln) => String(ln.getAttribute?.('href') || '').includes(relPath));
+if (existing) { resolve(true); return; }
+const ver = globalThis.APP_BUILD ? `?v=${encodeURIComponent(globalThis.APP_BUILD)}` : '';
+const link = doc.createElement('link');
+link.rel = 'stylesheet';
+link.href = withRelayUrl(relPath + ver);
+link.onload = () => resolve(true);
+link.onerror = () => {
+states.delete(key);
+resolve(false);
+};
+doc.head.appendChild(link);
+} catch (_) {
+states.delete(key);
+resolve(false);
+}
+});
+states.set(key, p);
+return p;
+}
+function isStudyLoaded() {
+return Boolean(getChunk('study') || globalThis.__SP_V10_STUDY__);
+}
+function ensureStudyLoaded() {
+loadStylesheetOnce('study-css', 'dist/study-tools.css');
+return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
+}
+function ensurePaperCssLoaded() {
+return loadStylesheetOnce('paper-css', 'dist/paper-mode.css');
+}
+function withStudy(fn) {
+const s = getChunk('study');
+return s ? Promise.resolve(fn(s)) : ensureStudyLoaded().then((ok) => (ok ? fn(getChunk('study')) : null));
+}
+function renderStudySlot(pickNode, ctx) {
+const wrap = el('div', 'stack');
+const mount = () => {
+const s = getChunk('study');
+const node = s ? pickNode(s) : null;
+if (!node) return false;
+clear(wrap);
+wrap.appendChild(node);
+return true;
+};
+if (!isStudyLoaded() || !mount()) {
+wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading…' })));
+ensureStudyLoaded().then((ok) => {
+if (ok && !ctx?.scope?.signal?.aborted) mount();
+});
+}
+return wrap;
+}
+function isNlpLoaded() {
+return Boolean(getChunk('nlp') || globalThis.__LANDSCAPE_NLP__);
+}
+function ensureNlpLoaded() {
+return loadScriptOnce('nlp', 'dist/nlp.js', isNlpLoaded);
+}
+function isNotesDeskLoaded() {
+return Boolean(getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__);
+}
+function ensureNotesDeskLoaded() {
+return Promise.all([
+loadStylesheetOnce('notes_css', 'dist/notes-desk.css'),
+loadScriptOnce('notes_js', 'dist/notes-desk.js', isNotesDeskLoaded)
+]).then(([, ok]) => {
+const desk = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
+if (ok && desk && !desk.getInstantState?.() && getChunk('core')) {
+desk.init?.(getChunk('core'));
+}
+return Boolean(ok && desk);
+});
+}
+function ensureFolioLoaded() {
+return loadScriptOnce('folio', 'folio/folio-bundle.js', () => Boolean(getFolioHost()?.mount));
+}
+function scheduleIdlePreload() {
+const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+setTimeout(() => {
+idle(() => {
+ensureStudyLoaded().then(() => ensureNlpLoaded());
+});
+}, 1200);
+}
+Object.defineProperty(__exp, "isStudyLoaded", { enumerable: true, get: () => isStudyLoaded });
+Object.defineProperty(__exp, "ensureStudyLoaded", { enumerable: true, get: () => ensureStudyLoaded });
+Object.defineProperty(__exp, "ensurePaperCssLoaded", { enumerable: true, get: () => ensurePaperCssLoaded });
+Object.defineProperty(__exp, "withStudy", { enumerable: true, get: () => withStudy });
+Object.defineProperty(__exp, "renderStudySlot", { enumerable: true, get: () => renderStudySlot });
+Object.defineProperty(__exp, "isNlpLoaded", { enumerable: true, get: () => isNlpLoaded });
+Object.defineProperty(__exp, "ensureNlpLoaded", { enumerable: true, get: () => ensureNlpLoaded });
+Object.defineProperty(__exp, "isNotesDeskLoaded", { enumerable: true, get: () => isNotesDeskLoaded });
+Object.defineProperty(__exp, "ensureNotesDeskLoaded", { enumerable: true, get: () => ensureNotesDeskLoaded });
+Object.defineProperty(__exp, "ensureFolioLoaded", { enumerable: true, get: () => ensureFolioLoaded });
+Object.defineProperty(__exp, "scheduleIdlePreload", { enumerable: true, get: () => scheduleIdlePreload });
+});
 __def("core/theme.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
 const { applyGlassTier, initGlassTierWatcher } = __req("core/glass-tier-core.js");
+const { ensurePaperCssLoaded } = __req("core/loader.js");
 const GLASS_PRESET_IDS = ['clear', 'frosted', 'deep', 'prism', 'liquid'];
 const GLASS_PRESETS = Object.fromEntries(
 'clear:Clear:澄澈|frosted:Frosted:雾面|deep:Deep:深邃|prism:Prism:棱镜|liquid:Liquid:液态高反'
@@ -5282,6 +5414,8 @@ const THEMES = THEME_MODES;
 const NAV_STYLES = ['float', 'rail'];
 const STARFIELD_MODES = ['dense', 'subtle', 'off'];
 const AMBIENT_GLOW_MODES = ['rich', 'balanced', 'minimal'];
+const GUI_MODES = ['glass', 'paper'];
+const GLOW_IDS = ['sidebar', 'progress', 'flux', 'tabs', 'columns', 'headings', 'hover'];
 const ACCENT_PRESETS = (
 'indigo:#5850ec:#7c5cff:Indigo:靛紫|cobalt:#2447f0:#6f4ff2:Cobalt:钴蓝|ocean:#0284c7:#2563eb:Ocean:海蓝|'
 + 'cyan:#0891b2:#0284c7:Cyan:青蓝|teal:#0d9488:#059669:Teal:松石|emerald:#059669:#10b981:Emerald:翠绿|'
@@ -5294,7 +5428,7 @@ const ACCENTS = ACCENT_PRESETS;
 const kLs = (k) => `vanir.${k}.v1`;
 const LS_THEME = kLs('theme'), LS_ACCENT = kLs('accent'), LS_CUSTOM_ACCENT = kLs('custom_accent'),
 LS_STARFIELD = kLs('starfield'), LS_GLOW = kLs('ambient_glow'), LS_GLASS = kLs('glass_tier'),
-LS_PRESET = kLs('glass_preset'), LS_NAV_STYLE = kLs('nav_style'), LS_DENSITY = kLs('density'), LS_VEIL = kLs('score_veil');
+LS_PRESET = kLs('glass_preset'), LS_NAV_STYLE = kLs('nav_style'), LS_DENSITY = kLs('density'), LS_VEIL = kLs('score_veil'), LS_GLOW_CFG = kLs('glow'), LS_GUI = kLs('gui');
 let watcherBound = false;
 function safeLs() {
 try { return globalThis.localStorage || null; } catch { return null; }
@@ -5336,6 +5470,24 @@ function getAmbientGlowPref() { return readEnumPref('ambientGlow', LS_GLOW, AMBI
 function getGlassPref() { return readEnumPref('glassTier', LS_GLASS, ['auto', 'full', 'lite', 'solid'], 'auto'); }
 function getGlassPresetPref() { return readEnumPref('glassPreset', LS_PRESET, GLASS_PRESET_IDS, 'clear'); }
 function getNavStylePref() { return readEnumPref('navStyle', LS_NAV_STYLE, NAV_STYLES, 'float'); }
+function getGuiModePref() { return readEnumPref('guiMode', LS_GUI, GUI_MODES, 'glass'); }
+const normGlow = (r) => {
+const s = r && typeof r === 'object' ? r : {};
+const fx = {};
+for (const k of GLOW_IDS) fx[k] = typeof s.fx?.[k] === 'boolean' ? s.fx[k] : (k === 'sidebar' || k === 'progress');
+return {
+fx,
+intensity: ['subtle', 'normal', 'vivid'].includes(s.intensity) ? s.intensity : 'normal',
+speed: ['slow', 'normal', 'fast'].includes(s.speed) ? s.speed : 'normal',
+dir: ['ltr', 'rtl', 'alternate'].includes(s.dir) ? s.dir : 'ltr'
+};
+};
+function getGlowPrefs() {
+const st = getStore()?.settings?.()?.glow;
+if (st && typeof st === 'object') return normGlow(st);
+try { const raw = safeLs()?.getItem(LS_GLOW_CFG); if (raw) return normGlow(JSON.parse(raw)); } catch (_) {}
+return normGlow(null);
+}
 function resolveEffectiveTheme(pref = getThemePref()) {
 if (pref === 'light' || pref === 'dark' || pref === 'midnight' || pref === 'oled') return pref;
 const isDark = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -5352,6 +5504,8 @@ const presetId = overrides.glassPreset || getGlassPresetPref();
 const navStyle = overrides.navStyle || getNavStylePref();
 const starfield = overrides.starfield || getStarfieldPref();
 const ambientGlow = overrides.ambientGlow || getAmbientGlowPref();
+const guiMode = overrides.guiMode || getGuiModePref();
+const glow = overrides.glow ? normGlow(overrides.glow) : getGlowPrefs();
 const customHex = normHex6(overrides.customHex || getCustomAccentHex());
 const accent = accentId === 'custom'
 ? { id: 'custom', hex: customHex, hex2: shiftHex(customHex) }
@@ -5366,6 +5520,12 @@ root.setAttribute('data-nav-style', navStyle);
 root.setAttribute('data-glass-preset', presetId);
 root.setAttribute('data-starfield', starfield);
 root.setAttribute('data-ambient-glow', ambientGlow);
+root.setAttribute('data-gui', guiMode);
+if (guiMode === 'paper') ensurePaperCssLoaded();
+root.setAttribute('data-glow-intensity', glow.intensity);
+root.setAttribute('data-glow-speed', glow.speed);
+root.setAttribute('data-glow-dir', glow.dir);
+for (const k of GLOW_IDS) root.setAttribute(`data-glow-${k}`, glow.fx[k] ? '1' : '0');
 root.style?.setProperty?.('--accent', accent.hex);
 root.style?.setProperty?.('--accent-2', accent.hex2);
 const fx = globalThis.__VANIR_GLASS_FX__;
@@ -5381,7 +5541,9 @@ const tier = optics?.tier || applyGlassTier(glassPref);
 fx?.syncStarfield?.();
 const metaTheme = globalThis.document?.querySelector?.('meta[name="theme-color"]');
 if (metaTheme?.setAttribute) {
-metaTheme.setAttribute('content', mode === 'oled' ? '#000000' : mode === 'midnight' ? '#060913' : mode === 'dark' ? '#101421' : '#dde5f1');
+metaTheme.setAttribute('content', guiMode === 'paper'
+? (mode === 'light' ? '#faf9f5' : '#1b1a18')
+: (mode === 'oled' ? '#000000' : mode === 'midnight' ? '#060913' : mode === 'dark' ? '#101421' : '#dde5f1'));
 }
 const ls = safeLs();
 if (ls) {
@@ -5394,9 +5556,11 @@ ls.setItem(LS_GLOW, ambientGlow);
 ls.setItem(LS_GLASS, glassPref);
 ls.setItem(LS_PRESET, presetId);
 ls.setItem(LS_NAV_STYLE, navStyle);
+ls.setItem(LS_GUI, guiMode);
+ls.setItem(LS_GLOW_CFG, JSON.stringify(glow));
 } catch (_) {}
 }
-return { mode, pref, accent: accent.id, glassTier: tier, glassPreset: presetId, navStyle, starfield, ambientGlow };
+return { mode, pref, accent: accent.id, glassTier: tier, glassPreset: presetId, navStyle, starfield, ambientGlow, guiMode, glow };
 }
 function writeEnumPref(storeKey, ovKey, list, val, fb) {
 const next = list.includes(val) ? val : fb;
@@ -5426,6 +5590,14 @@ function setAmbientGlowPref(m) { return writeEnumPref('ambientGlow', 'ambientGlo
 function setGlassPref(p) { return writeEnumPref('glassTier', 'glassTier', ['auto', 'full', 'lite', 'solid'], p, 'auto'); }
 function setGlassPreset(p) { return writeEnumPref('glassPreset', 'glassPreset', GLASS_PRESET_IDS, p, 'clear'); }
 function setNavStyle(s) { return writeEnumPref('navStyle', 'navStyle', NAV_STYLES, s, 'float'); }
+function setGuiModePref(m) { return writeEnumPref('guiMode', 'guiMode', GUI_MODES, m, 'glass'); }
+function setGlowPrefs(patch) {
+const cur = getGlowPrefs();
+const next = normGlow({ ...cur, ...(patch || {}), fx: { ...cur.fx, ...(patch?.fx || {}) } });
+try { safeLs()?.setItem(LS_GLOW_CFG, JSON.stringify(next)); } catch (_) {}
+try { getStore()?.setSettings?.({ glow: next }); } catch (_) {}
+return applyThemeAttributes({ glow: next });
+}
 function getDensityPref() {
 const cached = safeLs()?.getItem(LS_DENSITY);
 return cached === 'compact' ? 'compact' : 'comfortable';
@@ -5482,6 +5654,8 @@ Object.defineProperty(__exp, "getAmbientGlowPref", { enumerable: true, get: () =
 Object.defineProperty(__exp, "getGlassPref", { enumerable: true, get: () => getGlassPref });
 Object.defineProperty(__exp, "getGlassPresetPref", { enumerable: true, get: () => getGlassPresetPref });
 Object.defineProperty(__exp, "getNavStylePref", { enumerable: true, get: () => getNavStylePref });
+Object.defineProperty(__exp, "getGuiModePref", { enumerable: true, get: () => getGuiModePref });
+Object.defineProperty(__exp, "getGlowPrefs", { enumerable: true, get: () => getGlowPrefs });
 Object.defineProperty(__exp, "resolveEffectiveTheme", { enumerable: true, get: () => resolveEffectiveTheme });
 Object.defineProperty(__exp, "applyThemeAttributes", { enumerable: true, get: () => applyThemeAttributes });
 Object.defineProperty(__exp, "setTheme", { enumerable: true, get: () => setTheme });
@@ -5492,6 +5666,8 @@ Object.defineProperty(__exp, "setAmbientGlowPref", { enumerable: true, get: () =
 Object.defineProperty(__exp, "setGlassPref", { enumerable: true, get: () => setGlassPref });
 Object.defineProperty(__exp, "setGlassPreset", { enumerable: true, get: () => setGlassPreset });
 Object.defineProperty(__exp, "setNavStyle", { enumerable: true, get: () => setNavStyle });
+Object.defineProperty(__exp, "setGuiModePref", { enumerable: true, get: () => setGuiModePref });
+Object.defineProperty(__exp, "setGlowPrefs", { enumerable: true, get: () => setGlowPrefs });
 Object.defineProperty(__exp, "getDensityPref", { enumerable: true, get: () => getDensityPref });
 Object.defineProperty(__exp, "setDensity", { enumerable: true, get: () => setDensity });
 Object.defineProperty(__exp, "getScoreVeilPref", { enumerable: true, get: () => getScoreVeilPref });
@@ -5506,6 +5682,7 @@ Object.defineProperty(__exp, "THEMES", { enumerable: true, get: () => THEMES });
 Object.defineProperty(__exp, "NAV_STYLES", { enumerable: true, get: () => NAV_STYLES });
 Object.defineProperty(__exp, "STARFIELD_MODES", { enumerable: true, get: () => STARFIELD_MODES });
 Object.defineProperty(__exp, "AMBIENT_GLOW_MODES", { enumerable: true, get: () => AMBIENT_GLOW_MODES });
+Object.defineProperty(__exp, "GUI_MODES", { enumerable: true, get: () => GUI_MODES });
 Object.defineProperty(__exp, "ACCENT_PRESETS", { enumerable: true, get: () => ACCENT_PRESETS });
 Object.defineProperty(__exp, "ACCENTS", { enumerable: true, get: () => ACCENTS });
 Object.defineProperty(__exp, "PIXEL_STYLES", { enumerable: true, get: () => PIXEL_STYLES });
@@ -5518,28 +5695,31 @@ Object.defineProperty(__exp, "setSnow", { enumerable: true, get: () => setSnow }
 });
 __def("core/widget-registry.js", function(__req, __exp) {
 const { getStore } = __req("core/env.js");
-const WIDGET_MANIFESTS = [
-{ id: 'home', kind: 'core', view: 'home', sub: '', icon: 'home', labelEn: 'Home', labelZh: '首页', pinned: true, homeWidget: false },
-{ id: 'today', kind: 'core', view: 'today', sub: '', icon: 'today', labelEn: 'Today', labelZh: '今日', pinned: false, homeWidget: true },
-{ id: 'tasks', kind: 'core', view: 'tasks', sub: '', icon: 'tasks', labelEn: 'Tasks', labelZh: '任务', pinned: false, homeWidget: true },
-{ id: 'timetable', kind: 'core', view: 'timetable', sub: '', icon: 'timetable', labelEn: 'Timetable', labelZh: '课表', pinned: false, homeWidget: true },
-{ id: 'notes', kind: 'core', view: 'notes', sub: '', icon: 'notes', labelEn: 'Notes', labelZh: '笔记', pinned: false, homeWidget: true },
-{ id: 'study', kind: 'core', view: 'study', sub: '', icon: 'study', labelEn: 'Tools', labelZh: '工具', pinned: false, homeWidget: false },
-{ id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
-{ id: 'tool_focus', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Focus Timer', labelZh: '专注计时', pinned: false, homeWidget: true },
-{ id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'calc', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
-{ id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'cards', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
-{ id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'pen', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
-{ id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'grid', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
-{ id: 'tool_formulas', kind: 'tool', view: 'study', sub: 'utilities:formulas', icon: 'notes', labelEn: 'Formulas', labelZh: '公式表', pinned: false, homeWidget: true },
-{ id: 'tool_countdown', kind: 'tool', view: 'study', sub: 'utilities:countdown', icon: 'calendar', labelEn: 'Countdowns', labelZh: '倒计时', pinned: false, homeWidget: true },
-{ id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'notes', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
-{ id: 'calendar', kind: 'core', view: 'today', sub: 'calendar', icon: 'calendar', labelEn: 'Calendar', labelZh: '日历', pinned: false, homeWidget: true },
-{ id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'checkCircle', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
-{ id: 'tool_studylog', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Study Log', labelZh: '学习记录', pinned: false, homeWidget: true },
-{ id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'correction', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
-{ id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
-];
+const WIDGET_MANIFESTS = (
+'home|core|home||home|Home|首页|1|0\n'
++ 'today|core|today||today|Today|今日|0|1\n'
++ 'tasks|core|tasks||tasks|Tasks|任务|0|1\n'
++ 'timetable|core|timetable||timetable|Timetable|课表|0|1\n'
++ 'notes|core|notes||notes|Notes|笔记|0|1\n'
++ 'study|core|study||study|Tools|工具|0|0\n'
++ 'tool_gpa|tool|study|records|chart|GPA Calculator|GPA 计算器|0|1\n'
++ 'tool_focus|tool|study|focus|clock|Focus Timer|专注计时|0|1\n'
++ 'tool_math|tool|study|math|calc|Math Lab|数学工具|0|1\n'
++ 'tool_recall|tool|study|recall|cards|Flashcards|闪卡复习|0|1\n'
++ 'tool_writing|tool|study|writing|pen|Writing|写作辅助|0|1\n'
++ 'tool_elements|tool|study|utilities:elements|grid|Periodic Table|元素周期表|0|1\n'
++ 'tool_formulas|tool|study|utilities:formulas|notes|Formulas|公式表|0|1\n'
++ 'tool_countdown|tool|study|utilities:countdown|calendar|Countdowns|倒计时|0|1\n'
++ 'tool_printhub|tool|study|utilities:printhub|notes|Print Hub|打印中心|0|0\n'
++ 'calendar|core|today|calendar|calendar|Calendar|日历|0|1\n'
++ 'finished|core|tasks|done|checkCircle|Finished|已完成|0|0\n'
++ 'tool_studylog|tool|study|focus|clock|Study Log|学习记录|0|1\n'
++ 'tool_mistakes|tool|study|utilities:mistakes|correction|Mistake Log|错题本|0|1\n'
++ 'tool_grades|tool|study|records|chart|Grades|成绩|0|1'
+).split('\n').map((r) => {
+const [id, kind, view, sub, icon, labelEn, labelZh, p, hw] = r.split('|');
+return { id, kind, view, sub, icon, labelEn, labelZh, pinned: p === '1', homeWidget: hw === '1' };
+});
 const BY_ID = new Map(WIDGET_MANIFESTS.map((m) => [m.id, m]));
 const DEFAULT_SIDEBAR_IDS = ['home', 'today', 'tasks', 'timetable', 'notes', 'study'];
 const DEFAULT_HOME_WIDGET_IDS = ['today', 'tasks', 'timetable', 'notes', 'tool_gpa', 'tool_focus'];
@@ -5646,51 +5826,10 @@ const n = document.createElementNS(SVG_NS, tag);
 Object.keys(attrs).forEach((k) => n.setAttribute(k, String(attrs[k])));
 return n;
 }
-const NAME_MAP = {
-home: 'home',
-today: 'today',
-tasks: 'tasks',
-timetable: 'timetable',
-notes: 'notes',
-study: 'study',
-settings: 'settings',
-alarm: 'clock',
-alarmring: 'bell',
-bell: 'bell',
-notifbell: 'bell',
-clock: 'clock',
-focus: 'clock',
-fire: 'flame',
-flame: 'flame',
-bolt: 'bolt',
-hourglass: 'hourglass',
-sparkle: 'sparkle',
-confetti: 'sparkle',
-quest: 'sparkle',
-tag: 'tag',
-popout: 'popout',
-instantnote: 'sticky',
-avataruser: 'user',
-avatarmale: 'user',
-avatarfemale: 'user',
-decision: 'tasks',
-village: 'grid',
-star: 'check',
-check: 'check',
-preserve: 'check',
-plus: 'plus',
-search: 'search',
-book: 'notes',
-note: 'notes',
-hw: 'tasks',
-task: 'tasks',
-event: 'calendar',
-calendar: 'calendar',
-play: 'play',
-pause: 'pause',
-snowflake: 'settings',
-sliders: 'settings'
-};
+const NAME_MAP = Object.fromEntries(
+'home:home today:today tasks:tasks timetable:timetable notes:notes study:study settings:settings alarm:clock alarmring:bell bell:bell notifbell:bell clock:clock focus:clock fire:flame flame:flame bolt:bolt hourglass:hourglass sparkle:sparkle confetti:sparkle quest:sparkle tag:tag popout:popout instantnote:sticky avataruser:user avatarmale:user avatarfemale:user decision:tasks village:grid star:check check:check preserve:check plus:plus search:search book:notes note:notes hw:tasks task:tasks event:calendar calendar:calendar play:play pause:pause snowflake:settings sliders:settings'
+.split(' ').map((p) => p.split(':'))
+);
 const PIXEL_ICON_NAMES = Object.keys(NAME_MAP);
 function createVanirMark(sizePx = 28) {
 const svg = svgEl('svg', {
@@ -5735,133 +5874,6 @@ Object.defineProperty(__exp, "createVanirMark", { enumerable: true, get: () => c
 Object.defineProperty(__exp, "createPixelIcon", { enumerable: true, get: () => createPixelIcon });
 Object.defineProperty(__exp, "PIXEL_ICON_NAMES", { enumerable: true, get: () => PIXEL_ICON_NAMES });
 Object.defineProperty(__exp, "createPixelLandscapeMark", { enumerable: true, get: () => createPixelLandscapeMark });
-});
-__def("core/loader.js", function(__req, __exp) {
-const { getFolioHost, withRelayUrl } = __req("core/env.js");
-const { getChunk } = __req("core/chunks.js");
-const { clear, el } = __req("ui/dom.js");
-const states = new Map();
-function loadScriptOnce(key, relPath, isReady) {
-if (isReady()) return Promise.resolve(true);
-if (states.has(key)) return states.get(key);
-const p = new Promise((resolve) => {
-try {
-const ver = globalThis.APP_BUILD ? `?v=${encodeURIComponent(globalThis.APP_BUILD)}` : '';
-const sc = document.createElement('script');
-sc.src = withRelayUrl(relPath + ver);
-sc.async = true;
-sc.onload = () => resolve(true);
-sc.onerror = () => {
-states.delete(key);
-resolve(false);
-};
-document.head.appendChild(sc);
-} catch (_) {
-states.delete(key);
-resolve(false);
-}
-});
-states.set(key, p);
-return p;
-}
-function loadStylesheetOnce(key, relPath) {
-if (states.has(key)) return states.get(key);
-const p = new Promise((resolve) => {
-try {
-const doc = globalThis.document;
-if (!doc?.head) { resolve(true); return; }
-const existing = Array.from(doc.querySelectorAll?.('link[rel="stylesheet"]') || [])
-.find((ln) => String(ln.getAttribute?.('href') || '').includes(relPath));
-if (existing) { resolve(true); return; }
-const ver = globalThis.APP_BUILD ? `?v=${encodeURIComponent(globalThis.APP_BUILD)}` : '';
-const link = doc.createElement('link');
-link.rel = 'stylesheet';
-link.href = withRelayUrl(relPath + ver);
-link.onload = () => resolve(true);
-link.onerror = () => {
-states.delete(key);
-resolve(false);
-};
-doc.head.appendChild(link);
-} catch (_) {
-states.delete(key);
-resolve(false);
-}
-});
-states.set(key, p);
-return p;
-}
-function isStudyLoaded() {
-return Boolean(getChunk('study') || globalThis.__SP_V10_STUDY__);
-}
-function ensureStudyLoaded() {
-loadStylesheetOnce('study-css', 'dist/study-tools.css');
-return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
-}
-function withStudy(fn) {
-const s = getChunk('study');
-return s ? Promise.resolve(fn(s)) : ensureStudyLoaded().then((ok) => (ok ? fn(getChunk('study')) : null));
-}
-function renderStudySlot(pickNode, ctx) {
-const wrap = el('div', 'stack');
-const mount = () => {
-const s = getChunk('study');
-const node = s ? pickNode(s) : null;
-if (!node) return false;
-clear(wrap);
-wrap.appendChild(node);
-return true;
-};
-if (!isStudyLoaded() || !mount()) {
-wrap.appendChild(el('div', 'card empty', el('span', { text: 'Loading…' })));
-ensureStudyLoaded().then((ok) => {
-if (ok && !ctx?.scope?.signal?.aborted) mount();
-});
-}
-return wrap;
-}
-function isNlpLoaded() {
-return Boolean(getChunk('nlp') || globalThis.__LANDSCAPE_NLP__);
-}
-function ensureNlpLoaded() {
-return loadScriptOnce('nlp', 'dist/nlp.js', isNlpLoaded);
-}
-function isNotesDeskLoaded() {
-return Boolean(getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__);
-}
-function ensureNotesDeskLoaded() {
-return Promise.all([
-loadStylesheetOnce('notes_css', 'dist/notes-desk.css'),
-loadScriptOnce('notes_js', 'dist/notes-desk.js', isNotesDeskLoaded)
-]).then(([, ok]) => {
-const desk = getChunk('notes') || globalThis.__LANDSCAPE_NOTES_DESK__;
-if (ok && desk && !desk.getInstantState?.() && getChunk('core')) {
-desk.init?.(getChunk('core'));
-}
-return Boolean(ok && desk);
-});
-}
-function ensureFolioLoaded() {
-return loadScriptOnce('folio', 'folio/folio-bundle.js', () => Boolean(getFolioHost()?.mount));
-}
-function scheduleIdlePreload() {
-const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 200));
-setTimeout(() => {
-idle(() => {
-ensureStudyLoaded().then(() => ensureNlpLoaded());
-});
-}, 1200);
-}
-Object.defineProperty(__exp, "isStudyLoaded", { enumerable: true, get: () => isStudyLoaded });
-Object.defineProperty(__exp, "ensureStudyLoaded", { enumerable: true, get: () => ensureStudyLoaded });
-Object.defineProperty(__exp, "withStudy", { enumerable: true, get: () => withStudy });
-Object.defineProperty(__exp, "renderStudySlot", { enumerable: true, get: () => renderStudySlot });
-Object.defineProperty(__exp, "isNlpLoaded", { enumerable: true, get: () => isNlpLoaded });
-Object.defineProperty(__exp, "ensureNlpLoaded", { enumerable: true, get: () => ensureNlpLoaded });
-Object.defineProperty(__exp, "isNotesDeskLoaded", { enumerable: true, get: () => isNotesDeskLoaded });
-Object.defineProperty(__exp, "ensureNotesDeskLoaded", { enumerable: true, get: () => ensureNotesDeskLoaded });
-Object.defineProperty(__exp, "ensureFolioLoaded", { enumerable: true, get: () => ensureFolioLoaded });
-Object.defineProperty(__exp, "scheduleIdlePreload", { enumerable: true, get: () => scheduleIdlePreload });
 });
 __def("ui/onboarding-shell.js", function(__req, __exp) {
 const { withStudy } = __req("core/loader.js");

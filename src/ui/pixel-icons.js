@@ -13,51 +13,10 @@ function svgEl(tag, attrs = {}) {
   return n;
 }
 
-const NAME_MAP = {
-  home: 'home',
-  today: 'today',
-  tasks: 'tasks',
-  timetable: 'timetable',
-  notes: 'notes',
-  study: 'study',
-  settings: 'settings',
-  alarm: 'clock',
-  alarmring: 'bell',
-  bell: 'bell',
-  notifbell: 'bell',
-  clock: 'clock',
-  focus: 'clock',
-  fire: 'flame',
-  flame: 'flame',
-  bolt: 'bolt',
-  hourglass: 'hourglass',
-  sparkle: 'sparkle',
-  confetti: 'sparkle',
-  quest: 'sparkle',
-  tag: 'tag',
-  popout: 'popout',
-  instantnote: 'sticky',
-  avataruser: 'user',
-  avatarmale: 'user',
-  avatarfemale: 'user',
-  decision: 'tasks',
-  village: 'grid',
-  star: 'check',
-  check: 'check',
-  preserve: 'check',
-  plus: 'plus',
-  search: 'search',
-  book: 'notes',
-  note: 'notes',
-  hw: 'tasks',
-  task: 'tasks',
-  event: 'calendar',
-  calendar: 'calendar',
-  play: 'play',
-  pause: 'pause',
-  snowflake: 'settings',
-  sliders: 'settings'
-};
+const NAME_MAP = Object.fromEntries(
+  'home:home today:today tasks:tasks timetable:timetable notes:notes study:study settings:settings alarm:clock alarmring:bell bell:bell notifbell:bell clock:clock focus:clock fire:flame flame:flame bolt:bolt hourglass:hourglass sparkle:sparkle confetti:sparkle quest:sparkle tag:tag popout:popout instantnote:sticky avataruser:user avatarmale:user avatarfemale:user decision:tasks village:grid star:check check:check preserve:check plus:plus search:search book:notes note:notes hw:tasks task:tasks event:calendar calendar:calendar play:play pause:pause snowflake:settings sliders:settings'
+    .split(' ').map((p) => p.split(':'))
+);
 
 export const PIXEL_ICON_NAMES = Object.keys(NAME_MAP);
 

@@ -792,7 +792,7 @@ test('Bundle budgets, zero retired clutter, and server.js security hardening', (
     assert.equal(studyHub.includes(retired), false, `Retired tool ${retired} found in study-hub`);
   }
 
-  const BUILD = '2026-12-19.323-vanir';
+  const BUILD = '2026-12-20.325-vanir';
   const coreStr = fs.readFileSync(path.join(ROOT, 'app/dist/core.js'), 'utf8');
   const nlpStr = fs.readFileSync(path.join(ROOT, 'app/dist/nlp.js'), 'utf8');
   assert.ok(coreStr.includes(`APP_BUILD = '${BUILD}'`), `dist/core.js missing APP_BUILD=${BUILD}`);
@@ -3246,7 +3246,7 @@ test('Gate AE: Tier 2 entity graph chips, interactive Markdown DOM & Tier 3 inli
   const sub = Store.add('subjects', { name: 'Physics', code: 'PHY' });
   const hw = Store.add('homework', { title: 'Optics WS3', subjectId: sub.id, dueDate: '2026-12-14', status: 'todo' });
   const note = Store.add('folio_note', { title: 'Wave Optics Notes', body: 'n = c/v', subjectId: `ps_${sub.id}`, tags: [] });
-  const ex = Store.add('countdowns', { title: 'AP Physics Midterm', date: '2026-12-20', subjectId: sub.id });
+  const ex = Store.add('countdowns', { title: 'AP Physics Midterm', date: U.addDays(U.today(), 7), subjectId: sub.id });
   const bk = Store.add('reading', { title: 'Feynman Lectures', current: 120, total: 240 });
   const mk = Store.add('mistakes', { topic: 'Sign of lens f', fix: 'Converging +', subjectId: sub.id, reviewed: false });
 
@@ -6297,17 +6297,104 @@ await asyncTest('Gate AV: Recurring icons, Correction box containment, Linux-sty
   Store.wipe();
 });
 
-test('Gate AW: Left-to-right glowing text shimmer on active sidebar, tabs, 4 columns, multi-color Vanir & green Flux', () => {
+await asyncTest('Gate AW: Customizable glow targets (default sidebar+progress only, no Vanir brand glow), intensity, speed, direction & unclipped ring comet', async () => {
   const v10Css = fs.readFileSync(path.join(ROOT, 'app/dist/v10.css'), 'utf8');
   const studyCss = fs.readFileSync(path.join(ROOT, 'app/dist/study-tools.css'), 'utf8');
   assert.ok(v10Css.includes('vanirGlowSweep'), 'v10.css must define @keyframes vanirGlowSweep');
   assert.ok(v10Css.includes('background-clip:text') || v10Css.includes('background-clip: text'), 'v10.css must clip glowing text shimmer');
-  assert.ok(v10Css.includes('.navitem.is-active .navitem__label') && v10Css.includes('.navitem.is-active::after'), 'v10.css must glow active sidebar label and bar sheen');
-  assert.ok(v10Css.includes('.brand__name') && v10Css.includes('#c084fc') && v10Css.includes('#38bdf8'), 'v10.css must style multi-color glowing Vanir brand name');
-  assert.ok(v10Css.includes('.flux-btn') && v10Css.includes('#34d399'), 'v10.css must style emerald green glowing Flux button');
-  assert.ok(studyCss.includes('.tasks-kpi-tile.is-active') && studyCss.includes('.vanir-tabs__btn.is-active') && studyCss.includes('.kanban-col__pill--prog') && studyCss.includes('.kanban-col__pill--corr'), 'study-tools.css must apply glowing text shimmer across active view controls & 4 Kanban columns');
-  assert.ok(studyCss.includes('.tasks-ring__comet') && studyCss.includes('vRingSweep') && (studyCss.includes('overflow:visible') || studyCss.includes('overflow: visible')), 'study-tools.css must render unclipped clockwise SVG comet glow on tasks progress ring');
+  assert.ok(v10Css.includes('data-glow-sidebar="1"') && v10Css.includes('data-glow-flux="1"'), 'v10.css must gate glow targets via data-glow-*');
+  assert.equal(v10Css.includes('data-glow-brand'), false, 'Vanir brand text glow must be disabled');
+  assert.ok(v10Css.includes('--glow-dur') && v10Css.includes('--glow-dir') && v10Css.includes('--glow-blur'), 'v10.css must wire customizable speed, direction & intensity CSS variables');
+  assert.ok(studyCss.includes('data-glow-progress="1"') && studyCss.includes('data-glow-columns="1"') && studyCss.includes('.tasks-ring__comet') && studyCss.includes('vRingSweep'), 'study-tools.css must gate progress/column/tab/hover glows & unclipped SVG comet');
   assert.ok(Buffer.byteLength(v10Css, 'utf8') < 49000, `v10.css must stay < 49000 B, got ${Buffer.byteLength(v10Css, 'utf8')}`);
+
+  const { getGlowPrefs, setGlowPrefs } = await import('../src/core/theme.js');
+
+  Store.wipe();
+  try { globalThis.localStorage?.clear?.(); } catch (_) {}
+  applyThemeAttributes();
+
+  // Default: ONLY sidebar + progress ON; all others OFF
+  const def = getGlowPrefs();
+  assert.equal(def.fx.sidebar, true, 'Default glow: sidebar must be ON');
+  assert.equal(def.fx.progress, true, 'Default glow: progress must be ON');
+  for (const k of ['flux', 'tabs', 'columns', 'headings', 'hover']) {
+    assert.equal(def.fx[k], false, `Default glow: ${k} must be OFF`);
+    assert.equal(mockDoc.documentElement.getAttribute(`data-glow-${k}`), '0', `Default DOM attr data-glow-${k} must be 0`);
+  }
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-sidebar'), '1', 'Default DOM attr data-glow-sidebar must be 1');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-progress'), '1', 'Default DOM attr data-glow-progress must be 1');
+  assert.equal(def.intensity, 'normal', 'Default glow intensity must be normal');
+  assert.equal(def.speed, 'normal', 'Default glow speed must be normal');
+  assert.equal(def.dir, 'ltr', 'Default glow direction must be ltr');
+
+  // Manual customization: targets, intensity, speed, direction
+  setGlowPrefs({ fx: { flux: true, columns: true }, intensity: 'vivid', speed: 'fast', dir: 'rtl' });
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-flux'), '1', 'Toggling flux glow must set data-glow-flux=1');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-columns'), '1', 'Toggling columns glow must set data-glow-columns=1');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-intensity'), 'vivid');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-speed'), 'fast');
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-dir'), 'rtl');
+  assert.ok(v10Css.includes('data-glow-intensity="vivid"') && v10Css.includes('data-glow-speed="fast"') && v10Css.includes('data-glow-dir="rtl"') && v10Css.includes('data-glow-dir="alternate"'), 'v10.css must map glow intensity, speed & direction attributes to CSS vars');
+
+  setGlowPrefs({ dir: 'alternate' });
+  assert.equal(mockDoc.documentElement.getAttribute('data-glow-dir'), 'alternate');
+
+  // Settings UI renders all glow customization controls
+  const settingsNode = renderSettingsView(() => {}, { sub: 'general' });
+  assert.ok(settingsNode.querySelector('[data-testid="settings-glow-effects"]'), 'Settings must render glow effects chip grid');
+  for (const id of ['sidebar', 'progress', 'flux', 'tabs', 'columns', 'headings', 'hover']) {
+    assert.ok(settingsNode.querySelector(`[data-testid="settings-glow-fx-${id}"]`), `Settings must render toggle chip for ${id}`);
+  }
+  assert.ok(settingsNode.querySelector('[data-testid="settings-glow-intensity-seg"]'), 'Settings must render glow intensity control');
+  assert.ok(settingsNode.querySelector('[data-testid="settings-glow-speed-seg"]'), 'Settings must render glow speed control');
+  assert.ok(settingsNode.querySelector('[data-testid="settings-glow-dir-seg"]'), 'Settings must render glow direction control');
+
+  // Restore clean defaults
+  setGlowPrefs({
+    fx: { sidebar: true, progress: true, flux: false, tabs: false, columns: false, headings: false, hover: false },
+    intensity: 'normal',
+    speed: 'normal',
+    dir: 'ltr'
+  });
+  Store.wipe();
+});
+
+await asyncTest('Gate AX: Monochrome Claude/Anthropic Notebook Paper GUI Mode, 6 Custom Fonts, Bold B/W Progress & Frame-by-Frame Motion', async () => {
+  const paperCss = fs.readFileSync(path.join(ROOT, 'app/dist/paper-mode.css'), 'utf8');
+  assert.equal(/!important\b/i.test(paperCss), false, 'paper-mode.css must have 0 !important');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(paperCss), false, 'paper-mode.css must have 0 backdrop-filter blur');
+  for (const fontFile of ['Serif-Regular.ttf', 'Serif-Bold.ttf', 'Sans-Regular.ttf', 'Sans-Bold.ttf', 'Mono-Regular.ttf', 'Mono-Bold.ttf']) {
+    const abs = path.join(ROOT, 'app/fonts/paper', fontFile);
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 20000, `Missing custom font ${fontFile}`);
+    assert.ok(paperCss.includes(fontFile), `paper-mode.css must load ${fontFile}`);
+  }
+  assert.ok(paperCss.includes('VanirPaperSerif') && paperCss.includes('VanirPaperSans') && paperCss.includes('VanirPaperMono'), 'paper-mode.css must declare Serif/Sans/Mono font families');
+  assert.ok(paperCss.includes('feTurbulence') && paperCss.includes('repeating-linear-gradient'), 'paper-mode.css must include tactile paper grain and notebook ruling');
+  assert.ok(paperCss.includes('steps(') && paperCss.includes('paperPageDraft') && paperCss.includes('paperSketchStamp'), 'paper-mode.css must implement frame-by-frame ink-on-paper animations');
+  assert.ok(paperCss.includes('grayscale(1)'), 'paper-mode.css must force decorative color badges strictly monochrome');
+  assert.ok(paperCss.includes('#faf9f5') && paperCss.includes('#141413') && paperCss.includes('#1b1a18'), 'paper-mode.css must use warm monochrome parchment/charcoal palette');
+
+  const swSrc = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
+  assert.ok(swSrc.includes('dist/paper-mode.css') && swSrc.includes('fonts/paper/Serif-Bold.ttf'), 'app/sw.js must precache paper-mode.css and custom paper fonts');
+
+  const { getGuiModePref, setGuiModePref } = await import('../src/core/theme.js');
+  Store.wipe();
+  try { globalThis.localStorage?.clear?.(); } catch (_) {}
+  applyThemeAttributes();
+  assert.equal(getGuiModePref(), 'glass', 'Default GUI mode must remain glass');
+  assert.equal(mockDoc.documentElement.getAttribute('data-gui'), 'glass');
+
+  setGuiModePref('paper');
+  assert.equal(getGuiModePref(), 'paper');
+  assert.equal(mockDoc.documentElement.getAttribute('data-gui'), 'paper');
+
+  const settingsNode = renderSettingsView(() => {}, { sub: 'general' });
+  assert.ok(settingsNode.querySelector('[data-testid="settings-gui-mode-seg"]'), 'Settings must render Interface Mode selector');
+  assert.ok(settingsNode.querySelector('[data-testid="settings-gui-paper"]'), 'Settings must render Notebook Paper option');
+
+  setGuiModePref('glass');
+  Store.wipe();
 });
 
 console.log(`\nALL ${passed} VANIR V11.1.0 VERIFICATION GATES PASSED.`);

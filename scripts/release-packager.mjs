@@ -555,7 +555,7 @@ export async function packageRelease(opts = {}) {
   }
 
   // 3. Minify CSS in release-out/app/dist/ before computing SRI (zero comments)
-  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css']) {
+  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css', 'dist/paper-mode.css']) {
     const cssAbs = path.join(REL_APP, cssRel);
     if (!fs.existsSync(cssAbs)) continue;
     const rawCss = fs.readFileSync(cssAbs, 'utf8');
@@ -753,7 +753,7 @@ export async function packageRelease(opts = {}) {
     }
   }
 
-  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css']) {
+  for (const cssRel of ['dist/v10.css', 'dist/notes-desk.css', 'dist/study-tools.css', 'dist/paper-mode.css']) {
     const cssTxt = fs.readFileSync(path.join(REL_APP, cssRel), 'utf8');
     assert.ok(cssTxt.startsWith(`${RELEASE_LEGAL_BANNER}\n`), `Release ${cssRel} missing Alleda legal header`);
     assert.equal(cssTxt.slice(RELEASE_LEGAL_BANNER.length + 1).includes('/*'), false, `Release ${cssRel} must contain zero CSS block comments after legal banner`);

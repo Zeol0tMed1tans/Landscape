@@ -5,30 +5,31 @@
  */
 import { getStore } from './env.js';
 
-export const WIDGET_MANIFESTS = [
-  // Core modules
-  { id: 'home', kind: 'core', view: 'home', sub: '', icon: 'home', labelEn: 'Home', labelZh: '首页', pinned: true, homeWidget: false },
-  { id: 'today', kind: 'core', view: 'today', sub: '', icon: 'today', labelEn: 'Today', labelZh: '今日', pinned: false, homeWidget: true },
-  { id: 'tasks', kind: 'core', view: 'tasks', sub: '', icon: 'tasks', labelEn: 'Tasks', labelZh: '任务', pinned: false, homeWidget: true },
-  { id: 'timetable', kind: 'core', view: 'timetable', sub: '', icon: 'timetable', labelEn: 'Timetable', labelZh: '课表', pinned: false, homeWidget: true },
-  { id: 'notes', kind: 'core', view: 'notes', sub: '', icon: 'notes', labelEn: 'Notes', labelZh: '笔记', pinned: false, homeWidget: true },
-  { id: 'study', kind: 'core', view: 'study', sub: '', icon: 'study', labelEn: 'Tools', labelZh: '工具', pinned: false, homeWidget: false },
-  // Widgetizable tool modules
-  { id: 'tool_gpa', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'GPA Calculator', labelZh: 'GPA 计算器', pinned: false, homeWidget: true },
-  { id: 'tool_focus', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Focus Timer', labelZh: '专注计时', pinned: false, homeWidget: true },
-  { id: 'tool_math', kind: 'tool', view: 'study', sub: 'math', icon: 'calc', labelEn: 'Math Lab', labelZh: '数学工具', pinned: false, homeWidget: true },
-  { id: 'tool_recall', kind: 'tool', view: 'study', sub: 'recall', icon: 'cards', labelEn: 'Flashcards', labelZh: '闪卡复习', pinned: false, homeWidget: true },
-  { id: 'tool_writing', kind: 'tool', view: 'study', sub: 'writing', icon: 'pen', labelEn: 'Writing', labelZh: '写作辅助', pinned: false, homeWidget: true },
-  { id: 'tool_elements', kind: 'tool', view: 'study', sub: 'utilities:elements', icon: 'grid', labelEn: 'Periodic Table', labelZh: '元素周期表', pinned: false, homeWidget: true },
-  { id: 'tool_formulas', kind: 'tool', view: 'study', sub: 'utilities:formulas', icon: 'notes', labelEn: 'Formulas', labelZh: '公式表', pinned: false, homeWidget: true },
-  { id: 'tool_countdown', kind: 'tool', view: 'study', sub: 'utilities:countdown', icon: 'calendar', labelEn: 'Countdowns', labelZh: '倒计时', pinned: false, homeWidget: true },
-  { id: 'tool_printhub', kind: 'tool', view: 'study', sub: 'utilities:printhub', icon: 'notes', labelEn: 'Print Hub', labelZh: '打印中心', pinned: false, homeWidget: false },
-  { id: 'calendar', kind: 'core', view: 'today', sub: 'calendar', icon: 'calendar', labelEn: 'Calendar', labelZh: '日历', pinned: false, homeWidget: true },
-  { id: 'finished', kind: 'core', view: 'tasks', sub: 'done', icon: 'checkCircle', labelEn: 'Finished', labelZh: '已完成', pinned: false, homeWidget: false },
-  { id: 'tool_studylog', kind: 'tool', view: 'study', sub: 'focus', icon: 'clock', labelEn: 'Study Log', labelZh: '学习记录', pinned: false, homeWidget: true },
-  { id: 'tool_mistakes', kind: 'tool', view: 'study', sub: 'utilities:mistakes', icon: 'correction', labelEn: 'Mistake Log', labelZh: '错题本', pinned: false, homeWidget: true },
-  { id: 'tool_grades', kind: 'tool', view: 'study', sub: 'records', icon: 'chart', labelEn: 'Grades', labelZh: '成绩', pinned: false, homeWidget: true }
-];
+export const WIDGET_MANIFESTS = (
+  'home|core|home||home|Home|首页|1|0\n'
+  + 'today|core|today||today|Today|今日|0|1\n'
+  + 'tasks|core|tasks||tasks|Tasks|任务|0|1\n'
+  + 'timetable|core|timetable||timetable|Timetable|课表|0|1\n'
+  + 'notes|core|notes||notes|Notes|笔记|0|1\n'
+  + 'study|core|study||study|Tools|工具|0|0\n'
+  + 'tool_gpa|tool|study|records|chart|GPA Calculator|GPA 计算器|0|1\n'
+  + 'tool_focus|tool|study|focus|clock|Focus Timer|专注计时|0|1\n'
+  + 'tool_math|tool|study|math|calc|Math Lab|数学工具|0|1\n'
+  + 'tool_recall|tool|study|recall|cards|Flashcards|闪卡复习|0|1\n'
+  + 'tool_writing|tool|study|writing|pen|Writing|写作辅助|0|1\n'
+  + 'tool_elements|tool|study|utilities:elements|grid|Periodic Table|元素周期表|0|1\n'
+  + 'tool_formulas|tool|study|utilities:formulas|notes|Formulas|公式表|0|1\n'
+  + 'tool_countdown|tool|study|utilities:countdown|calendar|Countdowns|倒计时|0|1\n'
+  + 'tool_printhub|tool|study|utilities:printhub|notes|Print Hub|打印中心|0|0\n'
+  + 'calendar|core|today|calendar|calendar|Calendar|日历|0|1\n'
+  + 'finished|core|tasks|done|checkCircle|Finished|已完成|0|0\n'
+  + 'tool_studylog|tool|study|focus|clock|Study Log|学习记录|0|1\n'
+  + 'tool_mistakes|tool|study|utilities:mistakes|correction|Mistake Log|错题本|0|1\n'
+  + 'tool_grades|tool|study|records|chart|Grades|成绩|0|1'
+).split('\n').map((r) => {
+  const [id, kind, view, sub, icon, labelEn, labelZh, p, hw] = r.split('|');
+  return { id, kind, view, sub, icon, labelEn, labelZh, pinned: p === '1', homeWidget: hw === '1' };
+});
 
 const BY_ID = new Map(WIDGET_MANIFESTS.map((m) => [m.id, m]));
 

@@ -247,14 +247,31 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 6px 14px -8px var(--accent-border);
   }
 
-  .navitem.is-active::after {
+  :root {
+    --gl-base: var(--accent-ink);
+    --gl-peak: #ffffff;
+  }
+
+  html[data-theme="light"] {
+    --gl-base: var(--foreground);
+    --gl-peak: var(--accent-ink);
+  }
+
+  html[data-glow-intensity="subtle"] { --glow-blur: 3px; --glow-alpha: 26%; --glow-sheen: 0.12; --glow-ring-blur: 1.5px; }
+  html[data-glow-intensity="vivid"] { --glow-blur: 11px; --glow-alpha: 72%; --glow-sheen: 0.36; --glow-ring-blur: 5.5px; }
+  html[data-glow-speed="slow"] { --glow-dur: 4.6s; --glow-dur-slow: 7s; --glow-dur-ring: 3.8s; }
+  html[data-glow-speed="fast"] { --glow-dur: 1.4s; --glow-dur-slow: 2.2s; --glow-dur-ring: 1.2s; }
+  html[data-glow-dir="rtl"] { --glow-dir: reverse; }
+  html[data-glow-dir="alternate"] { --glow-dir: alternate; }
+
+  html[data-glow-sidebar="1"] .navitem.is-active::after {
     content: "";
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(90deg, transparent 32%, rgba(255, 255, 255, 0.22) 50%, transparent 68%);
+    background: linear-gradient(90deg, transparent 32%, rgba(255, 255, 255, var(--glow-sheen, 0.22)) 50%, transparent 68%);
     background-size: 240% 100%;
-    animation: vanirGlowSweep 2.8s linear infinite;
+    animation: vanirGlowSweep var(--glow-dur, 2.8s) linear infinite var(--glow-dir, normal);
   }
 
   @keyframes vanirGlowSweep {
@@ -262,61 +279,66 @@
     to { background-position: -15% 0; }
   }
 
-  :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .topbar__title, .home-greeting, .brand__name, .flux-btn > span) {
+  :is(
+    html[data-glow-sidebar="1"] .navitem.is-active .navitem__label,
+    html[data-glow-sidebar="1"] .tabbtn.is-active > span,
+    html[data-glow-flux="1"] .flux-btn > span,
+    html[data-glow-tabs="1"] .chip.is-active > span,
+    html[data-glow-tabs="1"] .menu__item.is-active > span,
+    html[data-glow-tabs="1"] .seg[data-seg-ready="1"] .seg__btn.is-active,
+    html[data-glow-headings="1"] .topbar__title,
+    html[data-glow-headings="1"] .home-greeting,
+    html[data-glow-headings="1"] .btn--focus > span,
+    html[data-glow-headings="1"] .focusdock[data-running="1"] .focusdock__title,
+    html[data-glow-hover="1"] .navitem:hover .navitem__label,
+    html[data-glow-hover="1"] .menu__item:hover > span
+  ) {
+    background-image: linear-gradient(90deg, var(--gl-base) 34%, var(--gl-peak) 50%, var(--gl-base) 66%);
     background-size: 240% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
     -webkit-text-fill-color: transparent;
-    animation: vanirGlowSweep 2.8s linear infinite;
+    animation: vanirGlowSweep var(--glow-dur, 2.8s) linear infinite var(--glow-dir, normal);
+    filter: drop-shadow(0 0 var(--glow-blur, 6px) color-mix(in srgb, var(--accent) var(--glow-alpha, 44%), transparent));
   }
 
-  :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title) {
-    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 44%, transparent));
+  html[data-glow-headings="1"] :is(.topbar__title, .home-greeting) {
+    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--gl-peak) 50%, var(--foreground) 66%);
+    animation-duration: var(--glow-dur-slow, 4.4s);
   }
 
-  :is(.topbar__title, .home-greeting) {
-    background-image: linear-gradient(90deg, var(--foreground) 34%, color-mix(in srgb, var(--accent) 62%, #ffffff) 50%, var(--foreground) 66%);
-    animation-duration: 4.4s;
-  }
-
-  .brand__name {
-    background-image: linear-gradient(90deg, #818cf8 0%, #c084fc 22%, #38bdf8 44%, #34d399 66%, #f472b6 84%, #818cf8 100%);
-    background-size: 300% 100%;
-    animation-duration: 5.2s;
-    filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.45));
-  }
-
-  html[data-theme="light"] .brand__name {
-    background-image: linear-gradient(90deg, #4f46e5 0%, #9333ea 22%, #0284c7 44%, #059669 66%, #db2777 84%, #4f46e5 100%);
-    filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.30));
-  }
-
-  .flux-btn {
+  html[data-glow-flux="1"] .flux-btn {
     border-color: color-mix(in srgb, var(--success) 44%, transparent);
-    box-shadow: 0 0 14px -4px color-mix(in srgb, var(--success) 52%, transparent);
+    box-shadow: 0 0 calc(var(--glow-blur, 6px) * 2) -4px color-mix(in srgb, var(--success) var(--glow-alpha, 52%), transparent);
   }
 
-  .flux-btn > span {
+  html[data-glow-flux="1"] .flux-btn > span {
     background-image: linear-gradient(90deg, #34d399 30%, #d1fae5 50%, #34d399 70%);
-    animation-duration: 2.6s;
-    filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.58));
+    filter: drop-shadow(0 0 var(--glow-blur, 6px) color-mix(in srgb, #34d399 var(--glow-alpha, 58%), transparent));
   }
 
-  html[data-theme="light"] .flux-btn > span {
+  html[data-theme="light"][data-glow-flux="1"] .flux-btn > span {
     background-image: linear-gradient(90deg, #047857 30%, #10b981 50%, #047857 70%);
-    filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.38));
-  }
-
-  html[data-theme="light"] :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .topbar__title, .home-greeting) {
-    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
-    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 30%, transparent));
+    filter: drop-shadow(0 0 var(--glow-blur, 6px) color-mix(in srgb, #10b981 var(--glow-alpha, 38%), transparent));
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .navitem.is-active::after { animation: none; opacity: 0; }
-    :is(.navitem.is-active .navitem__label, .navitem:hover .navitem__label, .tabbtn.is-active > span, .chip.is-active > span, .menu__item.is-active > span, .menu__item:hover > span, .btn--focus > span, .focusdock[data-running="1"] .focusdock__title, .brand__name, .flux-btn > span, .topbar__title, .home-greeting, .seg[data-seg-ready="1"] .seg__btn.is-active) {
+    html[data-glow-sidebar="1"] .navitem.is-active::after { animation: none; opacity: 0; }
+    :is(
+      html[data-glow-sidebar="1"] .navitem.is-active .navitem__label,
+      html[data-glow-sidebar="1"] .tabbtn.is-active > span,
+      html[data-glow-flux="1"] .flux-btn > span,
+      html[data-glow-tabs="1"] .chip.is-active > span,
+      html[data-glow-tabs="1"] .menu__item.is-active > span,
+      html[data-glow-tabs="1"] .seg[data-seg-ready="1"] .seg__btn.is-active,
+      html[data-glow-headings="1"] .topbar__title,
+      html[data-glow-headings="1"] .home-greeting,
+      html[data-glow-headings="1"] .btn--focus > span,
+      html[data-glow-headings="1"] .focusdock[data-running="1"] .focusdock__title,
+      html[data-glow-hover="1"] .navitem:hover .navitem__label,
+      html[data-glow-hover="1"] .menu__item:hover > span
+    ) {
       animation: none;
       background-image: none;
       -webkit-background-clip: border-box;
@@ -533,19 +555,6 @@
     background-color: transparent;
     border-color: transparent;
     box-shadow: none;
-    background-image: linear-gradient(90deg, var(--accent-ink) 34%, #ffffff 50%, var(--accent-ink) 66%);
-    background-size: 240% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    animation: vanirGlowSweep 2.8s linear infinite;
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 44%, transparent));
-  }
-
-  html[data-theme="light"] .seg[data-seg-ready="1"] .seg__btn.is-active {
-    background-image: linear-gradient(90deg, var(--foreground) 34%, var(--accent-ink) 50%, var(--foreground) 66%);
-    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 34%, transparent));
   }
 
   .chip--inprogress {

@@ -894,7 +894,7 @@ function serveStatic(req, res, pathname) {
   fs.stat(target, function (err, st) {
     if (err || !st.isFile()) {
       /* Unknown path: fall back to the app shell so a deep link still works. */
-      if (/\.(js|css|map|txt|png|svg|json|webmanifest|ico|woff2?|bin|wasm)$/i.test(rel)) {
+      if (/\.(js|css|map|txt|png|svg|json|webmanifest|ico|woff2?|ttf|bin|wasm)$/i.test(rel)) {
         return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
       }
       target = path.join(APP_DIR, 'index.html');

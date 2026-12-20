@@ -5,16 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Vanir</title>
 <meta name="theme-color" content="#dde5f1">
-<link rel="manifest" href="manifest.webmanifest?v=2026-12-19.323-vanir">
-<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2026-12-19.323-vanir">
-<link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=2026-12-19.323-vanir">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2026-12-19.323-vanir">
-<link rel="preload" href="dist/core.js?v=2026-12-19.323-vanir" as="script">
-<link rel="stylesheet" href="dist/v10.css?v=2026-12-19.323-vanir">
+<link rel="manifest" href="manifest.webmanifest?v=2026-12-20.325-vanir">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2026-12-20.325-vanir">
+<link rel="alternate icon" type="image/png" href="icons/icon-192.png?v=2026-12-20.325-vanir">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2026-12-20.325-vanir">
+<link rel="preload" href="dist/core.js?v=2026-12-20.325-vanir" as="script">
+<link rel="stylesheet" href="dist/v10.css?v=2026-12-20.325-vanir">
 <style>
   #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",sans-serif;transition:opacity .12s ease}
   html[data-theme="dark"] #boot{background:#090b10;color:#e6ecf8}
   html[data-oled="1"] #boot{background:#000;color:#f4f6fb}
+  html[data-gui="paper"] #boot{background:#faf9f5;color:#141413;font-family:Georgia,serif}
+  html[data-gui="paper"][data-theme="dark"] #boot{background:#1b1a18;color:#faf9f5}
   #boot.is-gone{opacity:0;pointer-events:none}
 </style>
 <script>
@@ -24,6 +26,8 @@ try{
   document.documentElement.setAttribute('data-theme',(_eff==='oled'||_eff==='midnight')?'dark':_eff);
   document.documentElement.setAttribute('data-oled',_eff==='oled'?'1':'0');
   document.documentElement.setAttribute('data-midnight',_eff==='midnight'?'1':'0');
+  var _gm=localStorage.getItem('vanir.gui.v1')||'glass'; document.documentElement.setAttribute('data-gui',_gm);
+  if(_gm==='paper'){var _pl=document.createElement('link');_pl.rel='stylesheet';_pl.href='dist/paper-mode.css?v=2026-12-20.325-vanir';document.head.appendChild(_pl);}
   var _a=localStorage.getItem('vanir.accent.v1')||'custom'; document.documentElement.setAttribute('data-accent',_a);
   if(_a==='custom'){var _c=localStorage.getItem('vanir.custom_accent.v1')||'#b4b6fd';document.documentElement.style.setProperty('--accent',_c);}
   var _d=localStorage.getItem('vanir.density.v1')||'comfortable'; document.documentElement.setAttribute('data-density',_d);
@@ -45,7 +49,7 @@ try{
 </div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
-<script src="dist/core.js?v=2026-12-19.323-vanir" defer></script>
+<script src="dist/core.js?v=2026-12-20.325-vanir" defer></script>
 <script>
 (function(){
   var boot=document.getElementById('boot');

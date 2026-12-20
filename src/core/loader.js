@@ -70,6 +70,10 @@ export function ensureStudyLoaded() {
   return loadScriptOnce('study', 'dist/study.js', isStudyLoaded);
 }
 
+export function ensurePaperCssLoaded() {
+  return loadStylesheetOnce('paper-css', 'dist/paper-mode.css');
+}
+
 export function withStudy(fn) {
   const s = getChunk('study');
   return s ? Promise.resolve(fn(s)) : ensureStudyLoaded().then((ok) => (ok ? fn(getChunk('study')) : null));

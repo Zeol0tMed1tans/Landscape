@@ -12,8 +12,8 @@ const APP = path.join(ROOT, 'app');
 const DIST = path.join(APP, 'dist');
 
 export const VERSION = 'V11.1.0-vanir';
-export const BUILD = '2026-12-19.323-vanir';
-export const SW_VERSION = 'vanir-v1110-20261219323';
+export const BUILD = '2026-12-20.325-vanir';
+export const SW_VERSION = 'vanir-v1110-20261220325';
 
 /* ------------------------------------------------------------------ */
 /* 1. CSS @layer Compiler                                              */
@@ -101,7 +101,16 @@ function buildCss() {
   assert.equal(stOpens, stCloses, `Balanced braces check failed in study-tools.css: ${stOpens} vs ${stCloses}`);
   fs.writeFileSync(path.join(DIST, 'study-tools.css'), studyToolsCss, 'utf8');
 
-  return { css: combined, notesCss, studyToolsCss };
+  const paperRaw = fs.readFileSync(path.join(SRC, 'styles/lazy/paper-mode.css'), 'utf8');
+  const paperCss = minifyCss(paperRaw) + '\n';
+  assert.equal(/!important\b/i.test(paperCss), false, 'paper-mode.css must contain 0 !important declarations');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(paperCss), false, 'paper-mode.css must contain 0 backdrop-filter blur');
+  const pmOpens = (paperCss.match(/\{/g) || []).length;
+  const pmCloses = (paperCss.match(/\}/g) || []).length;
+  assert.equal(pmOpens, pmCloses, `Balanced braces check failed in paper-mode.css: ${pmOpens} vs ${pmCloses}`);
+  fs.writeFileSync(path.join(DIST, 'paper-mode.css'), paperCss, 'utf8');
+
+  return { css: combined, notesCss, studyToolsCss, paperCss };
 }
 
 /* ------------------------------------------------------------------ */
@@ -630,6 +639,7 @@ function updateAppShell() {
   'dist/v10.css',
   'dist/notes-desk.css',
   'dist/study-tools.css',
+  'dist/paper-mode.css',
   'dist/nlp.js',
   'dist/notes-desk.js',
   'dist/compute-worker.js',
@@ -641,6 +651,12 @@ function updateAppShell() {
   'fonts/bricolage-grotesque.woff2',
   'fonts/atkinson-hyperlegible-next.woff2',
   'fonts/atkinson-hyperlegible-mono.woff2',
+  'fonts/paper/Serif-Regular.ttf',
+  'fonts/paper/Serif-Bold.ttf',
+  'fonts/paper/Sans-Regular.ttf',
+  'fonts/paper/Sans-Bold.ttf',
+  'fonts/paper/Mono-Regular.ttf',
+  'fonts/paper/Mono-Bold.ttf',
   'js/vendor/pdf.min.js',
   'js/vendor/pdf.worker.js',
   'icons/icon.svg',
@@ -667,6 +683,8 @@ function updateAppShell() {
   #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#eef3fa;color:#0f172a;z-index:9999;font-family:"Atkinson Hyperlegible Next","PingFang SC",sans-serif;transition:opacity .12s ease}
   html[data-theme="dark"] #boot{background:#090b10;color:#e6ecf8}
   html[data-oled="1"] #boot{background:#000;color:#f4f6fb}
+  html[data-gui="paper"] #boot{background:#faf9f5;color:#141413;font-family:Georgia,serif}
+  html[data-gui="paper"][data-theme="dark"] #boot{background:#1b1a18;color:#faf9f5}
   #boot.is-gone{opacity:0;pointer-events:none}
 </style>
 <script>
@@ -676,6 +694,8 @@ try{
   document.documentElement.setAttribute('data-theme',(_eff==='oled'||_eff==='midnight')?'dark':_eff);
   document.documentElement.setAttribute('data-oled',_eff==='oled'?'1':'0');
   document.documentElement.setAttribute('data-midnight',_eff==='midnight'?'1':'0');
+  var _gm=localStorage.getItem('vanir.gui.v1')||'glass'; document.documentElement.setAttribute('data-gui',_gm);
+  if(_gm==='paper'){var _pl=document.createElement('link');_pl.rel='stylesheet';_pl.href='dist/paper-mode.css?v=${BUILD}';document.head.appendChild(_pl);}
   var _a=localStorage.getItem('vanir.accent.v1')||'custom'; document.documentElement.setAttribute('data-accent',_a);
   if(_a==='custom'){var _c=localStorage.getItem('vanir.custom_accent.v1')||'#b4b6fd';document.documentElement.style.setProperty('--accent',_c);}
   var _d=localStorage.getItem('vanir.density.v1')||'comfortable'; document.documentElement.setAttribute('data-density',_d);
@@ -713,12 +733,13 @@ try{
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   updateAppShell();
-  const { css, notesCss, studyToolsCss } = buildCss();
+  const { css, notesCss, studyToolsCss, paperCss } = buildCss();
   const { coreBundle, studyBundle, nlpBundle, notesBundle, workerBundle } = buildBundles();
 
   const cssGz = zlib.gzipSync(css, { level: 9 }).length;
   const notesCssGz = zlib.gzipSync(notesCss, { level: 9 }).length;
   const studyToolsCssGz = zlib.gzipSync(studyToolsCss, { level: 9 }).length;
+  const paperCssGz = zlib.gzipSync(paperCss, { level: 9 }).length;
   const nlpGz = zlib.gzipSync(nlpBundle, { level: 9 }).length;
   const notesJsGz = zlib.gzipSync(notesBundle, { level: 9 }).length;
   const workerGz = zlib.gzipSync(workerBundle, { level: 9 }).length;
@@ -729,6 +750,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   console.log(`  app/dist/v10.css:           ${css.length} bytes (${cssGz} bytes gz), 0 !important`);
   console.log(`  app/dist/notes-desk.css:    ${notesCss.length} bytes (${notesCssGz} bytes gz), 0 !important`);
   console.log(`  app/dist/study-tools.css:   ${studyToolsCss.length} bytes (${studyToolsCssGz} bytes gz), 0 !important`);
+  console.log(`  app/dist/paper-mode.css:    ${paperCss.length} bytes (${paperCssGz} bytes gz), 0 !important`);
   console.log(`  app/dist/nlp.js:            ${nlpBundle.length} bytes (${nlpGz} bytes gz) + nlp.js.map`);
   console.log(`  app/dist/notes-desk.js:     ${notesBundle.length} bytes (${notesJsGz} bytes gz) + notes-desk.js.map`);
   console.log(`  app/dist/compute-worker.js: ${workerBundle.length} bytes (${workerGz} bytes gz) + compute-worker.js.map`);
